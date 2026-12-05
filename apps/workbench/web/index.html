@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIDOS Workbench</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e8edf5;background:#0b1020;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}button,select{font:inherit}
+.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+aside{background:#10182b;border-right:1px solid #24304a;padding:24px 16px}
+.brand{font-size:22px;font-weight:750;letter-spacing:.08em}.sub{color:#8fa1bd;font-size:12px;margin-top:6px}
+.nav{margin-top:38px;color:#8fa1bd;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
+.navitem{margin-top:12px;padding:11px 12px;border-radius:9px;background:#1a2943;color:#fff}
+main{padding:30px;max-width:1500px;width:100%;margin:auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:26px}
+h1{font-size:25px;margin:0 0 7px}.muted{color:#94a4bd;font-size:13px}
+.pill{border:1px solid #344765;padding:8px 12px;border-radius:99px;font-size:12px;color:#b9c9df}
+.grid{display:grid;grid-template-columns:minmax(300px, .9fr) minmax(420px,1.3fr);gap:18px}
+.card{background:#111a2d;border:1px solid #263651;border-radius:15px;padding:19px;min-width:0}
+.card h2{font-size:15px;margin:0 0 15px}
+label{display:block;color:#9fb0c8;font-size:12px;margin:13px 0 7px}
+select,input{width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:11px}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px 0}
+.check{font-size:12px;color:#b6c4d8;display:flex;gap:8px;align-items:center}.check input{width:auto}
+button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:650}
+.primary{background:#83a9ff;color:#091326}.secondary{background:#263754;color:#dce7f8}.danger{background:#5a2935;color:#ffdce2}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+.status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
+.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
+.logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
+.empty{color:#61738f}
+footer{margin-top:18px;color:#647895;font-size:11px}
+@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside><div class="brand">AIDOS</div><div class="sub">AI Desktop OS · Workbench</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
+<main>
+<div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+<div class="grid">
+<section class="card">
+<h2>运行 HttpRunner 用例</h2>
+<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>
+<div class="checks">
+<label class="check"><input id="report" type="checkbox" checked> 生成 HTML 报告</label>
+<label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
+<label class="check"><input id="continue" type="checkbox"> 失败后继续</label>
+<label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
+</div>
+<div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
+<div class="status" id="hint">正在连接本地工作台…</div>
+</section>
+<section class="card">
+<h2>实时执行日志</h2>
+<div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。AIDOS 将调用本机 hrp，不会替换 HttpRunner 测试引擎。</span></div>
+</section>
+</div>
+<footer>本地服务仅绑定 127.0.0.1 · 当前阶段支持调用已有 hrp run 用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
+</main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let active = null, source = null;
+function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
+async function refresh(){
+  $("hint").textContent="正在读取本地工作区与 hrp 状态…";
+  try{
+    const r=await fetch("/api/status"); const data=await r.json();
+    $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 未就绪 · ${data.hrp.message}`;
+    const select=$("case"), old=select.value; select.replaceChildren();
+    for(const file of data.files){const o=document.createElement("option");o.value=file;o.textContent=file;select.append(o)}
+    if(old && data.files.includes(old)) select.value=old;
+    if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
+    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "请先安装 HttpRunner 并确保 hrp 在 PATH 中。"}`
+  }catch(e){$("hint").textContent="无法连接 AIDOS 本地服务："+e.message}
+}
+function watch(id){
+  source?.close(); source=new EventSource(`/api/runs/${id}/events`);
+  source.onmessage=event=>{
+    const item=JSON.parse(event.data);
+    if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
+    else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
+    else if(item.type==="error") line(`[错误] ${item.message}`,"err");
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;}
+  };
+  source.onerror=()=>{};
+}
+$("run").onclick=async()=>{
+  const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
+  $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
+  try{
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
+    active=data.id;$("stop").disabled=false;watch(active);
+  }catch(e){line(e.message,"err");$("run").disabled=false}
+};
+$("stop").onclick=async()=>{
+  if(!active)return;
+  try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
+};
+$("refresh").onclick=refresh;refresh();
+</script>
+</body></html>

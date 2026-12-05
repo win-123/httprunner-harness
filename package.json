@@ -13,6 +13,7 @@
   ],
   "scripts": {
     "check": "node scripts/check-structure.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "workbench": "node apps/workbench/src/server.mjs"
   }
 }

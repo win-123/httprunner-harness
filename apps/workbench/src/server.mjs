@@ -1,0 +1,219 @@
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { access, readdir, realpath } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import crypto from "node:crypto";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEB_ROOT = path.resolve(HERE, "../web");
+const PORT = Number(process.env.AIDOS_PORT || 4317);
+const HOST = "127.0.0.1";
+const WORKSPACE = path.resolve(process.env.AIDOS_WORKSPACE || process.cwd());
+const HRP_BIN = process.env.HRP_BIN || "hrp";
+const runs = new Map();
+let activeRunId = null;
+
+function json(res, status, value) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(value));
+}
+
+function isLocalRequest(req) {
+  const host = (req.headers.host || "").split(":")[0].toLowerCase();
+  if (!["127.0.0.1", "localhost"].includes(host)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    return ["127.0.0.1", "localhost"].includes(parsed.hostname) && parsed.port === String(PORT);
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(req, limit = 32 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new Error("Request body too large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+export function validateTestcasePath(input) {
+  if (typeof input !== "string" || !input.trim()) throw new Error("Choose a testcase file.");
+  if (input.includes("\0") || path.isAbsolute(input)) throw new Error("Use a relative testcase path inside the workspace.");
+  const normalized = path.normalize(input);
+  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) throw new Error("Path escapes the workspace.");
+  if (![".yaml", ".yml", ".json"].includes(path.extname(normalized).toLowerCase())) {
+    throw new Error("Only YAML and JSON HttpRunner testcase files can be run from this workspace.");
+  }
+  return normalized;
+}
+
+export function buildHrpArgs(input) {
+  const testcase = validateTestcasePath(input.testcase);
+  const args = ["run", testcase, "--log-json"];
+  if (input.genHtmlReport === true) args.push("--gen-html-report");
+  if (input.saveTests === true) args.push("--save-tests");
+  if (input.continueOnFailure === true) args.push("--continue-on-failure");
+  if (input.httpStat === true) args.push("--http-stat");
+  return args;
+}
+
+async function workspaceFile(relative) {
+  const safe = validateTestcasePath(relative);
+  const candidate = path.resolve(WORKSPACE, safe);
+  const rootReal = await realpath(WORKSPACE);
+  const fileReal = await realpath(candidate);
+  if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("Resolved testcase is outside the workspace.");
+  await access(fileReal);
+  return { safe, absolute: fileReal };
+}
+
+async function listTestcases(dir = WORKSPACE, depth = 0) {
+  if (depth > 5) return [];
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return []; }
+  const output = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".") || ["node_modules", ".git", "dist", "build", "venv"].includes(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) output.push(...await listTestcases(full, depth + 1));
+    else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
+      output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
+    }
+  }
+  return output.sort();
+}
+
+function publish(run, type, payload = {}) {
+  const event = { type, at: new Date().toISOString(), ...payload };
+  run.events.push(event);
+  if (run.events.length > 2000) run.events.shift();
+  for (const client of run.clients) client.write(`data: ${JSON.stringify(event)}\n\n`);
+}
+
+function startRun(input) {
+  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  const args = buildHrpArgs(input);
+  const id = crypto.randomUUID();
+  const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), process: null };
+  runs.set(id, run);
+  activeRunId = id;
+  publish(run, "status", { status: "starting", args });
+  workspaceFile(input.testcase).then(({ absolute }) => {
+    const relative = path.relative(WORKSPACE, absolute);
+    const child = spawn(HRP_BIN, [...args.slice(0, 2), relative, ...args.slice(2)], {
+      cwd: WORKSPACE,
+      env: { ...process.env, NO_COLOR: "1" },
+      shell: false,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    run.process = child;
+    run.status = "running";
+    publish(run, "status", { status: "running", args });
+    const stream = (source, chunk) => publish(run, "log", { stream: source, text: chunk.toString("utf8") });
+    child.stdout.on("data", chunk => stream("stdout", chunk));
+    child.stderr.on("data", chunk => stream("stderr", chunk));
+    child.on("error", error => {
+      run.status = "failed";
+      publish(run, "error", { message: error.message, code: "HRP_START_FAILED" });
+      finishRun(run, null, error.message);
+    });
+    child.on("close", (code, signal) => {
+      if (run.status === "cancelled") return finishRun(run, code, signal);
+      run.status = code === 0 ? "succeeded" : "failed";
+      publish(run, "status", { status: run.status, exitCode: code, signal });
+      finishRun(run, code, signal);
+    });
+  }).catch(error => {
+    run.status = "failed";
+    publish(run, "error", { message: error.message, code: "INVALID_TESTCASE" });
+    finishRun(run, null, error.message);
+  });
+  return run;
+}
+
+function finishRun(run, code, signal) {
+  if (run.finishedAt) return;
+  run.finishedAt = new Date().toISOString();
+  run.exitCode = code;
+  run.signal = signal;
+  if (activeRunId === run.id) activeRunId = null;
+  publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt });
+  for (const client of run.clients) client.end();
+  run.clients.clear();
+}
+
+async function getHrpStatus() {
+  return await new Promise(resolve => {
+    const child = spawn(HRP_BIN, ["--version"], { cwd: WORKSPACE, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const timer = setTimeout(() => { child.kill(); resolve({ available: false, message: "hrp version check timed out" }); }, 4000);
+    child.stdout.on("data", c => output += c.toString());
+    child.stderr.on("data", c => output += c.toString());
+    child.on("error", error => { clearTimeout(timer); resolve({ available: false, message: error.message }); });
+    child.on("close", code => { clearTimeout(timer); resolve({ available: code === 0, version: output.trim(), message: code === 0 ? "" : output.trim() || `hrp exited with code ${code}` }); });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
+  const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+  try {
+    if (req.method === "GET" && url.pathname === "/api/status") {
+      const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
+      return json(res, 200, { app: "AIDOS Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
+    }
+    if (req.method === "POST" && url.pathname === "/api/runs") {
+      const body = await readJson(req);
+      const run = startRun(body);
+      return json(res, 202, { id: run.id, status: run.status });
+    }
+    const eventMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/events$/i);
+    if (req.method === "GET" && eventMatch) {
+      const run = runs.get(eventMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+      for (const event of run.events) res.write(`data: ${JSON.stringify(event)}\n\n`);
+      if (!run.finishedAt) {
+        run.clients.add(res);
+        req.on("close", () => run.clients.delete(res));
+      } else res.end();
+      return;
+    }
+    const cancelMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/cancel$/i);
+    if (req.method === "POST" && cancelMatch) {
+      const run = runs.get(cancelMatch[1]);
+      if (!run || run.finishedAt) return json(res, 404, { error: "Active run not found." });
+      run.status = "cancelled";
+      publish(run, "status", { status: "cancelled" });
+      if (run.process) run.process.kill();
+      else finishRun(run, null, "cancelled before process start");
+      return json(res, 200, { id: run.id, status: run.status });
+    }
+    if (req.method === "GET" && url.pathname === "/") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(await (await import("node:fs/promises")).readFile(path.join(WEB_ROOT, "index.html")));
+    }
+    return json(res, 404, { error: "Not found." });
+  } catch (error) {
+    return json(res, 400, { error: error.message || "Request failed." });
+  }
+});
+
+export function listen() {
+  server.listen(PORT, HOST, () => {
+    console.log(`AIDOS Workbench: http://${HOST}:${PORT}`);
+    console.log(`Workspace: ${WORKSPACE}`);
+    console.log(`HttpRunner executable: ${HRP_BIN}`);
+  });
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) listen();
