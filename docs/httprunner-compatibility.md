@@ -1,0 +1,44 @@
+# HttpRunner compatibility contract
+
+AIDOS must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
+
+## Capabilities to preserve
+
+| Capability | AIDOS treatment |
+|---|---|
+| HTTP/HTTPS, HTTP/2, WebSocket, RPC and API test workflows supported by the pinned hrp release | API workspace and testcase editor |
+| YAML, JSON, GoTest and supported conversion formats | Import, edit, export, and round-trip tests |
+| Browser UI automation | Browser workspace, screenshot/timeline, run controls |
+| Android/iOS/Harmony automation | Device workspace when supported by installed runtime/device |
+| Load/performance execution | Run configuration, progress, metrics, report links |
+| Plugin/custom functions | Preserve upstream plugin mechanism and document discovery |
+| MCP server and MCP tools | Discover dynamically; do not hard-code tool inventory |
+| CLI commands and CI usage | Keep CLI available; expose command preview and execution metadata |
+| HTML/JSON logs and reports | Link and preview original artifacts; do not replace source reports |
+
+The exact feature set depends on the pinned HttpRunner version and installed optional dependencies. Capability discovery at runtime is authoritative.
+
+## Adapter rules
+
+- Invoke `hrp` using process APIs with an argument array, never shell-string interpolation.
+- Support configured executable paths and version detection.
+- Discover MCP tools and their JSON schemas at startup.
+- Preserve original testcase files; do not rewrite files unless the user requests it.
+- Keep unknown YAML/JSON fields during visual editing where possible; otherwise warn and prevent lossy save.
+- Store stdout/stderr safely with redaction and output-size limits.
+- Apply timeouts and cancellation; report when an upstream operation cannot be interrupted.
+- Return links/paths to native HttpRunner reports and artifacts.
+- Keep CLI and CI flows independent of the desktop app.
+
+## Compatibility test matrix
+
+For each supported HttpRunner release:
+- Import representative API, browser, mobile, and load-test projects.
+- Parse and re-export YAML/JSON without losing unknown fields.
+- Run a safe API smoke testcase through CLI.
+- Start MCP server and dynamically enumerate tools.
+- Invoke one safe MCP tool and validate structured output.
+- Verify error, timeout, cancellation, and process-exit behavior.
+- Verify report/artifact discovery.
+
+Do not claim full compatibility until the matrix is executed on Windows and macOS.

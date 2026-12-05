@@ -1,0 +1,18 @@
+{
+  "name": "aidos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A cross-platform AI desktop environment",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*",
+    "plugins/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "check": "node scripts/check-structure.mjs",
+    "test": "node --test"
+  }
+}
