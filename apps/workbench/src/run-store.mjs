@@ -3,6 +3,11 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 
+export function sanitizeRunOutput(value) {
+  if (typeof value !== "string") return "";
+  return value.slice(-12000).replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)(["'\s:=]+)([^,\s"'&]+)/gi, "$1$2[REDACTED]");
+}
+
 export function serializeRunHistory(runs) {
   return runs.map(run => ({
     id: run.id,
@@ -21,7 +26,7 @@ export function serializeRunHistory(runs) {
     uixt: run.uixt && typeof run.uixt === "object" ? run.uixt : null,
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: typeof run.error === "string" ? run.error.slice(0, 4000) : null,
-    output: typeof run.output === "string" ? run.output.slice(-12000) : "",
+    output: sanitizeRunOutput(run.output),
   })).filter(run => typeof run.id === "string" && typeof run.startedAt === "string")
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
 }
