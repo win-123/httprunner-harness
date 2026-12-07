@@ -11,6 +11,13 @@ test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m
 test("verifies Ed25519 signature before trusting manifest",()=>{const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};const payload=Buffer.from(JSON.stringify(m));const env={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};const pub=publicKey.export({type:"spki",format:"pem"});assert.equal(verifySignedManifest(env,pub).version,m.version);assert.throws(()=>verifySignedManifest({...env,payload:Buffer.from("{}").toString("base64")},pub),/signature/);});
 test("defers host platform validation until runtime initialization",async()=>{const m=new HttpRunnerRuntimeManager({platform:"linux",arch:"x64"});await assert.rejects(m.initialize(),/supports Windows and macOS/);});
 
+test("exposes runtime initialization state and resets it after failure", async () => {
+ const manager = new HttpRunnerRuntimeManager({ platform: "linux", arch: "x64" });
+ assert.equal(manager.getSnapshot().phase, "idle");
+ await assert.rejects(manager.initialize(), /supports Windows and macOS/);
+ assert.equal(manager.getSnapshot().phase, "error");
+ assert.match(manager.getSnapshot().message, /supports Windows and macOS/);
+});
 test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  const { publicKey } = crypto.generateKeyPairSync("ed25519");
  const pem = publicKey.export({ type: "spki", format: "pem" });
