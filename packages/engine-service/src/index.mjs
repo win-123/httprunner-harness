@@ -158,6 +158,43 @@ export class HttpRunnerMcpService {
   }
 }
 
+export class HttpRunnerMcpLifecycle {
+  constructor({ service } = {}) {
+    if (!service || typeof service.start !== "function" || typeof service.stop !== "function" || typeof service.callTool !== "function") throw new TypeError("A compatible HttpRunner MCP service is required.");
+    this.service = service; this.starting = null; this.stopping = null;
+  }
+  getStatus() { return this.service.getStatus(); }
+  async start() {
+    if (this.stopping) await this.stopping;
+    if (this.service.getStatus().state === "ready") return { ...this.service.getStatus(), tools: this.service.tools };
+    if (this.starting) return this.starting;
+    this.starting = this.service.start().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+  async ensureReady() {
+    const state = this.service.getStatus().state;
+    if (state === "ready") return this.service.getStatus();
+    if (state === "starting" && this.starting) return this.starting;
+    return this.start();
+  }
+  async callTool(name, args = {}) {
+    await this.ensureReady();
+    // Do not retry tool calls after transport failure: a device action may already have happened.
+    return this.service.callTool(name, args);
+  }
+  async stop() {
+    if (this.stopping) return this.stopping;
+    this.stopping = (async () => {
+      if (this.starting) { try { await this.starting; } catch {} }
+      return this.service.stop();
+    })().finally(() => { this.stopping = null; });
+    return this.stopping;
+  }
+  async restart() {
+    await this.stop();
+    return this.start();
+  }
+}
 export function validateMcpToolArguments(tool, value) {
   if (!tool || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP tool has no valid input schema.");
   const schema = tool.inputSchema;
