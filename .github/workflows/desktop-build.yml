@@ -1,0 +1,82 @@
+name: Desktop installers
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+    paths:
+      - ".github/workflows/desktop-build.yml"
+      - "apps/desktop/**"
+      - "apps/workbench/**"
+      - "packages/**"
+      - "plugins/**"
+      - "package.json"
+      - "electron-builder.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/desktop-build.yml"
+      - "apps/desktop/**"
+      - "apps/workbench/**"
+      - "packages/**"
+      - "plugins/**"
+      - "package.json"
+      - "electron-builder.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate source before packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Check workspace
+        run: npm run check
+      - name: Run tests
+        run: npm test
+
+  package:
+    name: Package ${{ matrix.platform }}
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            command: npm run desktop:dist -- --win nsis --x64
+            artifact: windows-x64-installer
+          - platform: macos-universal
+            os: macos-14
+            command: npm run desktop:dist -- --mac dmg zip --universal
+            artifact: macos-universal-installer
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build desktop installer
+        run: ${{ matrix.command }}
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
