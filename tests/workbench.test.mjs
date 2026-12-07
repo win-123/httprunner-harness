@@ -33,7 +33,7 @@ test("ignores unrecognized input flags", () => {
 
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
-  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable" });
+  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false });
 });
 
 test("validates managed one-shot command requests", () => {
@@ -103,15 +103,20 @@ test("persists run summaries atomically and restores report associations", async
       id: "persisted-1", command: "run", status: "succeeded", args: ["run", "case.yaml"],
       startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:02.000Z",
       exitCode: 0, signal: null, reports: [{ path: "reports/result.html", size: 200, modifiedAt: "2026-12-07T00:00:02.000Z" }],
-      reportDiscovery: "completed", events: [{ secret: "not persisted" }], controller: { secret: true },
+      reportDiscovery: "completed", durationMs: 2000, error: "runtime failed", output: "password=supersecret\nfailed assertion", events: [{ secret: "not persisted" }], controller: { secret: true },
     }]);
     const raw = await readFile(file, "utf8");
     assert.equal(raw.includes("not persisted"), false);
     assert.equal(raw.includes("controller"), false);
+    assert.equal(raw.includes("supersecret"), false);
     const restored = await loadRunHistory(file);
     assert.equal(restored.length, 1);
     assert.equal(restored[0].reports[0].path, "reports/result.html");
     assert.equal(restored[0].reportDiscovery, "completed");
+    assert.equal(restored[0].durationMs, 2000);
+    assert.equal(restored[0].error, "runtime failed");
+    assert.match(restored[0].output, /failed assertion/);
+    assert.match(restored[0].output, /REDACTED/);
     assert.deepEqual(restored[0].events, []);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -190,4 +195,13 @@ test("persists UIXT tool run metadata while preserving sanitized result details"
     assert.equal(restored[0].uixt.result.success, true);
     assert.equal(restored[0].durationMs, 42);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test("run summary includes duration, failure details, and output availability without exposing output", () => {
+  const summary = summarizeRun({ id: "r", status: "failed", args: [], startedAt: "2026-12-07T00:00:00.000Z", durationMs: 17, error: "spawn failed", output: "stderr details" });
+  assert.equal(summary.durationMs, 17);
+  assert.equal(summary.error, "spawn failed");
+  assert.equal(summary.hasOutput, true);
+  assert.equal("output" in summary, false);
 });
