@@ -272,20 +272,43 @@ export function summarizeExecutionResult(output) {
 
 export function summarizeHttpRunnerDetails(input) {
   const parsed = parseHttpRunnerSummary(input);
-  const clean = value => typeof value === "string" ? value.replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)=([^\\s]+)/gi, "$1=[REDACTED]").slice(0, 500) : value;
+  const clean = value => typeof value === "string" ? value
+    .replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)(\\s*[:=]\\s*)["']?([^"'\\s,}]+)/gi, "$1$2[REDACTED]")
+    .slice(0, 500) : value;
   return {
     status: parsed.status, durationMs: parsed.durationMs, totals: parsed.totals,
     cases: parsed.cases.slice(0, 100).map(item => ({
       id: item.id, name: clean(item.name), status: item.status, durationMs: item.durationMs,
       steps: item.steps.slice(0, 200).map(step => ({
         id: step.id, name: clean(step.name), type: step.type, status: step.status, durationMs: step.durationMs,
-        request: step.request ? { method: clean(step.request.method), url: clean(step.request.url) } : null,
-        response: step.response ? { statusCode: step.response.status_code ?? step.response.statusCode ?? null } : null,
+        request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null, body: clean(typeof step.request.body === "string" ? step.request.body : JSON.stringify(step.request.body ?? null)) }) : null,
+        response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null, body: clean(typeof step.response.body === "string" ? step.response.body : JSON.stringify(step.response.body ?? null)) }) : null,
         validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: v.expected, checkValue: v.checkValue, message: clean(v.message), status: v.status })),
         actions: step.actions.slice(0, 50).map(a => ({ name: clean(a.name), durationMs: a.durationMs, error: clean(a.error) }))
       }))
     }))
   };
+}
+
+export function summarizeFailedSteps(details) {
+  const failures = [];
+  for (const testcase of details?.cases || []) {
+    for (const step of testcase.steps || []) {
+      const failedValidations = (step.validations || []).filter(item => item.status === "failed");
+      const failedActions = (step.actions || []).filter(item => item.error);
+      if (step.status !== "failed" && !failedValidations.length && !failedActions.length) continue;
+      failures.push({
+        testcaseId: testcase.id, testcaseName: testcase.name,
+        stepId: step.id, stepName: step.name, stepType: step.type,
+        durationMs: step.durationMs,
+        validations: failedValidations.map(item => ({ check: item.check, assertion: item.assertion, expected: item.expected, checkValue: item.checkValue, message: item.message })),
+        actionErrors: failedActions.map(item => ({ name: item.name, error: item.error })),
+        request: step.request ? { method: step.request.method, url: step.request.url } : null,
+        responseStatus: step.response?.statusCode ?? null
+      });
+    }
+  }
+  return failures.slice(0, 500);
 }
 
 export function summarizeRun(run) {
@@ -300,6 +323,7 @@ export function summarizeRun(run) {
     hasOutput: typeof run.output === "string" && run.output.length > 0,
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
+    failedSteps: run.failedSteps ?? summarizeFailedSteps(run.resultDetails),
   };
 }
 
