@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -293,4 +293,30 @@ test("rejects retrying successful, active, or non-testcase history", () => {
   assert.throws(() => buildRetryRunInput({ status: "succeeded", finishedAt: "x", args: ["run", "case.yaml"] }), /failed runs/);
   assert.throws(() => buildRetryRunInput({ status: "failed", args: ["run", "case.yaml"] }), /failed runs/);
   assert.throws(() => buildRetryRunInput({ status: "failed", finishedAt: "x", args: ["lint", "case.yaml"] }), /retryable testcase/);
+});
+
+test("locates failed steps and validator/action diagnostics", () => {
+  const failures = summarizeFailedSteps({ cases: [{ id: "case-1", name: "login", steps: [
+    { id: "step-1", name: "GET login", type: "request", status: "passed", validations: [], actions: [] },
+    { id: "step-2", name: "assert status", type: "request", status: "failed", durationMs: 80,
+      validations: [{ check: "status_code", assertion: "equals", expected: 200, checkValue: 500, message: "HTTP status mismatch", status: "failed" }],
+      actions: [{ name: "request", error: "HTTP 500" }], request: { method: "GET", url: "https://example.test/login" }, response: { statusCode: 500 } }
+  ] }] });
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].testcaseName, "login");
+  assert.equal(failures[0].stepName, "assert status");
+  assert.equal(failures[0].validations[0].checkValue, 500);
+  assert.equal(failures[0].actionErrors[0].error, "HTTP 500");
+});
+
+test("redacts credentials in report request and response metadata", () => {
+  const result = summarizeHttpRunnerDetails(JSON.stringify({ details: [{ name: "login", success: false, records: [{
+    name: "login request", step_type: "request", success: false,
+    data: { req_resps: { request: { method: "GET", url: "https://example.test?token=abc", headers: { Authorization: "Bearer abc", Cookie: "sid=secret" }, body: "{\\"password\\":\\"secret\\"}" },
+      response: { status_code: 401, headers: { "x-api-key": "secret" }, body: "{\\"access_token\\":\\"secret\\"}" } },
+      validators: [{ check: "status_code", check_result: "assertion failed", msg: "token=abc rejected" }] }
+  }] }] }));
+  const textValue = JSON.stringify(result);
+  assert.doesNotMatch(textValue, /Bearer abc|sid=secret|token=abc|password.*secret|access_token.*secret/);
+  assert.match(textValue, /REDACTED/);
 });
