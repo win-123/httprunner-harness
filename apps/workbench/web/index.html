@@ -121,6 +121,12 @@ function renderHistory(runs){
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
     if(run.kind==="uixt"&&run.uixt){const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)}
     item.append(meta);
+    if(run.error){const failure=document.createElement("div");failure.className="run-meta";failure.style.color="#ff9da8";failure.textContent="错误："+run.error;item.append(failure)}
+    if(run.hasOutput){const outputButton=document.createElement("button");outputButton.className="secondary";outputButton.textContent="查看执行输出";
+      outputButton.onclick=async()=>{outputButton.disabled=true;try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id));const detail=await response.json();if(!response.ok)throw new Error(detail.error||"读取执行输出失败");
+        const output=document.createElement("pre");output.className="mcp-output";output.textContent=detail.output||"没有保留输出";item.append(output);outputButton.remove();
+      }catch(error){outputButton.textContent=error.message;outputButton.disabled=false}}
+      item.append(outputButton)}
     const reports=document.createElement("div");reports.className="report-list";
     if(run.reportDiscovery==="scanning")reports.textContent="正在关联本次运行报告…";
     else if(run.reportDiscovery==="failed")reports.textContent="报告扫描失败，请检查本地 reports 目录。";
