@@ -23,6 +23,8 @@ const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 let runtimeManager;
 let engineService;
 let mcpService;
+let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
+let selectedDevice = null;
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
@@ -76,6 +78,35 @@ async function readJson(req, limit = 32 * 1024) {
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+
+export function normalizeMcpDeviceList(payload) {
+  if (!payload || typeof payload !== "object") throw new Error("UIXT returned an invalid device list.");
+  const androidDevices = Array.isArray(payload.androidDevices) ? payload.androidDevices.filter(value => typeof value === "string" && value.trim()) : [];
+  const iosDevices = Array.isArray(payload.iosDevices) ? payload.iosDevices.filter(value => typeof value === "string" && value.trim()) : [];
+  return {
+    androidDevices: [...new Set(androidDevices)],
+    iosDevices: [...new Set(iosDevices)],
+    totalCount: new Set([...androidDevices, ...iosDevices]).size,
+  };
+}
+
+export function validateDeviceSelection(devices, platform, serial) {
+  if (!["android", "ios"].includes(platform)) throw new Error("Device platform must be android or ios.");
+  if (typeof serial !== "string" || !serial.trim() || serial.length > 512) throw new Error("Choose a valid device serial.");
+  const available = platform === "android" ? devices.androidDevices : devices.iosDevices;
+  if (!Array.isArray(available) || !available.includes(serial)) throw new Error("The selected device is not in the latest discovered device list. Refresh devices and try again.");
+  return { platform, serial };
+}
+
+function readMcpTextPayload(result) {
+  if (result?.isError) throw new Error("UIXT MCP tool reported an error.");
+  for (const item of result?.content || []) {
+    if (item.type !== "text" || typeof item.text !== "string") continue;
+    try { return JSON.parse(item.text); } catch {}
+  }
+  throw new Error("UIXT MCP tool returned no structured JSON payload.");
 }
 
 export function validateTestcasePath(input) {
@@ -316,7 +347,38 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
-    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") return json(res, 200, await getMcpService().stop());
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
+      const result = await getMcpService().stop();
+      selectedDevice = null;
+      discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
+      return json(res, 200, result);
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
+      return json(res, 200, { ...discoveredDevices, selectedDevice });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/refresh") {
+      const result = await getMcpService().callTool("list_available_devices", {});
+      const payload = readMcpTextPayload(result);
+      discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString() };
+      if (selectedDevice) {
+        const list = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
+        if (!list.includes(selectedDevice.serial)) selectedDevice = null;
+      }
+      return json(res, 200, { ...discoveredDevices, selectedDevice });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
+      const body = await readJson(req);
+      const device = validateDeviceSelection(discoveredDevices, body.platform, body.serial);
+      const result = await getMcpService().callTool("select_device", device);
+      const payload = readMcpTextPayload(result);
+      if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
+      selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+      return json(res, 200, { selectedDevice, result: payload });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/clear") {
+      selectedDevice = null;
+      return json(res, 200, { selectedDevice: null });
+    }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
       const status = getMcpService().getStatus();
       if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP server is not ready.", status });
@@ -324,7 +386,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
       const body = await readJson(req);
-      return json(res, 200, await getMcpService().callTool(body.name, body.arguments ?? {}));
+      const tool = getMcpService().tools.find(item => item.name === body.name);
+      if (!tool) throw new Error("Unknown HttpRunner UIXT MCP tool.");
+      const args = { ...(body.arguments ?? {}) };
+      const properties = tool.inputSchema?.properties ?? {};
+      if (!["list_available_devices", "select_device"].includes(body.name)
+        && (Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial"))) {
+        if (!selectedDevice) return json(res, 409, { error: "Select a device before calling this UIXT tool." });
+        if (Object.hasOwn(properties, "platform")) args.platform = selectedDevice.platform;
+        if (Object.hasOwn(properties, "serial")) args.serial = selectedDevice.serial;
+      }
+      const result = await getMcpService().callTool(body.name, args);
+      if (body.name === "list_available_devices") {
+        discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString() };
+        return json(res, 200, { result, devices: discoveredDevices });
+      }
+      return json(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);

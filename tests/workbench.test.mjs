@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -137,4 +137,20 @@ test("recovers the last valid backup when the primary history file is corrupted"
     const entries = await (await import("node:fs/promises")).readdir(directory);
     assert.ok(entries.some(name => name.startsWith("run-history.json.corrupt-")));
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("normalizes UIXT Android and iOS device discovery payloads", () => {
+  assert.deepEqual(normalizeMcpDeviceList({ androidDevices: ["emulator-5554", "emulator-5554", ""], iosDevices: ["00008110-ABC"] }), {
+    androidDevices: ["emulator-5554"], iosDevices: ["00008110-ABC"], totalCount: 2
+  });
+  assert.deepEqual(normalizeMcpDeviceList({}), { androidDevices: [], iosDevices: [], totalCount: 0 });
+  assert.throws(() => normalizeMcpDeviceList(null), /invalid device list/);
+});
+
+test("only permits selecting a device from the latest discovered platform list", () => {
+  const devices = { androidDevices: ["emulator-5554"], iosDevices: ["ios-udid"] };
+  assert.deepEqual(validateDeviceSelection(devices, "android", "emulator-5554"), { platform: "android", serial: "emulator-5554" });
+  assert.deepEqual(validateDeviceSelection(devices, "ios", "ios-udid"), { platform: "ios", serial: "ios-udid" });
+  assert.throws(() => validateDeviceSelection(devices, "windows", "x"), /platform/);
+  assert.throws(() => validateDeviceSelection(devices, "android", "not-connected"), /latest discovered/);
 });

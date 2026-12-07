@@ -57,7 +57,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
-<section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
+<section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
@@ -162,6 +162,19 @@ function renderMcpArgs(){
   }
   $("mcpCall").disabled=false;
 }
+async function refreshDevices(){
+  try{
+    const response=await fetch("/api/mcp/uixt/devices"),data=await response.json();
+    const select=$("deviceSelect"),previous=select.value;select.replaceChildren();
+    for(const [platform,items] of [["android",data.androidDevices||[]],["ios",data.iosDevices||[]]]){
+      for(const serial of items){const option=document.createElement("option");option.value=platform+"|"+serial;option.textContent=platform.toUpperCase()+" · "+serial;select.append(option)}
+    }
+    if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
+    if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent="当前设备："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")}
+    else $("deviceInfo").textContent="发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。请选择设备。";
+    $("deviceChoose").disabled=!select.value;$("deviceClear").disabled=!data.selectedDevice;
+  }catch(error){$("deviceInfo").textContent=error.message}
+}
 async function refreshMcp(){
   try{
     const response=await fetch("/api/mcp/uixt/status"),status=await response.json();
@@ -178,9 +191,22 @@ async function refreshMcp(){
     }else{mcpTools=[];$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
   }catch(error){$("mcpInfo").textContent=error.message}
 }
-$("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp()};
-$("mcpStop").onclick=async()=>{try{const r=await fetch("/api/mcp/uixt/stop",{method:"POST"}),data=await r.json();$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp()};
+$("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
+$("mcpStop").onclick=async()=>{try{const r=await fetch("/api/mcp/uixt/stop",{method:"POST"}),data=await r.json();$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
 $("mcpRefresh").onclick=refreshMcp;$("mcpTool").onchange=renderMcpArgs;
+$("deviceRefresh").onclick=async()=>{
+  try{const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"}),data=await response.json();if(!response.ok)throw new Error(data.error||"扫描设备失败");await refreshDevices()}
+  catch(error){$("deviceInfo").textContent=error.message}
+};
+$("deviceSelect").onchange=()=>{$("deviceChoose").disabled=!$("deviceSelect").value};
+$("deviceChoose").onclick=async()=>{
+  const [platform,serial]= $("deviceSelect").value.split("|");if(!platform||!serial)return;
+  $("deviceChoose").disabled=true;
+  try{const response=await fetch("/api/mcp/uixt/devices/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({platform,serial})});const data=await response.json();if(!response.ok)throw new Error(data.error||"选择设备失败");$("deviceInfo").textContent="已选择："+platform+" · "+serial+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"");$("deviceClear").disabled=false}
+  catch(error){$("deviceInfo").textContent=error.message}
+  finally{$("deviceChoose").disabled=!$("deviceSelect").value}
+};
+$("deviceClear").onclick=async()=>{try{await fetch("/api/mcp/uixt/devices/clear",{method:"POST"});await refreshDevices()}catch(error){$("deviceInfo").textContent=error.message}};
 $("mcpCall").onclick=async()=>{
   const tool=mcpSchema();if(!tool)return;const args={};
   for(const input of $("mcpArgs").querySelectorAll("[data-argument]")){
@@ -194,6 +220,6 @@ $("mcpCall").onclick=async()=>{
   finally{$("mcpCall").disabled=false}
 };
 
-$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp()};refresh();refreshHistory();refreshMcp();
+$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp()};refresh();refreshHistory();refreshMcp();refreshDevices();
 </script>
 </body></html>
