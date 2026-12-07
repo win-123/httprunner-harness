@@ -60,7 +60,7 @@ export function updateWorkflowNode(workflow, nodeId, patch = {}) {
   const next = clone(workflow);
   const index = next.nodes.findIndex(node => node.id === nodeId);
   if (index < 0) throw new Error("Workflow node not found.");
-  next.nodes[index] = { ...next.nodes[index], ...clone(patch), id: nodeId };
+  const safePatch = clone(patch);\n  next.nodes[index] = { ...next.nodes[index], ...safePatch, config: safePatch.config === undefined\n    ? next.nodes[index].config\n    : { ...next.nodes[index].config, ...safePatch.config }, id: nodeId };
   return normalizeWorkflow(next);
 }
 
