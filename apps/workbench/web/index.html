@@ -61,6 +61,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
+<div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
 </section>
 <footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
@@ -100,6 +101,22 @@ async function refresh(){
     if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
     $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "首次启动正在自动准备应用内 HttpRunner 运行时，请稍候；如失败可查看上方错误并重试。"}`
   }catch(e){$("hint").textContent="无法连接 HttpRunner Harness 本地服务："+e.message}
+}
+function renderQuality(quality){
+  const root=$("quality");
+  if(!quality||!quality.window){root.textContent="暂无足够的已完成执行记录用于趋势统计。";return;}
+  root.replaceChildren();
+  const line=document.createElement("div");
+  line.textContent="最近 "+quality.window+" 次执行 · 成功率 "+(quality.successRate===null?"—":quality.successRate+"%")+" · 成功 "+quality.successful+" · 失败 "+quality.failed+" · 中断 "+quality.interrupted;
+  root.append(line);
+  const totals=document.createElement("div");totals.style.marginTop="6px";
+  totals.textContent="新回归 "+quality.regressions.length+" · 连续失败 "+quality.recurringFailures.length+" · 波动用例 "+quality.flakyCases.length;root.append(totals);
+  for(const [label,items] of [["新回归",quality.regressions],["连续失败",quality.recurringFailures],["结果波动",quality.flakyCases]]){
+    if(!items.length)continue;
+    const details=document.createElement("details"),summary=document.createElement("summary");summary.textContent=label+"（"+items.length+"）";details.append(summary);
+    for(const entry of items){const row=document.createElement("div");row.className="run-meta";row.textContent=entry.name+(entry.consecutiveFailures?" · 连续失败 "+entry.consecutiveFailures+" 次":entry.failedCount?" · 失败 "+entry.failedCount+" 次":"");details.append(row);}
+    root.append(details);
+  }
 }
 function renderHistory(runs){
   const root=$("history");root.replaceChildren();
@@ -193,7 +210,7 @@ function renderHistory(runs){
   }
 }
 async function refreshHistory(){
-  try{const r=await fetch("/api/runs");const data=await r.json();renderHistory(data.runs||[])}
+  try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[])}
   catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
 function watch(id){
