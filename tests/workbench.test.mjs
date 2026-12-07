@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -82,4 +82,10 @@ test("run summaries expose report association state without internal snapshots",
   assert.equal(result.reportDiscovery, "completed");
   assert.equal(result.reports[0].path, "reports/run.html");
   assert.equal("reportSnapshot" in result, false);
+});
+
+test("serves report files with safe content types", () => {
+  assert.equal(reportContentType("reports/index.html"), "text/html; charset=utf-8");
+  assert.equal(reportContentType("reports/result.json"), "application/json; charset=utf-8");
+  assert.equal(reportContentType("reports/hrp.log"), "text/plain; charset=utf-8");
 });
