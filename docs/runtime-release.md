@@ -21,9 +21,10 @@ key automatically; end users must not be asked to configure it.
 
 ## Publish
 
-Use Actions -> HttpRunner managed runtime release -> Run workflow and provide
-a runtime version label such as `5.0.0-47996ed`. The workflow downloads all
-four binaries, verifies that each exists, computes SHA-256 and byte size,
+Use Actions -> HttpRunner managed runtime release -> Run workflow. The workflow
+derives the exact version string from the pinned upstream `internal/version/VERSION`
+file, injects the pinned source commit into the CLI version metadata, downloads
+all four binaries, verifies that each exists, computes SHA-256 and byte size,
 signs the manifest with Ed25519, and publishes the binaries plus
 `manifest.json` under the release tag `httprunner-runtime-latest`.
 
@@ -38,8 +39,8 @@ compatibility review and a new runtime version.
 
 ## Validation caveat
 
-The Workbench's health check expects `hrp -v` output to contain the manifest
-version. Confirm this against the produced binaries before publishing a
-production manifest. If the upstream CLI version output does not expose the
-chosen label, adapt the health check and add an integration test rather than
-loosening integrity verification.
+The pinned upstream source embeds its version string in `internal/version/VERSION`;
+the workflow reads that exact value for the manifest. The CLI's `-v` output
+includes that version string, so the runtime manager can compare the installed
+binary with the signed manifest version. The workflow also injects the exact
+pinned commit into the CLI version metadata.

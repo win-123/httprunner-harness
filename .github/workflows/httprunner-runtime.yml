@@ -2,11 +2,6 @@ name: HttpRunner managed runtime release
 
 on:
   workflow_dispatch:
-    inputs:
-      runtime_version:
-        description: Runtime version label (for example 5.0.0-47996ed)
-        required: true
-        type: string
   push:
     tags:
       - "httprunner-runtime-v*"
@@ -66,7 +61,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}" ./cmd/cli
+          go build -trimpath -ldflags="-s -w -X github.com/httprunner/httprunner/v5/internal/version.GitCommit=47996ed22fb19dd911e382002cceb898a2897f06 -X github.com/httprunner/httprunner/v5/internal/version.GitBranch=httprunner-harness-runtime -X github.com/httprunner/httprunner/v5/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}" ./cmd/cli
           file "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
       - name: Upload runtime binary
         uses: actions/upload-artifact@v4
@@ -83,6 +78,13 @@ jobs:
     steps:
       - name: Checkout harness
         uses: actions/checkout@v4
+      - name: Checkout pinned HttpRunner source metadata
+        uses: actions/checkout@v4
+        with:
+          repository: httprunner/httprunner
+          ref: 47996ed22fb19dd911e382002cceb898a2897f06
+          path: upstream/httprunner
+          persist-credentials: false
       - name: Download all runtime binaries
         uses: actions/download-artifact@v4
         with:
@@ -95,11 +97,13 @@ jobs:
       - name: Generate signed manifest
         env:
           HTTPRUNNER_MANIFEST_PRIVATE_KEY: ${{ secrets.HTTPRUNNER_MANIFEST_PRIVATE_KEY }}
-          HTTPRUNNER_RUNTIME_VERSION: ${{ inputs.runtime_version || github.ref_name }}
+          HTTPRUNNER_RUNTIME_VERSION: ${{ github.ref_name }}
           HTTPRUNNER_SOURCE_COMMIT: 47996ed22fb19dd911e382002cceb898a2897f06
           HTTPRUNNER_RELEASE_TAG: httprunner-runtime-latest
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/runtime/create-manifest.mjs
+        run: |
+          export HTTPRUNNER_RUNTIME_VERSION="$(tr -d '\\r\\n' < upstream/httprunner/internal/version/VERSION)"
+          node scripts/runtime/create-manifest.mjs
       - name: Publish immutable runtime assets and signed manifest
         uses: softprops/action-gh-release@v2
         with:
