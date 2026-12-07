@@ -105,11 +105,24 @@ export class HttpRunnerMcpService {
     const child = this.child;
     if (!child) { if (this.state !== "failed") this.state = "stopped"; return this.getStatus(); }
     this.state = "stopping";
-    try { child.stdin?.end(); } catch {}
-    if (!child.killed) child.kill();
-    this.child = null; this.tools = []; this.serverInfo = null;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
-    this.pending.clear(); this.state = "stopped";
+    this.pending.clear();
+    try { child.stdin?.end(); } catch {}
+    if (!child.killed) {
+      await new Promise(resolve => {
+        let settled = false;
+        const finish = () => { if (settled) return; settled = true; clearTimeout(timer); child.removeListener?.("close", finish); resolve(); };
+        const timer = setTimeout(() => {
+          try { if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL"); } catch {}
+          finish();
+        }, 2000);
+        child.once("close", finish);
+        try { child.kill("SIGTERM"); } catch { finish(); }
+        if (child.exitCode != null || child.signalCode != null) finish();
+      });
+    }
+    if (this.child === child) this.child = null;
+    this.tools = []; this.serverInfo = null; this.state = "stopped";
     return this.getStatus();
   }
   #consume(chunk) {
