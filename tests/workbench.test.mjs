@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -56,4 +56,30 @@ test("validates report paths and rejects traversal, absolute paths, and unsuppor
 test("summarizes report metadata without reading report contents", () => {
   const result = summarizeReport("reports/index.html", { size: 1024, mtime: new Date("2026-12-07T00:00:00.000Z") });
   assert.deepEqual(result, { path: "reports/index.html", size: 1024, modifiedAt: "2026-12-07T00:00:00.000Z" });
+});
+
+test("associates only reports created or modified during a run", () => {
+  const before = [
+    { path: "reports/old.html", size: 100, modifiedAt: "2026-12-06T23:00:00.000Z" },
+    { path: "reports/updated.json", size: 20, modifiedAt: "2026-12-06T23:00:00.000Z" },
+  ];
+  const after = [
+    before[0],
+    { path: "reports/updated.json", size: 30, modifiedAt: "2026-12-07T00:00:01.000Z" },
+    { path: "reports/new.html", size: 200, modifiedAt: "2026-12-07T00:00:02.000Z" },
+  ];
+  assert.deepEqual(associateRunReports(before, after), [after[2], after[1]]);
+});
+
+test("run summaries expose report association state without internal snapshots", () => {
+  const run = {
+    id: "run-2", status: "succeeded", args: ["run", "case.yaml"],
+    startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z",
+    exitCode: 0, signal: null, reportSnapshot: [{ path: "internal" }],
+    reportDiscovery: "completed", reports: [{ path: "reports/run.html", size: 10, modifiedAt: "2026-12-07T00:00:01.000Z" }],
+  };
+  const result = summarizeRun(run);
+  assert.equal(result.reportDiscovery, "completed");
+  assert.equal(result.reports[0].path, "reports/run.html");
+  assert.equal("reportSnapshot" in result, false);
 });

@@ -85,6 +85,14 @@ export function summarizeReport(relativePath, fileStat) {
   return { path: relativePath.split(path.sep).join("/"), size: fileStat.size, modifiedAt: fileStat.mtime.toISOString() };
 }
 
+export function associateRunReports(before = [], after = []) {
+  const previous = new Map(before.map(report => [report.path, report]));
+  return after.filter(report => {
+    const old = previous.get(report.path);
+    return !old || old.size !== report.size || old.modifiedAt !== report.modifiedAt;
+  }).sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+}
+
 async function listWorkspaceReports() {
   const reportsRoot = path.join(WORKSPACE, "reports");
   const rootReal = await realpath(WORKSPACE);
@@ -123,7 +131,13 @@ async function readWorkspaceReport(relativePath) {
 }
 
 export function summarizeRun(run) {
-  return { id: run.id, command: run.command || "run", status: run.status, args: [...run.args], startedAt: run.startedAt, finishedAt: run.finishedAt || null, exitCode: run.exitCode ?? null, signal: run.signal ?? null };
+  return {
+    id: run.id, command: run.command || "run", status: run.status, args: [...run.args],
+    startedAt: run.startedAt, finishedAt: run.finishedAt || null,
+    exitCode: run.exitCode ?? null, signal: run.signal ?? null,
+    reports: run.reports ?? [],
+    reportDiscovery: run.reportDiscovery ?? "not_applicable",
+  };
 }
 
 export function validateCommandRequest(command, args) {
@@ -190,6 +204,8 @@ function startRun(input) {
   (async () => {
     try {
       const { absolute } = await workspaceFile(input.testcase);
+      run.reportDiscovery = "scanning";
+      run.reportSnapshot = await listWorkspaceReports();
       const relative = path.relative(WORKSPACE, absolute);
       const result = await getEngineService().execute(["run", relative, ...args.slice(2)], {
         cwd: WORKSPACE,
@@ -240,13 +256,23 @@ function startCommand(input) {
   return run;
 }
 
-function finishRun(run, code, signal) {
+async function finishRun(run, code, signal) {
   if (run.finishedAt) return;
+  if (run.reportSnapshot) {
+    try {
+      run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports());
+      run.reportDiscovery = "completed";
+    } catch (error) {
+      run.reports = [];
+      run.reportDiscovery = "failed";
+      publish(run, "error", { message: "Report discovery failed: " + error.message, code: "REPORT_DISCOVERY_FAILED" });
+    }
+  }
   run.finishedAt = new Date().toISOString();
   run.exitCode = code;
   run.signal = signal;
   if (activeRunId === run.id) activeRunId = null;
-  publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt });
+  publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt, reports: run.reports ?? [], reportDiscovery: run.reportDiscovery ?? "not_applicable" });
   for (const client of run.clients) client.end();
   run.clients.clear();
 }
