@@ -639,18 +639,18 @@ const server = http.createServer(async (req, res) => {
       return json(res, 201, { workflow: await saveStoredWorkflow(WORKFLOW_STORAGE_ROOT, workflow) });
     }
     const workflowMatch = url.pathname.match(/^\\/api\\/workflows\\/([^/]+)$/);
-    if (workflowMatch && req.method === "GET") {
-      return json(res, 200, { workflow: await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowMatch[1])) });
+    if (workflowIdSegment && !workflowIdSegment.includes("/") && req.method === "GET") {
+      return json(res, 200, { workflow: await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowIdSegment)) });
     }
-    if (workflowMatch && req.method === "PUT") {
-      const id = decodeURIComponent(workflowMatch[1]);
+    if (workflowIdSegment && !workflowIdSegment.includes("/") && req.method === "PUT") {
+      const id = decodeURIComponent(workflowIdSegment);
       const body = await readJson(req, 1024 * 1024);
       const workflow = body.workflow ?? body;
       if (workflow.id !== id) return json(res, 400, { error: "Workflow id in the URL must match the document." });
       return json(res, 200, { workflow: await saveStoredWorkflow(WORKFLOW_STORAGE_ROOT, workflow) });
     }
-    if (workflowMatch && req.method === "DELETE") {
-      return json(res, 200, await deleteStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowMatch[1])));
+    if (workflowIdSegment && !workflowIdSegment.includes("/") && req.method === "DELETE") {
+      return json(res, 200, await deleteStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowIdSegment)));
     }
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
