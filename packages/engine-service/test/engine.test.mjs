@@ -270,8 +270,11 @@ test("emits MCP status changes and performs a protocol health check", async () =
   const result = await service.healthCheck();
   assert.equal(result.healthy, true);
   assert.ok(service.getStatus().lastHealthCheckAt);
+  assert.ok(events.includes("starting"));
   assert.ok(events.includes("ready"));
   await service.stop();
+  assert.ok(events.includes("stopping"));
+  assert.ok(events.includes("stopped"));
 });
 
 test("MCP lifecycle restart stops before starting again", async () => {
