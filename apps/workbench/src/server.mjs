@@ -85,6 +85,13 @@ export function summarizeReport(relativePath, fileStat) {
   return { path: relativePath.split(path.sep).join("/"), size: fileStat.size, modifiedAt: fileStat.mtime.toISOString() };
 }
 
+export function reportContentType(relativePath) {
+  const extension = path.extname(relativePath).toLowerCase();
+  return extension === ".html" || extension === ".htm" ? "text/html; charset=utf-8"
+    : extension === ".json" ? "application/json; charset=utf-8"
+    : "text/plain; charset=utf-8";
+}
+
 export function associateRunReports(before = [], after = []) {
   const previous = new Map(before.map(report => [report.path, report]));
   return after.filter(report => {
@@ -318,6 +325,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/reports/content") {
       const reportPath = url.searchParams.get("path");
       return json(res, 200, await readWorkspaceReport(reportPath));
+    }
+    if (req.method === "GET" && url.pathname === "/api/reports/view") {
+      const reportPath = url.searchParams.get("path");
+      const report = await readWorkspaceReport(reportPath);
+      const type = reportContentType(report.path);
+      res.writeHead(200, {
+        "content-type": type,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        ...(type.startsWith("text/html") ? {
+          "content-security-policy": "sandbox allow-scripts; default-src 'self' data: blob: https:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"
+        } : {}),
+      });
+      return res.end(report.content);
     }
     if (req.method === "GET" && url.pathname === "/api/runs") {
       const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);

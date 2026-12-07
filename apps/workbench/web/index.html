@@ -27,7 +27,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .primary{background:#83a9ff;color:#091326}.secondary{background:#263754;color:#dce7f8}.danger{background:#5a2935;color:#ffdce2}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
 .status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
-.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
+.history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}
 footer{margin-top:18px;color:#647895;font-size:11px}
@@ -57,6 +57,10 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
+<section class="card history">
+<h2>执行历史与关联报告</h2>
+<div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
+</section>
 <footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
 </main>
 </div>
@@ -76,6 +80,36 @@ async function refresh(){
     $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "应用管理的 HttpRunner 运行时尚未就绪，请检查运行时发布配置。"}`
   }catch(e){$("hint").textContent="无法连接 HttpRunner Harness 本地服务："+e.message}
 }
+function renderHistory(runs){
+  const root=$("history");root.replaceChildren();
+  if(!runs.length){root.textContent="暂无执行记录。";return}
+  for(const run of runs){
+    const item=document.createElement("div");item.className="run-item";
+    const head=document.createElement("div");head.className="run-head";
+    const name=document.createElement("strong");name.textContent=run.args.join(" ");
+    const status=document.createElement("span");status.textContent=run.status;
+    head.append(name,status);item.append(head);
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}`;
+    item.append(meta);
+    const reports=document.createElement("div");reports.className="report-list";
+    if(run.reportDiscovery==="scanning")reports.textContent="正在关联本次运行报告…";
+    else if(run.reportDiscovery==="failed")reports.textContent="报告扫描失败，请检查本地 reports 目录。";
+    else if(run.reports?.length){
+      for(const report of run.reports){
+        const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
+        link.href="/api/reports/view?path="+encodeURIComponent(report.path);
+        link.textContent=`查看报告：${report.path} · ${report.size} bytes`;
+        reports.append(link);
+      }
+    }else reports.textContent="本次运行未发现新建或更新的报告。";
+    item.append(reports);root.append(item);
+  }
+}
+async function refreshHistory(){
+  try{const r=await fetch("/api/runs");const data=await r.json();renderHistory(data.runs||[])}
+  catch(e){$("history").textContent="无法读取执行历史："+e.message}
+}
 function watch(id){
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
   source.onmessage=event=>{
@@ -83,7 +117,7 @@ function watch(id){
     if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;}
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;refreshHistory();}
   };
   source.onerror=()=>{};
 }
@@ -100,6 +134,6 @@ $("stop").onclick=async()=>{
   if(!active)return;
   try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
 };
-$("refresh").onclick=refresh;refresh();
+$("refresh").onclick=()=>{refresh();refreshHistory()};refresh();refreshHistory();
 </script>
 </body></html>
