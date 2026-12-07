@@ -1,0 +1,32 @@
+# Visual workflow model
+
+## Scope
+
+The workflow model is a platform-neutral graph contract for the visual editor. It is deliberately separate from the HttpRunner execution engine: it validates and plans workflow data but does not pretend to execute browser, mobile, or request nodes.
+
+## Schema v1
+
+A workflow contains a stable id, display name, schema version, metadata, typed nodes, and directed edges. The initial node vocabulary is:
+
+- `request`: API request step.
+- `browser`: browser automation step.
+- `mobile`: mobile device automation step.
+- `wait`: explicit wait step.
+- `assert`: assertion step.
+- `extract`: extract a value into a variable.
+- `reusable`: reference a reusable workflow component.
+
+Node configuration remains JSON data. Unknown workflow, node, and configuration fields are preserved during normalization so importing newer or upstream HttpRunner fields does not silently discard them.
+
+## Validation and planning
+
+- Stable ids are limited to 1-64 safe characters.
+- Workflows are limited to 200 nodes, 400 edges, and 1 MiB of serialized JSON by default.
+- Edges must reference existing nodes and may not duplicate a source/target pair.
+- Self-references and graph cycles are rejected in schema v1.
+- The planner produces a deterministic topological order while retaining edge conditions and original node configuration.
+- This plan is descriptive only; runtime capability checks and execution adapters must be implemented before a node type is advertised as executable.
+
+## Compatibility policy
+
+The model does not rewrite YAML/JSON testcase source or infer that every HttpRunner feature has a visual equivalent. Unsupported or unknown fields remain attached to the model and must be surfaced in a source view before any future round-trip export.
