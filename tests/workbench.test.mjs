@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -340,4 +340,17 @@ test("exports a standalone escaped HTML quality report", () => {
   assert.match(html, /HttpRunner Harness 测试质量报告/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("exports quality history as Excel-compatible CSV and neutralizes formula injection", () => {
+  const csv = renderQualityReportCsv([{
+    id: "run-1", command: "run", args: ["run", "=HYPERLINK(\"https://bad.test\")"],
+    status: "failed", startedAt: "2026-12-07T00:00:00Z", finishedAt: "2026-12-07T00:00:01Z",
+    durationMs: 100, retryAttempt: 1, retryOf: "root-1",
+    resultDetails: { cases: [] }, failedSteps: [{ stepName: "assertion" }]
+  }]);
+  assert.ok(csv.startsWith("\\uFEFF"));
+  assert.match(csv, /"started_at","finished_at","testcase"/);
+  assert.match(csv, /"'=HYPERLINK\(""https:\/\/bad\.test""\)"/);
+  assert.match(csv, /"failed","100","run-1","1","root-1","1"/);
 });
