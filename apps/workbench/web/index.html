@@ -343,6 +343,27 @@ $("mcpCall").onclick=async()=>{
   finally{$("mcpCall").disabled=false}
 };
 
+const uixtEvents=new EventSource("/api/mcp/uixt/events");
+uixtEvents.onmessage=event=>{
+  try{
+    const update=JSON.parse(event.data);
+    if(update.type==="run_event"){
+      const detail=update.event||{};
+      const label=detail.type==="status"?"执行状态："+(detail.status||"更新中")
+        :detail.type==="error"?"执行错误："+(detail.message||"未知错误")
+        :detail.type==="complete"?"执行完成："+(detail.status||"完成")
+        :detail.type==="log"?"收到执行日志":"UIXT 执行事件";
+      $("mcpOutput").textContent=label+" · "+(update.toolName||"");
+      if(detail.type==="error")$("mcpOutput").textContent+="\\n"+(detail.message||"");
+      if(detail.type==="complete")refreshHistory();
+    }
+    if(["snapshot","mcp_status","devices","device_selected","device_cleared","run_event"].includes(update.type)){
+      refreshMcp();
+      if(update.devices||update.selectedDevice!==undefined||update.type==="mcp_status"||update.type==="snapshot")refreshDevices();
+    }
+  }catch(error){$("mcpInfo").textContent="UIXT 事件解析失败："+error.message}
+};
+uixtEvents.onerror=()=>{$("mcpInfo").textContent="UIXT 实时事件连接中断，正在自动重连…"};
 async function pollRuntime(){
   try{const response=await fetch("/api/runtime/status");if(response.ok)renderRuntime(await response.json());}
   catch(error){$("runtimeMessage").textContent="无法读取运行时状态："+error.message;}
