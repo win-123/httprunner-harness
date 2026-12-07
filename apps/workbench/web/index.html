@@ -119,6 +119,25 @@ function renderHistory(runs){
     tools.append(remove);head.append(name,tools);item.append(head);
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.resultDetails){
+      const detail=run.resultDetails;
+      const section=document.createElement("details"),heading=document.createElement("summary");
+      heading.textContent="HttpRunner 用例详情（"+(detail.cases||[]).length+"）";section.append(heading);
+      for(const testcase of (detail.cases||[])){
+        const caseBlock=document.createElement("details"),caseHeading=document.createElement("summary");
+        caseHeading.textContent=(testcase.status==="failed"?"❌ ":testcase.status==="passed"?"✓ ":"• ")+(testcase.name||"测试用例")+" · "+(testcase.durationMs??0)+" ms";
+        caseBlock.append(caseHeading);
+        for(const step of (testcase.steps||[])){
+          const row=document.createElement("div");row.className="run-meta";
+          row.textContent=(step.status==="failed"?"❌ ":step.status==="passed"?"✓ ":"• ")+(step.name||step.type)+" · "+(step.durationMs??0)+" ms"+(step.request?.method?" · "+step.request.method+" "+(step.request.url||""):"")+(step.response?.statusCode?" · HTTP "+step.response.statusCode:"");
+          caseBlock.append(row);
+          for(const validation of (step.validations||[])){const v=document.createElement("div");v.className="run-meta";v.textContent="断言 "+(validation.check||"")+" "+(validation.assertion||"")+" · "+validation.status+(validation.message?" · "+validation.message:"");caseBlock.append(v);}
+          for(const action of (step.actions||[])){const a=document.createElement("div");a.className="run-meta";a.textContent="动作 "+(action.name||"")+" · "+(action.durationMs??0)+" ms"+(action.error?" · "+action.error:"");caseBlock.append(a);}
+        }
+        section.append(caseBlock);
+      }
+      item.append(section);
+    }
     if(run.resultSummary){
       const result=run.resultSummary;
       const stats=document.createElement("div");stats.className="run-meta";
