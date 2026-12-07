@@ -31,7 +31,7 @@ import { parseHttpRunnerSummary } from "../src/index.mjs";
 test("parses HttpRunner v5 summary.json testcase and step schema", () => {
   const summary = parseHttpRunnerSummary({
     success: false,
-    stat: { testcases: { total: 1, success: 0, fail: 1 }, teststeps: { total: 2, successes: 1, failures: 1 } },
+    stat: { testcases: { total: 1, success: 0, fail: 1 }, teststeps: { total: 2, successes: 1, failures: 1, actions: { request: 2 } } },
     time: { start_at: "2026-12-07T00:00:00Z", duration: 1.25 },
     platform: { httprunner_version: "5.0.0", platform: "darwin-arm64" },
     details: [{
@@ -39,7 +39,7 @@ test("parses HttpRunner v5 summary.json testcase and step schema", () => {
       in_out: { config_vars: { host: "https://example.test" }, export_vars: { token: "secret-value" } },
       records: [
         { name: "GET login", step_type: "request", success: true, elapsed_ms: 120, start_time: 1000, content_size: 42, export_vars: { id: 1 } },
-        { name: "assert token", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { response: { status_code: 500 } } }, attachments: { error: "assert failed" } }
+        { name: "assert token", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { request: { method: "GET", url: "https://example.test" }, response: { status_code: 500 } }, validators: [{ check_value: 500, check_result: "assertion failed" }] }, actions: [{ name: "request", elapsed_ms: 70, error: "HTTP 500" }], attachments: { error: "assert failed" } }
       ]
     }]
   });
@@ -50,7 +50,7 @@ test("parses HttpRunner v5 summary.json testcase and step schema", () => {
   assert.equal(summary.cases[0].steps[0].durationMs, 120);
   assert.deepEqual(summary.cases[0].steps[0].extracted, { id: 1 });
   assert.deepEqual(summary.cases[0].exportVars, { token: "secret-value" });
-  assert.equal(summary.cases[0].steps[1].data.req_resps.response.status_code, 500);
+  assert.equal(summary.cases[0].steps[1].response.status_code, 500);\n  assert.equal(summary.cases[0].steps[1].request.method, "GET");\n  assert.equal(summary.cases[0].steps[1].validations[0].checkValue, 500);\n  assert.equal(summary.cases[0].steps[1].actions[0].durationMs, 70);\n  assert.deepEqual(summary.totals.teststeps.actions, { request: 2 });
 });
 test("rejects invalid HttpRunner summary shapes", () => {
   assert.throws(() => parseHttpRunnerSummary("not-json"), SyntaxError);
