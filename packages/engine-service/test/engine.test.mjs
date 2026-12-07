@@ -244,6 +244,13 @@ test("emits MCP status changes and performs a protocol health check", async () =
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false; child.exitCode = null; child.signalCode = null;
+  child.kill = signal => {
+    child.killed = true;
+    child.signalCode = signal;
+    queueMicrotask(() => child.emit("close", null, signal));
+    return true;
+  };
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, requestTimeoutMs: 100 });
   const events = [];
   service.onStatusChange(status => events.push(status.state));
@@ -251,12 +258,16 @@ test("emits MCP status changes and performs a protocol health check", async () =
     for (const line of chunk.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
-      if (request.method === "ping") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\n");
+      let result;
+      if (request.method === "initialize") result = { protocolVersion: "2024-11-05", serverInfo: { name: "test", version: "1" } };
+      else if (request.method === "tools/list") result = { tools: [] };
+      else if (request.method === "ping") result = {};
+      else continue;
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     }
   });
-  service.child = child; service.state = "ready";
-  const check = service.healthCheck();
-  const result = await check;
+  await service.start();
+  const result = await service.healthCheck();
   assert.equal(result.healthy, true);
   assert.ok(service.getStatus().lastHealthCheckAt);
   assert.ok(events.includes("ready"));
