@@ -39,7 +39,7 @@ test("parses HttpRunner v5 summary.json testcase and step schema", () => {
       in_out: { config_vars: { host: "https://example.test" }, export_vars: { token: "secret-value" } },
       records: [
         { name: "GET login", step_type: "request", success: true, elapsed_ms: 120, start_time: 1000, content_size: 42, export_vars: { id: 1 } },
-        { name: "assert token", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { request: { method: "GET", url: "https://example.test" }, response: { status_code: 500 } }, validators: [{ check_value: 500, check_result: "assertion failed" }] }, actions: [{ name: "request", elapsed_ms: 70, error: "HTTP 500" }], attachments: { error: "assert failed" } }
+        { name: "assert token", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { request: { method: "GET", url: "https://example.test" }, response: { status_code: 500 } }, validators: [{ check: "status_code", assert: "equals", expect: 200, msg: "status should be 200", check_value: 500, check_result: "assertion failed" }] }, actions: [{ method: "tap_xy", params: { x: 10, y: 20 }, options: { platform: "android" }, elapsed_ms: 70, error: "HTTP 500" }], attachments: { error: "assert failed" } }
       ]
     }]
   });
@@ -53,6 +53,14 @@ test("parses HttpRunner v5 summary.json testcase and step schema", () => {
   assert.equal(summary.cases[0].steps[1].response.status_code, 500);
   assert.equal(summary.cases[0].steps[1].request.method, "GET");
   assert.equal(summary.cases[0].steps[1].validations[0].checkValue, 500);
+  assert.equal(summary.cases[0].steps[1].validations[0].check, "status_code");
+  assert.equal(summary.cases[0].steps[1].validations[0].assertion, "equals");
+  assert.equal(summary.cases[0].steps[1].validations[0].expected, 200);
+  assert.equal(summary.cases[0].steps[1].validations[0].message, "status should be 200");
+  assert.equal(summary.cases[0].steps[1].validations[0].status, "failed");
+  assert.equal(summary.cases[0].steps[1].actions[0].name, "tap_xy");
+  assert.deepEqual(summary.cases[0].steps[1].actions[0].params, { x: 10, y: 20 });
+  assert.deepEqual(summary.cases[0].steps[1].actions[0].options, { platform: "android" });
   assert.equal(summary.cases[0].steps[1].actions[0].durationMs, 70);
   assert.deepEqual(summary.totals.teststeps.actions, { request: 2 });
 });

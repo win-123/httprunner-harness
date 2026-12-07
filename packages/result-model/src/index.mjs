@@ -95,13 +95,20 @@ export function parseHttpRunnerSummary(input) {
           id: String(validationIndex),
           checkValue: validator?.check_value ?? null,
           checkResult: validator?.check_result ?? null,
-          validator: validator?.check ?? validator?.validator ?? null,
+          check: validator?.check ?? null,
+          assertion: validator?.assert ?? null,
+          expected: validator?.expect ?? null,
+          message: validator?.msg ?? null,
+          status: typeof validator?.check_result === "string" && /fail|error/i.test(validator.check_result) ? "failed"
+            : typeof validator?.check_result === "string" && /success|pass/i.test(validator.check_result) ? "passed" : "unknown",
           raw: validator,
         })),
         extracted: step?.export_vars && typeof step.export_vars === "object" ? step.export_vars : null,
         actions: actions.map((action, actionIndex) => ({
           id: String(actionIndex),
-          name: action?.name ?? action?.action ?? null,
+          name: action?.method ?? action?.name ?? action?.action ?? null,
+          params: action?.params ?? null,
+          options: action?.options ?? null,
           startTime: typeof action?.start_time === "number" ? action.start_time : null,
           durationMs: typeof action?.elapsed_ms === "number" ? action.elapsed_ms : null,
           error: action?.error ?? null,
@@ -118,6 +125,7 @@ export function parseHttpRunnerSummary(input) {
       id: String(item?.case_id ?? caseIndex),
       name: typeof item?.name === "string" ? item.name : null,
       status: item?.success === true ? "passed" : item?.success === false ? "failed" : "unknown",
+      startedAt: item?.time?.start_at ?? null,
       durationMs: typeof item?.time?.duration === "number" ? item.time.duration * 1000 : null,
       totals: {
         steps: {
