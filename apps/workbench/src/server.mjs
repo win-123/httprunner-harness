@@ -92,6 +92,14 @@ export function normalizeMcpDeviceList(payload) {
   };
 }
 
+export function summarizeDeviceConnection(devices, selectedDevice, mcpState) {
+  if (mcpState !== "ready") return { state: "mcp_unavailable", checkedAt: devices.refreshedAt || null };
+  if (!devices.refreshedAt) return { state: "unknown", checkedAt: null };
+  if (!selectedDevice) return { state: "no_selection", checkedAt: devices.refreshedAt };
+  const available = selectedDevice.platform === "android" ? devices.androidDevices : devices.iosDevices;
+  return { state: available?.includes(selectedDevice.serial) ? "connected" : "disconnected", checkedAt: devices.refreshedAt };
+}
+
 export function validateDeviceSelection(devices, platform, serial) {
   if (!["android", "ios"].includes(platform)) throw new Error("Device platform must be android or ios.");
   if (typeof serial !== "string" || !serial.trim() || serial.length > 512) throw new Error("Choose a valid device serial.");
@@ -354,7 +362,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
-      return json(res, 200, { ...discoveredDevices, selectedDevice });
+      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state) });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/refresh") {
       const result = await getMcpService().callTool("list_available_devices", {});
