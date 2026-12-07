@@ -288,8 +288,8 @@ export function summarizeHttpRunnerDetails(input) {
       id: item.id, name: clean(item.name), status: item.status, durationMs: item.durationMs,
       steps: item.steps.slice(0, 200).map(step => ({
         id: step.id, name: clean(step.name), type: step.type, status: step.status, durationMs: step.durationMs,
-        request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null, body: clean(step.request.body) }) : null,
-        response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null, body: clean(step.response.body) }) : null,
+        request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null }) : null,
+        response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null }) : null,
         validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: sanitizeUixtData(v.expected), checkValue: sanitizeUixtData(v.checkValue), message: clean(v.message), status: v.status })),
         actions: step.actions.slice(0, 50).map(a => ({ name: clean(a.name), params: sanitizeUixtData(a.params), options: sanitizeUixtData(a.options), durationMs: a.durationMs, error: clean(a.error) }))
       }))
