@@ -352,14 +352,14 @@ uixtEvents.onmessage=event=>{
       const label=detail.type==="status"?"执行状态："+(detail.status||"更新中")
         :detail.type==="error"?"执行错误："+(detail.message||"未知错误")
         :detail.type==="complete"?"执行完成："+(detail.status||"完成")
-        :detail.type==="log"?"收到执行日志":"UIXT 执行事件";
+        :detail.type==="log"?"执行日志已更新":"UIXT 执行事件";
       $("mcpOutput").textContent=label+" · "+(update.toolName||"");
-      if(detail.type==="error")$("mcpOutput").textContent+="\\n"+(detail.message||"");
+      if(detail.type==="error")$("mcpOutput").textContent+="\n"+(detail.message||"");
       if(detail.type==="complete")refreshHistory();
-    }
-    if(["snapshot","mcp_status","devices","device_selected","device_cleared","run_event"].includes(update.type)){
-      refreshMcp();
-      if(update.devices||update.selectedDevice!==undefined||update.type==="mcp_status"||update.type==="snapshot")refreshDevices();
+    }else if(update.type==="snapshot"||update.type==="mcp_status"){
+      refreshMcp();refreshDevices();
+    }else if(["devices","device_selected","device_cleared"].includes(update.type)){
+      refreshDevices();
     }
   }catch(error){$("mcpInfo").textContent="UIXT 事件解析失败："+error.message}
 };
