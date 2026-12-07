@@ -54,10 +54,13 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
 export class HttpRunnerMcpService {
-  constructor({ runtimeManager, requestTimeoutMs = 15000, spawnArgs = ["mcp-server"] } = {}) {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, maxPendingRequests = 64, spawnArgs = ["mcp-server"] } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     this.runtimeManager = runtimeManager;
+    if (!Number.isInteger(maxPendingRequests) || maxPendingRequests < 1) throw new TypeError("maxPendingRequests must be a positive integer.");
+    if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs < 1) throw new TypeError("requestTimeoutMs must be a positive number.");
     this.requestTimeoutMs = requestTimeoutMs;
+    this.maxPendingRequests = maxPendingRequests;
     this.spawnArgs = [...spawnArgs];
     this.child = null;
     this.buffer = "";
@@ -152,6 +155,7 @@ export class HttpRunnerMcpService {
   }
   #request(method, params) {
     if (!this.child?.stdin?.writable) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
+    if (this.pending.size >= this.maxPendingRequests) return Promise.reject(new Error("HttpRunner MCP request capacity exceeded."));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, this.requestTimeoutMs);
