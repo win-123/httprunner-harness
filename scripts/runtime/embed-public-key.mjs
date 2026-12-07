@@ -17,7 +17,7 @@ export function publicKeyFromEnvironment(env = process.env) {
 
 export function validatePublicKey(pem) {
   if (typeof pem !== "string" || !pem.includes("BEGIN PUBLIC KEY")) {
-    throw new Error("A trusted Ed25519 runtime public key is required.");
+    throw new Error("HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY must contain an Ed25519 public key PEM.");
   }
   const key = crypto.createPublicKey(pem);
   if (key.asymmetricKeyType !== "ed25519") {
