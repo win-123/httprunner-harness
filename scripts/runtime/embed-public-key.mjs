@@ -6,13 +6,23 @@ import { pathToFileURL } from "node:url";
 export function publicKeyFromEnvironment(env = process.env) {
   const privatePem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY;
   if (privatePem) {
-    const privateKey = crypto.createPrivateKey(privatePem.replace(/\\n/g, "\n"));
-    if (privateKey.asymmetricKeyType !== "ed25519") {
-      throw new Error("Runtime signing key must be Ed25519.");
-    }
-    return crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" });
+    return crypto.createPublicKey(privateKeyFromEnvironment(env)).export({ type: "spki", format: "pem" });
   }
   return env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
+}
+
+export function privateKeyFromEnvironment(env = process.env) {
+  const pem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY;
+  if (typeof pem !== "string" || !pem.trim()) {
+    throw new Error("GitHub Actions secret HTTPRUNNER_MANIFEST_PRIVATE_KEY is required for runtime manifest signing.");
+  }
+  let key;
+  try { key = crypto.createPrivateKey(pem.replace(/\\n/g, "\n")); }
+  catch { throw new Error("HTTPRUNNER_MANIFEST_PRIVATE_KEY must be a valid PEM private key."); }
+  if (key.asymmetricKeyType !== "ed25519") {
+    throw new Error("HTTPRUNNER_MANIFEST_PRIVATE_KEY must be an Ed25519 private key.");
+  }
+  return key;
 }
 
 export function validatePublicKey(pem) {
