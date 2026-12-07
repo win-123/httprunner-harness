@@ -98,4 +98,7 @@ test("derives the embedded trust anchor from the same Ed25519 manifest signing k
  assert.throws(() => privateKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: "bad pem" }), /valid PEM/);
  const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
  assert.throws(() => privateKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: rsa }), /must be an Ed25519/);
+ const otherPair = crypto.generateKeyPairSync("ed25519");
+ const otherPublicPem = otherPair.publicKey.export({ type: "spki", format: "pem" });
+ assert.throws(() => publicKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: privatePem, HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: otherPublicPem }), /does not match/);
 });
