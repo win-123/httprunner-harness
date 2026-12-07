@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -246,4 +246,17 @@ test("projects HttpRunner summary into safe testcase, step, HTTP and assertion d
   assert.equal(detail.cases[0].steps[0].validations[0].message, "token=[REDACTED]");
   assert.equal(detail.cases[0].steps[0].actions[0].error, "password=[REDACTED]");
   assert.equal("body" in detail.cases[0].steps[0].response, false);
+});
+
+\ntest("compares a run against its previous matching execution", () => {
+  const previous = { id: "old", startedAt: "2026-12-06T00:00:00.000Z", status: "succeeded", durationMs: 1000,
+    resultDetails: { cases: [{ name: "login", status: "passed", durationMs: 300 }, { name: "logout", status: "passed", durationMs: 100 }] } };
+  const current = { id: "new", startedAt: "2026-12-07T00:00:00.000Z", status: "failed", durationMs: 1400,
+    resultDetails: { cases: [{ name: "login", status: "failed", durationMs: 450 }, { name: "profile", status: "passed", durationMs: 80 }] } };
+  const result = compareRunHistory(current, previous);
+  assert.equal(result.previousRunId, "old");
+  assert.equal(result.durationDeltaMs, 400);
+  assert.equal(result.statusChanged, true);
+  assert.deepEqual(result.cases.map(item => item.change), ["status_changed", "added", "removed"]);
+  assert.equal(result.cases[0].durationDeltaMs, 150);
 });
