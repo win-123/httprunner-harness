@@ -87,7 +87,7 @@ function renderHistory(runs){
   for(const run of runs){
     const item=document.createElement("div");item.className="run-item";
     const head=document.createElement("div");head.className="run-head";
-    const name=document.createElement("strong");name.textContent=run.args.join(" ");
+    const name=document.createElement("strong");name.textContent=run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
     const tools=document.createElement("div");tools.className="run-tools";
     const status=document.createElement("span");status.textContent=run.status;tools.append(status);
     const remove=document.createElement("button");remove.className="run-delete";remove.textContent="删除记录";
@@ -98,7 +98,8 @@ function renderHistory(runs){
     };
     tools.append(remove);head.append(name,tools);item.append(head);
     const meta=document.createElement("div");meta.className="run-meta";
-    meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}`;
+    meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.kind==="uixt"&&run.uixt){const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)}
     item.append(meta);
     const reports=document.createElement("div");reports.className="report-list";
     if(run.reportDiscovery==="scanning")reports.textContent="正在关联本次运行报告…";

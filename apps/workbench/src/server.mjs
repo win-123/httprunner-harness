@@ -108,7 +108,61 @@ export function validateDeviceSelection(devices, platform, serial) {
   return { platform, serial };
 }
 
-function readMcpTextPayload(result) {
+
+const SENSITIVE_FIELD = /(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)/i;
+export function sanitizeUixtData(value, key = "", depth = 0) {
+  if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 6) return "[TRUNCATED]";
+  if (typeof value === "string") return value.length > 2000 ? value.slice(0, 2000) + "…[TRUNCATED]" : value;
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeUixtData(item, "", depth + 1));
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).slice(0, 100).map(([name, item]) => [name, sanitizeUixtData(item, name, depth + 1)]);
+    return Object.fromEntries(entries);
+  }
+  return String(value);
+}
+
+async function executeUixtTool(name, args, device = selectedDevice) {
+  const startedAt = new Date().toISOString();
+  const run = {
+    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", toolName: name,
+    device: device ? { platform: device.platform, serial: device.serial } : null,
+    uixt: { arguments: sanitizeUixtData(args) }, status: "running", args: [],
+    startedAt, events: [], clients: new Set(), controller: new AbortController(),
+  };
+  runs.set(run.id, run);
+  publish(run, "status", { status: "running", toolName: name });
+  await persistRuns();
+  try {
+    const result = await getMcpService().callTool(name, args);
+    run.uixt.result = sanitizeUixtData(result);
+    run.status = result?.isError ? "failed" : "succeeded";
+    run.exitCode = result?.isError ? 1 : 0;
+    run.signal = null;
+    run.finishedAt = new Date().toISOString();
+    run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
+    await persistRuns();
+    publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
+    for (const client of run.clients) client.end();
+    run.clients.clear();
+    return result;
+  } catch (error) {
+    run.status = "failed";
+    run.uixt.error = sanitizeUixtData(error.message);
+    run.exitCode = 1;
+    run.signal = null;
+    run.finishedAt = new Date().toISOString();
+    run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
+    await persistRuns();
+    publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED" });
+    publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
+    for (const client of run.clients) client.end();
+    run.clients.clear();
+    throw error;
+  }
+}
+\nfunction readMcpTextPayload(result) {
   if (result?.isError) throw new Error("UIXT MCP tool reported an error.");
   for (const item of result?.content || []) {
     if (item.type !== "text" || typeof item.text !== "string") continue;
@@ -377,7 +431,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
       const body = await readJson(req);
       const device = validateDeviceSelection(discoveredDevices, body.platform, body.serial);
-      const result = await getMcpService().callTool("select_device", device);
+      const result = await executeUixtTool("select_device", device, device);
       const payload = readMcpTextPayload(result);
       if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
       selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
@@ -404,7 +458,7 @@ const server = http.createServer(async (req, res) => {
         if (Object.hasOwn(properties, "platform")) args.platform = selectedDevice.platform;
         if (Object.hasOwn(properties, "serial")) args.serial = selectedDevice.serial;
       }
-      const result = await getMcpService().callTool(body.name, args);
+      const result = await executeUixtTool(body.name, args);
       if (body.name === "list_available_devices") {
         discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString() };
         return json(res, 200, { result, devices: discoveredDevices });

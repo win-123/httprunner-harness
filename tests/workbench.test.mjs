@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -164,3 +164,4 @@ test("summarizes device connectivity only from the latest successful discovery",
   assert.equal(summarizeDeviceConnection(devices, selected, "failed").state, "mcp_unavailable");
   assert.equal(summarizeDeviceConnection(devices, null, "ready").state, "no_selection");
 });
+\n\ntest("redacts sensitive UIXT arguments and bounds persisted tool output", () => {\n  const value = sanitizeUixtData({ username: "tester", password: "private", nested: { access_token: "secret", ok: true }, list: Array(55).fill("x") });\n  assert.equal(value.username, "tester");\n  assert.equal(value.password, "[REDACTED]");\n  assert.equal(value.nested.access_token, "[REDACTED]");\n  assert.equal(value.nested.ok, true);\n  assert.equal(value.list.length, 50);\n});\n\n\ntest("persists UIXT tool run metadata while preserving sanitized result details", async () => {\n  const directory = await mkdtemp(path.join(os.tmpdir(), "hrh-uixt-history-"));\n  const file = path.join(directory, "run-history.json");\n  try {\n    await saveRunHistory(file, [{ id: "uixt-1", kind: "uixt", command: "uixt:tap", toolName: "tap", device: { platform: "android", serial: "emulator-5554" }, uixt: { arguments: { x: 10 }, result: { success: true } }, durationMs: 42, status: "succeeded", args: [], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:00.042Z" }]);\n    const restored = await loadRunHistory(file);\n    assert.equal(restored[0].kind, "uixt");\n    assert.equal(restored[0].toolName, "tap");\n    assert.equal(restored[0].device.serial, "emulator-5554");\n    assert.equal(restored[0].uixt.result.success, true);\n    assert.equal(restored[0].durationMs, 42);\n  } finally { await rm(directory, { recursive: true, force: true }); }\n});\n
