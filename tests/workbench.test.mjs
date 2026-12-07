@@ -349,7 +349,7 @@ test("exports quality history as Excel-compatible CSV and neutralizes formula in
     durationMs: 100, retryAttempt: 1, retryOf: "root-1",
     resultDetails: { cases: [] }, failedSteps: [{ stepName: "assertion" }]
   }]);
-  assert.ok(csv.startsWith("\\uFEFF"));
+  assert.ok(csv.startsWith("\uFEFF"));
   assert.match(csv, /"started_at","finished_at","testcase"/);
   assert.match(csv, /"'=HYPERLINK\(""https:\/\/bad\.test""\)"/);
   assert.match(csv, /"failed","100","run-1","1","root-1","1"/);
