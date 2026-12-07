@@ -164,7 +164,9 @@ test("summarizes device connectivity only from the latest successful discovery",
   assert.equal(summarizeDeviceConnection(devices, selected, "failed").state, "mcp_unavailable");
   assert.equal(summarizeDeviceConnection(devices, null, "ready").state, "no_selection");
 });
-\n\n
+
+
+
 
 test("redacts sensitive UIXT arguments and bounds persisted tool output", () => {
   const value = sanitizeUixtData({ username: "tester", password: "private", nested: { access_token: "secret", ok: true }, list: Array(55).fill("x") });
