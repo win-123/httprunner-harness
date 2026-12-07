@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager} from "../src/index.mjs";
-import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
+import { validatePublicKey, publicKeyFromEnvironment, privateKeyFromEnvironment } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
 const artifact={url:"https://downloads.example.invalid/hrp",sha256:"a".repeat(64),size:1234,fileName:"hrp"};
 test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
@@ -85,4 +85,17 @@ test("cleans a failed staged download and permits a clean retry", async () => {
   assert.equal(installed.version, "5.0.0");
   assert.equal(fixture.downloads, 2);
  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("derives the embedded trust anchor from the same Ed25519 manifest signing key", () => {
+ const pair = crypto.generateKeyPairSync("ed25519");
+ const privatePem = pair.privateKey.export({ type: "pkcs8", format: "pem" });
+ const publicPem = pair.publicKey.export({ type: "spki", format: "pem" });
+ const env = { HTTPRUNNER_MANIFEST_PRIVATE_KEY: privatePem };
+ assert.equal(privateKeyFromEnvironment(env).asymmetricKeyType, "ed25519");
+ assert.equal(validatePublicKey(publicKeyFromEnvironment(env)), publicPem);
+ assert.throws(() => privateKeyFromEnvironment({}), /HTTPRUNNER_MANIFEST_PRIVATE_KEY is required/);
+ assert.throws(() => privateKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: "bad pem" }), /valid PEM/);
+ const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+ assert.throws(() => privateKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: rsa }), /must be an Ed25519/);
 });
