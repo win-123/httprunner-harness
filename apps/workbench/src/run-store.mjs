@@ -25,7 +25,7 @@ export function serializeRunHistory(runs) {
     device: run.device && typeof run.device === "object" ? { platform: run.device.platform, serial: run.device.serial } : null,
     uixt: run.uixt && typeof run.uixt === "object" ? run.uixt : null,
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
-    error: typeof run.error === "string" ? run.error.slice(0, 4000) : null,
+    error: typeof run.error === "string" ? sanitizeRunOutput(run.error).slice(0, 4000) : null,
     output: sanitizeRunOutput(run.output),
   })).filter(run => typeof run.id === "string" && typeof run.startedAt === "string")
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
