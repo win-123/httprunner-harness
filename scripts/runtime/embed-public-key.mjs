@@ -6,7 +6,12 @@ import { pathToFileURL } from "node:url";
 export function publicKeyFromEnvironment(env = process.env) {
   const privatePem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY;
   if (privatePem) {
-    return crypto.createPublicKey(privateKeyFromEnvironment(env)).export({ type: "spki", format: "pem" });
+    const derived = crypto.createPublicKey(privateKeyFromEnvironment(env)).export({ type: "spki", format: "pem" });
+    const configured = env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
+    if (configured && validatePublicKey(configured) !== derived) {
+      throw new Error("HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY does not match HTTPRUNNER_MANIFEST_PRIVATE_KEY.");
+    }
+    return derived;
   }
   return env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
 }
