@@ -27,6 +27,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .primary{background:#83a9ff;color:#091326}.secondary{background:#263754;color:#dce7f8}.danger{background:#5a2935;color:#ffdce2}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
 .status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
+.runtime-progress{margin:12px 0;padding:12px;border:1px solid #344967;border-radius:10px;background:#101a2b}.runtime-track{height:7px;border-radius:9px;background:#263651;overflow:hidden;margin:8px 0}.runtime-fill{height:100%;width:0;background:#64b5f6;transition:width .2s}.runtime-meta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#a9bad2}
 .history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-tools{display:flex;gap:8px;align-items:center}.run-delete{padding:4px 8px;font-size:11px;background:#472b38;color:#ffdce2}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}.mcp-card{margin-top:18px}.mcp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mcp-tools,.mcp-args{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mcp-output{background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}
@@ -50,7 +51,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
 </div>
 <div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
-<div class="status" id="hint">正在连接本地工作台…</div>
+<div class="status" id="hint">正在连接本地工作台…</div><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">首次启动会自动下载并验证应用内运行时。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
 </section>
 <section class="card">
 <h2>实时执行日志</h2>
@@ -69,16 +70,35 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 const $ = id => document.getElementById(id);
 let active = null, source = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
+const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
+function renderRuntime(state){
+  const panel=$("runtimeProgress");
+  if(!state||state.phase==="idle"||state.phase==="ready"){panel.hidden=true;$("runtimeRetry").hidden=true;return;}
+  panel.hidden=false;
+  $("runtimePhase").textContent=runtimePhaseNames[state.phase]||"准备 HttpRunner";
+  const percent=Number.isFinite(state.progress?.percent)?state.progress.percent:0;
+  $("runtimePercent").textContent=percent+"%";
+  $("runtimeFill").style.width=Math.max(0,Math.min(100,percent))+"%";
+  $("runtimeMessage").textContent=state.message||(state.phase==="error"?"检查网络、运行时发布配置后重试。":"首次启动正在自动准备运行环境，请稍候。");
+  $("runtimeRetry").hidden=state.phase!=="error";
+  $("runtimeRetry").disabled=false;
+}
+$("runtimeRetry").addEventListener("click",async()=>{
+  $("runtimeRetry").disabled=true;
+  try{await fetch("/api/runtime/retry",{method:"POST"});await refresh();}
+  catch(e){$("runtimeMessage").textContent=e.message;$("runtimeRetry").disabled=false;}
+});
 async function refresh(){
   $("hint").textContent="正在读取本地工作区与 hrp 状态…";
   try{
     const r=await fetch("/api/status"); const data=await r.json();
-    $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 未就绪 · ${data.hrp.message}`;
+    renderRuntime(data.hrp);
+    $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 正在准备 · ${data.hrp.message}`;
     const select=$("case"), old=select.value; select.replaceChildren();
     for(const file of data.files){const o=document.createElement("option");o.value=file;o.textContent=file;select.append(o)}
     if(old && data.files.includes(old)) select.value=old;
     if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
-    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "应用管理的 HttpRunner 运行时尚未就绪，请检查运行时发布配置。"}`
+    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "首次启动正在自动准备应用内 HttpRunner 运行时，请稍候；如失败可查看上方错误并重试。"}`
   }catch(e){$("hint").textContent="无法连接 HttpRunner Harness 本地服务："+e.message}
 }
 function renderHistory(runs){
