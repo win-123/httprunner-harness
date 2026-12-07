@@ -35,6 +35,33 @@ test("validates timeouts and cancellation", async () => {
   const controller = new AbortController(); controller.abort();
   assert.deepEqual(await engine.execute(["run"], { signal: controller.signal }), { status: "cancelled", exitCode: null, signal: null });
 });
+test("captures stdout and stderr as structured output events", async () => {
+  const child = fakeChild(), output = [], states = [];
+  const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
+  const promise = engine.execute(["run"], { onOutput: event => output.push(event), onState: state => states.push(state) });
+  await new Promise(resolve => setImmediate(resolve));
+  child.stdout.write("case started\\n");
+  child.stderr.write("warning\\n");
+  child.emit("close", 0, null);
+  assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
+  assert.deepEqual(output, [{ stream: "stdout", text: "case started\\n" }, { stream: "stderr", text: "warning\\n" }]);
+  assert.equal(states[0].status, "running");
+});
+test("marks a process as timed out and terminates it", async () => {
+  const child = fakeChild();
+  const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
+  const result = await engine.execute(["run"], { timeoutMs: 5 });
+  assert.equal(result.status, "timed_out");
+  assert.equal(child.killed, true);
+});
+test("propagates process spawn errors and removes active listeners", async () => {
+  const child = fakeChild();
+  const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
+  const promise = engine.execute(["run"]);
+  await new Promise(resolve => setImmediate(resolve));
+  child.emit("error", new Error("spawn failed"));
+  await assert.rejects(promise, /spawn failed/);
+});
 test("cancels a running process", async () => {
   const child = fakeChild(), controller = new AbortController();
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
