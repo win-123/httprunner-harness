@@ -26,6 +26,11 @@ let mcpService;
 let mcpLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
 let selectedDevice = null;
+const uixtEventClients = new Set();
+function publishUixtEvent(payload) {
+  const event = { at: new Date().toISOString(), ...payload };
+  for (const client of uixtEventClients) client.write(`data: ${JSON.stringify(event)}\n\n`);
+}
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
@@ -47,6 +52,12 @@ function getMcpService() {
         discoveredDevices = reset.devices;
         selectedDevice = reset.selectedDevice;
       }
+      publishUixtEvent({
+        type: "mcp_status",
+        status,
+        deviceConnection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state),
+        selectedDevice,
+      });
     });
   }
   return mcpService;
@@ -519,6 +530,7 @@ function publish(run, type, payload = {}) {
   run.events.push(event);
   if (run.events.length > 2000) run.events.shift();
   for (const client of run.clients) client.write(`data: ${JSON.stringify(event)}\n\n`);
+  if (run.kind === "uixt") publishUixtEvent({ type: "run_event", runId: run.id, toolName: run.toolName, event });
 }
 
 function startRun(input) {
@@ -645,6 +657,20 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/events") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+      const status = getMcpLifecycle().getStatus();
+      res.write(`data: ${JSON.stringify({
+        type: "snapshot",
+        status,
+        deviceConnection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state),
+        selectedDevice,
+        devices: discoveredDevices,
+      })}\n\n`);
+      uixtEventClients.add(res);
+      req.on("close", () => uixtEventClients.delete(res));
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") {
       const status = getMcpLifecycle().getStatus();
       return json(res, 200, { ...status, deviceConnection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state), selectedDevice });
@@ -667,7 +693,9 @@ const server = http.createServer(async (req, res) => {
         const list = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
         if (!list.includes(selectedDevice.serial)) selectedDevice = null;
       }
-      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state) });
+      const connection = summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state);
+      publishUixtEvent({ type: "devices", devices: discoveredDevices, selectedDevice, deviceConnection: connection });
+      return json(res, 200, { ...discoveredDevices, selectedDevice, connection });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
       const body = await readJson(req);
@@ -676,10 +704,12 @@ const server = http.createServer(async (req, res) => {
       const payload = readMcpTextPayload(result);
       if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
       selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+      publishUixtEvent({ type: "device_selected", selectedDevice, deviceConnection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state) });
       return json(res, 200, { selectedDevice, result: payload });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/clear") {
       selectedDevice = null;
+      publishUixtEvent({ type: "device_cleared", selectedDevice: null, deviceConnection: summarizeDeviceConnection(discoveredDevices, null, getMcpService().getStatus().state) });
       return json(res, 200, { selectedDevice: null });
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
