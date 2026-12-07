@@ -102,3 +102,31 @@ test("derives the embedded trust anchor from the same Ed25519 manifest signing k
  const otherPublicPem = otherPair.publicKey.export({ type: "spki", format: "pem" });
  assert.throws(() => publicKeyFromEnvironment({ HTTPRUNNER_MANIFEST_PRIVATE_KEY: privatePem, HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: otherPublicPem }), /does not match/);
 });
+
+test("recovers an abandoned install lock when its owner process no longer exists", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-stale-lock-"));
+ try {
+  const fixture = runtimeFixture();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  await (await import("node:fs/promises")).mkdir(runtimeRoot, { recursive: true });
+  await (await import("node:fs/promises")).writeFile(path.join(runtimeRoot, ".install.lock"), JSON.stringify({ pid: 999999999, startedAt: new Date().toISOString() }));
+  const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64" });
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.deepEqual((await readdir(runtimeRoot)).filter(name => name === ".install.lock"), []);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("does not steal an install lock owned by a live process", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-lock-"));
+ try {
+  const fixture = runtimeFixture();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  await (await import("node:fs/promises")).mkdir(runtimeRoot, { recursive: true });
+  const lockPath = path.join(runtimeRoot, ".install.lock");
+  await (await import("node:fs/promises")).writeFile(lockPath, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+  const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64" });
+  await assert.rejects(manager.initialize(), /installation is already in progress/);
+  assert.equal(JSON.parse(await readFile(lockPath, "utf8")).pid, process.pid);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
