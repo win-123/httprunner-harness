@@ -117,3 +117,38 @@ test("validates MCP tool arguments against discovered JSON schema", () => {
   assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "invalid" }), /allowed value/);
   assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "single", extra: true }), /Unknown MCP argument/);
 });
+
+test("serializes concurrent MCP starts and reuses the ready service", async () => {
+  const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
+  let starts = 0, release;
+  const service = { state: "stopped", tools: [], getStatus() { return { state: this.state }; }, async start() { starts++; await new Promise(resolve => { release = resolve; }); this.state = "ready"; return this.getStatus(); }, async stop() { this.state = "stopped"; return this.getStatus(); }, async callTool(name, args) { return { name, args }; } };
+  const lifecycle = new HttpRunnerMcpLifecycle({ service });
+  const first = lifecycle.start(), second = lifecycle.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts, 1);
+  release();
+  await Promise.all([first, second]);
+  assert.equal((await lifecycle.start()).state, "ready");
+  assert.equal(starts, 1);
+});
+
+test("MCP lifecycle restores failed service on demand without replaying tool calls", async () => {
+  const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
+  let starts = 0, calls = 0;
+  const service = { state: "failed", getStatus() { return { state: this.state }; }, async start() { starts++; this.state = "ready"; return this.getStatus(); }, async stop() { this.state = "stopped"; return this.getStatus(); }, async callTool(name, args) { calls++; return { name, args }; } };
+  const lifecycle = new HttpRunnerMcpLifecycle({ service });
+  assert.deepEqual(await lifecycle.callTool("tap", { x: 1 }), { name: "tap", args: { x: 1 } });
+  assert.equal(starts, 1);
+  assert.equal(calls, 1);
+  await lifecycle.stop();
+  assert.equal(service.state, "stopped");
+});
+
+test("MCP lifecycle restart stops before starting again", async () => {
+  const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
+  const order = [];
+  const service = { state: "ready", getStatus() { return { state: this.state }; }, async start() { order.push("start"); this.state = "ready"; return this.getStatus(); }, async stop() { order.push("stop"); this.state = "stopped"; return this.getStatus(); }, async callTool() {} };
+  const lifecycle = new HttpRunnerMcpLifecycle({ service });
+  await lifecycle.restart();
+  assert.deepEqual(order, ["stop", "start"]);
+});
