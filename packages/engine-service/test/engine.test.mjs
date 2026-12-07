@@ -247,13 +247,15 @@ test("emits MCP status changes and performs a protocol health check", async () =
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, requestTimeoutMs: 100 });
   const events = [];
   service.onStatusChange(status => events.push(status.state));
+  child.stdin.on("data", chunk => {
+    for (const line of chunk.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "ping") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\\n");
+    }
+  });
   service.child = child; service.state = "ready";
   const check = service.healthCheck();
-  await new Promise(resolve => setImmediate(resolve));
-  const line = child.stdin.read()?.toString() || "";
-  const request = JSON.parse(line.trim());
-  assert.equal(request.method, "ping");
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\\n");
   const result = await check;
   assert.equal(result.healthy, true);
   assert.ok(service.getStatus().lastHealthCheckAt);
