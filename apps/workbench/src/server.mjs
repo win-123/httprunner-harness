@@ -821,6 +821,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.on("close", () => {
+  void getMcpLifecycle().stop().catch(error => {
+    console.error("[HttpRunner Harness] Could not stop UIXT MCP service during shutdown:", error.message);
+  });
+});
 export function listen({ port = PORT, host = HOST } = {}) {
   server.listen(port, host, () => {
     const address = server.address();
