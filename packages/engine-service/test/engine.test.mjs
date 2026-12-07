@@ -204,6 +204,34 @@ test("limits pending MCP requests and releases capacity after timeout", async ()
   assert.equal(service.pending.size, 0);
 });
 
+
+test("rejects and clears all pending MCP requests when the child exits unexpectedly", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.stdin.on("error", () => {});
+  child.killed = false; child.exitCode = null; child.signalCode = null;
+  child.kill = signal => { child.killed = true; return true; };
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    requestTimeoutMs: 1000,
+    maxPendingRequests: 3
+  });
+  service.child = child; service.state = "ready";
+  service.tools = [{ name: "tap", inputSchema: { type: "object", properties: {} } }];
+  const first = service.callTool("tap", {});
+  const second = service.callTool("tap", {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.pending.size, 2);
+  child.emit("close", 1, null);
+  await assert.rejects(first, /exited/);
+  await assert.rejects(second, /exited/);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.getStatus().running, false);
+});
+
 test("MCP lifecycle restart stops before starting again", async () => {
   const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
   const order = [];
