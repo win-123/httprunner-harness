@@ -348,7 +348,7 @@ export function renderQualityReportHtml(history, generatedAt = new Date().toISOS
 
 function escapeCsvCell(value) {
   let text = String(value ?? "");
-  if (/^[\\s]*[=+@-]/.test(text)) text = "'" + text;
+  if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
@@ -360,7 +360,7 @@ export function renderQualityReportCsv(history) {
     run.id, Number.isInteger(run.retryAttempt) ? run.retryAttempt : 0,
     run.retryOf || "", Array.isArray(run.failedSteps) ? run.failedSteps.length : summarizeFailedSteps(run.resultDetails).length
   ]);
-  return "\\uFEFF" + [columns, ...rows].map(row => row.map(escapeCsvCell).join(",")).join("\\r\\n") + "\\r\\n";
+  return "\uFEFF" + [columns, ...rows].map(row => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 export function summarizeFailedSteps(details) {
