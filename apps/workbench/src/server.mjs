@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
-import { HttpRunnerEngineService } from "@httprunner-harness/engine";
+import { HttpRunnerEngineService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -167,6 +167,7 @@ const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
+    if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
