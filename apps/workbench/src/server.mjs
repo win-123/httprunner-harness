@@ -39,7 +39,16 @@ function getEngineService() {
   return engineService;
 }
 function getMcpService() {
-  if (!mcpService) mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
+  if (!mcpService) {
+    mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
+    mcpService.onStatusChange(status => {
+      if (status.state !== "ready") {
+        const reset = resetDeviceStateOnMcpUnavailable(discoveredDevices, selectedDevice, status.state);
+        discoveredDevices = reset.devices;
+        selectedDevice = reset.selectedDevice;
+      }
+    });
+  }
   return mcpService;
 }
 function getMcpLifecycle() {
@@ -94,6 +103,14 @@ export function normalizeMcpDeviceList(payload) {
     androidDevices: [...new Set(androidDevices)],
     iosDevices: [...new Set(iosDevices)],
     totalCount: new Set([...androidDevices, ...iosDevices]).size,
+  };
+}
+
+export function resetDeviceStateOnMcpUnavailable(devices, selectedDevice, mcpState) {
+  if (mcpState === "ready") return { devices, selectedDevice };
+  return {
+    devices: { androidDevices: [], iosDevices: [], refreshedAt: null },
+    selectedDevice: null,
   };
 }
 
@@ -619,7 +636,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
-    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpLifecycle().getStatus());
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") {
+      const status = getMcpLifecycle().getStatus();
+      return json(res, 200, { ...status, deviceConnection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state), selectedDevice });
+    }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
       const result = await getMcpLifecycle().stop();
