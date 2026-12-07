@@ -166,17 +166,25 @@ export class HttpRunnerMcpService {
     });
   }
   #notify(method, params) { if (this.child?.stdin?.writable) this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); }
+  #rejectPending(error) {
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
+    this.pending.clear();
+  }
   #fail(error) {
     this.error = error.message;
-    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
-    this.pending.clear();
+    this.state = "failed";
+    this.#rejectPending(error);
+    const child = this.child;
+    if (child && !child.killed) { try { child.kill("SIGTERM"); } catch {} }
   }
   #closed(code, signal) {
     if (this.state === "stopping" || this.state === "stopped") return;
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
-    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
-    this.pending.clear();
+    this.#rejectPending(new Error(this.error));
   }
 }
 
