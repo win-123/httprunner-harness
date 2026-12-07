@@ -64,6 +64,31 @@ test("parses HttpRunner v5 summary.json testcase and step schema", () => {
   assert.equal(summary.cases[0].steps[1].actions[0].durationMs, 70);
   assert.deepEqual(summary.totals.teststeps.actions, { request: 2 });
 });
+
+test("maps passing native validators and preserves action payloads", () => {
+  const summary = parseHttpRunnerSummary({
+    details: [{
+      name: "health check",
+      success: true,
+      time: { start_at: "2026-12-07T00:00:00Z", duration: 0.5 },
+      records: [{
+        name: "GET health",
+        step_type: "request",
+        success: true,
+        data: { validators: [{ check: "status_code", assert: "equals", expect: 200, msg: "healthy", check_value: 200, check_result: "pass" }] },
+        actions: [{ method: "tap_xy", params: { x: 0.5, y: 0.5 }, options: { platform: "browser", serial: "browser-1" } }]
+      }]
+    }]
+  });
+  const step = summary.cases[0].steps[0];
+  assert.equal(summary.cases[0].startedAt, "2026-12-07T00:00:00Z");
+  assert.equal(step.validations[0].status, "passed");
+  assert.equal(step.validations[0].expected, 200);
+  assert.equal(step.actions[0].name, "tap_xy");
+  assert.deepEqual(step.actions[0].params, { x: 0.5, y: 0.5 });
+  assert.deepEqual(step.actions[0].options, { platform: "browser", serial: "browser-1" });
+});
+
 test("rejects invalid HttpRunner summary shapes", () => {
   assert.throws(() => parseHttpRunnerSummary("not-json"), SyntaxError);
   assert.throws(() => parseHttpRunnerSummary([]), /JSON object/);

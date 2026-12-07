@@ -18,7 +18,9 @@ One-shot commands and managed services are different capabilities. Commands such
 - `summary.json` is parsed as a structured summary and its original object is retained as `raw`.
 - JSON Lines output is parsed record-by-record. Non-JSON lines are preserved in the unparsed collection.
 - A normalized field is populated only when its source field is present and has the expected type. Unknown upstream fields remain available in `raw`.
-- Step `data` and `attachments` are retained rather than guessed into request/response fields.
+- Step `data` and `attachments` are retained. HttpRunner v5 request/response payloads are read from `data.req_resps`; validation results are read from `data.validators` and expose `check`, `assert`, `expect`, `msg`, `check_value`, and `check_result`.
+- Native UI action results use `method`, `params`, and `options` (not a guessed `name` field); those payloads are normalized while the original action object remains in `raw`.
+- Native validator outcomes use the upstream `pass` / `fail` values; the result model maps these to `passed` / `failed` without inferring from the testcase-level status.
 - Correlation between `hrp.log` events and summary steps must use identifiers verified against fixtures from the pinned upstream version. Until such fixtures exist, logs are not silently joined by message text or array position.
 
 ## Report safety
