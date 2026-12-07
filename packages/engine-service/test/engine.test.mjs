@@ -167,6 +167,22 @@ test("waits for the managed MCP child to exit before reporting stopped", async (
   assert.equal(service.tools.length, 0);
 });
 
+
+test("waits for exit even when a termination signal was already sent", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = true; child.exitCode = null; child.signalCode = null;
+  child.kill = () => { throw new Error("must not send a duplicate termination signal"); };
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  service.child = child; service.state = "ready";
+  const stopping = service.stop();
+  setTimeout(() => { child.signalCode = "SIGTERM"; child.emit("close", null, "SIGTERM"); }, 15);
+  const result = await stopping;
+  assert.equal(result.state, "stopped");
+  assert.equal(result.running, false);
+});
+
 test("MCP lifecycle restart stops before starting again", async () => {
   const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
   const order = [];
