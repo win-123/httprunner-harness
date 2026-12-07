@@ -27,6 +27,31 @@ export function serializeRunHistory(runs) {
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: typeof run.error === "string" ? sanitizeRunOutput(run.error).slice(0, 4000) : null,
     output: sanitizeRunOutput(run.output),
+    resultSummary: run.resultSummary && typeof run.resultSummary === "object" ? {
+      status: ["passed", "failed", "unknown"].includes(run.resultSummary.status) ? run.resultSummary.status : "unknown",
+      totals: run.resultSummary.totals && typeof run.resultSummary.totals === "object" ? {
+        records: Number.isFinite(run.resultSummary.totals.records) ? run.resultSummary.totals.records : 0,
+        passed: Number.isFinite(run.resultSummary.totals.passed) ? run.resultSummary.totals.passed : 0,
+        failed: Number.isFinite(run.resultSummary.totals.failed) ? run.resultSummary.totals.failed : 0,
+        assertions: Number.isFinite(run.resultSummary.totals.assertions) ? run.resultSummary.totals.assertions : 0,
+      } : { records: 0, passed: 0, failed: 0, assertions: 0 },
+      records: Array.isArray(run.resultSummary.records) ? run.resultSummary.records.slice(-200).map(item => ({
+        id: String(item.id ?? ""), kind: String(item.kind ?? "event"), status: String(item.status ?? "unknown"),
+        name: typeof item.name === "string" ? sanitizeRunOutput(item.name).slice(0, 240) : null,
+        message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : null,
+        durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
+      })) : [],
+      failures: Array.isArray(run.resultSummary.failures) ? run.resultSummary.failures.slice(-100).map(item => ({
+        id: String(item.id ?? ""), kind: String(item.kind ?? "event"), status: "failed",
+        name: typeof item.name === "string" ? sanitizeRunOutput(item.name).slice(0, 240) : null,
+        message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : null,
+        durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
+      })) : [],
+      diagnostics: Array.isArray(run.resultSummary.diagnostics) ? run.resultSummary.diagnostics.slice(-30).map(item => ({
+        line: Number.isInteger(item.line) ? item.line : null,
+        message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : "",
+      })) : [],
+    } : null,
   })).filter(run => typeof run.id === "string" && typeof run.startedAt === "string")
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
 }
