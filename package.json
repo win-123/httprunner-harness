@@ -14,6 +14,7 @@
   "scripts": {
     "check": "node scripts/check-structure.mjs",
     "test": "node --test",
-    "workbench": "node apps/workbench/src/server.mjs"
+    "workbench": "node apps/workbench/src/server.mjs",
+    "auto-commit": "node scripts/auto-commit.mjs"
   }
 }
