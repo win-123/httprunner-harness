@@ -58,6 +58,33 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
+<section class="card workflow-card">
+<h2>可视化工作流编辑器</h2>
+<div class="muted">创建并维护工作流图。节点和连线保存在本地应用数据目录；当前提供结构编辑与 JSON 校验，尚不执行流程节点。</div>
+<div class="actions">
+<button class="primary" id="workflowNew">新建工作流</button>
+<select id="workflowSaved" style="max-width:280px"><option value="">选择已保存工作流</option></select>
+<button class="secondary" id="workflowLoad">加载</button>
+<button class="primary" id="workflowSave">保存</button>
+<button class="danger" id="workflowDelete">删除</button>
+</div>
+<div class="mcp-tools" style="margin-top:12px">
+<div><label for="workflowName">工作流名称</label><input id="workflowName" value="新工作流"></div>
+<div><label for="workflowId">工作流 ID</label><input id="workflowId" value="workflow-1"></div>
+</div>
+<div class="mcp-tools" style="margin-top:10px">
+<div><label for="workflowNodeType">添加节点类型</label><select id="workflowNodeType"><option value="request">HTTP 请求</option><option value="browser">Browser</option><option value="mobile">Mobile</option><option value="wait">等待</option><option value="assert">断言</option><option value="extract">提取</option><option value="reusable">可复用流程</option></select><button class="secondary" id="workflowAddNode" style="margin-top:8px">添加节点</button></div>
+<div><label for="workflowNodeSelect">当前节点</label><select id="workflowNodeSelect"><option value="">无节点</option></select><div class="actions"><button class="secondary" id="workflowMoveUp">上移</button><button class="secondary" id="workflowMoveDown">下移</button><button class="danger" id="workflowRemoveNode">删除节点</button></div></div>
+</div>
+<div class="mcp-tools" style="margin-top:10px">
+<div><label for="workflowEdgeSource">连线起点</label><select id="workflowEdgeSource"></select></div>
+<div><label for="workflowEdgeTarget">连线终点</label><select id="workflowEdgeTarget"></select></div>
+</div>
+<div class="actions"><button class="secondary" id="workflowConnect">连接节点</button><button class="secondary" id="workflowDisconnect">断开选中连线</button><select id="workflowEdgeSelect" style="max-width:280px"><option value="">选择连线</option></select></div>
+<label for="workflowJson">工作流 JSON（可直接编辑）</label>
+<textarea id="workflowJson" rows="15" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace"></textarea>
+<div class="status" id="workflowStatus">尚未创建工作流。</div>
+</section>
 <section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
@@ -265,7 +292,92 @@ $("stop").onclick=async()=>{
   try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
 };
 
-let mcpTools=[];
+
+const workflowTypes=["request","browser","mobile","wait","assert","extract","reusable"];
+let workflowCurrent=null;
+function workflowId(){return "workflow-"+Date.now().toString(36)}
+function workflowReadEditor(){const value=JSON.parse($("workflowJson").value);if(!value||typeof value!=="object")throw new Error("工作流 JSON 必须是对象");return value}
+function workflowWriteEditor(value){workflowCurrent=value;$("workflowJson").value=JSON.stringify(value,null,2);$("workflowName").value=value.name||"";$("workflowId").value=value.id||"";workflowRenderSelectors()}
+function workflowRenderSelectors(){
+  const nodes=workflowCurrent?.nodes||[];
+  for(const id of ["workflowNodeSelect","workflowEdgeSource","workflowEdgeTarget"]){
+    const select=$(id),previous=select.value;select.replaceChildren();
+    for(const node of nodes){const option=document.createElement("option");option.value=node.id;option.textContent=(node.title||node.type)+" · "+node.id;select.append(option)}
+    if(previous&&nodes.some(node=>node.id===previous))select.value=previous;
+  }
+  const edges=workflowCurrent?.edges||[],edgeSelect=$("workflowEdgeSelect"),previousEdge=edgeSelect.value;edgeSelect.replaceChildren();
+  const empty=document.createElement("option");empty.value="";empty.textContent="选择连线";edgeSelect.append(empty);
+  for(const edge of edges){const option=document.createElement("option");option.value=edge.id;option.textContent=edge.source+" → "+edge.target;edgeSelect.append(option)}
+  if(edges.some(edge=>edge.id===previousEdge))edgeSelect.value=previousEdge;
+}
+function workflowMutate(action){
+  try{const value=workflowReadEditor();action(value);workflowWriteEditor(value);$("workflowStatus").textContent="编辑已更新；保存后写入本地工作流库。"}
+  catch(error){$("workflowStatus").textContent="编辑失败："+error.message}
+}
+async function workflowRefreshList(selectId=""){
+  const response=await fetch("/api/workflows"),data=await response.json();if(!response.ok)throw new Error(data.error||"读取工作流失败");
+  const select=$("workflowSaved");select.replaceChildren();const empty=document.createElement("option");empty.value="";empty.textContent="选择已保存工作流";select.append(empty);
+  for(const item of data.workflows||[]){const option=document.createElement("option");option.value=item.id;option.textContent=item.name+" · "+item.nodeCount+" 节点";select.append(option)}
+  if(selectId)select.value=selectId;
+}
+$("workflowNew").onclick=()=>{
+ const id=workflowId();workflowWriteEditor({schemaVersion:1,id,name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
+ $("workflowStatus").textContent="已创建空白工作流；可添加节点、连接节点并保存。";
+};
+$("workflowAddNode").onclick=()=>workflowMutate(value=>{
+ const type=$("workflowNodeType").value,id="node-"+Date.now().toString(36);
+ value.nodes.push({id,type,title:type+" 节点",config:{}});
+});
+$("workflowRemoveNode").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value;if(!id)throw new Error("请先选择节点");
+ value.nodes=value.nodes.filter(node=>node.id!==id);value.edges=value.edges.filter(edge=>edge.source!==id&&edge.target!==id);
+});
+$("workflowMoveUp").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,index=value.nodes.findIndex(node=>node.id===id);if(index<=0)return;
+ [value.nodes[index-1],value.nodes[index]]=[value.nodes[index],value.nodes[index-1]];
+});
+$("workflowMoveDown").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,index=value.nodes.findIndex(node=>node.id===id);if(index<0||index>=value.nodes.length-1)return;
+ [value.nodes[index+1],value.nodes[index]]=[value.nodes[index],value.nodes[index+1]];
+});
+$("workflowConnect").onclick=()=>workflowMutate(value=>{
+ const source=$("workflowEdgeSource").value,target=$("workflowEdgeTarget").value;
+ if(!source||!target)throw new Error("请选择连线起点和终点");
+ value.edges.push({id:"edge-"+Date.now().toString(36),source,target});
+});
+$("workflowDisconnect").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowEdgeSelect").value;if(!id)throw new Error("请先选择连线");
+ value.edges=value.edges.filter(edge=>edge.id!==id);
+});
+$("workflowJson").addEventListener("input",()=>{
+ try{workflowCurrent=workflowReadEditor();$("workflowStatus").textContent="JSON 可解析；服务端保存时还会执行完整结构校验。";workflowRenderSelectors()}
+ catch(error){$("workflowStatus").textContent="JSON 解析错误："+error.message}
+});
+$("workflowSave").onclick=async()=>{
+ try{
+  const value=workflowReadEditor();value.name=$("workflowName").value;value.id=$("workflowId").value;
+  const exists=[...$("workflowSaved").options].some(option=>option.value===value.id);
+  const response=await fetch("/api/workflows"+(exists?"/"+encodeURIComponent(value.id):""),{method:exists?"PUT":"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow:value})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"保存失败");
+  workflowWriteEditor(data.workflow);await workflowRefreshList(value.id);$("workflowStatus").textContent="已保存："+data.workflow.name+"（"+data.workflow.nodes.length+" 个节点）";
+ }catch(error){$("workflowStatus").textContent="保存失败："+error.message}
+};
+$("workflowLoad").onclick=async()=>{
+ try{const id=$("workflowSaved").value;if(!id)throw new Error("请选择已保存工作流");
+  const response=await fetch("/api/workflows/"+encodeURIComponent(id)),data=await response.json();if(!response.ok)throw new Error(data.error||"加载失败");
+  workflowWriteEditor(data.workflow);$("workflowStatus").textContent="已加载："+data.workflow.name;
+ }catch(error){$("workflowStatus").textContent="加载失败："+error.message}
+};
+$("workflowDelete").onclick=async()=>{
+ try{const id=$("workflowSaved").value;if(!id)throw new Error("请选择要删除的工作流");
+  if(!confirm("确定删除本地工作流 "+id+"？"))return;
+  const response=await fetch("/api/workflows/"+encodeURIComponent(id),{method:"DELETE"}),data=await response.json();if(!response.ok)throw new Error(data.error||"删除失败");
+  await workflowRefreshList();$("workflowStatus").textContent="工作流已删除："+id;
+ }catch(error){$("workflowStatus").textContent="删除失败："+error.message}
+};
+workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
+workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
+\nlet mcpTools=[];
 function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
 function renderMcpArgs(){
   const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
