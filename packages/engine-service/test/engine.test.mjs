@@ -183,6 +183,27 @@ test("waits for exit even when a termination signal was already sent", async () 
   assert.equal(result.running, false);
 });
 
+
+test("limits pending MCP requests and releases capacity after timeout", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    requestTimeoutMs: 25,
+    maxPendingRequests: 1
+  });
+  service.child = child; service.state = "ready"; service.tools = [{ name: "tap", inputSchema: { type: "object", properties: {} } }];
+  const first = service.callTool("tap", {});
+  await assert.rejects(service.callTool("tap", {}), /capacity exceeded/);
+  await assert.rejects(first, /timed out/);
+  assert.equal(service.pending.size, 0);
+  const third = service.callTool("tap", {});
+  await assert.rejects(third, /timed out/);
+  assert.equal(service.pending.size, 0);
+});
+
 test("MCP lifecycle restart stops before starting again", async () => {
   const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
   const order = [];
