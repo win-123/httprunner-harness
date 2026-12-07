@@ -19,6 +19,7 @@ test("executes through the managed runtime and streams output", async () => {
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } } });
   const output = [];
   const promise = engine.execute(["run", "case.yaml"], { cwd: "/workspace", onOutput: event => output.push(event) });
+  await new Promise(resolve => setImmediate(resolve));
   child.stdout.write("running");
   child.emit("close", 0, null);
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
