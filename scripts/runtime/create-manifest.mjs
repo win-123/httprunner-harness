@@ -20,6 +20,10 @@ if(!version||!sourceCommit||!repo||!privateKey)throw new Error("Missing runtime 
 if(!/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/.test(version))throw new Error("Invalid runtime version label.");
 if(!/^[a-f0-9]{40}$/i.test(sourceCommit))throw new Error("Source commit must be a full 40-character Git SHA.");
 if(!/^[^/]+\/[^/]+$/.test(repo))throw new Error("GITHUB_REPOSITORY must be owner/name.");
+let signingKey;
+try { signingKey = crypto.createPrivateKey(privateKey.replace(/\\n/g, "\n")); }
+catch { throw new Error("HTTPRUNNER_MANIFEST_PRIVATE_KEY must be a valid PEM Ed25519 private key."); }
+if (signingKey.asymmetricKeyType !== "ed25519") throw new Error("HTTPRUNNER_MANIFEST_PRIVATE_KEY must be an Ed25519 private key.");
 const sha256=async file=>new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=createReadStream(file);s.on("data",d=>h.update(d));s.on("error",reject);s.on("end",()=>resolve(h.digest("hex")));});
 const artifacts={};
 for(const [target,spec] of Object.entries(targets)){
@@ -30,9 +34,7 @@ for(const [target,spec] of Object.entries(targets)){
 }
 const manifest={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version,sourceCommit,createdAt:new Date().toISOString(),artifacts};
 const payload=Buffer.from(JSON.stringify(manifest));
-const key=crypto.createPrivateKey(privateKey.replace(/\\n/g,"\n"));
-if(key.asymmetricKeyType!=="ed25519")throw new Error("Manifest signing key must be Ed25519.");
-const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,key).toString("base64")};
+const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,signingKey).toString("base64")};
 await mkdir(dist,{recursive:true});
 await writeFile(path.join(dist,"manifest.json"),JSON.stringify(envelope,null,2)+"\n",{mode:0o600});
 console.log(`Signed manifest for ${Object.keys(artifacts).length} runtime targets (${version}).`);
