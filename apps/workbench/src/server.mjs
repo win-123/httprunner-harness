@@ -3,6 +3,8 @@ import { access, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
+import os from "node:os";
+import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -13,6 +15,11 @@ const WEB_ROOT = path.resolve(HERE, "../web");
 const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
 const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
+const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
+  || (process.platform === "win32" ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "HttpRunner Harness")
+    : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
+    : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
+const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 let runtimeManager;
 let engineService;
 function getRuntimeManager() {
@@ -27,8 +34,15 @@ function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({ runtimeManager: getRuntimeManager() });
   return engineService;
 }
-const runs = new Map();
+const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id, {
+  ...run, events: [], clients: new Set(), controller: new AbortController(),
+}]));
 let activeRunId = null;
+
+async function persistRuns() {
+  try { await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]); }
+  catch (error) { console.error("[HttpRunner Harness] Could not persist run history:", error.message); }
+}
 
 function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -206,6 +220,7 @@ function startRun(input) {
   const id = crypto.randomUUID();
   const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
+  void persistRuns();
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
   (async () => {
@@ -279,6 +294,7 @@ async function finishRun(run, code, signal) {
   run.exitCode = code;
   run.signal = signal;
   if (activeRunId === run.id) activeRunId = null;
+  await persistRuns();
   publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt, reports: run.reports ?? [], reportDiscovery: run.reportDiscovery ?? "not_applicable" });
   for (const client of run.clients) client.end();
   run.clients.clear();

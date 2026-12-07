@@ -33,7 +33,7 @@ test("ignores unrecognized input flags", () => {
 
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
-  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null });
+  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable" });
 });
 
 test("validates managed one-shot command requests", () => {
@@ -88,4 +88,39 @@ test("serves report files with safe content types", () => {
   assert.equal(reportContentType("reports/index.html"), "text/html; charset=utf-8");
   assert.equal(reportContentType("reports/result.json"), "application/json; charset=utf-8");
   assert.equal(reportContentType("reports/hrp.log"), "text/plain; charset=utf-8");
+});
+
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { loadRunHistory, saveRunHistory, serializeRunHistory } from "../apps/workbench/src/run-store.mjs";
+
+test("persists run summaries atomically and restores report associations", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "hrh-run-store-"));
+  const file = path.join(directory, "state", "run-history.json");
+  try {
+    await saveRunHistory(file, [{
+      id: "persisted-1", command: "run", status: "succeeded", args: ["run", "case.yaml"],
+      startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:02.000Z",
+      exitCode: 0, signal: null, reports: [{ path: "reports/result.html", size: 200, modifiedAt: "2026-12-07T00:00:02.000Z" }],
+      reportDiscovery: "completed", events: [{ secret: "not persisted" }], controller: { secret: true },
+    }]);
+    const raw = await readFile(file, "utf8");
+    assert.equal(raw.includes("not persisted"), false);
+    assert.equal(raw.includes("controller"), false);
+    const restored = await loadRunHistory(file);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].reports[0].path, "reports/result.html");
+    assert.equal(restored[0].reportDiscovery, "completed");
+    assert.deepEqual(restored[0].events, []);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("marks unfinished persisted runs interrupted after restart", async () => {
+  const result = serializeRunHistory([{
+    id: "running-1", status: "running", args: ["run", "case.yaml"],
+    startedAt: "2026-12-07T00:00:00.000Z", finishedAt: null,
+  }]);
+  assert.equal(result[0].status, "interrupted");
+  assert.equal(result[0].finishedAt, null);
 });
