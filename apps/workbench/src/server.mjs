@@ -162,7 +162,8 @@ async function executeUixtTool(name, args, device = selectedDevice) {
     throw error;
   }
 }
-\nfunction readMcpTextPayload(result) {
+
+function readMcpTextPayload(result) {
   if (result?.isError) throw new Error("UIXT MCP tool reported an error.");
   for (const item of result?.content || []) {
     if (item.type !== "text" || typeof item.text !== "string") continue;
