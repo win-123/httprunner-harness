@@ -33,7 +33,7 @@ test("ignores unrecognized input flags", () => {
 
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
-  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false, resultSummary: null, resultDetails: null, retryOf: null });
+  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false, resultSummary: null, resultDetails: null, retryOf: null, retryAttempt: 0 });
 });
 
 test("validates managed one-shot command requests", () => {
@@ -283,6 +283,11 @@ test("rebuilds retry options from a completed failed testcase run", () => {
   const input = buildRetryRunInput({ finishedAt: "2026-12-07T00:00:00Z", status: "failed",
     args: ["run", "tests/login.yaml", "--log-json", "--gen-html-report", "--http-stat"] });
   assert.deepEqual(input, { testcase: "tests/login.yaml", genHtmlReport: true, saveTests: false, continueOnFailure: false, httpStat: true });
+});
+test("limits retries to three attempts in the original run lineage", () => {
+  const failed = { finishedAt: "2026-12-07T00:00:00Z", status: "failed", retryAttempt: 0, args: ["run", "tests/login.yaml"] };
+  assert.equal(buildRetryRunInput(failed).testcase, "tests/login.yaml");
+  assert.throws(() => buildRetryRunInput({ ...failed, retryAttempt: 3 }), /Retry limit reached/);
 });
 test("rejects retrying successful, active, or non-testcase history", () => {
   assert.throws(() => buildRetryRunInput({ status: "succeeded", finishedAt: "x", args: ["run", "case.yaml"] }), /failed runs/);
