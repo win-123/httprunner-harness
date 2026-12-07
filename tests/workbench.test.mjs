@@ -248,7 +248,7 @@ test("projects HttpRunner summary into safe testcase, step, HTTP and assertion d
   assert.equal("body" in detail.cases[0].steps[0].response, false);
 });
 
-\ntest("compares a run against its previous matching execution", () => {
+test("compares a run against its previous matching execution", () => {
   const previous = { id: "old", startedAt: "2026-12-06T00:00:00.000Z", status: "succeeded", durationMs: 1000,
     resultDetails: { cases: [{ name: "login", status: "passed", durationMs: 300 }, { name: "logout", status: "passed", durationMs: 100 }] } };
   const current = { id: "new", startedAt: "2026-12-07T00:00:00.000Z", status: "failed", durationMs: 1400,
