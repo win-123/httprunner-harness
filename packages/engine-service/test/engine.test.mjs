@@ -213,13 +213,20 @@ test("rejects and clears all pending MCP requests when the child exits unexpecte
   child.stdin.on("error", () => {});
   child.killed = false; child.exitCode = null; child.signalCode = null;
   child.kill = signal => { child.killed = true; return true; };
+  child.stdin.on("data", chunk => {
+    for (const line of chunk.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.id && request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", serverInfo: { name: "test", version: "1" } } }) + "\\n");
+      if (request.id && request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+    }
+  });
   const service = new HttpRunnerMcpService({
     runtimeManager: { spawnHrp: async () => child },
     requestTimeoutMs: 1000,
     maxPendingRequests: 3
   });
-  service.child = child; service.state = "ready";
-  service.tools = [{ name: "tap", inputSchema: { type: "object", properties: {} } }];
+  await service.start();
   const first = service.callTool("tap", {});
   const second = service.callTool("tap", {});
   await new Promise(resolve => setImmediate(resolve));
