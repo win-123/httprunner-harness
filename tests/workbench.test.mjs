@@ -33,7 +33,7 @@ test("ignores unrecognized input flags", () => {
 
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
-  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false, resultSummary: null, resultDetails: null });
+  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false, resultSummary: null, resultDetails: null, retryOf: null });
 });
 
 test("validates managed one-shot command requests", () => {
