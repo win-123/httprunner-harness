@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -259,4 +259,22 @@ test("compares a run against its previous matching execution", () => {
   assert.equal(result.statusChanged, true);
   assert.deepEqual(result.cases.map(item => item.change), ["status_changed", "added", "removed"]);
   assert.equal(result.cases[0].durationDeltaMs, 150);
+});
+
+
+test("summarizes success trends and identifies regressions, recurring and flaky cases", () => {
+  const history = [
+    { id: "r3", finishedAt: "2026-12-03", status: "failed", resultDetails: { cases: [{ name: "login", status: "failed" }, { name: "search", status: "passed" }, { name: "checkout", status: "failed" }] } },
+    { id: "r2", finishedAt: "2026-12-02", status: "succeeded", resultDetails: { cases: [{ name: "login", status: "passed" }, { name: "search", status: "failed" }, { name: "checkout", status: "failed" }] } },
+    { id: "r1", finishedAt: "2026-12-01", status: "succeeded", resultDetails: { cases: [{ name: "login", status: "passed" }, { name: "search", status: "passed" }, { name: "checkout", status: "passed" }] } },
+    { id: "active", status: "running", resultDetails: { cases: [{ name: "ignored", status: "failed" }] } }
+  ];
+  const result = summarizeHistoryQuality(history);
+  assert.equal(result.window, 3);
+  assert.equal(result.successful, 2);
+  assert.equal(result.failed, 1);
+  assert.equal(result.successRate, 66.7);
+  assert.deepEqual(result.regressions.map(item => item.name), ["login"]);
+  assert.deepEqual(result.recurringFailures.map(item => item.name), ["checkout"]);
+  assert.deepEqual(result.flakyCases.map(item => item.name).sort(), ["checkout", "login", "search"]);
 });
