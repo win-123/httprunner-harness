@@ -15,6 +15,12 @@
     "check": "node scripts/check-structure.mjs",
     "test": "node --test",
     "workbench": "node apps/workbench/src/server.mjs",
-    "auto-commit": "node scripts/auto-commit.mjs"
+    "auto-commit": "node scripts/auto-commit.mjs",
+    "desktop:dev": "electron apps/desktop/src/main.mjs",
+    "desktop:dist": "electron-builder --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.12"
   }
 }
