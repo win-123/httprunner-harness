@@ -402,6 +402,15 @@ export function summarizeRun(run) {
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
     failedSteps: run.failedSteps ?? summarizeFailedSteps(run.resultDetails),
+    ...(run.kind === "uixt" ? {
+      kind: "uixt",
+      toolName: typeof run.toolName === "string" ? run.toolName : null,
+      device: run.device && typeof run.device === "object" ? {
+        platform: typeof run.device.platform === "string" ? run.device.platform : null,
+        serial: typeof run.device.serial === "string" ? run.device.serial : null,
+      } : null,
+      uixt: run.uixt && typeof run.uixt === "object" ? run.uixt : null,
+    } : {}),
   };
 }
 
