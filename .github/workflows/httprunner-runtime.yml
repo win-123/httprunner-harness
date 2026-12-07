@@ -104,6 +104,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          merge-multiple: true
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
