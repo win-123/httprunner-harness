@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { HttpRunnerEngineService, listHttpRunnerCommands } from "../src/index.mjs";
+import { HttpRunnerEngineService, listHttpRunnerCommands, validateMcpToolArguments } from "../src/index.mjs";
 function fakeChild() {
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
@@ -78,4 +78,15 @@ test("rejects MCP tool calls before startup and unknown tool names", async () =>
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => fakeChild() } });
   await assert.rejects(service.callTool("tap_xy", {}), /not ready/);
+});
+
+test("validates MCP tool arguments against discovered JSON schema", () => {
+  const tool = { name: "tap", inputSchema: { type: "object", required: ["x", "mode"], additionalProperties: false, properties: {
+    x: { type: "integer", minimum: 0, maximum: 100 }, mode: { type: "string", enum: ["single", "double"] }, enabled: { type: "boolean" }
+  } } };
+  assert.deepEqual(validateMcpToolArguments(tool, { x: 20, mode: "single", enabled: true }), { x: 20, mode: "single", enabled: true });
+  assert.throws(() => validateMcpToolArguments(tool, { mode: "single" }), /required/);
+  assert.throws(() => validateMcpToolArguments(tool, { x: "20", mode: "single" }), /integer/);
+  assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "invalid" }), /allowed value/);
+  assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "single", extra: true }), /Unknown MCP argument/);
 });

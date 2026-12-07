@@ -98,7 +98,7 @@ export class HttpRunnerMcpService {
   async callTool(name, argumentsValue = {}) {
     if (this.state !== "ready") throw new Error("HttpRunner MCP server is not ready.");
     if (typeof name !== "string" || !this.tools.some(tool => tool.name === name)) throw new Error("Unknown HttpRunner UIXT MCP tool.");
-    if (!argumentsValue || typeof argumentsValue !== "object" || Array.isArray(argumentsValue)) throw new TypeError("MCP tool arguments must be an object.");
+    validateMcpToolArguments(this.tools.find(tool => tool.name === name), argumentsValue);
     return this.#request("tools/call", { name, arguments: argumentsValue });
   }
   async stop() {
@@ -156,4 +156,30 @@ export class HttpRunnerMcpService {
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
     this.pending.clear();
   }
+}
+
+export function validateMcpToolArguments(tool, value) {
+  if (!tool || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP tool has no valid input schema.");
+  const schema = tool.inputSchema;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("MCP tool arguments must be a JSON object.");
+  if (schema.type && schema.type !== "object") throw new Error("Only object-shaped MCP tool arguments are supported.");
+  const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  for (const key of required) if (!Object.hasOwn(value, key)) throw new Error("Missing required MCP argument: " + key);
+  if (schema.additionalProperties === false) for (const key of Object.keys(value)) if (!Object.hasOwn(properties, key)) throw new Error("Unknown MCP argument: " + key);
+  for (const [key, item] of Object.entries(value)) {
+    const rule = properties[key]; if (!rule) continue;
+    if (rule.type === "string" && typeof item !== "string") throw new TypeError("MCP argument " + key + " must be a string.");
+    if (rule.type === "number" && (typeof item !== "number" || !Number.isFinite(item))) throw new TypeError("MCP argument " + key + " must be a finite number.");
+    if (rule.type === "integer" && !Number.isInteger(item)) throw new TypeError("MCP argument " + key + " must be an integer.");
+    if (rule.type === "boolean" && typeof item !== "boolean") throw new TypeError("MCP argument " + key + " must be a boolean.");
+    if (rule.type === "array" && !Array.isArray(item)) throw new TypeError("MCP argument " + key + " must be an array.");
+    if (rule.type === "object" && (!item || typeof item !== "object" || Array.isArray(item))) throw new TypeError("MCP argument " + key + " must be an object.");
+    if (Array.isArray(rule.enum) && !rule.enum.some(candidate => Object.is(candidate, item))) throw new Error("MCP argument " + key + " must match an allowed value.");
+    if (typeof item === "string" && rule.minLength !== undefined && item.length < rule.minLength) throw new Error("MCP argument " + key + " is too short.");
+    if (typeof item === "string" && rule.maxLength !== undefined && item.length > rule.maxLength) throw new Error("MCP argument " + key + " is too long.");
+    if (typeof item === "number" && rule.minimum !== undefined && item < rule.minimum) throw new Error("MCP argument " + key + " is below its minimum.");
+    if (typeof item === "number" && rule.maximum !== undefined && item > rule.maximum) throw new Error("MCP argument " + key + " exceeds its maximum.");
+  }
+  return value;
 }

@@ -29,7 +29,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
 .history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-tools{display:flex;gap:8px;align-items:center}.run-delete{padding:4px 8px;font-size:11px;background:#472b38;color:#ffdce2}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
-.empty{color:#61738f}
+.empty{color:#61738f}.mcp-card{margin-top:18px}.mcp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mcp-tools,.mcp-args{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mcp-output{background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}
 footer{margin-top:18px;color:#647895;font-size:11px}
 @media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
@@ -57,6 +57,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
+<section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
@@ -141,6 +142,58 @@ $("stop").onclick=async()=>{
   if(!active)return;
   try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
 };
-$("refresh").onclick=()=>{refresh();refreshHistory()};refresh();refreshHistory();
+
+let mcpTools=[];
+function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
+function renderMcpArgs(){
+  const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
+  $("mcpDescription").textContent=tool?.description||"—";
+  if(!tool){$("mcpCall").disabled=true;return}
+  const schema=tool.inputSchema||{}, props=schema.properties||{}, required=new Set(schema.required||[]);
+  for(const [key,rule] of Object.entries(props)){
+    const wrap=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input");
+    label.textContent=key+(required.has(key)?" *":"")+(rule.description?" · "+rule.description:"");
+    input.dataset.argument=key;input.dataset.type=rule.type||"string";input.placeholder=rule.enum?rule.enum.join(" / "):rule.description||key;
+    if(rule.enum){const dl=document.createElement("datalist");dl.id="mcp-enum-"+key;for(const value of rule.enum){const option=document.createElement("option");option.value=String(value);dl.append(option)}input.setAttribute("list",dl.id);wrap.append(dl)}
+    if(rule.type==="boolean"){input.type="checkbox";input.style.width="auto"}
+    else if(rule.type==="number"||rule.type==="integer"){input.type="number";if(rule.minimum!==undefined)input.min=rule.minimum;if(rule.maximum!==undefined)input.max=rule.maximum;if(rule.type==="integer")input.step="1"}
+    else input.type="text";
+    wrap.append(label,input);root.append(wrap);
+  }
+  $("mcpCall").disabled=false;
+}
+async function refreshMcp(){
+  try{
+    const response=await fetch("/api/mcp/uixt/status"),status=await response.json();
+    $("mcpState").textContent=status.state+(status.toolCount?" · "+status.toolCount+" 个工具":"");
+    $("mcpInfo").textContent=status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
+    $("mcpStart").disabled=status.state==="ready"||status.state==="starting";
+    $("mcpStop").disabled=status.state!=="ready"&&status.state!=="starting";
+    if(status.state==="ready"){
+      const r=await fetch("/api/mcp/uixt/tools"),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
+      mcpTools=data.tools||[];const select=$("mcpTool"),old=select.value;select.replaceChildren();
+      for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
+      if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
+      select.disabled=!mcpTools.length;renderMcpArgs();
+    }else{mcpTools=[];$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
+  }catch(error){$("mcpInfo").textContent=error.message}
+}
+$("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp()};
+$("mcpStop").onclick=async()=>{try{const r=await fetch("/api/mcp/uixt/stop",{method:"POST"}),data=await r.json();$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp()};
+$("mcpRefresh").onclick=refreshMcp;$("mcpTool").onchange=renderMcpArgs;
+$("mcpCall").onclick=async()=>{
+  const tool=mcpSchema();if(!tool)return;const args={};
+  for(const input of $("mcpArgs").querySelectorAll("[data-argument]")){
+    const key=input.dataset.argument,type=input.dataset.type;
+    if(type==="boolean"){if(input.checked)args[key]=true;else if((tool.inputSchema.properties[key]||{}).default!==undefined)args[key]=false}
+    else if(input.value!==""){args[key]=type==="number"?Number(input.value):type==="integer"?Number.parseInt(input.value,10):input.value}
+  }
+  $("mcpCall").disabled=true;
+  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(!response.ok)throw new Error(result.error||"工具调用失败")}
+  catch(error){$("mcpOutput").textContent=error.message}
+  finally{$("mcpCall").disabled=false}
+};
+
+$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp()};refresh();refreshHistory();refreshMcp();
 </script>
 </body></html>
