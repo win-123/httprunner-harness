@@ -65,9 +65,9 @@ if (staged.length === 0) {
 
 const sensitive = staged.filter(isSensitive);
 if (sensitive.length) {
-  git(["reset"]);
+  git(["reset", "--quiet", "--", ...sensitive]);
   throw new Error(
-    `Refusing to commit sensitive files. Staging has been cleared but working files were preserved: ${sensitive.join(", ")}`,
+    `Refusing to commit sensitive files. Sensitive paths were unstaged; other staged changes and working files were preserved: ${sensitive.join(", ")}`,
   );
 }
 
