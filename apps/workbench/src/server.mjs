@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
+import { HttpRunnerEngineService } from "@httprunner-harness/engine";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -11,6 +12,7 @@ const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
 const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
 let runtimeManager;
+let engineService;
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
@@ -18,6 +20,10 @@ function getRuntimeManager() {
     onProgress: progress => console.log("[HttpRunner runtime]", JSON.stringify(progress)),
   });
   return runtimeManager;
+}
+function getEngineService() {
+  if (!engineService) engineService = new HttpRunnerEngineService({ runtimeManager: getRuntimeManager() });
+  return engineService;
 }
 const runs = new Map();
 let activeRunId = null;
@@ -109,38 +115,32 @@ function startRun(input) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
-  const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), process: null };
+  const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
-  workspaceFile(input.testcase).then(async ({ absolute }) => {
-    const relative = path.relative(WORKSPACE, absolute);
-    const child = await getRuntimeManager().spawnHrp(["run", relative, ...args.slice(2)], {
-      cwd: WORKSPACE,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    run.process = child;
-    run.status = "running";
-    publish(run, "status", { status: "running", args });
-    const stream = (source, chunk) => publish(run, "log", { stream: source, text: chunk.toString("utf8") });
-    child.stdout.on("data", chunk => stream("stdout", chunk));
-    child.stderr.on("data", chunk => stream("stderr", chunk));
-    child.on("error", error => {
+  (async () => {
+    try {
+      const { absolute } = await workspaceFile(input.testcase);
+      const relative = path.relative(WORKSPACE, absolute);
+      const result = await getEngineService().execute(["run", relative, ...args.slice(2)], {
+        cwd: WORKSPACE,
+        signal: run.controller.signal,
+        onState: state => {
+          run.status = state.status;
+          publish(run, "status", { ...state, args });
+        },
+        onOutput: event => publish(run, "log", event),
+      });
+      run.status = result.status;
+      publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
+      finishRun(run, result.exitCode, result.signal);
+    } catch (error) {
       run.status = "failed";
-      publish(run, "error", { message: error.message, code: "HRP_START_FAILED" });
+      publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
       finishRun(run, null, error.message);
-    });
-    child.on("close", (code, signal) => {
-      if (run.status === "cancelled") return finishRun(run, code, signal);
-      run.status = code === 0 ? "succeeded" : "failed";
-      publish(run, "status", { status: run.status, exitCode: code, signal });
-      finishRun(run, code, signal);
-    });
-  }).catch(error => {
-    run.status = "failed";
-    publish(run, "error", { message: error.message, code: "INVALID_TESTCASE" });
-    finishRun(run, null, error.message);
-  });
+    }
+  })();
   return run;
 }
 
@@ -190,8 +190,8 @@ const server = http.createServer(async (req, res) => {
       if (!run || run.finishedAt) return json(res, 404, { error: "Active run not found." });
       run.status = "cancelled";
       publish(run, "status", { status: "cancelled" });
-      if (run.process) run.process.kill();
-      else finishRun(run, null, "cancelled before process start");
+      run.controller.abort();
+      if (!run.finishedAt && run.status === "cancelled") finishRun(run, null, "cancelled");
       return json(res, 200, { id: run.id, status: run.status });
     }
     if (req.method === "GET" && url.pathname === "/") {
