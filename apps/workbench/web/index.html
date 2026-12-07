@@ -119,6 +119,23 @@ function renderHistory(runs){
     tools.append(remove);head.append(name,tools);item.append(head);
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.resultSummary){
+      const result=run.resultSummary;
+      const stats=document.createElement("div");stats.className="run-meta";
+      stats.textContent=`结构化结果：${result.status} · 记录 ${result.totals?.records??0} · 成功 ${result.totals?.passed??0} · 失败 ${result.totals?.failed??0} · 断言 ${result.totals?.assertions??0}`;
+      item.append(stats);
+      for(const failure of (result.failures||[]).slice(0,10)){
+        const detail=document.createElement("div");detail.className="run-meta";detail.style.color="#ff9da8";
+        detail.textContent="失败："+(failure.name||failure.kind||"执行记录")+(failure.message?" · "+failure.message:"");
+        item.append(detail);
+      }
+      if((result.diagnostics||[]).length){
+        const diagnostics=document.createElement("details"),summary=document.createElement("summary"),body=document.createElement("pre");
+        summary.textContent="解析诊断（"+result.diagnostics.length+"）";body.className="mcp-output";
+        body.textContent=result.diagnostics.map(entry=>"第 "+entry.line+" 行："+entry.message).join("\\n");
+        diagnostics.append(summary,body);item.append(diagnostics);
+      }
+    }
     if(run.kind==="uixt"&&run.uixt){const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)}
     item.append(meta);
     if(run.error){const failure=document.createElement("div");failure.className="run-meta";failure.style.color="#ff9da8";failure.textContent="错误："+run.error;item.append(failure)}
