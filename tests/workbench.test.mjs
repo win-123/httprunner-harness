@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -33,7 +33,7 @@ test("ignores unrecognized input flags", () => {
 
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
-  assert.deepEqual(summarizeRun(run), { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null });
+  assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null });
 });
 
 test("validates managed one-shot command requests", () => {
@@ -42,4 +42,16 @@ test("validates managed one-shot command requests", () => {
   assert.throws(() => validateCommandRequest("unknown", []), /Unknown HttpRunner/);
   assert.throws(() => validateCommandRequest("run", ["bad\\0arg"]), /safe strings/);
   assert.throws(() => validateCommandRequest("run", Array(129).fill("x")), /128/);
+});
+
+test("validates report paths and rejects traversal, absolute paths, and unsupported types", () => {
+  assert.equal(validateReportPath("reports/index.html"), "reports/index.html");
+  assert.equal(validateReportPath("reports/result.JSON"), "reports/result.JSON");
+  assert.throws(() => validateReportPath("../secret.html"), /escapes/);
+  assert.throws(() => validateReportPath("/tmp/report.html"), /relative/);
+  assert.throws(() => validateReportPath("reports/script.js"), /Unsupported report/);
+});
+test("summarizes report metadata without reading report contents", () => {
+  const result = summarizeReport("reports/index.html", { size: 1024, mtime: new Date("2026-12-07T00:00:00.000Z") });
+  assert.deepEqual(result, { path: "reports/index.html", size: 1024, modifiedAt: "2026-12-07T00:00:00.000Z" });
 });

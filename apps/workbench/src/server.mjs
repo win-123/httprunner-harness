@@ -1,5 +1,5 @@
 import http from "node:http";
-import { access, readdir, realpath } from "node:fs/promises";
+import { access, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -66,6 +66,57 @@ export function validateTestcasePath(input) {
     throw new Error("Only YAML and JSON HttpRunner testcase files can be run from this workspace.");
   }
   return normalized;
+}
+
+
+export function validateReportPath(input) {
+  if (typeof input !== "string" || !input.trim()) throw new Error("Choose a report file.");
+  if (input.includes("\\0") || path.isAbsolute(input)) throw new Error("Use a relative report path inside the workspace.");
+  const normalized = path.normalize(input);
+  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) throw new Error("Path escapes the workspace.");
+  if (![".html", ".htm", ".json", ".log"].includes(path.extname(normalized).toLowerCase())) throw new Error("Unsupported report file type.");
+  return normalized;
+}
+
+export function summarizeReport(relativePath, fileStat) {
+  return { path: relativePath.split(path.sep).join("/"), size: fileStat.size, modifiedAt: fileStat.mtime.toISOString() };
+}
+
+async function listWorkspaceReports() {
+  const reportsRoot = path.join(WORKSPACE, "reports");
+  const rootReal = await realpath(WORKSPACE);
+  const output = [];
+  async function walk(dir, depth = 0) {
+    if (depth > 5) return;
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full, depth + 1);
+      else if (entry.isFile() && [".html", ".htm", ".json", ".log"].includes(path.extname(entry.name).toLowerCase())) {
+        try {
+          const resolved = await realpath(full);
+          if (!resolved.startsWith(rootReal + path.sep)) continue;
+          const info = await stat(resolved);
+          if (info.isFile() && info.size <= 5 * 1024 * 1024) output.push(summarizeReport(path.relative(WORKSPACE, resolved), info));
+        } catch {}
+      }
+    }
+  }
+  await walk(reportsRoot);
+  return output.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+}
+
+async function readWorkspaceReport(relativePath) {
+  const safe = validateReportPath(relativePath);
+  const candidate = path.resolve(WORKSPACE, safe);
+  const rootReal = await realpath(WORKSPACE);
+  const fileReal = await realpath(candidate);
+  if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("Resolved report is outside the workspace.");
+  const info = await stat(fileReal);
+  if (!info.isFile() || info.size > 5 * 1024 * 1024) throw new Error("Report is not a readable file or exceeds the 5 MB limit.");
+  return { path: safe.split(path.sep).join("/"), content: await readFile(fileReal, "utf8"), size: info.size };
 }
 
 export function summarizeRun(run) {
@@ -219,6 +270,13 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const run = startRun(body);
       return json(res, 202, { id: run.id, status: run.status });
+    }
+    if (req.method === "GET" && url.pathname === "/api/reports") {
+      return json(res, 200, { reports: await listWorkspaceReports() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/reports/content") {
+      const reportPath = url.searchParams.get("path");
+      return json(res, 200, await readWorkspaceReport(reportPath));
     }
     if (req.method === "GET" && url.pathname === "/api/runs") {
       const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
