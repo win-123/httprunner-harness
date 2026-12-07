@@ -1,0 +1,57 @@
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import { createReadStream, createWriteStream } from "node:fs";
+import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
+import { Readable, Transform } from "node:stream";
+import { spawn } from "node:child_process";
+
+const MAX_BYTES=1024*1024*1024;
+const VERSION=/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
+const SHA=/^[a-f0-9]{64}$/i;
+export function platformKey(platform=process.platform,arch=process.arch){
+ if(!["win32","darwin"].includes(platform)) throw new Error(`HttpRunner Harness supports Windows and macOS, not ${platform}.`);
+ if(!["x64","arm64"].includes(arch)) throw new Error(`Unsupported CPU architecture: ${arch}.`);
+ return `${platform}-${arch}`;
+}
+export function defaultAppDataDir(platform=process.platform,env=process.env,home=os.homedir()){
+ if(platform==="win32") return path.win32.join(env.LOCALAPPDATA||path.win32.join(home,"AppData","Local"),"HttpRunner Harness");
+ if(platform==="darwin") return path.join(home,"Library","Application Support","HttpRunner Harness");
+ return path.join(env.XDG_DATA_HOME||path.join(home,".local","share"),"HttpRunner Harness");
+}
+function decode(value,label){if(typeof value!=="string"||!value||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))throw new Error(`Invalid manifest ${label} encoding.`);const b=Buffer.from(value,"base64");if(b.toString("base64")!==value)throw new Error(`Malformed manifest ${label}.`);return b;}
+export function validateManifest(m){
+ if(!m||m.schemaVersion!==1||m.product!=="httprunner-harness")throw new Error("Unsupported HttpRunner runtime manifest.");
+ if(typeof m.version!=="string"||!VERSION.test(m.version))throw new Error("Invalid HttpRunner version.");
+ if(typeof m.sourceCommit!=="string"||! /^[a-f0-9]{40}$/i.test(m.sourceCommit))throw new Error("Manifest must pin an exact upstream source commit.");
+ if(!m.artifacts||typeof m.artifacts!=="object")throw new Error("Manifest has no artifacts.");
+ for(const [target,a] of Object.entries(m.artifacts)){
+  if(!/^(win32|darwin)-(x64|arm64)$/.test(target))throw new Error(`Unsupported target: ${target}`);
+  if(!a||typeof a.url!=="string"||new URL(a.url).protocol!=="https:")throw new Error(`Artifact ${target} must use HTTPS.`);
+  if(typeof a.sha256!=="string"||!SHA.test(a.sha256))throw new Error(`Artifact ${target} has invalid SHA-256.`);
+  if(!Number.isSafeInteger(a.size)||a.size<1||a.size>MAX_BYTES)throw new Error(`Artifact ${target} has invalid size.`);
+  if(a.fileName!==(target.startsWith("win32-")?"hrp.exe":"hrp"))throw new Error(`Artifact ${target} has invalid executable name.`);
+ }
+ return m;
+}
+export function verifySignedManifest(envelope,publicKeyPem){
+ if(typeof publicKeyPem!=="string"||!publicKeyPem.includes("BEGIN PUBLIC KEY"))throw new Error("Runtime signing public key is not configured.");
+ const payload=decode(envelope?.payload,"payload"),signature=decode(envelope?.signature,"signature");
+ if(!crypto.verify(null,payload,publicKeyPem,signature))throw new Error("Runtime manifest signature verification failed.");
+ let manifest;try{manifest=JSON.parse(payload.toString("utf8"));}catch{throw new Error("Signed runtime manifest contains invalid JSON.");}return validateManifest(manifest);
+}
+function digest(file){return new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=createReadStream(file);s.on("data",c=>h.update(c));s.on("error",reject);s.on("end",()=>resolve(h.digest("hex")));});}
+function health(exe,version,spawnImpl,cwd){return new Promise((resolve,reject)=>{const p=spawnImpl(exe,["-v"],{cwd,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});let out="",done=false;const finish=(e)=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve(out.trim());};const timer=setTimeout(()=>{p.kill();finish(new Error("HttpRunner runtime health check timed out."));},8000);for(const s of [p.stdout,p.stderr])s.on("data",c=>{out=(out+c.toString()).slice(-65536);});p.once("error",finish);p.once("close",code=>code===0&&out.includes(version)?finish():finish(new Error(`Bundled HttpRunner health check failed (exit ${code}): ${out.trim()}`)));});}
+async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
+export class HttpRunnerRuntimeManager{
+ constructor({appDataDir=defaultAppDataDir(),manifestUrl,publicKeyPem,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,onProgress=()=>{}}={}){this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=onProgress;this.initialization=null;}
+ get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
+ async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
+ async initialize(){if(this.initialization)return this.initialization;this.initialization=this.#initialize().catch(e=>{this.initialization=null;throw e;});return this.initialization;}
+ async #initialize(){const target=platformKey(this.platform,this.arch),m=await this.fetchManifest(),a=m.artifacts[target];if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);try{const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));if(meta.version===m.version&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){await health(exe,m.version,this.spawnImpl,dir);return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};}}catch{}
+ await mkdir(this.runtimeRoot,{recursive:true,mode:0o700});const lockPath=path.join(this.runtimeRoot,".install.lock");let lock;try{lock=await open(lockPath,"wx",0o600);}catch(e){if(e.code==="EEXIST")throw new Error("HttpRunner runtime installation is already in progress.");throw e;}const stage=path.join(this.runtimeRoot,`.staging-${process.pid}-${crypto.randomUUID()}`);try{await mkdir(stage,{recursive:false,mode:0o700});const staged=path.join(stage,a.fileName);await download(a.url,staged,a,this.fetchImpl,this.onProgress);if(this.platform!=="win32")await chmod(staged,0o700);await writeFile(path.join(stage,"runtime.json"),JSON.stringify({product:"httprunner-harness",engine:"HttpRunner",version:m.version,sourceCommit:m.sourceCommit,target,sha256:a.sha256,installedAt:new Date().toISOString()},null,2),{mode:0o600});await health(staged,m.version,this.spawnImpl,stage);try{await stat(dir);throw new Error("Invalid runtime directory already exists; manual recovery is required.");}catch(e){if(e.code!=="ENOENT")throw e;}await rename(stage,dir);return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};}catch(e){await rm(stage,{recursive:true,force:true});throw e;}finally{await lock.close();await rm(lockPath,{force:true});}}
+ async status(){try{const r=await this.initialize();return{available:true,managed:true,version:r.version,sourceCommit:r.sourceCommit,message:""};}catch(e){return{available:false,managed:true,message:e.message};}}
+ async spawnHrp(args,options={}){if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");const r=await this.initialize();return this.spawnImpl(r.executable,args,{cwd:options.cwd||r.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});}
+}
+export function createHttpRunnerRuntimeManager(options){return new HttpRunnerRuntimeManager(options);}

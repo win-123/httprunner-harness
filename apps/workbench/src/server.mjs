@@ -1,16 +1,24 @@
 import http from "node:http";
-import { spawn } from "node:child_process";
 import { access, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
+import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
-const PORT = Number(process.env.AIDOS_PORT || 4317);
+const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
-const WORKSPACE = path.resolve(process.env.AIDOS_WORKSPACE || process.cwd());
-const HRP_BIN = process.env.HRP_BIN || "hrp";
+const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
+let runtimeManager;
+function getRuntimeManager() {
+  if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
+    manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
+    publicKeyPem: process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,
+    onProgress: progress => console.log("[HttpRunner runtime]", JSON.stringify(progress)),
+  });
+  return runtimeManager;
+}
 const runs = new Map();
 let activeRunId = null;
 
@@ -105,13 +113,10 @@ function startRun(input) {
   runs.set(id, run);
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
-  workspaceFile(input.testcase).then(({ absolute }) => {
+  workspaceFile(input.testcase).then(async ({ absolute }) => {
     const relative = path.relative(WORKSPACE, absolute);
-    const child = spawn(HRP_BIN, [...args.slice(0, 2), relative, ...args.slice(2)], {
+    const child = await getRuntimeManager().spawnHrp(["run", relative, ...args.slice(2)], {
       cwd: WORKSPACE,
-      env: { ...process.env, NO_COLOR: "1" },
-      shell: false,
-      windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     run.process = child;
@@ -151,15 +156,7 @@ function finishRun(run, code, signal) {
 }
 
 async function getHrpStatus() {
-  return await new Promise(resolve => {
-    const child = spawn(HRP_BIN, ["--version"], { cwd: WORKSPACE, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    const timer = setTimeout(() => { child.kill(); resolve({ available: false, message: "hrp version check timed out" }); }, 4000);
-    child.stdout.on("data", c => output += c.toString());
-    child.stderr.on("data", c => output += c.toString());
-    child.on("error", error => { clearTimeout(timer); resolve({ available: false, message: error.message }); });
-    child.on("close", code => { clearTimeout(timer); resolve({ available: code === 0, version: output.trim(), message: code === 0 ? "" : output.trim() || `hrp exited with code ${code}` }); });
-  });
+  return getRuntimeManager().status();
 }
 
 const server = http.createServer(async (req, res) => {
@@ -168,7 +165,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
-      return json(res, 200, { app: "AIDOS Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
+      return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
@@ -209,9 +206,9 @@ const server = http.createServer(async (req, res) => {
 
 export function listen() {
   server.listen(PORT, HOST, () => {
-    console.log(`AIDOS Workbench: http://${HOST}:${PORT}`);
+    console.log(`HttpRunner Harness: http://${HOST}:${PORT}`);
     console.log(`Workspace: ${WORKSPACE}`);
-    console.log(`HttpRunner executable: ${HRP_BIN}`);
+    console.log(`HttpRunner: application-managed runtime (no PATH fallback)`);
   });
   return server;
 }

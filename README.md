@@ -1,8 +1,8 @@
-# AIDOS — AI Desktop OS
+# HttpRunner Harness — AI Desktop OS
 
 A cross-platform AI desktop workspace for Windows and macOS.
 
-AIDOS preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
+HttpRunner Harness preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
 
 ## Product principles
 
@@ -14,7 +14,7 @@ AIDOS preserves HttpRunner's existing automation capabilities and adds a more ap
 
 ## Current status
 
-This ZIP is the initial AIDOS engineering scaffold. It defines project structure, architecture, compatibility requirements, and shared TypeScript contracts. It is not yet a runnable desktop product and does not claim that native automation or the HttpRunner adapter is implemented.
+This ZIP is the initial HttpRunner Harness engineering scaffold. It defines project structure, architecture, compatibility requirements, and shared TypeScript contracts. It is not yet a runnable desktop product and does not claim that native automation or the HttpRunner adapter is implemented.
 
 ## Upstream projects
 

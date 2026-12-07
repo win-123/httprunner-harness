@@ -21,7 +21,7 @@ for (const file of requiredFiles) {
 const pkg = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
 );
-assert.equal(pkg.name, "aidos");
+assert.equal(pkg.name, "httprunner-harness");
 assert.ok(pkg.workspaces.includes("packages/*"));
 
 const contracts = await readFile(
@@ -30,4 +30,4 @@ const contracts = await readFile(
 );
 assert.match(contracts, /interface DesktopRuntime/);
 assert.match(contracts, /interface PermissionDecision/);
-console.log("AIDOS workspace structure: OK");
+console.log("HttpRunner Harness workspace structure: OK");
