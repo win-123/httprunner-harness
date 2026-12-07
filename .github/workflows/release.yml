@@ -41,9 +41,6 @@ jobs:
           - platform: macos-universal
             os: macos-14
             command: npm run desktop:dist -- --mac dmg zip --universal
-          - platform: linux-x64
-            os: ubuntu-latest
-            command: npm run desktop:dist -- --linux AppImage deb --x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
