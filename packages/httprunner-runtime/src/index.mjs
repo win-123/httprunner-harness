@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
-import { access, chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import { spawn } from "node:child_process";
@@ -70,9 +70,23 @@ async function acquireInstallLock(lockPath){
   }
  }
 }
+async function pruneRuntimeVersions(runtimeRoot,currentVersion,keepPrevious=1){
+ const entries=await readdir(runtimeRoot,{withFileTypes:true});
+ const candidates=[];
+ for(const entry of entries){
+  if(!entry.isDirectory()||entry.name===currentVersion||!VERSION.test(entry.name))continue;
+  try{
+   const metadata=JSON.parse(await readFile(path.join(runtimeRoot,entry.name,"runtime.json"),"utf8"));
+   if(metadata.product!=="httprunner-harness"||metadata.version!==entry.name||!Number.isFinite(Date.parse(metadata.installedAt)))continue;
+   candidates.push({name:entry.name,installedAt:Date.parse(metadata.installedAt)});
+  }catch{}
+ }
+ candidates.sort((a,b)=>b.installedAt-a.installedAt);
+ for(const old of candidates.slice(keepPrevious))await rm(path.join(runtimeRoot,old.name),{recursive:true,force:true});
+}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,onProgress=()=>{}}={}){this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,onProgress=()=>{},maxPreviousVersions=1}={}){this.maxPreviousVersions=Number.isSafeInteger(maxPreviousVersions)&&maxPreviousVersions>=0?Math.min(maxPreviousVersions,10):1;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
@@ -112,6 +126,7 @@ export class HttpRunnerRuntimeManager{
     try{await rename(stage,dir);}
     catch(e){if(backedUp)await rename(backup,dir);throw e;}
     if(backedUp)await rm(backup,{recursive:true,force:true}).catch(()=>{});
+    await pruneRuntimeVersions(this.runtimeRoot,m.version,this.maxPreviousVersions).catch(()=>{});
     return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
    }catch(e){
     await rm(stage,{recursive:true,force:true});
