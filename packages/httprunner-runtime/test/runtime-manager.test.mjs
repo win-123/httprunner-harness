@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, mkdir, writeFile } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager} from "../src/index.mjs";
@@ -149,5 +149,47 @@ test("preserves the previous working runtime when an upgrade fails its health ch
   const entries = await readdir(path.join(root, "runtime", "httprunner"));
   assert.equal(entries.includes("6.0.0"), false);
   assert.equal(entries.some(name => name.startsWith(".staging-") || name.startsWith(".backup-") || name === ".install.lock"), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("prunes old managed versions but keeps one rollback version and unknown folders", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-prune-"));
+ try {
+  const fixture = runtimeFixture({ version: "8.0.0" });
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const makeVersion = async (version, installedAt) => {
+   const dir = path.join(runtimeRoot, version);
+   await mkdir(dir, { recursive: true });
+   await writeFile(path.join(dir, "runtime.json"), JSON.stringify({ product: "httprunner-harness", version, installedAt }));
+  };
+  await makeVersion("6.0.0", "2026-01-01T00:00:00.000Z");
+  await makeVersion("7.0.0", "2026-02-01T00:00:00.000Z");
+  await mkdir(path.join(runtimeRoot, "user-data"), { recursive: true });
+  await writeFile(path.join(runtimeRoot, "user-data", "keep.txt"), "keep");
+  const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64", maxPreviousVersions: 1 });
+  await manager.initialize();
+  const entries = await readdir(runtimeRoot);
+  assert.ok(entries.includes("8.0.0"));
+  assert.ok(entries.includes("7.0.0"));
+  assert.equal(entries.includes("6.0.0"), false);
+  assert.ok(entries.includes("user-data"));
+  assert.equal(await readFile(path.join(runtimeRoot, "user-data", "keep.txt"), "utf8"), "keep");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("allows disabling previous-version retention without deleting unknown directories", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-prune-none-"));
+ try {
+  const fixture = runtimeFixture({ version: "9.0.0" });
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const oldDir = path.join(runtimeRoot, "7.0.0");
+  await mkdir(oldDir, { recursive: true });
+  await writeFile(path.join(oldDir, "runtime.json"), JSON.stringify({ product: "httprunner-harness", version: "7.0.0", installedAt: "2026-02-01T00:00:00.000Z" }));
+  await mkdir(path.join(runtimeRoot, "manual-backup"), { recursive: true });
+  const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64", maxPreviousVersions: 0 });
+  await manager.initialize();
+  const entries = await readdir(runtimeRoot);
+  assert.equal(entries.includes("7.0.0"), false);
+  assert.ok(entries.includes("manual-backup"));
  } finally { await rm(root, { recursive: true, force: true }); }
 });
