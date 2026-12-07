@@ -50,6 +50,8 @@ test("validates report paths and rejects traversal, absolute paths, and unsuppor
   assert.throws(() => validateReportPath("../secret.html"), /escapes/);
   assert.throws(() => validateReportPath("/tmp/report.html"), /relative/);
   assert.throws(() => validateReportPath("reports/script.js"), /Unsupported report/);
+  assert.throws(() => validateReportPath("other/index.html"), /inside the reports directory/);
+  assert.throws(() => validateReportPath("reports/bad\\0name.html"), /relative report path/);
 });
 test("summarizes report metadata without reading report contents", () => {
   const result = summarizeReport("reports/index.html", { size: 1024, mtime: new Date("2026-12-07T00:00:00.000Z") });

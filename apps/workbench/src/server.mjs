@@ -71,9 +71,10 @@ export function validateTestcasePath(input) {
 
 export function validateReportPath(input) {
   if (typeof input !== "string" || !input.trim()) throw new Error("Choose a report file.");
-  if (input.includes("\\0") || path.isAbsolute(input)) throw new Error("Use a relative report path inside the workspace.");
+  if (input.includes("\0") || path.isAbsolute(input)) throw new Error("Use a relative report path inside the workspace.");
   const normalized = path.normalize(input);
   if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) throw new Error("Path escapes the workspace.");
+  if (!normalized.startsWith(`reports${path.sep}`)) throw new Error("Reports can only be accessed inside the reports directory.");
   if (![".html", ".htm", ".json", ".log"].includes(path.extname(normalized).toLowerCase())) throw new Error("Unsupported report file type.");
   return normalized;
 }
@@ -127,7 +128,7 @@ export function validateCommandRequest(command, args) {
   const entry = listHttpRunnerCommands().find(item => item.name === command);
   if (!entry) throw new Error("Unknown HttpRunner command.");
   if (!entry.available) throw new Error("This command is not yet available in the managed workbench.");
-  if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 8192)) {
+  if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) {
     throw new Error("Command arguments must be an array of at most 128 safe strings.");
   }
   return [command, ...args];
