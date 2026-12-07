@@ -232,6 +232,28 @@ test("rejects and clears all pending MCP requests when the child exits unexpecte
   assert.equal(service.getStatus().running, false);
 });
 
+
+test("emits MCP status changes and performs a protocol health check", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, requestTimeoutMs: 100 });
+  const events = [];
+  service.onStatusChange(status => events.push(status.state));
+  service.child = child; service.state = "ready";
+  const check = service.healthCheck();
+  await new Promise(resolve => setImmediate(resolve));
+  const line = child.stdin.read()?.toString() || "";
+  const request = JSON.parse(line.trim());
+  assert.equal(request.method, "ping");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\\n");
+  const result = await check;
+  assert.equal(result.healthy, true);
+  assert.ok(service.getStatus().lastHealthCheckAt);
+  assert.ok(events.includes("ready"));
+  await service.stop();
+});
+
 test("MCP lifecycle restart stops before starting again", async () => {
   const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
   const order = [];
