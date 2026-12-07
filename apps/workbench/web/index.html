@@ -119,6 +119,21 @@ function renderHistory(runs){
     tools.append(remove);head.append(name,tools);item.append(head);
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.comparison){
+      const comparison=run.comparison,box=document.createElement("div");box.className="run-meta";
+      const delta=comparison.durationDeltaMs;
+      box.textContent="与上次同参数执行对比："+(comparison.statusChanged?(comparison.previousStatus+" → "+comparison.currentStatus):"状态未变化")+(delta!==null?" · 总耗时 "+(delta>0?"+":"")+delta+" ms":"")+" · 变化用例 "+comparison.cases.length;
+      item.append(box);
+      if(comparison.cases.length){
+        const details=document.createElement("details"),summary=document.createElement("summary");
+        summary.textContent="查看用例变化";details.append(summary);
+        for(const change of comparison.cases){const row=document.createElement("div");row.className="run-meta";
+          const deltaText=Number.isFinite(change.durationDeltaMs)?" · 耗时 "+(change.durationDeltaMs>0?"+":"")+change.durationDeltaMs+" ms":"";
+          row.textContent=(change.name||"用例")+" · "+({added:"新增",removed:"已移除",status_changed:"状态变化",duration_changed:"耗时变化"}[change.change]||change.change)+(change.previousStatus?" · "+change.previousStatus+" → "+(change.status||"移除"):"")+deltaText;
+          details.append(row);
+        }item.append(details);
+      }
+    }
     if(run.resultDetails){
       const detail=run.resultDetails;
       const section=document.createElement("details"),heading=document.createElement("summary");
