@@ -312,8 +312,8 @@ test("locates failed steps and validator/action diagnostics", () => {
 test("redacts credentials in report request and response metadata", () => {
   const result = summarizeHttpRunnerDetails(JSON.stringify({ details: [{ name: "login", success: false, records: [{
     name: "login request", step_type: "request", success: false,
-    data: { req_resps: { request: { method: "GET", url: "https://example.test?token=abc", headers: { Authorization: "Bearer abc", Cookie: "sid=secret" }, body: "{\\"password\\":\\"secret\\"}" },
-      response: { status_code: 401, headers: { "x-api-key": "secret" }, body: "{\\"access_token\\":\\"secret\\"}" } },
+    data: { req_resps: { request: { method: "GET", url: "https://example.test?token=abc", headers: { Authorization: "Bearer abc", Cookie: "sid=secret" }, body: { password: "secret" } },
+      response: { status_code: 401, headers: { "x-api-key": "secret" }, body: { access_token: "secret" } } },
       validators: [{ check: "status_code", check_result: "assertion failed", msg: "token=abc rejected" }] }
   }] }] }));
   const textValue = JSON.stringify(result);
