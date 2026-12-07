@@ -144,6 +144,29 @@ test("MCP lifecycle restores failed service on demand without replaying tool cal
   assert.equal(service.state, "stopped");
 });
 
+
+test("waits for the managed MCP child to exit before reporting stopped", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false; child.exitCode = null; child.signalCode = null;
+  child.kill = signal => {
+    child.killed = true;
+    assert.equal(signal, "SIGTERM");
+    setTimeout(() => { child.signalCode = signal; child.emit("close", null, signal); }, 15);
+    return true;
+  };
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  service.child = child;
+  service.state = "ready";
+  service.tools = [{ name: "tap" }];
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+  assert.equal(service.child, null);
+  assert.equal(service.tools.length, 0);
+});
+
 test("MCP lifecycle restart stops before starting again", async () => {
   const { HttpRunnerMcpLifecycle } = await import("../src/index.mjs");
   const order = [];
