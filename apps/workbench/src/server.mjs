@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import os from "node:os";
 import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
+import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -20,6 +21,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
+const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 let runtimeManager;
 let engineService;
 let mcpService;
@@ -630,6 +632,26 @@ const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
+    if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
+    if (req.method === "POST" && url.pathname === "/api/workflows") {
+      const body = await readJson(req, 1024 * 1024);
+      const workflow = body.workflow ?? body;
+      return json(res, 201, { workflow: await saveStoredWorkflow(WORKFLOW_STORAGE_ROOT, workflow) });
+    }
+    const workflowMatch = url.pathname.match(/^\\/api\\/workflows\\/([^/]+)$/);
+    if (workflowMatch && req.method === "GET") {
+      return json(res, 200, { workflow: await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowMatch[1])) });
+    }
+    if (workflowMatch && req.method === "PUT") {
+      const id = decodeURIComponent(workflowMatch[1]);
+      const body = await readJson(req, 1024 * 1024);
+      const workflow = body.workflow ?? body;
+      if (workflow.id !== id) return json(res, 400, { error: "Workflow id in the URL must match the document." });
+      return json(res, 200, { workflow: await saveStoredWorkflow(WORKFLOW_STORAGE_ROOT, workflow) });
+    }
+    if (workflowMatch && req.method === "DELETE") {
+      return json(res, 200, await deleteStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowMatch[1])));
+    }
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
