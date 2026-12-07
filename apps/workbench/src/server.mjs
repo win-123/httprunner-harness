@@ -63,7 +63,7 @@ function isLocalRequest(req) {
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
-    return ["127.0.0.1", "localhost"].includes(parsed.hostname) && parsed.port === String(PORT);
+    return ["127.0.0.1", "localhost"].includes(parsed.hostname) && parsed.port === String(server.address()?.port ?? PORT);
   } catch {
     return false;
   }
@@ -563,9 +563,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-export function listen() {
-  server.listen(PORT, HOST, () => {
-    console.log(`HttpRunner Harness: http://${HOST}:${PORT}`);
+export function listen({ port = PORT, host = HOST } = {}) {
+  server.listen(port, host, () => {
+    const address = server.address();
+    const actualPort = typeof address === "object" && address ? address.port : port;
+    console.log(`HttpRunner Harness: http://${host}:${actualPort}`);
     console.log(`Workspace: ${WORKSPACE}`);
     console.log(`HttpRunner: application-managed runtime (no PATH fallback)`);
   });
