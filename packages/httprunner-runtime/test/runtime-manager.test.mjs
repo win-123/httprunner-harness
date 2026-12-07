@@ -32,11 +32,11 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  assert.throws(() => validatePublicKey(rsa), /must be Ed25519/);
 });
 
-function runtimeFixture({ corruptFirstDownload = false } = {}) {
+function runtimeFixture({ corruptFirstDownload = false, version = "5.0.0", healthFails = false } = {}) {
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
- const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+ const bytes = Buffer.from(`#!/bin/sh\\necho ${version}\\n`);
  const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
- const manifest = { schemaVersion: 1, product: "httprunner-harness", version: "5.0.0", sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
+ const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
  const payload = Buffer.from(JSON.stringify(manifest));
  const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
  let downloads = 0;
@@ -50,7 +50,7 @@ function runtimeFixture({ corruptFirstDownload = false } = {}) {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => {};
-  setImmediate(() => { child.stdout.write("5.0.0\\n"); child.stdout.end(); child.stderr.end(); child.emit("close", 0, null); });
+  setImmediate(() => { child.stdout.write(healthFails ? "runtime health failure\\n" : `${version}\\n`); child.stdout.end(); child.stderr.end(); child.emit("close", healthFails ? 1 : 0, null); });
   return child;
  };
  return { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }), fetchImpl, spawnImpl, get downloads() { return downloads; } };
@@ -128,5 +128,26 @@ test("does not steal an install lock owned by a live process", async () => {
   const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64" });
   await assert.rejects(manager.initialize(), /installation is already in progress/);
   assert.equal(JSON.parse(await readFile(lockPath, "utf8")).pid, process.pid);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("preserves the previous working runtime when an upgrade fails its health check", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-rollback-"));
+ try {
+  const first = runtimeFixture({ version: "5.0.0" });
+  const common = { appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", platform: "darwin", arch: "arm64" };
+  const previous = await new HttpRunnerRuntimeManager({ ...common, publicKeyPem: first.publicKeyPem, fetchImpl: first.fetchImpl, spawnImpl: first.spawnImpl }).initialize();
+  assert.equal(previous.version, "5.0.0");
+
+  const failedUpgrade = runtimeFixture({ version: "6.0.0", healthFails: true });
+  const manager = new HttpRunnerRuntimeManager({ ...common, publicKeyPem: failedUpgrade.publicKeyPem, fetchImpl: failedUpgrade.fetchImpl, spawnImpl: failedUpgrade.spawnImpl });
+  await assert.rejects(manager.initialize(), /health check failed/);
+
+  const oldMetadata = JSON.parse(await readFile(path.join(previous.installDir, "runtime.json"), "utf8"));
+  assert.equal(oldMetadata.version, "5.0.0");
+  assert.equal((await stat(previous.executable)).isFile(), true);
+  const entries = await readdir(path.join(root, "runtime", "httprunner"));
+  assert.equal(entries.includes("6.0.0"), false);
+  assert.equal(entries.some(name => name.startsWith(".staging-") || name.startsWith(".backup-") || name === ".install.lock"), false);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
