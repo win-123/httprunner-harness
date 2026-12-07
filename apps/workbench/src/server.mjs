@@ -399,8 +399,23 @@ async function finishRun(run, code, signal) {
   run.clients.clear();
 }
 
+let runtimeInitializationStarted = false;
+let runtimeInitializationError = null;
+function startRuntimeInitialization() {
+  if (runtimeInitializationStarted) return;
+  runtimeInitializationStarted = true;
+  void getRuntimeManager().initialize().catch(error => {
+    runtimeInitializationError = error.message;
+    console.error("[HttpRunner runtime] initialization failed:", error.message);
+  });
+}
 async function getHrpStatus() {
-  return getRuntimeManager().status();
+  const manager = getRuntimeManager();
+  const snapshot = manager.getSnapshot?.();
+  if (snapshot && snapshot.phase !== "idle") {
+    return { ...snapshot, ...(runtimeInitializationError ? { message: runtimeInitializationError } : {}) };
+  }
+  return manager.status();
 }
 
 const server = http.createServer(async (req, res) => {
@@ -467,8 +482,21 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/status") {
+      startRuntimeInitialization();
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
+    }
+    if (req.method === "GET" && url.pathname === "/api/runtime/status") {
+      startRuntimeInitialization();
+      return json(res, 200, getRuntimeManager().getSnapshot());
+    }
+    if (req.method === "POST" && url.pathname === "/api/runtime/retry") {
+      runtimeInitializationStarted = false;
+      runtimeInitializationError = null;
+      const manager = getRuntimeManager();
+      manager.initialization = null;
+      startRuntimeInitialization();
+      return json(res, 202, { accepted: true, status: manager.getSnapshot() });
     }
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
