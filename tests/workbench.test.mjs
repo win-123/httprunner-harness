@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -277,4 +277,15 @@ test("summarizes success trends and identifies regressions, recurring and flaky 
   assert.deepEqual(result.regressions.map(item => item.name), ["login"]);
   assert.deepEqual(result.recurringFailures.map(item => item.name), ["checkout"]);
   assert.deepEqual(result.flakyCases.map(item => item.name).sort(), ["checkout", "login", "search"]);
+});
+
+test("rebuilds retry options from a completed failed testcase run", () => {
+  const input = buildRetryRunInput({ finishedAt: "2026-12-07T00:00:00Z", status: "failed",
+    args: ["run", "tests/login.yaml", "--log-json", "--gen-html-report", "--http-stat"] });
+  assert.deepEqual(input, { testcase: "tests/login.yaml", genHtmlReport: true, saveTests: false, continueOnFailure: false, httpStat: true });
+});
+test("rejects retrying successful, active, or non-testcase history", () => {
+  assert.throws(() => buildRetryRunInput({ status: "succeeded", finishedAt: "x", args: ["run", "case.yaml"] }), /failed runs/);
+  assert.throws(() => buildRetryRunInput({ status: "failed", args: ["run", "case.yaml"] }), /failed runs/);
+  assert.throws(() => buildRetryRunInput({ status: "failed", finishedAt: "x", args: ["lint", "case.yaml"] }), /retryable testcase/);
 });
