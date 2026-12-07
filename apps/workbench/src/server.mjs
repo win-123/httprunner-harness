@@ -346,6 +346,23 @@ export function renderQualityReportHtml(history, generatedAt = new Date().toISOS
   return "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>HttpRunner Harness 测试质量报告</title><style>body{font:14px/1.6 system-ui,sans-serif;max-width:1100px;margin:36px auto;padding:0 20px;color:#182235}h1,h2{margin-top:28px}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{border:1px solid #d8deea;padding:8px;text-align:left;overflow-wrap:anywhere}th{background:#f1f4f9}.stats{display:flex;gap:18px;flex-wrap:wrap}.stat{padding:12px 16px;border:1px solid #d8deea;border-radius:8px}</style><h1>HttpRunner Harness 测试质量报告</h1><p>生成时间："+escapeHtml(generatedAt)+"</p><div class=\"stats\"><div class=\"stat\">统计执行："+quality.window+"</div><div class=\"stat\">成功："+quality.successful+"</div><div class=\"stat\">失败："+quality.failed+"</div><div class=\"stat\">成功率："+escapeHtml(quality.successRate === null ? "—" : quality.successRate+"%")+"</div></div><h2>质量趋势</h2><p>新回归："+quality.regressions.length+"；连续失败："+quality.recurringFailures.length+"；结果波动："+quality.flakyCases.length+"</p><h2>重跑结果</h2><p>已重跑失败记录："+retries.length+"；已恢复："+retries.filter(item=>item.status==="recovered").length+"；仍失败："+retries.filter(item=>item.status==="still_failing").length+"</p><table><thead><tr><th>用例</th><th>重跑次数</th><th>判定</th><th>最新状态</th></tr></thead><tbody>"+(retryRows||"<tr><td colspan=\"4\">暂无重跑记录</td></tr>")+"</tbody></table><h2>最近执行记录</h2><table><thead><tr><th>开始时间</th><th>用例/命令</th><th>状态</th><th>耗时(ms)</th><th>执行 ID</th></tr></thead><tbody>"+(rows||"<tr><td colspan=\"5\">暂无执行记录</td></tr>")+"</tbody></table></html>";
 }
 
+function escapeCsvCell(value) {
+  let text = String(value ?? "");
+  if (/^[\\s]*[=+@-]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+export function renderQualityReportCsv(history) {
+  const columns = ["started_at", "finished_at", "testcase", "status", "duration_ms", "run_id", "retry_attempt", "retry_of", "failed_step_count"];
+  const rows = history.filter(run => run.finishedAt).slice(0, 100).map(run => [
+    run.startedAt, run.finishedAt, run.args?.[1] || run.command || "run", run.status,
+    Number.isFinite(run.durationMs) ? run.durationMs : "",
+    run.id, Number.isInteger(run.retryAttempt) ? run.retryAttempt : 0,
+    run.retryOf || "", Array.isArray(run.failedSteps) ? run.failedSteps.length : summarizeFailedSteps(run.resultDetails).length
+  ]);
+  return "\\uFEFF" + [columns, ...rows].map(row => row.map(escapeCsvCell).join(",")).join("\\r\\n") + "\\r\\n";
+}
+
 export function summarizeFailedSteps(details) {
   const failures = [];
   for (const testcase of details?.cases || []) {
@@ -758,6 +775,17 @@ const server = http.createServer(async (req, res) => {
         "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
       });
       return res.end(html);
+    }
+    if (req.method === "GET" && url.pathname === "/api/quality/report.csv") {
+      const history = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+      const csv = renderQualityReportCsv(history);
+      res.writeHead(200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="httprunner-harness-quality-report.csv"',
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff"
+      });
+      return res.end(csv);
     }
     if (req.method === "GET" && url.pathname === "/api/runs") {
       const allItems = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
