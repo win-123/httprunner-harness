@@ -257,6 +257,9 @@ export function summarizeRun(run) {
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
     reportDiscovery: run.reportDiscovery ?? "not_applicable",
+    durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
+    error: run.error ?? null,
+    hasOutput: typeof run.output === "string" && run.output.length > 0,
   };
 }
 
@@ -342,6 +345,7 @@ function startRun(input) {
       finishRun(run, result.exitCode, result.signal);
     } catch (error) {
       run.status = "failed";
+      run.error = error.message;
       publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
       finishRun(run, null, error.message);
     }
@@ -370,6 +374,7 @@ function startCommand(input) {
       finishRun(run, result.exitCode, result.signal);
     } catch (error) {
       run.status = "failed";
+      run.error = error.message;
       publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
       finishRun(run, null, error.message);
     }
@@ -379,6 +384,7 @@ function startCommand(input) {
 
 async function finishRun(run, code, signal) {
   if (run.finishedAt) return;
+  run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
   if (run.reportSnapshot) {
     try {
       run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports());
@@ -390,6 +396,7 @@ async function finishRun(run, code, signal) {
     }
   }
   run.finishedAt = new Date().toISOString();
+  run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(run.startedAt));
   run.exitCode = code;
   run.signal = signal;
   if (activeRunId === run.id) activeRunId = null;
@@ -562,7 +569,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && detailId && !detailId.includes("/")) {
       const run = runs.get(detailId);
       if (!run) return json(res, 404, { error: "Run not found." });
-      return json(res, 200, { ...summarizeRun(run), events: run.events.slice(-200) });
+      return json(res, 200, { ...summarizeRun(run), output: run.output || "", events: run.events.slice(-200) });
     }
     const eventMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/events$/i);
     if (req.method === "GET" && eventMatch) {
