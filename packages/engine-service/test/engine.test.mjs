@@ -214,11 +214,11 @@ test("rejects and clears all pending MCP requests when the child exits unexpecte
   child.killed = false; child.exitCode = null; child.signalCode = null;
   child.kill = signal => { child.killed = true; return true; };
   child.stdin.on("data", chunk => {
-    for (const line of chunk.toString().trim().split("\\n")) {
+    for (const line of chunk.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
-      if (request.id && request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", serverInfo: { name: "test", version: "1" } } }) + "\\n");
-      if (request.id && request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+      if (request.id && request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", serverInfo: { name: "test", version: "1" } } }) + "\n");
+      if (request.id && request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
     }
   });
   const service = new HttpRunnerMcpService({
@@ -248,10 +248,10 @@ test("emits MCP status changes and performs a protocol health check", async () =
   const events = [];
   service.onStatusChange(status => events.push(status.state));
   child.stdin.on("data", chunk => {
-    for (const line of chunk.toString().trim().split("\\n")) {
+    for (const line of chunk.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
-      if (request.method === "ping") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\\n");
+      if (request.method === "ping") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {} }) + "\n");
     }
   });
   service.child = child; service.state = "ready";
