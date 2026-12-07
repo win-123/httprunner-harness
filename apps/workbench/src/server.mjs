@@ -272,19 +272,26 @@ export function summarizeExecutionResult(output) {
 
 export function summarizeHttpRunnerDetails(input) {
   const parsed = parseHttpRunnerSummary(input);
-  const clean = value => typeof value === "string" ? value
-    .replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)(\\s*[:=]\\s*)["']?([^"'\\s,}]+)/gi, "$1$2[REDACTED]")
-    .slice(0, 500) : value;
+  const clean = value => {
+    if (value === null || value === undefined) return value;
+    if (typeof value === "object") return sanitizeUixtData(value);
+    if (typeof value !== "string") return value;
+    try { return JSON.stringify(sanitizeUixtData(JSON.parse(value))); } catch {}
+    return value
+      .replace(/([?&](?:password|passwd|token|secret|authorization|cookie|api[-_]?key)=)[^&#\s]+/gi, "$1[REDACTED]")
+      .replace(/(["']?(?:password|passwd|token|secret|authorization|cookie|api[-_]?key)["']?\s*[:=]\s*["']?)[^"'&,\s}]+/gi, "$1[REDACTED]")
+      .slice(0, 500);
+  };
   return {
     status: parsed.status, durationMs: parsed.durationMs, totals: parsed.totals,
     cases: parsed.cases.slice(0, 100).map(item => ({
       id: item.id, name: clean(item.name), status: item.status, durationMs: item.durationMs,
       steps: item.steps.slice(0, 200).map(step => ({
         id: step.id, name: clean(step.name), type: step.type, status: step.status, durationMs: step.durationMs,
-        request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null, body: clean(typeof step.request.body === "string" ? step.request.body : JSON.stringify(step.request.body ?? null)) }) : null,
-        response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null, body: clean(typeof step.response.body === "string" ? step.response.body : JSON.stringify(step.response.body ?? null)) }) : null,
-        validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: v.expected, checkValue: v.checkValue, message: clean(v.message), status: v.status })),
-        actions: step.actions.slice(0, 50).map(a => ({ name: clean(a.name), durationMs: a.durationMs, error: clean(a.error) }))
+        request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null, body: clean(step.request.body) }) : null,
+        response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null, body: clean(step.response.body) }) : null,
+        validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: sanitizeUixtData(v.expected), checkValue: sanitizeUixtData(v.checkValue), message: clean(v.message), status: v.status })),
+        actions: step.actions.slice(0, 50).map(a => ({ name: clean(a.name), params: sanitizeUixtData(a.params), options: sanitizeUixtData(a.options), durationMs: a.durationMs, error: clean(a.error) }))
       }))
     }))
   };
