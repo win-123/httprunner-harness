@@ -70,8 +70,39 @@ export class HttpRunnerMcpService {
     this.serverInfo = null;
     this.tools = [];
     this.stderrTail = "";
+    this.healthTimer = null;
+    this.lastHealthCheckAt = null;
+    this.listeners = new Set();
   }
-  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null }; }
+  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null, lastHealthCheckAt: this.lastHealthCheckAt }; }
+  onStatusChange(listener) {
+    if (typeof listener !== "function") throw new TypeError("A status listener function is required.");
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  #emitStatus() {
+    const status = this.getStatus();
+    for (const listener of this.listeners) { try { listener(status); } catch {} }
+  }
+  async healthCheck() {
+    const checkedAt = new Date().toISOString();
+    if (!this.child || this.state !== "ready") {
+      this.lastHealthCheckAt = checkedAt;
+      this.#emitStatus();
+      return { healthy: false, status: this.getStatus() };
+    }
+    try {
+      const result = await this.#request("ping", {});
+      this.lastHealthCheckAt = checkedAt;
+      this.#emitStatus();
+      return { healthy: true, result, status: this.getStatus() };
+    } catch (error) {
+      this.#fail(error);
+      this.lastHealthCheckAt = checkedAt;
+      this.#emitStatus();
+      return { healthy: false, error: error.message, status: this.getStatus() };
+    }
+  }
   async start() {
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
     if (this.child) throw new Error("HttpRunner MCP server is already starting or stopping.");
@@ -91,6 +122,7 @@ export class HttpRunnerMcpService {
       if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
       this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
       this.state = "ready";
+      this.#emitStatus();
       return { ...this.getStatus(), tools: this.tools };
     } catch (error) {
       this.error = error.message; this.state = "failed";
@@ -129,8 +161,10 @@ export class HttpRunnerMcpService {
     }
     if (this.child === child) this.child = null;
     this.tools = []; this.serverInfo = null;
+    if (this.healthTimer) { clearInterval(this.healthTimer); this.healthTimer = null; }
     if (!exited) { this.error = "HttpRunner MCP server did not exit after termination was requested."; this.state = "failed"; }
     else this.state = "stopped";
+    this.#emitStatus();
     return this.getStatus();
   }
   #consume(chunk) {
