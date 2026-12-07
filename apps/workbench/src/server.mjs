@@ -290,7 +290,7 @@ export function summarizeHttpRunnerDetails(input) {
 
 export function summarizeRun(run) {
   return {
-    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null,
+    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
@@ -359,6 +359,7 @@ export function validateCommandRequest(command, args) {
 
 export function buildRetryRunInput(run) {
   if (!run || !run.finishedAt || !["failed", "error"].includes(run.status)) throw new Error("Only completed failed runs can be retried.");
+  if ((run.retryAttempt ?? 0) >= 3) throw new Error("Retry limit reached (3 attempts per original run).");
   const args = Array.isArray(run.args) ? run.args : [];
   if (args[0] !== "run" || typeof args[1] !== "string") throw new Error("This history entry has no retryable testcase.");
   const flags = new Set(args.slice(2));
@@ -624,6 +625,7 @@ const server = http.createServer(async (req, res) => {
       const retryInput = buildRetryRunInput(previous);
       const run = startRun(retryInput);
       run.retryOf = previous.id;
+      run.retryAttempt = (previous.retryAttempt ?? 0) + 1;
       void persistRuns();
       return json(res, 202, { id: run.id, retryOf: previous.id, status: run.status });
     }
