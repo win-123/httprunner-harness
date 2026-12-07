@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData, resetDeviceStateOnMcpUnavailable } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -340,4 +340,14 @@ test("exports a standalone escaped HTML quality report", () => {
   assert.match(html, /HttpRunner Harness 测试质量报告/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});
+
+test("clears stale device selection and discovery when MCP becomes unavailable", () => {
+  const devices = { androidDevices: ["emulator-5554"], iosDevices: ["iphone-1"], refreshedAt: "2026-12-07T00:00:00.000Z" };
+  const selected = { platform: "android", serial: "emulator-5554" };
+  const ready = resetDeviceStateOnMcpUnavailable(devices, selected, "ready");
+  assert.equal(ready.devices, devices);
+  assert.equal(ready.selectedDevice, selected);
+  const stopped = resetDeviceStateOnMcpUnavailable(devices, selected, "failed");
+  assert.deepEqual(stopped, { devices: { androidDevices: [], iosDevices: [], refreshedAt: null }, selectedDevice: null });
 });
