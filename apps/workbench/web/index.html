@@ -162,6 +162,19 @@ function renderHistory(runs){
         }item.append(details);
       }
     }
+    if((run.failedSteps||[]).length){
+      const failed=document.createElement("details"),title=document.createElement("summary");
+      title.textContent="失败步骤定位（"+run.failedSteps.length+"）";failed.append(title);
+      const note=document.createElement("div");note.className="run-meta";note.textContent="以下定位来自 HttpRunner summary.json；当前重跑操作仍执行整个测试用例。";failed.append(note);
+      for(const entry of run.failedSteps){
+        const row=document.createElement("div");row.className="run-meta";
+        row.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"步骤")+" · "+(entry.stepId||"");
+        failed.append(row);
+        for(const validation of entry.validations||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="断言失败："+(validation.check||"")+" "+(validation.assertion||"")+" · 期望 "+JSON.stringify(validation.expected)+" · 实际 "+JSON.stringify(validation.checkValue)+(validation.message?" · "+validation.message:"");failed.append(detail);}
+        for(const action of entry.actionErrors||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="动作错误："+(action.name||"")+" · "+action.error;failed.append(detail);}
+      }
+      item.append(failed);
+    }
     if(run.resultDetails){
       const detail=run.resultDetails;
       const section=document.createElement("details"),heading=document.createElement("summary");
