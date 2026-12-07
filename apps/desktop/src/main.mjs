@@ -1,7 +1,6 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { listen } from "../../workbench/src/server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -51,6 +50,10 @@ app.whenReady().then(async () => {
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
     process.env.HTTPRUNNER_HARNESS_WORKSPACE =
       process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
+    process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
+      process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
+      "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
+    const { listen } = await import("../../workbench/src/server.mjs");
     server = listen({ port: 0, host: "127.0.0.1" });
     await waitForListening(server);
     const address = server.address();
