@@ -1,55 +1,89 @@
 import { spawnSync } from "node:child_process";
 import process from "node:process";
 
-function run(command, args, options = {}) {
+function run(command, args, { capture = false } = {}) {
   const result = spawnSync(command, args, {
-    stdio: "inherit",
-    shell: process.platform === "win32" && command === "npm",
-    ...options,
+    encoding: capture ? "utf8" : undefined,
+    stdio: capture ? "pipe" : "inherit",
+    shell: process.platform === "win32" && /^(npm|npm\.cmd)$/.test(command),
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`Command failed (${result.status}): ${command} ${args.join(" ")}`);
+    const detail = capture ? result.stderr?.trim() : "";
+    throw new Error(detail || `Command failed (${result.status}): ${command} ${args.join(" ")}`);
   }
+  return capture ? result.stdout.trim() : "";
 }
 
-function capture(command, args) {
-  const result = spawnSync(command, args, { encoding: "utf8" });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(result.stderr || `${command} failed`);
-  return result.stdout.trim();
+function git(args, options) {
+  return run("git", args, options);
 }
 
-const branch = capture("git", ["branch", "--show-current"]);
-if (!branch || branch === "main" || branch === "master") {
-  throw new Error("Automatic commits are allowed only on a named feature branch, never main/master.");
+function isSensitive(path) {
+  const normalized = path.replaceAll("\\", "/");
+  const base = normalized.split("/").at(-1);
+  if (/^\.env(?:\.local|\.production|\.development|\.test)?$/i.test(base)) return true;
+  if (/^(?:\.env\.(?!example$|sample$|template$).+)$/i.test(base)) return true;
+  if (/^(?:credentials?|secrets?)(?:\.[^.]+)?$/i.test(base)) return true;
+  if (/\.(?:pem|key|p12|pfx|keystore)$/i.test(base)) return true;
+  if (/^id_(?:rsa|ed25519)$/i.test(base)) return true;
+  return false;
 }
 
-const status = capture("git", ["status", "--porcelain"]);
+const branch = git(["branch", "--show-current"], { capture: true });
+if (!branch || ["main", "master"].includes(branch)) {
+  throw new Error("Refusing automatic commits on main/master. Switch to a feature branch.");
+}
+
+const remote = git(["remote"], { capture: true }).split("\n");
+if (!remote.includes("origin")) {
+  throw new Error("Remote 'origin' is not configured. Add the GitHub remote before committing.");
+}
+
+const status = git(["status", "--porcelain=v1"], { capture: true });
 if (!status) {
-  console.log("No changes to commit.");
+  console.log("Working tree is clean; nothing to commit.");
   process.exit(0);
 }
 
-const sensitive = status.split("\n").map(line => line.slice(3)).filter(file =>
-  /(^|\/)(\.env(?:\..*)?|.*\.(?:pem|key|p12|pfx)|credentials(?:\..*)?|secrets?(?:\..*)?)$/i.test(file)
-  || /(^|\/)id_(?:rsa|ed25519)$/i.test(file)
-);
-if (sensitive.length) {
-  throw new Error(`Refusing to commit potentially sensitive files: ${sensitive.join(", ")}`);
-}
-
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+console.log("[auto-commit] Running workspace checks...");
 run(npm, ["run", "check"]);
+console.log("[auto-commit] Running test suite...");
 run(npm, ["test"]);
 
-run("git", ["add", "-A"]);
-if (capture("git", ["diff", "--cached", "--name-only"]) === "") {
+console.log("[auto-commit] Staging changes...");
+git(["add", "-A"]);
+
+const staged = git(["diff", "--cached", "--name-only", "-z"], { capture: true })
+  .split("\0")
+  .filter(Boolean);
+if (staged.length === 0) {
   console.log("No staged changes to commit.");
   process.exit(0);
 }
 
+const sensitive = staged.filter(isSensitive);
+if (sensitive.length) {
+  git(["reset"]);
+  throw new Error(
+    `Refusing to commit sensitive files. Staging has been cleared but working files were preserved: ${sensitive.join(", ")}`,
+  );
+}
+
+git(["diff", "--cached", "--check"]);
 const message = process.env.COMMIT_MESSAGE?.trim() || "chore: automated checkpoint";
-run("git", ["commit", "-m", message]);
-run("git", ["push", "-u", "origin", branch]);
-console.log(`Committed and pushed to origin/${branch}.`);
+console.log(`[auto-commit] Creating commit on ${branch}...`);
+git(["commit", "-m", message]);
+
+console.log(`[auto-commit] Pushing commit to origin/${branch}...`);
+try {
+  git(["push", "-u", "origin", branch]);
+} catch (error) {
+  console.error("[auto-commit] Push failed. Your local commit is preserved; no reset or force-push was performed.");
+  console.error(`[auto-commit] After resolving network/authentication issues, retry with: git push -u origin ${branch}`);
+  throw error;
+}
+
+const commit = git(["rev-parse", "--short", "HEAD"], { capture: true });
+console.log(`[auto-commit] Success: ${commit} pushed to origin/${branch}.`);
