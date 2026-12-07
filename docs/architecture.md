@@ -1,14 +1,14 @@
-# AIDOS architecture
+# HttpRunner Harness architecture
 
 ## Goals
 
-AIDOS is a Windows/macOS desktop product and orchestration layer, not a replacement test runner. It combines a friendly visual workspace with the existing capabilities of HttpRunner and the agent/plugin foundation of DeepSeek Harness.
+HttpRunner Harness is a Windows/macOS desktop product and orchestration layer, not a replacement test runner. It combines a friendly visual workspace with the existing capabilities of HttpRunner and the agent/plugin foundation of DeepSeek Harness.
 
 ## High-level design
 
 ```text
 +----------------------------------------------------------+
-|                    AIDOS Desktop UI                      |
+|                    HttpRunner Harness Desktop UI                      |
 | projects | visual editor | AI assistant | run monitor   |
 +----------------------------+-----------------------------+
                              |
@@ -18,7 +18,7 @@ AIDOS is a Windows/macOS desktop product and orchestration layer, not a replacem
 +-------------------+----------------------+---------------+
                     |                      |
           +---------v---------+   +--------v---------------+
-          | AIDOS task/policy |   | Integration plugins    |
+          | HttpRunner Harness task/policy |   | Integration plugins    |
           | approvals/audit   |   | HttpRunner / desktop   |
           +---------+---------+   +--------+---------------+
                     |                      |
@@ -34,8 +34,8 @@ Extend DeepSeek Harness through documented packages, plugin registrations, and s
 
 ## HttpRunner integration
 
-Treat `hrp` as an independently versioned executable. The AIDOS adapter is responsible for:
-- locating and validating the configured executable;
+Treat `hrp` as an application-managed, independently versioned runtime. The HttpRunner Harness adapter is responsible for:
+- installing and validating the signed application-managed runtime;
 - starting and supervising supported CLI/MCP processes;
 - discovering MCP tools and schemas rather than assuming a static tool inventory;
 - translating tool calls and structured results;

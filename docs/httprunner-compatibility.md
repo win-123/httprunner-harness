@@ -1,10 +1,10 @@
 # HttpRunner compatibility contract
 
-AIDOS must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
+HttpRunner Harness must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
 
 ## Capabilities to preserve
 
-| Capability | AIDOS treatment |
+| Capability | HttpRunner Harness treatment |
 |---|---|
 | HTTP/HTTPS, HTTP/2, WebSocket, RPC and API test workflows supported by the pinned hrp release | API workspace and testcase editor |
 | YAML, JSON, GoTest and supported conversion formats | Import, edit, export, and round-trip tests |
@@ -21,7 +21,7 @@ The exact feature set depends on the pinned HttpRunner version and installed opt
 ## Adapter rules
 
 - Invoke `hrp` using process APIs with an argument array, never shell-string interpolation.
-- Support configured executable paths and version detection.
+- Support application-managed runtime locations and version detection.
 - Discover MCP tools and their JSON schemas at startup.
 - Preserve original testcase files; do not rewrite files unless the user requests it.
 - Keep unknown YAML/JSON fields during visual editing where possible; otherwise warn and prevent lossy save.

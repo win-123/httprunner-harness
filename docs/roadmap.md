@@ -1,4 +1,4 @@
-# AIDOS roadmap
+# HttpRunner Harness roadmap
 
 ## Phase 0 — foundation
 - Establish repository and workspace conventions.
@@ -7,9 +7,9 @@
 
 ## Phase 1 — integration spike
 - Launch DeepSeek Harness host locally.
-- Register AIDOS plugin/adapter using documented Cordis extension points.
-- Detect configured `hrp` executable and version.
-- Start HttpRunner MCP server and dynamically discover tools.
+- Register HttpRunner Harness plugin/adapter using documented Cordis extension points.
+- Detect signed, application-managed HttpRunner runtime and version.
+- Validate the pinned upstream UIXT MCP transport, then manage its lifecycle and dynamically discover tools.
 - Invoke one safe tool; surface progress, structured result, errors, and cancellation.
 - Verify on Windows and macOS.
 
