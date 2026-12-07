@@ -320,6 +320,33 @@ export function compareRunHistory(current, previous) {
   return { previousRunId: previous.id, previousStartedAt: previous.startedAt, statusChanged: current.status !== previous.status, previousStatus: previous.status, currentStatus: current.status, durationDeltaMs: a !== null && b !== null ? a - b : null, cases };
 }
 
+export function summarizeHistoryQuality(history, limit = 30) {
+  const completed = history.filter(run => run.finishedAt).slice(0, Math.max(1, Math.min(100, limit)));
+  const chronological = [...completed].reverse();
+  const successful = completed.filter(run => ["succeeded", "passed"].includes(run.status)).length;
+  const failed = completed.filter(run => ["failed", "error"].includes(run.status)).length;
+  const interrupted = completed.filter(run => run.status === "interrupted").length;
+  const observations = new Map();
+  for (const run of chronological) for (const item of run.resultDetails?.cases || []) {
+    const name = String(item.name || item.id || "unnamed").trim();
+    if (!observations.has(name)) observations.set(name, []);
+    observations.get(name).push({ runId: run.id, status: item.status });
+  }
+  const regressions = [], recurringFailures = [], flakyCases = [];
+  for (const [name, entries] of observations) {
+    const latest = entries[entries.length - 1], previous = entries[entries.length - 2];
+    const failedCount = entries.filter(entry => entry.status === "failed").length;
+    let consecutiveFailures = 0;
+    for (let i = entries.length - 1; i >= 0 && entries[i].status === "failed"; i--) consecutiveFailures++;
+    if (latest.status === "failed" && previous?.status === "passed") regressions.push({ name, runId: latest.runId, previousRunId: previous.runId, consecutiveFailures });
+    if (consecutiveFailures >= 2) recurringFailures.push({ name, runId: latest.runId, consecutiveFailures, failedCount, executions: entries.length });
+    if (failedCount > 0 && entries.some(entry => entry.status === "passed")) flakyCases.push({ name, failedCount, executions: entries.length, latestStatus: latest.status });
+  }
+  const rate = successful + failed ? Math.round(successful / (successful + failed) * 1000) / 10 : null;
+  return { window: completed.length, successful, failed, interrupted, successRate: rate,
+    regressions, recurringFailures, flakyCases };
+}
+
 export function validateCommandRequest(command, args) {
   const entry = listHttpRunnerCommands().find(item => item.name === command);
   if (!entry) throw new Error("Unknown HttpRunner command.");
@@ -628,7 +655,7 @@ const server = http.createServer(async (req, res) => {
           && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
         return { ...summarizeRun(run), comparison: previous ? compareRunHistory(run, previous) : null };
       });
-      return json(res, 200, { runs: summaries, activeRunId });
+      return json(res, 200, { runs: summaries, activeRunId, quality: summarizeHistoryQuality(allItems) });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
