@@ -170,8 +170,10 @@ async function refreshDevices(){
       for(const serial of items){const option=document.createElement("option");option.value=platform+"|"+serial;option.textContent=platform.toUpperCase()+" · "+serial;select.append(option)}
     }
     if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
-    if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent="当前设备："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")}
-    else $("deviceInfo").textContent="发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。请选择设备。";
+    const connection=data.connection?.state||"unknown";
+    const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",no_selection:"未选择设备"}[connection]||connection;
+    if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent=statusLabel+"："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")+" · 检查时间："+(data.connection?.checkedAt||"未知")}
+    else $("deviceInfo").textContent=statusLabel+" · 发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。";
     $("deviceChoose").disabled=!select.value;$("deviceClear").disabled=!data.selectedDevice;
   }catch(error){$("deviceInfo").textContent=error.message}
 }
@@ -220,6 +222,7 @@ $("mcpCall").onclick=async()=>{
   finally{$("mcpCall").disabled=false}
 };
 
-$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp()};refresh();refreshHistory();refreshMcp();refreshDevices();
+$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp();refreshDevices()};refresh();refreshHistory();refreshMcp();refreshDevices();
+setInterval(async()=>{try{const status=await fetch("/api/mcp/uixt/status").then(response=>response.json());if(status.state==="ready"){const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"});if(!response.ok)throw new Error("设备扫描失败")}await refreshDevices()}catch(error){$("deviceInfo").textContent="设备状态刷新失败："+error.message}},15000);
 </script>
 </body></html>

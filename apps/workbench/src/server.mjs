@@ -372,7 +372,7 @@ const server = http.createServer(async (req, res) => {
         const list = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
         if (!list.includes(selectedDevice.serial)) selectedDevice = null;
       }
-      return json(res, 200, { ...discoveredDevices, selectedDevice });
+      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state) });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
       const body = await readJson(req);
