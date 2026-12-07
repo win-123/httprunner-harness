@@ -270,6 +270,24 @@ export function summarizeExecutionResult(output) {
   };
 }
 
+export function summarizeHttpRunnerDetails(input) {
+  const parsed = parseHttpRunnerSummary(input);
+  const clean = value => typeof value === "string" ? value.replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)=([^\\s]+)/gi, "$1=[REDACTED]").slice(0, 500) : value;
+  return {
+    status: parsed.status, durationMs: parsed.durationMs, totals: parsed.totals,
+    cases: parsed.cases.slice(0, 100).map(item => ({
+      id: item.id, name: clean(item.name), status: item.status, durationMs: item.durationMs,
+      steps: item.steps.slice(0, 200).map(step => ({
+        id: step.id, name: clean(step.name), type: step.type, status: step.status, durationMs: step.durationMs,
+        request: step.request ? { method: clean(step.request.method), url: clean(step.request.url) } : null,
+        response: step.response ? { statusCode: step.response.status_code ?? step.response.statusCode ?? null } : null,
+        validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: v.expected, checkValue: v.checkValue, message: clean(v.message), status: v.status })),
+        actions: step.actions.slice(0, 50).map(a => ({ name: clean(a.name), durationMs: a.durationMs, error: clean(a.error) }))
+      }))
+    }))
+  };
+}
+
 export function summarizeRun(run) {
   return {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args],
@@ -281,6 +299,7 @@ export function summarizeRun(run) {
     error: run.error ?? null,
     hasOutput: typeof run.output === "string" && run.output.length > 0,
     resultSummary: run.resultSummary ?? null,
+    resultDetails: run.resultDetails ?? null,
   };
 }
 
@@ -411,6 +430,15 @@ async function finishRun(run, code, signal) {
     try {
       run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports());
       run.reportDiscovery = "completed";
+      const summaryReport = run.reports.find(report => /summary\.json$/i.test(report.path));
+      if (summaryReport) {
+        try {
+          const report = await readWorkspaceReport(summaryReport.path);
+          run.resultDetails = summarizeHttpRunnerDetails(report.content);
+        } catch (error) {
+          run.resultDetailsError = "HttpRunner summary 解析失败：" + error.message;
+        }
+      }
     } catch (error) {
       run.reports = [];
       run.reportDiscovery = "failed";
