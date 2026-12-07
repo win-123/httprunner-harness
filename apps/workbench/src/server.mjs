@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
-import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
+import { HttpRunnerEngineService, HttpRunnerMcpService, HttpRunnerMcpLifecycle, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
@@ -23,6 +23,7 @@ const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 let runtimeManager;
 let engineService;
 let mcpService;
+let mcpLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
 let selectedDevice = null;
 function getRuntimeManager() {
@@ -40,6 +41,10 @@ function getEngineService() {
 function getMcpService() {
   if (!mcpService) mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
   return mcpService;
+}
+function getMcpLifecycle() {
+  if (!mcpLifecycle) mcpLifecycle = new HttpRunnerMcpLifecycle({ service: getMcpService() });
+  return mcpLifecycle;
 }
 const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
@@ -135,7 +140,7 @@ async function executeUixtTool(name, args, device = selectedDevice) {
   publish(run, "status", { status: "running", toolName: name });
   await persistRuns();
   try {
-    const result = await getMcpService().callTool(name, args);
+    const result = await getMcpLifecycle().callTool(name, args);
     run.uixt.result = sanitizeUixtData(result);
     run.status = result?.isError ? "failed" : "succeeded";
     run.exitCode = result?.isError ? 1 : 0;
@@ -614,19 +619,19 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
-    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
-    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpLifecycle().getStatus());
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
-      const result = await getMcpService().stop();
+      const result = await getMcpLifecycle().stop();
       selectedDevice = null;
       discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
       return json(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
-      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpService().getStatus().state) });
+      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, getMcpLifecycle().getStatus().state) });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/refresh") {
-      const result = await getMcpService().callTool("list_available_devices", {});
+      const result = await getMcpLifecycle().callTool("list_available_devices", {});
       const payload = readMcpTextPayload(result);
       discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString() };
       if (selectedDevice) {
