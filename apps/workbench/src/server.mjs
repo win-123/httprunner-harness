@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
-import { HttpRunnerEngineService, listHttpRunnerCommands } from "@httprunner-harness/engine";
+import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
@@ -22,6 +22,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 let runtimeManager;
 let engineService;
+let mcpService;
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
@@ -33,6 +34,10 @@ function getRuntimeManager() {
 function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({ runtimeManager: getRuntimeManager() });
   return engineService;
+}
+function getMcpService() {
+  if (!mcpService) mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
+  return mcpService;
 }
 const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
@@ -309,6 +314,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") return json(res, 200, await getMcpService().stop());
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
+      const status = getMcpService().getStatus();
+      if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP server is not ready.", status });
+      return json(res, 200, { tools: getMcpService().tools });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
+      const body = await readJson(req);
+      return json(res, 200, await getMcpService().callTool(body.name, body.arguments ?? {}));
+    }
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
@@ -360,7 +377,7 @@ const server = http.createServer(async (req, res) => {
       const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
       return json(res, 200, { runs: items.map(summarizeRun), activeRunId });
     }
-    const deleteRunMatch = url.pathname.match(/^\\/api\\/runs\\/([0-9a-f-]+)$/i);
+    const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
       const run = runs.get(deleteRunMatch[1]);
       if (!run) return json(res, 404, { error: "Run not found." });

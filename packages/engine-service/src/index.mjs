@@ -48,3 +48,112 @@ export class HttpRunnerEngineService {
     });
   }
 }
+
+
+const MCP_PROTOCOL_VERSION = "2024-11-05";
+const MCP_MAX_LINE_BYTES = 1024 * 1024;
+
+export class HttpRunnerMcpService {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, spawnArgs = ["mcp-server"] } = {}) {
+    if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
+    this.runtimeManager = runtimeManager;
+    this.requestTimeoutMs = requestTimeoutMs;
+    this.spawnArgs = [...spawnArgs];
+    this.child = null;
+    this.buffer = "";
+    this.nextId = 1;
+    this.pending = new Map();
+    this.state = "stopped";
+    this.serverInfo = null;
+    this.tools = [];
+    this.stderrTail = "";
+  }
+  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null }; }
+  async start() {
+    if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
+    if (this.child) throw new Error("HttpRunner MCP server is already starting or stopping.");
+    this.state = "starting"; this.error = null;
+    try {
+      const child = await this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
+      this.child = child;
+      child.stdout?.on("data", chunk => this.#consume(chunk));
+      child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
+      child.once("error", error => this.#fail(error));
+      child.once("close", (code, signal) => this.#closed(code, signal));
+      const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
+      if (!initialized?.protocolVersion || !initialized?.serverInfo) throw new Error("MCP server returned an invalid initialize response.");
+      this.serverInfo = initialized.serverInfo;
+      this.#notify("notifications/initialized", {});
+      const listed = await this.#request("tools/list", {});
+      if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
+      this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
+      this.state = "ready";
+      return { ...this.getStatus(), tools: this.tools };
+    } catch (error) {
+      this.error = error.message; this.state = "failed";
+      await this.stop(); this.state = "failed";
+      throw error;
+    }
+  }
+  async callTool(name, argumentsValue = {}) {
+    if (this.state !== "ready") throw new Error("HttpRunner MCP server is not ready.");
+    if (typeof name !== "string" || !this.tools.some(tool => tool.name === name)) throw new Error("Unknown HttpRunner UIXT MCP tool.");
+    if (!argumentsValue || typeof argumentsValue !== "object" || Array.isArray(argumentsValue)) throw new TypeError("MCP tool arguments must be an object.");
+    return this.#request("tools/call", { name, arguments: argumentsValue });
+  }
+  async stop() {
+    const child = this.child;
+    if (!child) { if (this.state !== "failed") this.state = "stopped"; return this.getStatus(); }
+    this.state = "stopping";
+    try { child.stdin?.end(); } catch {}
+    if (!child.killed) child.kill();
+    this.child = null; this.tools = []; this.serverInfo = null;
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
+    this.pending.clear(); this.state = "stopped";
+    return this.getStatus();
+  }
+  #consume(chunk) {
+    this.buffer += chunk.toString("utf8");
+    if (Buffer.byteLength(this.buffer, "utf8") > MCP_MAX_LINE_BYTES && !this.buffer.includes("\n")) {
+      this.#fail(new Error("MCP stdio message exceeds the 1 MB limit.")); this.child?.kill(); return;
+    }
+    while (true) {
+      const newline = this.buffer.indexOf("\n"); if (newline < 0) break;
+      const line = this.buffer.slice(0, newline).trim(); this.buffer = this.buffer.slice(newline + 1);
+      if (!line) continue;
+      if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit.")); this.child?.kill(); return; }
+      let message;
+      try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout.")); this.child?.kill(); return; }
+      const pending = this.pending.get(message.id);
+      if (pending) {
+        this.pending.delete(message.id); clearTimeout(pending.timer);
+        if (message.error) pending.reject(new Error(message.error.message || "MCP request failed."));
+        else pending.resolve(message.result);
+      }
+    }
+  }
+  #request(method, params) {
+    if (!this.child?.stdin?.writable) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, this.requestTimeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", error => {
+        if (error) { const pending = this.pending.get(id); if (pending) { this.pending.delete(id); clearTimeout(timer); reject(error); } }
+      });
+    });
+  }
+  #notify(method, params) { if (this.child?.stdin?.writable) this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); }
+  #fail(error) {
+    this.error = error.message;
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
+    this.pending.clear();
+  }
+  #closed(code, signal) {
+    if (this.state === "stopping" || this.state === "stopped") return;
+    this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
+    this.state = "failed"; this.child = null;
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
+    this.pending.clear();
+  }
+}

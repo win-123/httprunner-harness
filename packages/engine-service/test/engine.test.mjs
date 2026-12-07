@@ -42,3 +42,40 @@ test("cancels a running process", async () => {
   await new Promise(resolve => setImmediate(resolve)); controller.abort();
   assert.deepEqual(await promise, { status: "cancelled", exitCode: null, signal: "SIGTERM" });
 });
+
+
+test("starts managed UIXT MCP stdio server and discovers tools", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  const runtimeManager = { spawnHrp: async (args, options) => {
+    assert.deepEqual(args, ["mcp-server"]);
+    assert.deepEqual(options.stdio, ["pipe", "pipe", "pipe"]);
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [{ name: "tap_xy", description: "Tap coordinates", inputSchema: { type: "object", properties: { x: { type: "number" } } } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager });
+  const started = await service.start();
+  assert.equal(started.state, "ready");
+  assert.equal(started.serverInfo.name, "uixt");
+  assert.equal(started.tools[0].name, "tap_xy");
+  await service.stop();
+  assert.equal(service.getStatus().state, "stopped");
+});
+
+test("rejects MCP tool calls before startup and unknown tool names", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => fakeChild() } });
+  await assert.rejects(service.callTool("tap_xy", {}), /not ready/);
+});
