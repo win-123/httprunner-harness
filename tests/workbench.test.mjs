@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -103,7 +103,7 @@ test("persists run summaries atomically and restores report associations", async
       id: "persisted-1", command: "run", status: "succeeded", args: ["run", "case.yaml"],
       startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:02.000Z",
       exitCode: 0, signal: null, reports: [{ path: "reports/result.html", size: 200, modifiedAt: "2026-12-07T00:00:02.000Z" }],
-      reportDiscovery: "completed", durationMs: 2000, error: "runtime failed", output: "password=supersecret\nfailed assertion", events: [{ secret: "not persisted" }], controller: { secret: true },
+      reportDiscovery: "completed", durationMs: 2000, error: "runtime failed", output: "password=supersecret\nfailed assertion", resultSummary: { status: "failed", totals: { records: 1, passed: 0, failed: 1, assertions: 1 }, records: [{ id: "1", kind: "assertion", status: "failed", name: "structured failure", message: "token=hidden" }], failures: [{ id: "1", kind: "assertion", status: "failed", name: "structured failure", message: "token=hidden" }], diagnostics: [] }, events: [{ secret: "not persisted" }], controller: { secret: true },
     }]);
     const raw = await readFile(file, "utf8");
     assert.equal(raw.includes("not persisted"), false);
@@ -117,6 +117,8 @@ test("persists run summaries atomically and restores report associations", async
     assert.equal(restored[0].error, "runtime failed");
     assert.match(restored[0].output, /failed assertion/);
     assert.match(restored[0].output, /REDACTED/);
+    assert.equal(restored[0].resultSummary.totals.failed, 1);
+    assert.equal(restored[0].resultSummary.failures[0].message, "token=[REDACTED]");
     assert.deepEqual(restored[0].events, []);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -204,4 +206,25 @@ test("run summary includes duration, failure details, and output availability wi
   assert.equal(summary.error, "spawn failed");
   assert.equal(summary.hasOutput, true);
   assert.equal("output" in summary, false);
+});
+
+
+test("summarizes structured HttpRunner output and isolates failed records", () => {
+  const summary = summarizeExecutionResult([
+    JSON.stringify({ type: "step", id: "1", name: "login", success: true, duration_ms: 12 }),
+    JSON.stringify({ type: "assertion", id: "2", name: "status code", success: false, message: "token=private", duration_ms: 3 }),
+    "plain diagnostic",
+  ].join("\n"));
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.totals.records, 2);
+  assert.equal(summary.failures.length, 1);
+  assert.equal(summary.failures[0].name, "status code");
+  assert.match(summary.failures[0].message, /REDACTED/);
+  assert.equal(summary.diagnostics.length, 1);
+});
+
+test("exposes structured result summary in run history", () => {
+  const summary = summarizeRun({ id: "r2", status: "failed", args: [], startedAt: "2026-12-07T00:00:00.000Z",
+    resultSummary: { status: "failed", totals: { records: 2, passed: 1, failed: 1, assertions: 1 }, failures: [{ name: "assertion" }] } });
+  assert.equal(summary.resultSummary.totals.failed, 1);
 });
