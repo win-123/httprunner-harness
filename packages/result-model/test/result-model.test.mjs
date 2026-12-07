@@ -25,3 +25,34 @@ test("parses JSON-lines output and retains plain text diagnostics", () => {
 test("rejects non-string output", () => {
   assert.throws(() => parseHttpRunnerOutput({}), /must be a string/);
 });
+
+import { parseHttpRunnerSummary } from "../src/index.mjs";
+
+test("parses HttpRunner v5 summary.json testcase and step schema", () => {
+  const summary = parseHttpRunnerSummary({
+    success: false,
+    stat: { testcases: { total: 1, success: 0, fail: 1 }, teststeps: { total: 2, successes: 1, failures: 1 } },
+    time: { start_at: "2026-12-07T00:00:00Z", duration: 1.25 },
+    platform: { httprunner_version: "5.0.0", platform: "darwin-arm64" },
+    details: [{
+      name: "login", success: false,
+      in_out: { config_vars: { host: "https://example.test" }, export_vars: { token: "secret-value" } },
+      records: [
+        { name: "GET login", step_type: "request", success: true, elapsed_ms: 120, start_time: 1000, content_size: 42, export_vars: { id: 1 } },
+        { name: "assert token", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { response: { status_code: 500 } } }, attachments: { error: "assert failed" } }
+      ]
+    }]
+  });
+  assert.equal(summary.status, "failed");
+  assert.equal(summary.durationMs, 1250);
+  assert.equal(summary.totals.testcases.failed, 1);
+  assert.equal(summary.totals.teststeps.failed, 1);
+  assert.equal(summary.cases[0].steps[0].durationMs, 120);
+  assert.deepEqual(summary.cases[0].steps[0].extracted, { id: 1 });
+  assert.deepEqual(summary.cases[0].exportVars, { token: "secret-value" });
+  assert.equal(summary.cases[0].steps[1].data.req_resps.response.status_code, 500);
+});
+test("rejects invalid HttpRunner summary shapes", () => {
+  assert.throws(() => parseHttpRunnerSummary("not-json"), SyntaxError);
+  assert.throws(() => parseHttpRunnerSummary([]), /JSON object/);
+});

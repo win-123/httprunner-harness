@@ -65,3 +65,59 @@ export function parseHttpRunnerOutput(output) {
   const passed = records.filter(record => record.status === "passed").length + assertions.filter(item => item.status === "passed").length;
   return { records, unparsed, totals: { records: records.length, passed, failed: failures, assertions: assertions.length } };
 }
+
+export function parseHttpRunnerSummary(input) {
+  const summary = typeof input === "string" ? JSON.parse(input) : input;
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) throw new TypeError("HttpRunner summary must be a JSON object.");
+  const stat = summary.stat && typeof summary.stat === "object" ? summary.stat : {};
+  const testcases = stat.testcases && typeof stat.testcases === "object" ? stat.testcases : {};
+  const teststeps = stat.teststeps && typeof stat.teststeps === "object" ? stat.teststeps : {};
+  const details = Array.isArray(summary.details) ? summary.details : [];
+  const cases = details.map((item, caseIndex) => {
+    const records = Array.isArray(item?.records) ? item.records : [];
+    return {
+      id: String(item?.case_id ?? caseIndex),
+      name: typeof item?.name === "string" ? item.name : null,
+      status: item?.success === true ? "passed" : item?.success === false ? "failed" : "unknown",
+      durationMs: typeof item?.time?.duration === "number" ? item.time.duration * 1000 : null,
+      steps: records.map((step, stepIndex) => ({
+        id: String(step?.id ?? stepIndex),
+        name: typeof step?.name === "string" ? step.name : null,
+        type: typeof step?.step_type === "string" ? step.step_type : "unknown",
+        status: step?.success === true ? "passed" : step?.success === false ? "failed" : "unknown",
+        durationMs: typeof step?.elapsed_ms === "number" ? step.elapsed_ms : null,
+        startTime: typeof step?.start_time === "number" ? step.start_time : null,
+        contentSize: typeof step?.content_size === "number" ? step.content_size : null,
+        extracted: step?.export_vars && typeof step.export_vars === "object" ? step.export_vars : null,
+        data: step?.data ?? null,
+        attachments: step?.attachments ?? null,
+        raw: step,
+      })),
+      configVars: item?.in_out?.config_vars ?? null,
+      exportVars: item?.in_out?.export_vars ?? null,
+      raw: item,
+    };
+  });
+  const stepTotals = {
+    total: Number.isFinite(teststeps.total) ? teststeps.total : cases.reduce((n, item) => n + item.steps.length, 0),
+    passed: Number.isFinite(teststeps.successes) ? teststeps.successes : cases.reduce((n, item) => n + item.steps.filter(step => step.status === "passed").length, 0),
+    failed: Number.isFinite(teststeps.failures) ? teststeps.failures : cases.reduce((n, item) => n + item.steps.filter(step => step.status === "failed").length, 0),
+  };
+  return {
+    success: typeof summary.success === "boolean" ? summary.success : null,
+    status: summary.success === true ? "passed" : summary.success === false ? "failed" : "unknown",
+    startedAt: summary.time?.start_at ?? null,
+    durationMs: typeof summary.time?.duration === "number" ? summary.time.duration * 1000 : null,
+    platform: summary.platform ?? null,
+    totals: {
+      testcases: {
+        total: Number.isFinite(testcases.total) ? testcases.total : cases.length,
+        passed: Number.isFinite(testcases.success) ? testcases.success : cases.filter(item => item.status === "passed").length,
+        failed: Number.isFinite(testcases.fail) ? testcases.fail : cases.filter(item => item.status === "failed").length,
+      },
+      teststeps: stepTotals,
+    },
+    cases,
+    raw: summary,
+  };
+}

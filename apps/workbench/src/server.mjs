@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
-import { parseHttpRunnerOutput } from "@httprunner-harness/results";
+import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -273,6 +273,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const run = startRun(body);
       return json(res, 202, { id: run.id, status: run.status });
+    }
+    if (req.method === "POST" && url.pathname === "/api/results/summary") {
+      const body = await readJson(req, 5 * 1024 * 1024);
+      return json(res, 200, parseHttpRunnerSummary(body.summary));
     }
     if (req.method === "POST" && url.pathname === "/api/results/parse") {
       const body = await readJson(req, 2 * 1024 * 1024);
