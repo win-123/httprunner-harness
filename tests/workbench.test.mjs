@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -319,4 +319,25 @@ test("redacts credentials in report request and response metadata", () => {
   const textValue = JSON.stringify(result);
   assert.doesNotMatch(textValue, /Bearer abc|sid=secret|token=abc|password.*secret|access_token.*secret/);
   assert.match(textValue, /REDACTED/);
+});
+
+test("groups retry chains and identifies recovered versus unresolved failures", () => {
+  const history = [
+    { id: "root-a", status: "failed", finishedAt: "1", args: ["run", "tests/a.yaml"] },
+    { id: "retry-a1", status: "failed", finishedAt: "2", retryOf: "root-a", retryAttempt: 1, args: ["run", "tests/a.yaml"] },
+    { id: "retry-a2", status: "succeeded", finishedAt: "3", retryOf: "retry-a1", retryAttempt: 2, args: ["run", "tests/a.yaml"] },
+    { id: "root-b", status: "failed", finishedAt: "1", args: ["run", "tests/b.yaml"] },
+    { id: "retry-b1", status: "failed", finishedAt: "2", retryOf: "root-b", retryAttempt: 1, args: ["run", "tests/b.yaml"] }
+  ];
+  const outcomes = summarizeRetryOutcomes(history);
+  assert.deepEqual(outcomes.map(item => item.status), ["recovered", "still_failing"]);
+  assert.equal(outcomes[0].attempts, 2);
+  assert.equal(outcomes[0].latestRetryRunId, "retry-a2");
+});
+test("exports a standalone escaped HTML quality report", () => {
+  const html = renderQualityReportHtml([{ id: "run-1", command: "run", args: ["run", "<script>alert(1)</script>.yaml"],
+    status: "failed", finishedAt: "2026-12-07", startedAt: "2026-12-07", durationMs: 42 }], "2026-12-07T00:00:00Z");
+  assert.match(html, /HttpRunner Harness 测试质量报告/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
