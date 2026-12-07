@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { EventEmitter } from "node:events";
+import { PassThrough, Readable } from "node:stream";
 import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager} from "../src/index.mjs";
 import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
@@ -25,4 +30,59 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  assert.throws(() => validatePublicKey("not a PEM"), /Ed25519 public key PEM/);
  const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" });
  assert.throws(() => validatePublicKey(rsa), /must be Ed25519/);
+});
+
+function runtimeFixture({ corruptFirstDownload = false } = {}) {
+ const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+ const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+ const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
+ const manifest = { schemaVersion: 1, product: "httprunner-harness", version: "5.0.0", sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
+ const payload = Buffer.from(JSON.stringify(manifest));
+ const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
+ let downloads = 0;
+ const fetchImpl = async url => {
+  if (url.includes("manifest")) return { ok: true, url, status: 200, json: async () => envelope };
+  downloads++;
+  const data = corruptFirstDownload && downloads === 1 ? Buffer.from("bad") : bytes;
+  return { ok: true, url, status: 200, headers: { get: name => name === "content-length" ? String(data.length) : null }, body: Readable.toWeb(Readable.from([data])) };
+ };
+ const spawnImpl = () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  child.kill = () => {};
+  setImmediate(() => { child.stdout.write("5.0.0\\n"); child.stdout.end(); child.stderr.end(); child.emit("close", 0, null); });
+  return child;
+ };
+ return { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }), fetchImpl, spawnImpl, get downloads() { return downloads; } };
+}
+test("installs atomically, reports progress, and reuses a verified runtime", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-"));
+ try {
+  const fixture = runtimeFixture(), phases = [];
+  const options = { appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64", onProgress: p => phases.push(p.phase) };
+  const first = new HttpRunnerRuntimeManager(options);
+  const installed = await first.initialize();
+  assert.equal(first.getSnapshot().phase, "ready");
+  assert.equal(installed.version, "5.0.0");
+  assert.ok(phases.includes("download"));
+  assert.ok(phases.includes("verifying"));
+  const second = new HttpRunnerRuntimeManager(options);
+  assert.equal((await second.initialize()).executable, installed.executable);
+  assert.equal(fixture.downloads, 1);
+  assert.deepEqual((await readdir(path.join(root, "runtime", "httprunner"))).filter(x => x.startsWith(".staging-")), []);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+test("cleans a failed staged download and permits a clean retry", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-retry-"));
+ try {
+  const fixture = runtimeFixture({ corruptFirstDownload: true });
+  const manager = new HttpRunnerRuntimeManager({ appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest", publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64" });
+  await assert.rejects(manager.initialize(), /length mismatch|integrity verification failed/);
+  assert.equal(manager.getSnapshot().phase, "error");
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.deepEqual((await readdir(runtimeRoot)).filter(x => x.startsWith(".staging-") || x === ".install.lock"), []);
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(fixture.downloads, 2);
+ } finally { await rm(root, { recursive: true, force: true }); }
 });
