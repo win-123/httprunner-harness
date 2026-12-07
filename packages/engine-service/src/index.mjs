@@ -108,21 +108,26 @@ export class HttpRunnerMcpService {
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
     this.pending.clear();
     try { child.stdin?.end(); } catch {}
-    if (!child.killed) {
-      await new Promise(resolve => {
+    let exited = child.exitCode != null || child.signalCode != null;
+    if (!exited) {
+      exited = await new Promise(resolve => {
         let settled = false;
-        const finish = () => { if (settled) return; settled = true; clearTimeout(timer); child.removeListener?.("close", finish); resolve(); };
+        const finish = value => { if (settled) return; settled = true; clearTimeout(timer); child.removeListener?.("close", onClose); resolve(value); };
+        const onClose = () => finish(true);
         const timer = setTimeout(() => {
           try { if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL"); } catch {}
-          finish();
+          const forceTimer = setTimeout(() => finish(child.exitCode != null || child.signalCode != null), 1000);
+          child.once("close", () => { clearTimeout(forceTimer); finish(true); });
         }, 2000);
-        child.once("close", finish);
-        try { child.kill("SIGTERM"); } catch { finish(); }
-        if (child.exitCode != null || child.signalCode != null) finish();
+        child.once("close", onClose);
+        if (!child.killed) { try { child.kill("SIGTERM"); } catch { finish(child.exitCode != null || child.signalCode != null); } }
+        if (child.exitCode != null || child.signalCode != null) finish(true);
       });
     }
     if (this.child === child) this.child = null;
-    this.tools = []; this.serverInfo = null; this.state = "stopped";
+    this.tools = []; this.serverInfo = null;
+    if (!exited) { this.error = "HttpRunner MCP server did not exit after termination was requested."; this.state = "failed"; }
+    else this.state = "stopped";
     return this.getStatus();
   }
   #consume(chunk) {
