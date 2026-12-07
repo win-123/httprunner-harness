@@ -243,7 +243,12 @@ $("mcpCall").onclick=async()=>{
   finally{$("mcpCall").disabled=false}
 };
 
+async function pollRuntime(){
+  try{const response=await fetch("/api/runtime/status");if(response.ok)renderRuntime(await response.json());}
+  catch(error){$("runtimeMessage").textContent="无法读取运行时状态："+error.message;}
+}
 $("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp();refreshDevices()};refresh();refreshHistory();refreshMcp();refreshDevices();
+setInterval(pollRuntime,1200);
 setInterval(async()=>{try{const status=await fetch("/api/mcp/uixt/status").then(response=>response.json());if(status.state==="ready"){const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"});if(!response.ok)throw new Error("设备扫描失败")}await refreshDevices()}catch(error){$("deviceInfo").textContent="设备状态刷新失败："+error.message}},15000);
 </script>
 </body></html>
