@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData, resetDeviceStateOnMcpUnavailable } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData, resetDeviceStateOnMcpUnavailable, listen } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -365,4 +365,30 @@ test("clears stale device selection and discovery when MCP becomes unavailable",
   assert.equal(ready.selectedDevice, selected);
   const stopped = resetDeviceStateOnMcpUnavailable(devices, selected, "failed");
   assert.deepEqual(stopped, { devices: { androidDevices: [], iosDevices: [], refreshedAt: null }, selectedDevice: null });
+});
+
+
+test("streams an initial UIXT lifecycle snapshot to live event clients", async () => {
+  const server = listen({ port: 0, host: "127.0.0.1" });
+  await new Promise((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+  const address = server.address();
+  const controller = new AbortController();
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/mcp/uixt/events`, { signal: controller.signal });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /text\/event-stream/);
+    const reader = response.body.getReader();
+    const first = await reader.read();
+    const text = new TextDecoder().decode(first.value);
+    const payload = JSON.parse(text.match(/^data: (.+)$/m)[1]);
+    assert.equal(payload.type, "snapshot");
+    assert.equal(payload.status.state, "stopped");
+    assert.deepEqual(payload.devices.androidDevices, []);
+  } finally {
+    controller.abort();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
