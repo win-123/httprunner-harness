@@ -303,6 +303,23 @@ export function summarizeRun(run) {
   };
 }
 
+export function compareRunHistory(current, previous) {
+  if (!current || !previous) return null;
+  const key = item => (item.name || item.id || "").trim().toLowerCase();
+  const before = new Map((previous.resultDetails?.cases || []).map(item => [key(item), item]));
+  const after = new Map((current.resultDetails?.cases || []).map(item => [key(item), item]));
+  const cases = [];
+  for (const [name, item] of after) {
+    const old = before.get(name);
+    if (!old) { cases.push({ name: item.name || name, change: "added", status: item.status, durationMs: item.durationMs, previousDurationMs: null, durationDeltaMs: null }); continue; }
+    const delta = Number.isFinite(item.durationMs) && Number.isFinite(old.durationMs) ? item.durationMs - old.durationMs : null;
+    if (item.status !== old.status || (delta !== null && delta !== 0)) cases.push({ name: item.name || name, change: item.status !== old.status ? "status_changed" : "duration_changed", status: item.status, previousStatus: old.status, durationMs: item.durationMs, previousDurationMs: old.durationMs, durationDeltaMs: delta });
+  }
+  for (const [name, item] of before) if (!after.has(name)) cases.push({ name: item.name || name, change: "removed", previousStatus: item.status, previousDurationMs: item.durationMs });
+  const a = Number.isFinite(current.durationMs) ? current.durationMs : null, b = Number.isFinite(previous.durationMs) ? previous.durationMs : null;
+  return { previousRunId: previous.id, previousStartedAt: previous.startedAt, statusChanged: current.status !== previous.status, previousStatus: previous.status, currentStatus: current.status, durationDeltaMs: a !== null && b !== null ? a - b : null, cases };
+}
+
 export function validateCommandRequest(command, args) {
   const entry = listHttpRunnerCommands().find(item => item.name === command);
   if (!entry) throw new Error("Unknown HttpRunner command.");
@@ -603,8 +620,15 @@ const server = http.createServer(async (req, res) => {
       return res.end(report.content);
     }
     if (req.method === "GET" && url.pathname === "/api/runs") {
-      const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
-      return json(res, 200, { runs: items.map(summarizeRun), activeRunId });
+      const allItems = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+      const items = allItems.slice(0, 100);
+      const summaries = items.map(run => {
+        const previous = allItems.find(candidate => candidate.id !== run.id && candidate.finishedAt
+          && candidate.startedAt < run.startedAt && candidate.command === run.command
+          && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
+        return { ...summarizeRun(run), comparison: previous ? compareRunHistory(run, previous) : null };
+      });
+      return json(res, 200, { runs: summaries, activeRunId });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
