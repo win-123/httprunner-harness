@@ -69,6 +69,22 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Embed the signed-runtime trust anchor
+        env:
+          HTTPRUNNER_MANIFEST_PRIVATE_KEY: ${{ secrets.HTTPRUNNER_MANIFEST_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import crypto from "node:crypto";
+            import fs from "node:fs";
+            const value = process.env.HTTPRUNNER_MANIFEST_PRIVATE_KEY;
+            if (!value) throw new Error("HTTPRUNNER_MANIFEST_PRIVATE_KEY is required to build a trusted desktop installer.");
+            const privateKey = crypto.createPrivateKey(value.replace(/\\\\n/g, "\\n"));
+            if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("Runtime signing key must be Ed25519.");
+            const publicKey = crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" });
+            fs.appendFileSync(process.env.GITHUB_ENV, "HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY<<AIDOS_KEY\\n" + publicKey + "AIDOS_KEY\\n");
+          '
+          node scripts/runtime/embed-public-key.mjs
       - name: Build desktop installer
         run: ${{ matrix.command }}
       - name: Upload installer artifacts
