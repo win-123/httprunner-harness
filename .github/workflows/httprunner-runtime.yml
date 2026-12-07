@@ -14,7 +14,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-signing-key:
+    name: Validate Ed25519 signing key
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fail early if signing secret is missing or invalid
+        env:
+          HTTPRUNNER_MANIFEST_PRIVATE_KEY: ${{ secrets.HTTPRUNNER_MANIFEST_PRIVATE_KEY }}
+        run: node --input-type=module -e 'import { privateKeyFromEnvironment } from "./scripts/runtime/embed-public-key.mjs"; privateKeyFromEnvironment(); console.log("Ed25519 runtime signing key is available.");'
+
   build:
+    needs: validate-signing-key
     name: Build ${{ matrix.target }}
     runs-on: ubuntu-latest
     strategy:
