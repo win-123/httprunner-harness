@@ -60,7 +60,9 @@ async function acquireInstallLock(lockPath){
  catch(error){
   if(error.code!=="EEXIST")throw error;
   if(!await installLockIsStale(lockPath))throw new Error("HttpRunner runtime installation is already in progress.");
-  await rm(lockPath,{force:true});
+  const stalePath=`${lockPath}.stale-${process.pid}-${crypto.randomUUID()}`;
+  try{await rename(lockPath,stalePath);}catch(renameError){if(renameError.code!=="ENOENT"&&renameError.code!=="EEXIST")throw renameError;}
+  await rm(stalePath,{force:true});
   try{return await open(lockPath,"wx",0o600);}
   catch(retryError){
    if(retryError.code==="EEXIST")throw new Error("HttpRunner runtime installation is already in progress.");
