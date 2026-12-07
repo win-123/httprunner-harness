@@ -36,6 +36,21 @@ test("summarizes run history without exposing internal process objects", () => {
   assert.deepEqual(summarizeRun(run), { id: "run-1", command: "run", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, reports: [], reportDiscovery: "not_applicable", durationMs: null, error: null, hasOutput: false, resultSummary: null, resultDetails: null, failedSteps: [], retryOf: null, retryAttempt: 0 });
 });
 
+
+test("summarizes UIXT run with device identity and sanitized execution details", () => {
+  const summary = summarizeRun({
+    id: "uixt-run-1", command: "uixt:tap", kind: "uixt", toolName: "tap",
+    device: { platform: "android", serial: "emulator-5554" },
+    uixt: { mcp: { state: "ready", toolCount: 12 }, error: null },
+    status: "succeeded", args: [], startedAt: "2026-12-07T00:00:00.000Z",
+    finishedAt: "2026-12-07T00:00:01.000Z"
+  });
+  assert.equal(summary.kind, "uixt");
+  assert.equal(summary.toolName, "tap");
+  assert.deepEqual(summary.device, { platform: "android", serial: "emulator-5554" });
+  assert.deepEqual(summary.uixt.mcp, { state: "ready", toolCount: 12 });
+});
+
 test("validates managed one-shot command requests", () => {
   assert.deepEqual(validateCommandRequest("convert", ["case.json"]), ["convert", "case.json"]);
   assert.throws(() => validateCommandRequest("mcp-server", []), /not yet available/);
