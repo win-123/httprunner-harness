@@ -27,6 +27,25 @@ export function serializeRunHistory(runs) {
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: typeof run.error === "string" ? sanitizeRunOutput(run.error).slice(0, 4000) : null,
     output: sanitizeRunOutput(run.output),
+    resultDetails: run.resultDetails && typeof run.resultDetails === "object" ? {
+      status: ["passed", "failed", "unknown"].includes(run.resultDetails.status) ? run.resultDetails.status : "unknown",
+      durationMs: Number.isFinite(run.resultDetails.durationMs) ? run.resultDetails.durationMs : null,
+      totals: run.resultDetails.totals && typeof run.resultDetails.totals === "object" ? run.resultDetails.totals : {},
+      cases: Array.isArray(run.resultDetails.cases) ? run.resultDetails.cases.slice(0, 100).map(item => ({
+        id: String(item.id ?? ""), name: sanitizeRunOutput(item.name).slice(0, 240),
+        status: ["passed", "failed", "unknown"].includes(item.status) ? item.status : "unknown",
+        durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
+        steps: Array.isArray(item.steps) ? item.steps.slice(0, 200).map(step => ({
+          id: String(step.id ?? ""), name: sanitizeRunOutput(step.name).slice(0, 240),
+          type: sanitizeRunOutput(step.type).slice(0, 40), status: ["passed", "failed", "unknown"].includes(step.status) ? step.status : "unknown",
+          durationMs: Number.isFinite(step.durationMs) ? step.durationMs : null,
+          request: step.request ? { method: sanitizeRunOutput(step.request.method).slice(0, 20), url: sanitizeRunOutput(step.request.url).slice(0, 500) } : null,
+          response: step.response ? { statusCode: step.response.statusCode ?? null } : null,
+          validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: v.expected ?? null, checkValue: v.checkValue ?? null, message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
+          actions: Array.isArray(step.actions) ? step.actions.slice(0, 50).map(a => ({ name: sanitizeRunOutput(a.name).slice(0, 80), durationMs: Number.isFinite(a.durationMs) ? a.durationMs : null, error: sanitizeRunOutput(a.error).slice(0, 300) })) : [],
+        })) : [],
+      })) : [],
+    } : null,
     resultSummary: run.resultSummary && typeof run.resultSummary === "object" ? {
       status: ["passed", "failed", "unknown"].includes(run.resultSummary.status) ? run.resultSummary.status : "unknown",
       totals: run.resultSummary.totals && typeof run.resultSummary.totals === "object" ? {
