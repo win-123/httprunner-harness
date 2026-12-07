@@ -30,3 +30,14 @@ Node configuration remains JSON data. Unknown workflow, node, and configuration 
 ## Compatibility policy
 
 The model does not rewrite YAML/JSON testcase source or infer that every HttpRunner feature has a visual equivalent. Unsupported or unknown fields remain attached to the model and must be surfaced in a source view before any future round-trip export.
+
+
+## Editor operations
+
+The editor package exposes immutable graph operations in `src/editor.mjs`:
+
+- Add, remove, reorder, and update nodes.
+- Connect and disconnect edges.
+- Every operation validates the resulting schema and graph before returning it.
+- Removing a node also removes its incident edges; failed edits leave the input object unchanged.
+- These operations are editing primitives only. They do not persist workflows or execute nodes.
