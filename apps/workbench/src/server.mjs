@@ -638,6 +638,7 @@ const server = http.createServer(async (req, res) => {
       const workflow = body.workflow ?? body;
       return json(res, 201, { workflow: await saveStoredWorkflow(WORKFLOW_STORAGE_ROOT, workflow) });
     }
+    const workflowIdSegment = url.pathname.startsWith("/api/workflows/") ? url.pathname.slice("/api/workflows/".length) : "";
     if (workflowIdSegment && !workflowIdSegment.includes("/") && req.method === "GET") {
       return json(res, 200, { workflow: await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowIdSegment)) });
     }
