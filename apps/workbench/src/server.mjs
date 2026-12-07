@@ -250,6 +250,26 @@ async function readWorkspaceReport(relativePath) {
   return { path: safe.split(path.sep).join("/"), content: await readFile(fileReal, "utf8"), size: info.size };
 }
 
+
+export function summarizeExecutionResult(output) {
+  const parsed = parseHttpRunnerOutput(typeof output === "string" ? output : "");
+  const safeText = value => typeof value === "string"
+    ? value.replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key)=([^\\s]+)/gi, "$1=[REDACTED]").slice(0, 1000)
+    : null;
+  const records = parsed.records.slice(-200).map(record => ({
+    id: record.id, kind: record.kind, status: record.status,
+    name: typeof record.name === "string" ? record.name.slice(0, 240) : null,
+    message: safeText(record.message),
+    durationMs: Number.isFinite(record.durationMs) ? record.durationMs : null,
+  }));
+  const failures = records.filter(record => record.status === "failed");
+  return {
+    status: failures.length ? "failed" : parsed.records.some(record => record.status === "passed") ? "passed" : "unknown",
+    totals: parsed.totals, records, failures,
+    diagnostics: parsed.unparsed.slice(-30).map(item => ({ line: item.line, message: safeText(item.message) })),
+  };
+}
+
 export function summarizeRun(run) {
   return {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args],
@@ -260,6 +280,7 @@ export function summarizeRun(run) {
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: run.error ?? null,
     hasOutput: typeof run.output === "string" && run.output.length > 0,
+    resultSummary: run.resultSummary ?? null,
   };
 }
 
@@ -385,6 +406,7 @@ function startCommand(input) {
 async function finishRun(run, code, signal) {
   if (run.finishedAt) return;
   run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
+  run.resultSummary = summarizeExecutionResult(run.output);
   if (run.reportSnapshot) {
     try {
       run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports());
