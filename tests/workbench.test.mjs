@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, validateCommandRequest } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -34,4 +34,12 @@ test("ignores unrecognized input flags", () => {
 test("summarizes run history without exposing internal process objects", () => {
   const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
   assert.deepEqual(summarizeRun(run), { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null });
+});
+
+test("validates managed one-shot command requests", () => {
+  assert.deepEqual(validateCommandRequest("convert", ["case.json"]), ["convert", "case.json"]);
+  assert.throws(() => validateCommandRequest("mcp-server", []), /not yet available/);
+  assert.throws(() => validateCommandRequest("unknown", []), /Unknown HttpRunner/);
+  assert.throws(() => validateCommandRequest("run", ["bad\\0arg"]), /safe strings/);
+  assert.throws(() => validateCommandRequest("run", Array(129).fill("x")), /128/);
 });

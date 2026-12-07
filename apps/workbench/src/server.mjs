@@ -69,7 +69,17 @@ export function validateTestcasePath(input) {
 }
 
 export function summarizeRun(run) {
-  return { id: run.id, status: run.status, args: [...run.args], startedAt: run.startedAt, finishedAt: run.finishedAt || null, exitCode: run.exitCode ?? null, signal: run.signal ?? null };
+  return { id: run.id, command: run.command || "run", status: run.status, args: [...run.args], startedAt: run.startedAt, finishedAt: run.finishedAt || null, exitCode: run.exitCode ?? null, signal: run.signal ?? null };
+}
+
+export function validateCommandRequest(command, args) {
+  const entry = listHttpRunnerCommands().find(item => item.name === command);
+  if (!entry) throw new Error("Unknown HttpRunner command.");
+  if (!entry.available) throw new Error("This command is not yet available in the managed workbench.");
+  if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 8192)) {
+    throw new Error("Command arguments must be an array of at most 128 safe strings.");
+  }
+  return [command, ...args];
 }
 
 export function buildHrpArgs(input) {
@@ -148,6 +158,34 @@ function startRun(input) {
   return run;
 }
 
+function startCommand(input) {
+  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  const args = validateCommandRequest(input.command, input.args ?? []);
+  const id = crypto.randomUUID();
+  const run = { id, command: input.command, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  runs.set(id, run);
+  activeRunId = id;
+  publish(run, "status", { status: "starting", command: run.command, args });
+  (async () => {
+    try {
+      const result = await getEngineService().executeCommand(run.command, input.args ?? [], {
+        cwd: WORKSPACE,
+        signal: run.controller.signal,
+        onState: state => { run.status = state.status; publish(run, "status", { ...state, command: run.command, args }); },
+        onOutput: event => publish(run, "log", event),
+      });
+      run.status = result.status;
+      publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
+      finishRun(run, result.exitCode, result.signal);
+    } catch (error) {
+      run.status = "failed";
+      publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
+      finishRun(run, null, error.message);
+    }
+  })();
+  return run;
+}
+
 function finishRun(run, code, signal) {
   if (run.finishedAt) return;
   run.finishedAt = new Date().toISOString();
@@ -171,6 +209,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
+    }
+    if (req.method === "POST" && url.pathname === "/api/commands") {
+      const body = await readJson(req);
+      const run = startCommand(body);
+      return json(res, 202, { id: run.id, command: run.command, status: run.status });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
@@ -203,11 +246,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && cancelMatch) {
       const run = runs.get(cancelMatch[1]);
       if (!run || run.finishedAt) return json(res, 404, { error: "Active run not found." });
-      run.status = "cancelled";
-      publish(run, "status", { status: "cancelled" });
+      run.status = "cancelling";
+      publish(run, "status", { status: "cancelling" });
       run.controller.abort();
-      if (!run.finishedAt && run.status === "cancelled") finishRun(run, null, "cancelled");
-      return json(res, 200, { id: run.id, status: run.status });
+      return json(res, 202, { id: run.id, status: run.status });
     }
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
