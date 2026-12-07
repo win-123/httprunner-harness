@@ -68,6 +68,10 @@ export function validateTestcasePath(input) {
   return normalized;
 }
 
+export function summarizeRun(run) {
+  return { id: run.id, status: run.status, args: [...run.args], startedAt: run.startedAt, finishedAt: run.finishedAt || null, exitCode: run.exitCode ?? null, signal: run.signal ?? null };
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const args = ["run", testcase, "--log-json"];
@@ -171,6 +175,16 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const run = startRun(body);
       return json(res, 202, { id: run.id, status: run.status });
+    }
+    if (req.method === "GET" && url.pathname === "/api/runs") {
+      const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
+      return json(res, 200, { runs: items.map(summarizeRun), activeRunId });
+    }
+    const detailId = url.pathname.startsWith("/api/runs/") ? url.pathname.slice("/api/runs/".length) : "";
+    if (req.method === "GET" && detailId && !detailId.includes("/")) {
+      const run = runs.get(detailId);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      return json(res, 200, { ...summarizeRun(run), events: run.events.slice(-200) });
     }
     const eventMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/events$/i);
     if (req.method === "GET" && eventMatch) {

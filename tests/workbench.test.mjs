@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -29,4 +29,9 @@ test("builds an argv array without shell interpolation", () => {
 test("ignores unrecognized input flags", () => {
   assert.deepEqual(buildHrpArgs({ testcase: "case.json", arbitraryShell: "touch /tmp/pwned" }),
     ["run", "case.json", "--log-json"]);
+});
+
+test("summarizes run history without exposing internal process objects", () => {
+  const run = { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null, process: { pid: 42 } };
+  assert.deepEqual(summarizeRun(run), { id: "run-1", status: "succeeded", args: ["run", "case.yaml"], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z", exitCode: 0, signal: null });
 });
