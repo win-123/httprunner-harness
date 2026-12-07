@@ -290,7 +290,7 @@ export function summarizeHttpRunnerDetails(input) {
 
 export function summarizeRun(run) {
   return {
-    id: run.id, command: run.command || "run", status: run.status, args: [...run.args],
+    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null,
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
@@ -355,6 +355,15 @@ export function validateCommandRequest(command, args) {
     throw new Error("Command arguments must be an array of at most 128 safe strings.");
   }
   return [command, ...args];
+}
+
+export function buildRetryRunInput(run) {
+  if (!run || !run.finishedAt || !["failed", "error"].includes(run.status)) throw new Error("Only completed failed runs can be retried.");
+  const args = Array.isArray(run.args) ? run.args : [];
+  if (args[0] !== "run" || typeof args[1] !== "string") throw new Error("This history entry has no retryable testcase.");
+  const flags = new Set(args.slice(2));
+  return { testcase: validateTestcasePath(args[1]), genHtmlReport: flags.has("--gen-html-report"),
+    saveTests: flags.has("--save-tests"), continueOnFailure: flags.has("--continue-on-failure"), httpStat: flags.has("--http-stat") };
 }
 
 export function buildHrpArgs(input) {
@@ -607,6 +616,16 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const run = startCommand(body);
       return json(res, 202, { id: run.id, command: run.command, status: run.status });
+    }
+    const retryMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/retry$/i);
+    if (req.method === "POST" && retryMatch) {
+      const previous = runs.get(retryMatch[1]);
+      if (!previous) return json(res, 404, { error: "Run not found." });
+      const retryInput = buildRetryRunInput(previous);
+      const run = startRun(retryInput);
+      run.retryOf = previous.id;
+      void persistRuns();
+      return json(res, 202, { id: run.id, retryOf: previous.id, status: run.status });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
