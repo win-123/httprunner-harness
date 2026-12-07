@@ -124,3 +124,17 @@ test("marks unfinished persisted runs interrupted after restart", async () => {
   assert.equal(result[0].status, "interrupted");
   assert.equal(result[0].finishedAt, null);
 });
+
+test("recovers the last valid backup when the primary history file is corrupted", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "hrh-run-recovery-"));
+  const file = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(file, [{ id: "backup-1", status: "succeeded", args: [], startedAt: "2026-12-07T00:00:00.000Z", finishedAt: "2026-12-07T00:00:01.000Z" }]);
+    await saveRunHistory(file, [{ id: "backup-2", status: "failed", args: [], startedAt: "2026-12-07T00:01:00.000Z", finishedAt: "2026-12-07T00:01:01.000Z" }]);
+    await (await import("node:fs/promises")).writeFile(file, "{broken", "utf8");
+    const restored = await loadRunHistory(file);
+    assert.equal(restored[0].id, "backup-1");
+    const entries = await (await import("node:fs/promises")).readdir(directory);
+    assert.ok(entries.some(name => name.startsWith("run-history.json.corrupt-")));
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

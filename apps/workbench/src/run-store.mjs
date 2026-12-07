@@ -1,8 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
 
 export function serializeRunHistory(runs) {
   return runs.map(run => ({
@@ -26,6 +25,7 @@ export async function saveRunHistory(filePath, runs) {
   const temporary = filePath + "." + crypto.randomUUID() + ".tmp";
   try {
     await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
+    try { await copyFile(filePath, filePath + ".bak"); } catch (error) { if (error.code !== "ENOENT") throw error; }
     await rename(temporary, filePath);
   } catch (error) {
     const { unlink } = await import("node:fs/promises");
@@ -34,17 +34,33 @@ export async function saveRunHistory(filePath, runs) {
   }
 }
 
+async function readValidHistory(filePath) {
+  const parsed = JSON.parse(await readFile(filePath, "utf8"));
+  if (parsed?.version !== 1 || !Array.isArray(parsed.runs)) throw new Error("Unsupported run history format");
+  return serializeRunHistory(parsed.runs);
+}
+
 export async function loadRunHistory(filePath) {
-  let parsed;
-  try { parsed = JSON.parse(await readFile(filePath, "utf8")); }
-  catch (error) { if (error.code === "ENOENT") return []; throw error; }
-  if (parsed?.version !== 1 || !Array.isArray(parsed.runs)) return [];
-  return serializeRunHistory(parsed.runs).map(run => ({
-    ...run,
-    status: run.finishedAt ? run.status : "interrupted",
-    finishedAt: run.finishedAt || new Date().toISOString(),
-    events: [],
-    clients: new Set(),
-    controller: new AbortController(),
-  }));
+  try {
+    return (await readValidHistory(filePath)).map(run => ({
+      ...run, status: run.finishedAt ? run.status : "interrupted",
+      finishedAt: run.finishedAt || new Date().toISOString(),
+      events: [], clients: new Set(), controller: new AbortController(),
+    }));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    const backupPath = filePath + ".bak";
+    try {
+      const recovered = await readValidHistory(backupPath);
+      await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+      return recovered.map(run => ({
+        ...run, status: run.finishedAt ? run.status : "interrupted",
+        finishedAt: run.finishedAt || new Date().toISOString(),
+        events: [], clients: new Set(), controller: new AbortController(),
+      }));
+    } catch {
+      if (error.code !== "ENOENT") await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+      return [];
+    }
+  }
 }

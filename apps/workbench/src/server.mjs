@@ -360,6 +360,15 @@ const server = http.createServer(async (req, res) => {
       const items = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
       return json(res, 200, { runs: items.map(summarizeRun), activeRunId });
     }
+    const deleteRunMatch = url.pathname.match(/^\\/api\\/runs\\/([0-9a-f-]+)$/i);
+    if (req.method === "DELETE" && deleteRunMatch) {
+      const run = runs.get(deleteRunMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      if (!run.finishedAt || activeRunId === run.id) return json(res, 409, { error: "An active run cannot be deleted." });
+      runs.delete(run.id);
+      await persistRuns();
+      return json(res, 200, { deleted: run.id });
+    }
     const detailId = url.pathname.startsWith("/api/runs/") ? url.pathname.slice("/api/runs/".length) : "";
     if (req.method === "GET" && detailId && !detailId.includes("/")) {
       const run = runs.get(detailId);

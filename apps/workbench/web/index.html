@@ -27,7 +27,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .primary{background:#83a9ff;color:#091326}.secondary{background:#263754;color:#dce7f8}.danger{background:#5a2935;color:#ffdce2}
 .actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
 .status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
-.history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
+.history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-tools{display:flex;gap:8px;align-items:center}.run-delete{padding:4px 8px;font-size:11px;background:#472b38;color:#ffdce2}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}
 footer{margin-top:18px;color:#647895;font-size:11px}
@@ -87,8 +87,15 @@ function renderHistory(runs){
     const item=document.createElement("div");item.className="run-item";
     const head=document.createElement("div");head.className="run-head";
     const name=document.createElement("strong");name.textContent=run.args.join(" ");
-    const status=document.createElement("span");status.textContent=run.status;
-    head.append(name,status);item.append(head);
+    const tools=document.createElement("div");tools.className="run-tools";
+    const status=document.createElement("span");status.textContent=run.status;tools.append(status);
+    const remove=document.createElement("button");remove.className="run-delete";remove.textContent="删除记录";
+    remove.disabled=run.status==="running"||run.status==="starting"||run.status==="cancelling";
+    remove.onclick=async()=>{if(!confirm("仅删除这条执行历史，不会删除报告文件。确定继续？"))return;
+      try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id),{method:"DELETE"});const result=await response.json();if(!response.ok)throw new Error(result.error||"删除失败");refreshHistory()}
+      catch(error){alert(error.message)}
+    };
+    tools.append(remove);head.append(name,tools);item.append(head);
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}`;
     item.append(meta);
