@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, validateCommandRequest, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -227,4 +227,23 @@ test("exposes structured result summary in run history", () => {
   const summary = summarizeRun({ id: "r2", status: "failed", args: [], startedAt: "2026-12-07T00:00:00.000Z",
     resultSummary: { status: "failed", totals: { records: 2, passed: 1, failed: 1, assertions: 1 }, failures: [{ name: "assertion" }] } });
   assert.equal(summary.resultSummary.totals.failed, 1);
+});
+
+
+test("projects HttpRunner summary into safe testcase, step, HTTP and assertion details", () => {
+  const detail = summarizeHttpRunnerDetails({
+    success: false,
+    stat: { testcases: { total: 1, success: 0, fail: 1 }, teststeps: { total: 1, successes: 0, failures: 1 } },
+    details: [{ name: "login", success: false, records: [{
+      name: "GET /login", step_type: "request", success: false, elapsed_ms: 30,
+      data: { req_resps: { request: { method: "GET", url: "https://example.test/login" }, response: { status_code: 401, body: "private" } },
+        validators: [{ check: "status_code", assert: "equals", expect: 200, check_value: 401, check_result: "assertion failed", msg: "token=private" }] },
+      actions: [{ method: "tap", elapsed_ms: 5, error: "password=private" }]
+    }]}]
+  });
+  assert.equal(detail.cases[0].steps[0].response.statusCode, 401);
+  assert.equal(detail.cases[0].steps[0].validations[0].status, "failed");
+  assert.equal(detail.cases[0].steps[0].validations[0].message, "token=[REDACTED]");
+  assert.equal(detail.cases[0].steps[0].actions[0].error, "password=[REDACTED]");
+  assert.equal("body" in detail.cases[0].steps[0].response, false);
 });
