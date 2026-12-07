@@ -107,6 +107,7 @@ export class HttpRunnerMcpService {
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
     if (this.child) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.state = "starting"; this.error = null;
+    this.#emitStatus();
     try {
       const child = await this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
       this.child = child;
@@ -140,6 +141,7 @@ export class HttpRunnerMcpService {
     const child = this.child;
     if (!child) { if (this.state !== "failed") this.state = "stopped"; return this.getStatus(); }
     this.state = "stopping";
+    this.#emitStatus();
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
     this.pending.clear();
     try { child.stdin?.end(); } catch {}
@@ -210,6 +212,7 @@ export class HttpRunnerMcpService {
   #fail(error) {
     this.error = error.message;
     this.state = "failed";
+    this.#emitStatus();
     this.#rejectPending(error);
     const child = this.child;
     if (child && !child.killed) { try { child.kill("SIGTERM"); } catch {} }
@@ -219,6 +222,7 @@ export class HttpRunnerMcpService {
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
     this.#rejectPending(new Error(this.error));
+    this.#emitStatus();
   }
 }
 
