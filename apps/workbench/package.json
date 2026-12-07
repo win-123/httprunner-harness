@@ -7,6 +7,7 @@
     "start": "node src/server.mjs"
   },
   "dependencies": {
-    "@httprunner-harness/runtime": "0.2.0"
+    "@httprunner-harness/runtime": "0.2.0",
+    "@httprunner-harness/engine": "0.2.0"
   }
 }

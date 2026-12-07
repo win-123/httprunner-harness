@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIDOS Workbench</title>
+<title>HttpRunner Harness Workbench</title>
 <style>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e8edf5;background:#0b1020;font-synthesis:none}
 *{box-sizing:border-box}body{margin:0;min-height:100vh}button,select{font:inherit}
@@ -36,7 +36,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </head>
 <body>
 <div class="shell">
-<aside><div class="brand">AIDOS</div><div class="sub">AI Desktop OS · Workbench</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
+<aside><div class="brand">HttpRunner Harness</div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
 <main>
 <div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
 <div class="grid">
@@ -54,10 +54,10 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </section>
 <section class="card">
 <h2>实时执行日志</h2>
-<div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。AIDOS 将调用本机 hrp，不会替换 HttpRunner 测试引擎。</span></div>
+<div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
-<footer>本地服务仅绑定 127.0.0.1 · 当前阶段支持调用已有 hrp run 用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
+<footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
 </main>
 </div>
 <script>
@@ -73,8 +73,8 @@ async function refresh(){
     for(const file of data.files){const o=document.createElement("option");o.value=file;o.textContent=file;select.append(o)}
     if(old && data.files.includes(old)) select.value=old;
     if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
-    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "请先安装 HttpRunner 并确保 hrp 在 PATH 中。"}`
-  }catch(e){$("hint").textContent="无法连接 AIDOS 本地服务："+e.message}
+    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "应用管理的 HttpRunner 运行时尚未就绪，请检查运行时发布配置。"}`
+  }catch(e){$("hint").textContent="无法连接 HttpRunner Harness 本地服务："+e.message}
 }
 function watch(id){
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);

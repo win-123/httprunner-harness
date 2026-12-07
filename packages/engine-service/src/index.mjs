@@ -61,6 +61,7 @@ export class HttpRunnerEngineService {
       });
       abortListener = stop;
       signal?.addEventListener("abort", abortListener, { once: true });
+      if (signal?.aborted) stop();
       timer = setTimeout(() => {
         timedOut = true;
         stop();
