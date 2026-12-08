@@ -12,7 +12,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     await writeFile(path.join(root, "runner.go"),
       "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n");
     await writeFile(path.join(root, "logger.go"),
-      "package hrp\nimport \"time\"\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
+      "package hrp\nimport (\n\t\"time\"\n)\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
     const responseFixture = "package hrp\ntype responseObject struct { t *testing.T }\n" +
       "func (v *responseObject) Validate() {\n\tresult := assertFunc(v.t, checkValue, expectValue)\n\tif !result {\n\t\tv.t.Fail()\n\t}\n}\n";
     await writeFile(path.join(root, "step_request_response.go"), responseFixture.replaceAll("\n", "\r\n"));
