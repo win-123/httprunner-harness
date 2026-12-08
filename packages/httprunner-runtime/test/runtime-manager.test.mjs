@@ -1413,3 +1413,52 @@ test("rejects malformed artifact content-length headers before writing runtime b
   await rm(root, { recursive: true, force: true });
  }
 });
+
+test("cleans a candidate when runtime metadata cannot be persisted and retries without losing rollback", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-metadata-write-"));
+ try {
+  const previousFixture = runtimeFixture();
+  const baseOptions = fixture => ({
+   appDataDir: root,
+   manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem,
+   fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl,
+   platform: "darwin",
+   arch: "arm64",
+  });
+  const previous = await new HttpRunnerRuntimeManager(baseOptions(previousFixture)).initialize();
+  const previousBytes = await readFile(previous.executable);
+  const candidateFixture = runtimeFixture({ version: "5.1.0" });
+  let failMetadataWrite = true;
+  const writeFileImpl = async (filePath, ...args) => {
+   if (failMetadataWrite && path.basename(filePath) === "runtime.json") {
+    throw new Error("simulated disk write failure");
+   }
+   return writeFile(filePath, ...args);
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   ...baseOptions(candidateFixture),
+   writeFileImpl,
+  });
+
+  await assert.rejects(manager.initialize(), /simulated disk write failure/);
+  assert.equal(manager.getSnapshot().phase, "error");
+  assert.deepEqual(await readFile(previous.executable), previousBytes);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  let entries = await readdir(runtimeRoot);
+  assert.ok(entries.includes("5.0.0"), "the previous verified runtime remains available");
+  assert.equal(entries.some(name => name.startsWith(".staging-") || name === ".install.lock"), false,
+   "failed metadata persistence must clean the candidate and release the install lock");
+
+  failMetadataWrite = false;
+  const upgraded = await manager.initialize();
+  assert.equal(upgraded.version, "5.1.0");
+  assert.deepEqual(await readFile(previous.executable), previousBytes);
+  entries = await readdir(runtimeRoot);
+  assert.ok(entries.includes("5.0.0"));
+  assert.ok(entries.includes("5.1.0"));
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
