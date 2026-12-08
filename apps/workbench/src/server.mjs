@@ -391,6 +391,7 @@ export function summarizeFailedSteps(details) {
 export function summarizeRun(run) {
   return {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
+    parentRunId: run.parentRunId ?? null, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null,
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
@@ -549,7 +550,7 @@ function startRun(input) {
   return run;
 }
 
-function startWorkflowRun(workflow, preflight) {
+function startWorkflowRun(workflow, preflight, options = {}) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
   const id = crypto.randomUUID();
   const run = {
@@ -557,6 +558,7 @@ function startWorkflowRun(workflow, preflight) {
     args: preflight.steps.flatMap(step => step.args),
     workflow: { id: workflow.id, name: workflow.name },
     workflowResults: [], events: [], clients: new Set(),
+    ...(options.parentRunId ? { parentRunId: options.parentRunId, rerunMode: options.rerunMode, startNodeId: options.startNodeId ?? null } : {}),
     startedAt: new Date().toISOString(), controller: new AbortController(),
   };
   runs.set(id, run);
@@ -572,6 +574,7 @@ function startWorkflowRun(workflow, preflight) {
         engineService: getEngineService(),
         cwd: WORKSPACE,
         signal: run.controller.signal,
+        startNodeId: options.startNodeId ?? null,
         resolveTestcase: async testcase => {
           const resolved = await workspaceFile(testcase);
           return { relative: path.relative(WORKSPACE, resolved.absolute).split(path.sep).join("/") };
@@ -691,6 +694,35 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
       return json(res, 200, { capabilities: listWorkflowExecutionCapabilities() });
+    }
+    const workflowRerunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/retry-workflow$/i);
+    if (req.method === "POST" && workflowRerunMatch) {
+      const previous = runs.get(workflowRerunMatch[1]);
+      if (!previous) return json(res, 404, { error: "Run not found." });
+      if (!previous.finishedAt || !previous.workflow?.id) return json(res, 409, { error: "Only completed workflow runs can be rerun." });
+      const body = await readJson(req);
+      const mode = body.mode === "from-node" ? "from-node" : body.mode === "full" ? "full" : null;
+      if (!mode) return json(res, 400, { error: "Rerun mode must be full or from-node." });
+      let workflow;
+      try { workflow = await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, previous.workflow.id); }
+      catch (error) { return json(res, 409, { error: "The saved workflow is no longer available. Save it again before rerunning.", detail: error.message }); }
+      const preflight = inspectWorkflowExecution(workflow);
+      if (!preflight.runnable) return json(res, 409, { error: "The currently saved workflow is no longer executable.", preflight });
+      let startNodeId = null;
+      if (mode === "from-node") {
+        startNodeId = typeof body.startNodeId === "string" ? body.startNodeId : "";
+        const failedStep = (previous.workflowResults || []).find(step => step.nodeId === startNodeId);
+        if (!failedStep || !["failed", "timed_out"].includes(failedStep.status)) {
+          return json(res, 400, { error: "Choose a node that failed or timed out in the original workflow run." });
+        }
+        if (!preflight.steps.some(step => step.nodeId === startNodeId)) {
+          return json(res, 409, { error: "The selected node is not present in the currently saved workflow." });
+        }
+      }
+      try {
+        const run = startWorkflowRun(workflow, preflight, { parentRunId: previous.id, rerunMode: mode, startNodeId });
+        return json(res, 202, { id: run.id, parentRunId: previous.id, rerunMode: mode, startNodeId, status: run.status });
+      } catch (error) { return json(res, 409, { error: error.message }); }
     }
     if (req.method === "POST" && url.pathname === "/api/workflows/run") {
       const body = await readJson(req, 1024 * 1024);
