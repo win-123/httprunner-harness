@@ -1007,11 +1007,24 @@ export function shutdown() {
       publish(activeRun, "status", { status: "cancelling", reason: "application-shutdown" });
     }
     if (completion) await completion;
+    let mcpShutdown = null;
     if (mcpService) {
-      try { await mcpService.stop(); }
-      catch (error) { console.error("[HttpRunner MCP] shutdown failed:", error.message); }
+      try {
+        mcpShutdown = await mcpService.stop();
+      } catch (error) {
+        console.error("[HttpRunner MCP] shutdown failed:", error.message);
+        mcpShutdown = { state: "failed", running: true, error: error.message };
+      }
     }
     if (activeUixtOperations.size) await Promise.allSettled([...activeUixtOperations]);
+    if (mcpShutdown?.running) {
+      await persistRuns();
+      return {
+        stopped: false,
+        activeRunCancelled,
+        mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
+      };
+    }
     if (runtimeInitializationPromise) await runtimeInitializationPromise;
     if (server.listening) {
       await new Promise((resolve, reject) => {
@@ -1021,8 +1034,11 @@ export function shutdown() {
       });
     }
     await persistRuns();
-    return { stopped: true, activeRunCancelled };
+    return { stopped: true, activeRunCancelled, mcp: mcpShutdown ? { state: mcpShutdown.state, running: false } : { state: "not_started", running: false } };
   })();
+  shutdownPromise.then(result => {
+    if (!result?.stopped && shutdownPromise) shutdownPromise = null;
+  }, () => { shutdownPromise = null; });
   return shutdownPromise;
 }
 
