@@ -176,18 +176,24 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
-      let engineOutput = "";
+      let stdoutOutput = "";
+      let stderrOutput = "";
       let stdoutTruncated = false;
+      let stderrTruncated = false;
       let execution;
       try {
         execution = await engineService.executeCommand("run", args, {
           cwd,
           signal,
           onOutput: output => {
-            if ((output.stream === "stdout" || output.stream === "stderr") && typeof output.text === "string") {
-              const remaining = 1024 * 1024 - engineOutput.length;
+            if (output.stream === "stdout" && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - stdoutOutput.length;
               if (output.text.length > remaining) stdoutTruncated = true;
-              if (remaining > 0) engineOutput += output.text.slice(0, remaining);
+              if (remaining > 0) stdoutOutput += output.text.slice(0, remaining);
+            } else if (output.stream === "stderr" && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - stderrOutput.length;
+              if (output.text.length > remaining) stderrTruncated = true;
+              if (remaining > 0) stderrOutput += output.text.slice(0, remaining);
             }
             onEvent({ type: "log", nodeId: step.nodeId, ...output });
           },
@@ -199,20 +205,21 @@ export async function executeWorkflowSequence({
       let extracted = {};
       let summaryAvailable = false;
       try {
-        const summaryValues = await collectExtractedValuesFromSummary(engineOutput, cwd);
+        const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
-        else extracted = collectExtractedValues(engineOutput);
+        else extracted = collectExtractedValues(stdoutOutput + "\\n" + stderrOutput);
       } catch (error) {
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
       }
       requestOutputs.set(step.nodeId, extracted);
-      if (stdoutTruncated && !summaryAvailable) truncatedOutputs.add(step.nodeId);
+      const outputTruncated = stdoutTruncated || stderrTruncated;
+      if (outputTruncated && !summaryAvailable) truncatedOutputs.add(step.nodeId);
       for (const [name, value] of Object.entries(extracted)) context[name] = value;
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, testcase: resolved.relative,
         status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
-        extractedNames: Object.keys(extracted), outputTruncated: stdoutTruncated,
+        extractedNames: Object.keys(extracted), outputTruncated,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
       results.push(stepResult);
