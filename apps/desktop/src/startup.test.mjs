@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import http from "node:http";
 import test from "node:test";
-import { getListeningPort, waitForListening } from "./startup.mjs";
+import { getListeningPort, restoreWindow, waitForListening } from "./startup.mjs";
 
 test("waits for a real workbench server to listen on an ephemeral loopback port", async t => {
   const server = http.createServer((_request, response) => response.end("ready"));
@@ -38,4 +38,37 @@ test("rejects startup when the workbench server emits an error and removes liste
 test("rejects an unavailable or non-TCP listening address", () => {
   assert.throws(() => getListeningPort({ address: () => null }), /Could not determine/);
   assert.throws(() => getListeningPort({ address: () => "/tmp/workbench.sock" }), /Could not determine/);
+});
+
+test("restores a window on the existing workbench port when no windows remain", async () => {
+  const server = { listening: true, address: () => ({ port: 4321 }) };
+  const opened = [];
+  const restored = await restoreWindow({
+    windowCount: 0,
+    server,
+    createWindow: async port => opened.push(port),
+  });
+  assert.equal(restored, true);
+  assert.deepEqual(opened, [4321]);
+});
+
+test("does not create duplicate windows or restore against a stopped workbench", async () => {
+  let attempts = 0;
+  const createWindow = async () => { attempts += 1; };
+  assert.equal(await restoreWindow({ windowCount: 1, server: { listening: true, address: () => ({ port: 1 }) }, createWindow }), false);
+  assert.equal(await restoreWindow({ windowCount: 0, server: { listening: false }, createWindow }), false);
+  assert.equal(attempts, 0);
+});
+
+test("contains window restoration failures and awaits error reporting", async () => {
+  const failure = new Error("renderer failed to load");
+  let reported;
+  const restored = await restoreWindow({
+    windowCount: 0,
+    server: { listening: true, address: () => ({ port: 4321 }) },
+    createWindow: async () => { throw failure; },
+    onError: async error => { reported = error; },
+  });
+  assert.equal(restored, false);
+  assert.equal(reported, failure);
 });
