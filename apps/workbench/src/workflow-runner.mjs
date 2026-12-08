@@ -1,4 +1,6 @@
-import { parseHttpRunnerOutput } from "@httprunner-harness/results";
+import { readFile, realpath, rm, rmdir, stat } from "node:fs/promises";
+import path from "node:path";
+import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
 
 function readSafePath(value, dottedPath) {
@@ -44,6 +46,45 @@ function collectExtractedValues(output) {
       Object.assign(extracted, record.extracted);
     }
   }
+  return extracted;
+}
+
+function findSummaryPath(output) {
+  for (const line of String(output || "").split(/\\r?\\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record.message === "summary saved successfully" && typeof record.path === "string") return record.path;
+    } catch {}
+  }
+  return null;
+}
+
+async function collectExtractedValuesFromSummary(output, workspaceRoot) {
+  const summaryPath = findSummaryPath(output);
+  if (!summaryPath) return null;
+  const rootReal = await realpath(workspaceRoot);
+  const candidate = path.resolve(workspaceRoot, summaryPath);
+  const fileReal = await realpath(candidate);
+  if (!fileReal.startsWith(rootReal + path.sep) || path.basename(fileReal) !== "hrp_summary.json") {
+    throw new Error("HttpRunner summary path is outside the workspace or has an unexpected filename.");
+  }
+  const info = await stat(fileReal);
+  if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
+  const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
+  const extracted = {};
+  for (const testcase of parsed.cases) {
+    for (const step of testcase.steps) {
+      if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
+        Object.assign(extracted, step.extracted);
+      }
+    }
+    if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
+      Object.assign(extracted, testcase.exportVars);
+    }
+  }
+  await rm(fileReal, { force: true });
+  await rmdir(path.dirname(fileReal)).catch(() => {});
   return extracted;
 }
 
@@ -131,6 +172,7 @@ export async function executeWorkflowSequence({
         : null;
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
+      if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
       let stdout = "";
       let stdoutTruncated = false;
       let execution;
@@ -152,9 +194,17 @@ export async function executeWorkflowSequence({
         await overlay?.cleanup();
       }
       let extracted = {};
-      try { extracted = collectExtractedValues(stdout); } catch {}
+      let summaryAvailable = false;
+      try {
+        const summaryValues = await collectExtractedValuesFromSummary(stdout, cwd);
+        if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
+        else extracted = collectExtractedValues(stdout);
+      } catch (error) {
+        const finishedAt = new Date().toISOString();
+        throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
+      }
       requestOutputs.set(step.nodeId, extracted);
-      if (stdoutTruncated) truncatedOutputs.add(step.nodeId);
+      if (stdoutTruncated && !summaryAvailable) truncatedOutputs.add(step.nodeId);
       for (const [name, value] of Object.entries(extracted)) context[name] = value;
       const finishedAt = new Date().toISOString();
       const stepResult = {
