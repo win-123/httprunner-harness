@@ -972,14 +972,14 @@ test("does not unlink a lease that is replaced while stale-owner identity is bei
  try {
   const fixture = runtimeFixture();
   const runtimeRoot = path.join(root, "runtime", "httprunner");
-  let replacementWritten = false;
-  const leasePath = path.join(runtimeRoot, "4.7.0");
+  let replacementWritten = false, replacementArmed = false;
+  const leasePath = path.join(runtimeRoot, ".lease-4.7.0-replacement");
   const manager = new HttpRunnerRuntimeManager({
    appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
    publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
    spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
    processIdentityImpl: async pid => {
-    if (pid === process.pid && !replacementWritten) {
+    if (replacementArmed && pid === process.pid && !replacementWritten) {
      replacementWritten = true;
      await writeFile(leasePath, JSON.stringify({
       pid: process.pid, parentPid: process.pid, ownerIdentity: "new-owner",
@@ -1001,6 +1001,7 @@ test("does not unlink a lease that is replaced while stale-owner identity is bei
   }));
   // Trigger replacement only during the subsequent cleanup pass.
   replacementWritten = false;
+  replacementArmed = true;
   manager.spawnImpl = () => {
    const child = new EventEmitter();
    child.stdout = new PassThrough(); child.stderr = new PassThrough();
