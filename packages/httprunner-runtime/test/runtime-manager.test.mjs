@@ -141,6 +141,30 @@ test("rejects a symlinked installed executable and repairs it from the signed ar
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test("reclaims a provably stale lease before repairing the current runtime",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-stale-current-lease-"));
+ try{
+  const fixture=runtimeFixture();
+  const options={
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+   processIdentityImpl:async pid=>pid===process.pid?"current-process-start":null,
+  };
+  const installed=await new HttpRunnerRuntimeManager(options).initialize();
+  const staleLease=path.join(path.dirname(installed.installDir),".lease-5.0.0-stale");
+  await writeFile(staleLease,JSON.stringify({
+   pid:process.pid,parentPid:123,processIdentity:"previous-process-start",
+   state:"running",version:"5.0.0",startedAt:"old",
+  }));
+  await writeFile(installed.executable,"tampered executable",{mode:0o700});
+  const repaired=await new HttpRunnerRuntimeManager(options).initialize();
+  assert.equal(repaired.version,"5.0.0");
+  await assert.rejects(lstat(staleLease),{code:"ENOENT"});
+  assert.equal(fixture.downloads,2);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test("rejects an installed runtime with matching bytes but incorrect provenance metadata", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-provenance-"));
  try {
