@@ -838,23 +838,18 @@ function crossProcessFixture(root,{delayMs=0,crashOnDownload=false}={}) {
  const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};
  return {root,publicKeyPem:publicKey.export({type:"spki",format:"pem"}),envelope,bytes:bytes.toString("base64"),delayMs,crashOnDownload};
 }
-test("serializes runtime installation across independent Node processes",async()=>{
+test("waits for a competing runtime installation across independent Node processes",async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-independent-process-lock-"));
  try {
   const sourceUrl=new URL("../src/index.mjs",import.meta.url).href;
   const first=startCrossProcessManager(sourceUrl,crossProcessFixture(root,{delayMs:700}));
   await new Promise(resolve=>setTimeout(resolve,180));
   const second=startCrossProcessManager(sourceUrl,crossProcessFixture(root));
-  const secondResult=await second.closed;
-  assert.notEqual(secondResult.code,0,"the competing process must not enter installation while the first owns the lock");
-  assert.match(secondResult.stderr,/installation is already in progress/);
-  const firstResult=await first.closed;
+  const [firstResult,secondResult]=await Promise.all([first.closed,second.closed]);
   assert.equal(firstResult.code,0,firstResult.stderr);
   assert.match(firstResult.stdout,/READY:5.0.0/);
-  const retry=startCrossProcessManager(sourceUrl,crossProcessFixture(root));
-  const retryResult=await retry.closed;
-  assert.equal(retryResult.code,0,retryResult.stderr);
-  assert.match(retryResult.stdout,/READY:5.0.0/);
+  assert.equal(secondResult.code,0,secondResult.stderr);
+  assert.match(secondResult.stdout,/READY:5.0.0/);
   assert.equal((await readdir(path.join(root,"runtime","httprunner"))).includes(".install.lock"),false);
  } finally { await rm(root,{recursive:true,force:true}); }
 });
