@@ -268,7 +268,7 @@ test("holds a runtime lease for the full lifetime of a spawned HttpRunner proces
   assert.ok(lease, "a process lease must exist while hrp is running");
   assert.equal(JSON.parse(await readFile(path.join(runtimeRoot, lease), "utf8")).pid, process.pid);
   child.emit("close", 0, null);
-  await new Promise(resolve => setImmediate(resolve));
+  for (let attempt = 0; attempt < 20 && (await readdir(runtimeRoot)).some(name => name.startsWith(".lease-5.0.0-")); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-5.0.0-")), false);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
