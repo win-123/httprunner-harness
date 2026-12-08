@@ -858,7 +858,7 @@ test("reclaims a lease when its PID has been reused by a different process",asyn
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-pid-reuse-"));
  try{
   const fixture=runtimeFixture();
-  const identities=new Map([[process.pid,"owner-start"],[45678,"new-process-start"]]);
+  const identities=new Map([[process.pid,"new-process-start"]]);
   const manager=new HttpRunnerRuntimeManager({
    appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
    publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
@@ -871,7 +871,7 @@ test("reclaims a lease when its PID has been reused by a different process",asyn
   await mkdir(path.join(runtimeRoot,"4.8.0"));
   const staleLease=path.join(runtimeRoot,".lease-4.7.0-123-old");
   await writeFile(staleLease,JSON.stringify({
-   pid:45678,parentPid:123,processIdentity:"old-process-start",
+   pid:process.pid,parentPid:123,processIdentity:"old-process-start",
    state:"running",version:"4.7.0",startedAt:new Date().toISOString(),
   }));
   manager.spawnImpl=()=>{
