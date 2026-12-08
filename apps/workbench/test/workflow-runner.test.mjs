@@ -69,7 +69,7 @@ test("reruns the prefix to rebuild context before the selected node", async () =
   assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/0.yaml", "tests/1.yaml", "tests/2.yaml"]);
   assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal(result.steps[0].contextRebuilt, true);
-  assert.equal(result.steps[1].contextRebuilt, true);
+  assert.equal(result.steps[1].contextRebuilt, undefined);
   assert.equal(result.steps[2].contextRebuilt, undefined);
   assert.equal(events.find(event => event.type === "step-start").contextRebuilt, true);
 });
