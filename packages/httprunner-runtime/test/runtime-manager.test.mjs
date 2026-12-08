@@ -647,3 +647,92 @@ test("allows a Windows child to exit before forceful lease-failure termination",
   assert.deepEqual(signals, ["SIGTERM"]);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+function crossProcessRuntimeScript(sourceUrl) {
+ return `
+import { EventEmitter } from "node:events";
+import { PassThrough, Readable } from "node:stream";
+import { HttpRunnerRuntimeManager } from ${JSON.stringify(sourceUrl)};
+const cfg = JSON.parse(Buffer.from(process.env.RUNTIME_TEST_CONFIG, "base64").toString("utf8"));
+const fetchImpl = async url => {
+ if (url.includes("manifest")) return { ok:true, url, status:200, json:async()=>cfg.envelope };
+ if (cfg.crashOnDownload) process.exit(23);
+ if (cfg.delayMs) await new Promise(resolve=>setTimeout(resolve,cfg.delayMs));
+ const bytes=Buffer.from(cfg.bytes,"base64");
+ return { ok:true,url,status:200,headers:{get:name=>name==="content-length"?String(bytes.length):null},body:Readable.toWeb(Readable.from([bytes])) };
+};
+const spawnImpl = () => {
+ const child=new EventEmitter(); child.stdout=new PassThrough(); child.stderr=new PassThrough();
+ setImmediate(()=>{child.stdout.write("5.0.0\\n");child.stdout.end();child.stderr.end();child.emit("close",0,null);});
+ return child;
+};
+const manager=new HttpRunnerRuntimeManager({
+ appDataDir:cfg.root,manifestUrl:"https://downloads.example.invalid/manifest",
+ publicKeyPem:cfg.publicKeyPem,fetchImpl,spawnImpl,platform:"darwin",arch:"arm64",
+});
+try { const result=await manager.initialize(); process.stdout.write("READY:"+result.version); }
+catch(error) { process.stderr.write(error.message); process.exitCode=1; }
+`;
+}
+function startCrossProcessManager(sourceUrl, config) {
+ const script=crossProcessRuntimeScript(sourceUrl);
+ const child=spawn(process.execPath,["--input-type=module","-e",script],{
+  env:{...process.env,RUNTIME_TEST_CONFIG:Buffer.from(JSON.stringify(config)).toString("base64")},
+  stdio:["ignore","pipe","pipe"],
+ });
+ let stdout="",stderr="";
+ child.stdout.setEncoding("utf8").on("data",chunk=>stdout+=chunk);
+ child.stderr.setEncoding("utf8").on("data",chunk=>stderr+=chunk);
+ const closed=new Promise((resolve,reject)=>{
+  child.once("error",reject);
+  child.once("close",(code,signal)=>resolve({code,signal,stdout,stderr}));
+ });
+ return {child,closed};
+}
+function crossProcessFixture(root,{delayMs=0,crashOnDownload=false}={}) {
+ const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");
+ const bytes=Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+ const artifactMeta={url:"https://downloads.example.invalid/hrp",sha256:crypto.createHash("sha256").update(bytes).digest("hex"),size:bytes.length,fileName:"hrp"};
+ const manifest={schemaVersion:1,product:"httprunner-harness",version:"5.0.0",sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
+ const payload=Buffer.from(JSON.stringify(manifest));
+ const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};
+ return {root,publicKeyPem:publicKey.export({type:"spki",format:"pem"}),envelope,bytes:bytes.toString("base64"),delayMs,crashOnDownload};
+}
+test("serializes runtime installation across independent Node processes",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-independent-process-lock-"));
+ try {
+  const sourceUrl=new URL("../src/index.mjs",import.meta.url).href;
+  const first=startCrossProcessManager(sourceUrl,crossProcessFixture(root,{delayMs:700}));
+  await new Promise(resolve=>setTimeout(resolve,180));
+  const second=startCrossProcessManager(sourceUrl,crossProcessFixture(root));
+  const secondResult=await second.closed;
+  assert.notEqual(secondResult.code,0,"the competing process must not enter installation while the first owns the lock");
+  assert.match(secondResult.stderr,/installation is already in progress/);
+  const firstResult=await first.closed;
+  assert.equal(firstResult.code,0,firstResult.stderr);
+  assert.match(firstResult.stdout,/READY:5.0.0/);
+  const retry=startCrossProcessManager(sourceUrl,crossProcessFixture(root));
+  const retryResult=await retry.closed;
+  assert.equal(retryResult.code,0,retryResult.stderr);
+  assert.match(retryResult.stdout,/READY:5.0.0/);
+  assert.equal((await readdir(path.join(root,"runtime","httprunner"))).includes(".install.lock"),false);
+ } finally { await rm(root,{recursive:true,force:true}); }
+});
+test("recovers an install lock left by an independently crashed process",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-independent-crash-lock-"));
+ try {
+  const sourceUrl=new URL("../src/index.mjs",import.meta.url).href;
+  const crashed=startCrossProcessManager(sourceUrl,crossProcessFixture(root,{crashOnDownload:true}));
+  const crashResult=await crashed.closed;
+  assert.equal(crashResult.code,23,"the fixture process must exit abruptly while holding the install lock");
+  const lockPath=path.join(root,"runtime","httprunner",".install.lock");
+  const stale=JSON.parse(await readFile(lockPath,"utf8"));
+  assert.equal(stale.pid,crashed.child.pid);
+  const recovered=startCrossProcessManager(sourceUrl,crossProcessFixture(root));
+  const recoveredResult=await recovered.closed;
+  assert.equal(recoveredResult.code,0,recoveredResult.stderr);
+  assert.match(recoveredResult.stdout,/READY:5.0.0/);
+  assert.equal((await readdir(path.join(root,"runtime","httprunner"))).includes(".install.lock"),false);
+ } finally { await rm(root,{recursive:true,force:true}); }
+});
