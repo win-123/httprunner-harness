@@ -1052,49 +1052,47 @@ test("preserves ambiguous starting leases after the parent process has exited", 
 });
 
 
-test("independent process supervisor stops HttpRunner after its parent process crashes", async () => {
- const root=await mkdtemp(path.join(os.tmpdir(),"harness-process-supervisor-parent-crash-"));
- const leasePath=path.join(root,".lease-supervisor-test");
- const supervisorPath=new URL("../src/process-supervisor.mjs",import.meta.url).pathname;
- let supervisorPid,childPid;
+test("independent process supervisor stops HttpRunner when its parent disconnects", async () => {
+ const {fork}=await import("node:child_process");
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-process-supervisor-"));
+ const supervisorPath=new URL("../src/process-supervisor.mjs",import.meta.url);
+ let supervisor,childPid;
  try{
+  const leasePath=path.join(root,".lease-supervisor-test");
   await writeFile(leasePath,JSON.stringify({state:"starting"}));
-  const harnessSource=`
-   import {fork} from "node:child_process";
-   const supervisor=fork(${JSON.stringify(supervisorPath)},[],{
-    execPath:process.execPath,
-    env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},
-    stdio:["pipe","ignore","ignore","ipc"],
-   });
-   supervisor.on("message",message=>{
-    if(message?.type==="started"){
-     process.stdout.write(JSON.stringify({supervisorPid:supervisor.pid,childPid:message.pid})+"\\n",()=>process.exit(0));
-    }
-    if(message?.type==="error"){
-     process.stderr.write(message.message||"supervisor startup failed");
-     process.exit(1);
-    }
-   });
-   supervisor.send({
-    type:"start",executable:process.execPath,
-    args:["-e","setInterval(()=>{},1000)"],
-    cwd:${JSON.stringify(root)},env:process.env,leasePath:${JSON.stringify(leasePath)},
-   });
-  `;
-  const harness=spawn(process.execPath,["--input-type=module","-e",harnessSource],{stdio:["ignore","pipe","pipe"]});
-  let stdout="",stderr="";
-  harness.stdout.setEncoding("utf8").on("data",chunk=>stdout+=chunk);
-  harness.stderr.setEncoding("utf8").on("data",chunk=>stderr+=chunk);
-  const result=await new Promise((resolve,reject)=>{
-   harness.once("error",reject);
-   harness.once("close",(code,signal)=>resolve({code,signal}));
+  supervisor=fork(supervisorPath,[],{
+   execPath:process.execPath,
+   env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},
+   stdio:["pipe","pipe","pipe","ipc"],
   });
-  assert.equal(result.code,0,stderr);
-  const identity=JSON.parse(stdout.trim());
-  supervisorPid=identity.supervisorPid;childPid=identity.childPid;
-  process.kill(supervisorPid,0);process.kill(childPid,0);
+  const stdout=[],stderr=[];
+  supervisor.stdout?.setEncoding("utf8").on("data",chunk=>stdout.push(chunk));
+  supervisor.stderr?.setEncoding("utf8").on("data",chunk=>stderr.push(chunk));
+  const started=new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor startup timed out")),5000);
+   supervisor.on("message",message=>{
+    if(message?.type==="started"){clearTimeout(timer);resolve(message.pid);}
+    if(message?.type==="error"){clearTimeout(timer);reject(new Error(message.message));}
+   });
+   supervisor.once("error",error=>{clearTimeout(timer);reject(error);});
+  });
+  supervisor.send({type:"start",executable:process.execPath,args:["-e","process.stdin.on(\"data\",d=>process.stdout.write(d))"],cwd:root,env:process.env,leasePath});
+  childPid=await started;process.kill(childPid,0);
+  const echoed=new Promise((resolve,reject)=>{
+   let finished=false;
+   const timer=setTimeout(()=>{finished=true;reject(new Error("supervisor did not forward stdin: "+stdout.join("")));},3000);
+   const poll=()=>{
+    if(finished)return;
+    if(stdout.join("").includes("supervisor-input")){finished=true;clearTimeout(timer);resolve();}
+    else setTimeout(poll,20);
+   };
+   poll();
+  });
+  supervisor.stdin.write("supervisor-input");
+  await echoed;
+  supervisor.stdin.end();
+  supervisor.disconnect();
   await waitForPidExit(childPid);
-  await waitForPidExit(supervisorPid);
   const deadline=Date.now()+3000;
   while(Date.now()<deadline){
    try{await readFile(leasePath,"utf8");}catch(error){if(error.code==="ENOENT")break;throw error;}
@@ -1102,8 +1100,8 @@ test("independent process supervisor stops HttpRunner after its parent process c
   }
   await assert.rejects(readFile(leasePath,"utf8"),error=>error.code==="ENOENT");
  }finally{
+  if(supervisor&&supervisor.exitCode===null){try{supervisor.kill("SIGKILL");}catch{}}
   if(childPid){try{process.kill(childPid,"SIGKILL");}catch{}}
-  if(supervisorPid){try{process.kill(supervisorPid,"SIGKILL");}catch{}}
   await rm(root,{recursive:true,force:true});
  }
 });
