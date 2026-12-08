@@ -162,3 +162,47 @@ test("does not reclaim an installation lock owned by a live process", async () =
   assert.equal(fixture.downloads, 0);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("retries initialization after a transient manifest network failure", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-manifest-retry-"));
+ try {
+  const fixture = runtimeFixture();
+  const originalFetch = fixture.fetchImpl;
+  let manifestAttempts = 0;
+  const fetchImpl = async (url, options) => {
+   if (url.includes("manifest") && ++manifestAttempts === 1) throw new Error("temporary network failure");
+   return originalFetch(url, options);
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl, spawnImpl: fixture.spawnImpl,
+   platform: "darwin", arch: "arm64",
+  });
+  await assert.rejects(manager.initialize(), /temporary network failure/);
+  assert.equal(manager.getSnapshot().phase, "error");
+  const status = await manager.status();
+  assert.equal(status.available, true);
+  assert.equal(status.version, "5.0.0");
+  assert.equal(manifestAttempts, 2);
+  assert.equal(fixture.downloads, 1);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("coalesces concurrent first-start initialization into one runtime install", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-single-flight-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const [first, second, third] = await Promise.all([
+   manager.initialize(), manager.initialize(), manager.initialize(),
+  ]);
+  assert.equal(first.executable, second.executable);
+  assert.equal(second.executable, third.executable);
+  assert.equal(fixture.downloads, 1);
+  assert.equal(manager.getSnapshot().phase, "ready");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
