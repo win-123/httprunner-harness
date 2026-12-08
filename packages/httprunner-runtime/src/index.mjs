@@ -355,15 +355,25 @@ export class HttpRunnerRuntimeManager{
   }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
  }
  async status(){try{const r=await this.initialize();return{available:true,managed:true,version:r.version,sourceCommit:r.sourceCommit,message:""};}catch(e){return{available:false,managed:true,message:e.message};}}
- async spawnHrp(args,options={}){
+ async spawnHrp(args,options={},recoveryAttempt=0){
   if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");
   const runtime=await this.initialize();
   const lockPath=path.join(this.runtimeRoot,".install.lock");
   const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl,this.installLockWaitMs);
-  let leasePath,child;
+  let leasePath,child,retryInitialization=false;
   try{
    await cleanupOldVersions(this.runtimeRoot,runtime.version,this.platform,this.processIdentityImpl);
-   await access(runtime.executable);
+   try{await access(runtime.executable);}
+   catch(error){
+    if(!["ENOENT","ENOTDIR"].includes(error.code))throw error;
+    if(recoveryAttempt>=1)throw new Error("The managed HttpRunner runtime changed during process startup and remained unavailable after one recovery attempt.");
+    // Another application instance may have upgraded and reclaimed this cached
+    // version between initialize() and acquiring the process-start lock. Invalidate
+    // the stale snapshot only after observing the missing executable under the lock.
+    this.initialization=null;this.result=null;this.phase="idle";this.lastError=null;
+    retryInitialization=true;
+   }
+   if(!retryInitialization){
    if(this.spawnImpl===spawn){
     const supervisorDir=path.join(this.appDataDir,"runtime");
     await mkdir(supervisorDir,{recursive:true,mode:0o700});
@@ -411,6 +421,7 @@ export class HttpRunnerRuntimeManager{
      if(released)await rm(leasePath,{force:true});
     }
    }
+   }
   }catch(error){
    if(child){
     try{await terminateSpawnedChild(child,this.terminationGraceMs,this.platform);}
@@ -419,6 +430,7 @@ export class HttpRunnerRuntimeManager{
    if(leasePath)await rm(leasePath,{force:true});
    throw error;
   }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
+  if(retryInitialization)return this.spawnHrp(args,options,recoveryAttempt+1);
   return child;
  }
 }
