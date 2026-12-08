@@ -143,3 +143,22 @@ test("restores the previous runtime after a process exits during directory swap"
   await assert.rejects(readFile(backup), { code: "ENOENT" });
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("does not reclaim an installation lock owned by a live process", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-lock-"));
+ try {
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  await mkdir(runtimeRoot, { recursive: true });
+  const lockPath = path.join(runtimeRoot, ".install.lock");
+  await writeFile(lockPath, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), { mode: 0o600 });
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await assert.rejects(manager.initialize(), /installation is already in progress/);
+  assert.equal(JSON.parse(await readFile(lockPath, "utf8")).pid, process.pid);
+  assert.equal(fixture.downloads, 0);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
