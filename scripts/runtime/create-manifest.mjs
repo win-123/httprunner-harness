@@ -24,7 +24,8 @@ const sha256=async file=>new Promise((resolve,reject)=>{const h=crypto.createHas
 const artifacts={};
 for(const [target,spec] of Object.entries(targets)){
  const file=path.join(dist,spec.asset);
- const info=await stat(file);
+ let info;
+ try{info=await stat(file);}catch(error){if(error.code==="ENOENT")throw new Error(`Missing or invalid artifact: ${spec.asset}`);throw error;}
  if(!info.isFile()||info.size<1||info.size>1024*1024*1024)throw new Error(`Missing or invalid artifact: ${spec.asset}`);
  artifacts[target]={url:`https://github.com/${repo}/releases/download/${tag}/${spec.asset}`,sha256:await sha256(file),size:info.size,fileName:spec.fileName};
 }
