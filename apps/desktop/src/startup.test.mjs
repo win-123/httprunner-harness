@@ -9,7 +9,11 @@ test("waits for a real workbench server to listen on an ephemeral loopback port"
   t.after(() => server.close());
   server.listen(0, "127.0.0.1");
   assert.equal(await waitForListening(server), server);
-  assert.ok(getListeningPort(server) > 0);
+  const port = getListeningPort(server);
+  assert.ok(port > 0);
+  const response = await fetch(`http://127.0.0.1:${port}/`);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "ready");
 });
 
 test("returns immediately when the workbench server is already listening", async t => {
