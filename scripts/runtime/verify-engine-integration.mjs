@@ -113,7 +113,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
       onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
     });
     assert.equal(result.status, expectedSuccess ? "succeeded" : "failed",
-      `Unexpected HttpRunner process status for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode})`);
+      `Unexpected HttpRunner process status for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
     const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
