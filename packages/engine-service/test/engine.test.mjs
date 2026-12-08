@@ -243,3 +243,34 @@ test("waits for an in-flight MCP spawn before completing shutdown", async () => 
   assert.equal(service.child, null);
   assert.equal(service.spawnPromise, null);
 });
+
+
+test("clears discovered MCP capabilities after an unexpected child exit", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  const runtimeManager = { spawnHrp: async () => {
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager });
+  await service.start();
+  assert.equal(service.getStatus().toolCount, 1);
+  child.emit("close", 1, null);
+  const status = service.getStatus();
+  assert.equal(status.state, "failed");
+  assert.equal(status.running, false);
+  assert.equal(status.toolCount, 0);
+  assert.equal(status.serverInfo, null);
+  assert.match(status.error, /exited/);
+});
