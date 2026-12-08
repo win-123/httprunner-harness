@@ -1,6 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseDocument, stringify } from "yaml";
 
 const MAX_TESTCASE_BYTES = 1024 * 1024;
@@ -35,8 +34,8 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     safeVariables[name] = cloneJsonValue(value);
   }
 
-  const rootReal = await import("node:fs/promises").then(fs => fs.realpath(workspaceRoot));
-  const fileReal = await import("node:fs/promises").then(fs => fs.realpath(testcasePath));
+  const rootReal = await realpath(workspaceRoot);
+  const fileReal = await realpath(testcasePath);
   const relativeSource = path.relative(rootReal, fileReal);
   if (!relativeSource || relativeSource.startsWith(".." + path.sep) || relativeSource === ".." || path.isAbsolute(relativeSource)) {
     throw new Error("Resolved testcase is outside the workspace.");
