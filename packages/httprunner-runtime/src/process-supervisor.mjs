@@ -26,6 +26,8 @@ async function shutdown(reason,force=false){
   if(!await stopChild(force)){send({type:"error",message:"HttpRunner child did not confirm exit during supervisor shutdown."});return false;}
   if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
   send({type:"stopped",reason});
+  try{process.stdin.unpipe();process.stdin.destroy();}catch{}
+  try{process.stdout.end();process.stderr.end();}catch{}
   try{if(process.connected)process.disconnect();}catch{}
   return true;
  })();
