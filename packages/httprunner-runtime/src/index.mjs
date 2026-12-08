@@ -79,6 +79,7 @@ async function acquireInstallLock(lockPath){
    const latest=await stat(lockPath).catch(()=>null);
    if(!latest||latest.dev!==info.dev||latest.ino!==info.ino)continue;
    await rm(lockPath,{force:true});
+   continue;
   }
   try{await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));}
   catch(error){await handle.close().catch(()=>{});await rm(lockPath,{force:true});throw error;}
