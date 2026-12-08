@@ -24,4 +24,24 @@ test("desktop startup can serve the packaged workbench and engine capabilities o
   const payload = await capabilities.json();
   assert.ok(Array.isArray(payload.commands));
   assert.ok(payload.commands.length > 0);
+
+  const previousManifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
+  process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = "";
+  try {
+    const initialRuntimeResponse = await fetch(`${origin}/api/runtime/status`);
+    assert.equal(initialRuntimeResponse.status, 200);
+    const initialRuntime = await initialRuntimeResponse.json();
+    assert.equal(initialRuntime.managed, true);
+    assert.ok(["checking", "manifest"].includes(initialRuntime.phase));
+
+    await new Promise(resolve => setImmediate(resolve));
+    const failedRuntimeResponse = await fetch(`${origin}/api/runtime/status`);
+    const failedRuntime = await failedRuntimeResponse.json();
+    assert.equal(failedRuntime.managed, true);
+    assert.equal(failedRuntime.phase, "error");
+    assert.match(failedRuntime.message, /manifest URL is not configured/i);
+  } finally {
+    if (previousManifestUrl === undefined) delete process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
+    else process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = previousManifestUrl;
+  }
 });
