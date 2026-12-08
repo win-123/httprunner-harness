@@ -206,3 +206,56 @@ test("coalesces concurrent first-start initialization into one runtime install",
   assert.equal(manager.getSnapshot().phase, "ready");
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("waits for a timed-out runtime health-check process to exit after forced termination", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-health-timeout-"));
+ try {
+  const fixture = runtimeFixture();
+  const signals = [];
+  const spawnImpl = () => {
+   const child = new EventEmitter();
+   child.stdout = new PassThrough();
+   child.stderr = new PassThrough();
+   child.kill = signal => {
+    signals.push(signal);
+    if (signal === "SIGKILL") setImmediate(() => child.emit("close", null, signal));
+    return true;
+   };
+   return child;
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl,
+   platform: "darwin", arch: "arm64", healthCheckTimeoutMs: 15, terminationGraceMs: 15,
+  });
+  await assert.rejects(manager.initialize(), /health check timed out; the process was terminated/);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(manager.getSnapshot().phase, "error");
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.deepEqual((await readdir(runtimeRoot)).filter(name => name === ".install.lock" || name.startsWith(".staging-")), []);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("reports a health-check process that does not exit after SIGKILL", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-health-stuck-"));
+ try {
+  const fixture = runtimeFixture();
+  const signals = [];
+  const spawnImpl = () => {
+   const child = new EventEmitter();
+   child.stdout = new PassThrough();
+   child.stderr = new PassThrough();
+   child.kill = signal => { signals.push(signal); return true; };
+   return child;
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl, spawnImpl,
+   platform: "darwin", arch: "arm64", healthCheckTimeoutMs: 10, terminationGraceMs: 10,
+  });
+  await assert.rejects(manager.initialize(), /did not exit after SIGKILL/);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(manager.getSnapshot().phase, "error");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
