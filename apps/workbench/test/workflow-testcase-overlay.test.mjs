@@ -66,7 +66,8 @@ test("rejects malformed YAML and non-object config variables", async () => {
 test("rejects unsafe variable names and excessive context", async () => {
   const f = await fixture(".json", '{"config":{"variables":{}}}');
   try {
-    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { "__proto__": "x" } }), /plain object/);
+    const unsafe = Object.create(null); unsafe.__proto__ = "x";
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: unsafe }), /invalid variable name/);
     const values = Object.fromEntries(Array.from({ length: 101 }, (_, i) => ["v" + i, i]));
     await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: values }), /100-variable limit/);
   } finally { await f.cleanup(); }
