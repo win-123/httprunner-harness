@@ -1439,7 +1439,7 @@ test("cleans a candidate when runtime metadata cannot be persisted and retries w
   };
   const manager = new HttpRunnerRuntimeManager({
    ...baseOptions(candidateFixture),
-   writeFileImpl,
+   metadataWriteFileImpl: writeFileImpl,
   });
 
   await assert.rejects(manager.initialize(), /simulated disk write failure/);
