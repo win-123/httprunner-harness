@@ -75,7 +75,6 @@ jobs:
         run: npm install
       - name: Embed the signed-runtime trust anchor
         env:
-          HTTPRUNNER_MANIFEST_PRIVATE_KEY: ${{ secrets.HTTPRUNNER_MANIFEST_PRIVATE_KEY }}
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
         run: node scripts/runtime/embed-public-key.mjs
       - name: Build desktop installer
