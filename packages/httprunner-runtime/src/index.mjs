@@ -20,7 +20,7 @@ export function platformKey(platform=process.platform,arch=process.arch){
 }
 export function defaultAppDataDir(platform=process.platform,env=process.env,home=os.homedir()){
  if(platform==="win32") return path.win32.join(env.LOCALAPPDATA||path.win32.join(home,"AppData","Local"),"HttpRunner Harness");
- if(platform==="darwin") return path.join(home,"Library","Application Support","HttpRunner Harness");
+ if(platform==="darwin") return path.posix.join(home,"Library","Application Support","HttpRunner Harness");
  return path.join(env.XDG_DATA_HOME||path.join(home,".local","share"),"HttpRunner Harness");
 }
 function decode(value,label){if(typeof value!=="string"||!value||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))throw new Error(`Invalid manifest ${label} encoding.`);const b=Buffer.from(value,"base64");if(b.toString("base64")!==value)throw new Error(`Malformed manifest ${label}.`);return b;}

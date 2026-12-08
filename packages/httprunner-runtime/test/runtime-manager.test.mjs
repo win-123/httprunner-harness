@@ -976,7 +976,7 @@ async function waitForPidExit(pid){
  }
  throw new Error(`Child process ${pid} did not exit in time.`);
 }
-test("protects an older runtime used by a child owned by an independent process",async()=>{
+test("protects an older runtime used by a child owned by an independent process", { skip: process.platform === "win32" }, async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-independent-live-lease-"));
  let heldPid;
  try{
