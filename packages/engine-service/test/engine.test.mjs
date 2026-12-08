@@ -213,3 +213,33 @@ test("does not report MCP stopped when the child ignores SIGKILL", async () => {
   assert.equal(service.child, child);
   assert.match(status.error, /did not confirm process exit/);
 });
+
+
+test("waits for an in-flight MCP spawn before completing shutdown", async () => {
+  let resolveSpawn;
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  const signals = [];
+  child.kill = signal => {
+    signals.push(signal);
+    queueMicrotask(() => child.emit("close", null, signal));
+    return true;
+  };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: () => new Promise(resolve => { resolveSpawn = resolve; }) },
+    shutdownTimeoutMs: 20,
+  });
+  const starting = service.start();
+  await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(service.start(), /already starting or stopping/);
+  const stopping = service.stop();
+  resolveSpawn(child);
+  const status = await stopping;
+  await assert.rejects(starting, /stopped/);
+  assert.deepEqual(signals, ["SIGTERM"]);
+  assert.equal(status.state, "stopped");
+  assert.equal(status.running, false);
+  assert.equal(service.child, null);
+  assert.equal(service.spawnPromise, null);
+});
