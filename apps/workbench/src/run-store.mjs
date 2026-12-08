@@ -33,7 +33,7 @@ export function serializeRunHistory(runs) {
       },
       workflowResults: Array.isArray(run.workflowResults) ? run.workflowResults.slice(0, 200).map(step => ({
         nodeId: sanitizeRunOutput(step.nodeId).slice(0, 64),
-        type: ["request", "extract", "assert"].includes(step.type) ? step.type : null,
+        nodeType: ["request", "extract", "assert"].includes(step.nodeType) ? step.nodeType : null,
         title: sanitizeRunOutput(step.title).slice(0, 160),
         extractedNames: Array.isArray(step.extractedNames) ? step.extractedNames.slice(0, 50).filter(name => typeof name === "string").map(name => sanitizeRunOutput(name).slice(0, 64)) : [],
         assertion: step.assertion && typeof step.assertion === "object" ? {
