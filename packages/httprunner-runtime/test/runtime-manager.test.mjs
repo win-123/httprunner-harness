@@ -527,6 +527,7 @@ test("preserves an older runtime while its leased child process is alive and rec
   await manager.initialize();
   const runtimeRoot = path.join(root, "runtime", "httprunner");
   const oldRuntime = path.join(runtimeRoot, "4.7.0");
+  await mkdir(path.join(runtimeRoot, "4.10.0"));
   await mkdir(oldRuntime);
   child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
   await new Promise((resolve, reject) => {
