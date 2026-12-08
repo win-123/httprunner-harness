@@ -670,11 +670,12 @@ async function finishRun(run, code, signal) {
 }
 
 let runtimeInitializationStarted = false;
+let runtimeInitializationPromise = null;
 let runtimeInitializationError = null;
 function startRuntimeInitialization() {
   if (runtimeInitializationStarted) return;
   runtimeInitializationStarted = true;
-  void getRuntimeManager().initialize().catch(error => {
+  runtimeInitializationPromise = getRuntimeManager().initialize().catch(error => {
     runtimeInitializationError = error.message;
     console.error("[HttpRunner runtime] initialization failed:", error.message);
   });
@@ -986,6 +987,7 @@ export function shutdown() {
       try { await mcpService.stop(); }
       catch (error) { console.error("[HttpRunner MCP] shutdown failed:", error.message); }
     }
+    if (runtimeInitializationPromise) await runtimeInitializationPromise;
     if (server.listening) {
       await new Promise((resolve, reject) => {
         server.close(error => error ? reject(error) : resolve());
