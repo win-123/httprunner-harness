@@ -245,6 +245,7 @@ export async function executeWorkflowSequence({
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, status: signal?.aborted ? "cancelled" : "failed",
+        ...(contextRebuilt ? { contextRebuilt: true } : {}),
         exitCode: null, signal: null, error: error.message,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
