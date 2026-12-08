@@ -10,6 +10,7 @@ import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/
 import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
+import { parseHttpRunnerSummary } from "@httprunner-harness/results";
 
 const binaryPath = process.env.HTTPRUNNER_HRP_BINARY;
 const version = process.env.HTTPRUNNER_RUNTIME_VERSION;
@@ -90,9 +91,25 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
   const original = await readFile(testcasePath, "utf8");
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
   assert.ok(overlay, "workflow variables must produce an overlay");
+  let output = "";
   try {
-    const result = await engine.executeCommand("run", [overlay.relative, "--log-json"], { cwd: workspace, timeoutMs: 120000 });
-    assert.equal(result.status === "succeeded", expectedSuccess, `Unexpected HttpRunner result for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode})`);
+    const result = await engine.executeCommand("run", [overlay.relative, "--log-json", "--save-tests"], {
+      cwd: workspace, timeoutMs: 120000,
+      onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
+    });
+    assert.equal(result.status, "succeeded", `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode})`);
+    const summaryRecord = output.split(/\\r?\\n/).map(line => {
+      try { return JSON.parse(line); } catch { return null; }
+    }).find(record => record?.message === "summary saved successfully" && typeof record.path === "string");
+    assert.ok(summaryRecord, `HttpRunner did not emit a summary path for ${path.basename(testcasePath)}`);
+    const summaryPath = path.resolve(workspace, summaryRecord.path);
+    assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
+    assert.equal(path.basename(summaryPath), "hrp_summary.json");
+    const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
+    assert.equal(summary.success, expectedSuccess,
+      `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}`);
+    if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
+    await rm(summaryPath, { force: true });
   } finally {
     await overlay.cleanup();
   }
