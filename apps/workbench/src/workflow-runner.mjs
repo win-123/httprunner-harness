@@ -71,7 +71,7 @@ export async function executeWorkflowSequence({
         status = "failed";
         exitCode = execution.exitCode ?? 1;
         childSignal = execution.signal;
-        for (const pending of preflight.steps.slice(index + 1)) {
+        for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
           results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
         }
         break;
@@ -87,7 +87,7 @@ export async function executeWorkflowSequence({
       onEvent({ type: "step-complete", ...stepResult });
       status = signal?.aborted ? "cancelled" : "failed";
       exitCode = status === "failed" ? 1 : null;
-      for (const pending of preflight.steps.slice(index + 1)) {
+      for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
         results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
       }
       break;
