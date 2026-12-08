@@ -207,7 +207,7 @@ export async function executeWorkflowSequence({
       try {
         const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
-        else extracted = collectExtractedValues(stdoutOutput + "\\n" + stderrOutput);
+        else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
       }
