@@ -66,7 +66,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <select id="workflowSaved" style="max-width:280px"><option value="">选择已保存工作流</option></select>
 <button class="secondary" id="workflowLoad">加载</button>
 <button class="primary" id="workflowSave">保存</button>
-<button class="danger" id="workflowDelete">删除</button>
+<button class="danger" id="workflowDelete">删除</button><button class="secondary" id="workflowPreflight">执行能力检查</button>
 </div>
 <div class="mcp-tools" style="margin-top:12px">
 <div><label for="workflowName">工作流名称</label><input id="workflowName" value="新工作流"></div>
@@ -90,7 +90,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="actions" style="margin-top:10px"><button class="secondary" id="workflowExport">导出 JSON</button><button class="secondary" id="workflowImportButton">导入 JSON</button><input id="workflowImportFile" type="file" accept="application/json,.json" hidden></div>
 <label for="workflowJson">工作流 JSON（可直接编辑）</label>
 <textarea id="workflowJson" rows="15" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace"></textarea>
-<div class="status" id="workflowStatus">尚未创建工作流。</div>
+<div class="status" id="workflowStatus">尚未创建工作流。</div>\n<pre class="mcp-output" id="workflowPreflightResult" style="white-space:pre-wrap;margin-top:10px">尚未进行执行能力检查。</pre>
 </section>
 <section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card history">
@@ -412,6 +412,16 @@ $("workflowJson").addEventListener("input",()=>{
  try{workflowCurrent=workflowReadEditor();$("workflowStatus").textContent="JSON 可解析；服务端保存时还会执行完整结构校验。";workflowRenderSelectors()}
  catch(error){$("workflowStatus").textContent="JSON 解析错误："+error.message}
 });
+$("workflowPreflight").onclick=async()=>{
+ try{
+  const workflow=workflowReadEditor();
+  const response=await fetch("/api/workflows/preflight",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"执行能力检查失败");
+  const result=data.preflight;
+  $("workflowPreflightResult").textContent=JSON.stringify(result,null,2);
+  $("workflowStatus").textContent=result.runnable?"能力检查通过：当前工作流符合已接入执行适配器的范围；尚未启动执行。":"当前工作流不可执行，请查看能力检查结果。";
+ }catch(error){$("workflowPreflightResult").textContent=error.message;$("workflowStatus").textContent="执行能力检查失败："+error.message}
+};
 $("workflowSave").onclick=async()=>{
  try{
   const value=workflowReadEditor();value.name=$("workflowName").value;value.id=$("workflowId").value;
