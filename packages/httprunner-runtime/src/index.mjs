@@ -175,6 +175,25 @@ export class HttpRunnerRuntimeManager{
   }finally{await rm(lockPath,{force:true});await lock.close();}
  }
  async status(){try{const r=await this.initialize();return{available:true,managed:true,version:r.version,sourceCommit:r.sourceCommit,message:""};}catch(e){return{available:false,managed:true,message:e.message};}}
- async spawnHrp(args,options={}){if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");const r=await this.initialize();return this.spawnImpl(r.executable,args,{cwd:options.cwd||r.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});}
+ async spawnHrp(args,options={}){
+  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");
+  const runtime=await this.initialize();
+  const lockPath=path.join(this.runtimeRoot,".install.lock");
+  const lock=await acquireInstallLock(lockPath);
+  let leasePath;
+  try{
+   await access(runtime.executable);
+   leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
+   await writeFile(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+  }finally{await rm(lockPath,{force:true});await lock.close();}
+  let child;
+  try{child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});}
+  catch(error){await rm(leasePath,{force:true});throw error;}
+  let released=false;
+  const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
+  child.once("close",release);
+  child.once("error",release);
+  return child;
+ }
 }
 export function createHttpRunnerRuntimeManager(options){return new HttpRunnerRuntimeManager(options);}
