@@ -321,8 +321,8 @@ export class HttpRunnerRuntimeManager{
     child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
     const terminateSupervisor=child.kill.bind(child);
     child.kill=(signal="SIGTERM")=>{
-     if(signal==="SIGTERM"){try{child.send({type:"shutdown",reason:"parent-requested-stop"});return true;}catch{return false;}}
-     return terminateSupervisor(signal);
+     try{child.send({type:"shutdown",reason:"parent-requested-stop",force:signal==="SIGKILL"});return true;}
+     catch{return terminateSupervisor(signal);}
     };
     await new Promise((resolve,reject)=>{
      let settled=false;

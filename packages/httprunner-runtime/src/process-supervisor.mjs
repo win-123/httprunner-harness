@@ -11,18 +11,19 @@ function waitForClose(target,timeoutMs){
   target.once("close",onClose);
  });
 }
-async function stopChild(){
+async function stopChild(force=false){
  if(!child||child.exitCode!==null&&child.exitCode!==undefined)return true;
+ if(force){try{child.kill("SIGKILL");}catch{}return waitForClose(child,2000);}
  try{child.kill("SIGTERM");}catch{}
  if(await waitForClose(child,2000))return true;
  try{child.kill("SIGKILL");}catch{}
  return waitForClose(child,2000);
 }
-async function shutdown(reason){
+async function shutdown(reason,force=false){
  if(closePromise)return closePromise;
  stopping=true;
  closePromise=(async()=>{
-  if(!await stopChild()){send({type:"error",message:"HttpRunner child did not confirm exit during supervisor shutdown."});return false;}
+  if(!await stopChild(force)){send({type:"error",message:"HttpRunner child did not confirm exit during supervisor shutdown."});return false;}
   if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
   send({type:"stopped",reason});
   try{if(process.connected)process.disconnect();}catch{}
@@ -43,7 +44,7 @@ process.on("message",message=>{
   send({type:"started",pid:child.pid});
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error");}
 });
-process.on("message",message=>{if(message?.type==="shutdown")void shutdown(message.reason||"parent-requested-stop");});
+process.on("message",message=>{if(message?.type==="shutdown")void shutdown(message.reason||"parent-requested-stop",message.force===true);});
 process.on("disconnect",()=>{void shutdown("parent-disconnected");});
 process.on("SIGTERM",()=>{void shutdown("supervisor-sigterm");});
 process.on("SIGINT",()=>{void shutdown("supervisor-sigint");});
