@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
-import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import { execFile, fork, spawn } from "node:child_process";
@@ -44,6 +44,33 @@ export function verifySignedManifest(envelope,publicKeyPem){
  if(!crypto.verify(null,payload,publicKeyPem,signature))throw new Error("Runtime manifest signature verification failed.");
  let manifest;try{manifest=JSON.parse(payload.toString("utf8"));}catch{throw new Error("Signed runtime manifest contains invalid JSON.");}return validateManifest(manifest);
 }
+async function cleanupInterruptedStaging(runtimeRoot){
+ const entries=await readdir(runtimeRoot,{withFileTypes:true});
+ for(const entry of entries){
+  if(!entry.name.startsWith(".staging-"))continue;
+  // The installation lock is held by the caller, so no other installer can
+  // still own a staging directory. rm does not follow symlinks.
+  await rm(path.join(runtimeRoot,entry.name),{recursive:true,force:true});
+ }
+}
+async function cleanupCommittedBackups(runtimeRoot,version){
+ const entries=await readdir(runtimeRoot,{withFileTypes:true});
+ const prefix=`.backup-${version}-`;
+ // Any lease, including an unreadable or stale one, blocks backup deletion.
+ // A later lease-aware cleanup can reclaim it once ownership is established.
+ if(entries.some(entry=>entry.name.startsWith(`.lease-${version}-`)))return 0;
+ let removed=0;
+ for(const entry of entries){
+  if(!entry.name.startsWith(prefix))continue;
+  await rm(path.join(runtimeRoot,entry.name),{recursive:true,force:true});
+  removed++;
+ }
+ return removed;
+}
+async function hasRuntimeLease(runtimeRoot,version){
+ const entries=await readdir(runtimeRoot);
+ return entries.some(name=>name.startsWith(`.lease-${version}-`));
+}
 async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact,target,spawnImpl,healthCheckTimeoutMs,terminationGraceMs){
  try{await access(installDir);return false;}catch(error){if(error.code!=="ENOENT")throw error;}
  const version=manifest.version;
@@ -55,8 +82,15 @@ async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact
  for(const candidate of candidates){
   const backup=path.join(runtimeRoot,candidate.name);
   try{
-   const meta=JSON.parse(await readFile(path.join(backup,"runtime.json"),"utf8"));
+   const backupInfo=await lstat(backup);
+   const metaPath=path.join(backup,"runtime.json");
+   const metaInfo=await lstat(metaPath);
    const executable=path.join(backup,artifact.fileName);
+   const executableInfo=await lstat(executable);
+   if(!backupInfo.isDirectory()||backupInfo.isSymbolicLink()||
+      !metaInfo.isFile()||metaInfo.isSymbolicLink()||
+      !executableInfo.isFile()||executableInfo.isSymbolicLink())continue;
+   const meta=JSON.parse(await readFile(metaPath,"utf8"));
    if(meta.product!=="httprunner-harness"||meta.engine!=="HttpRunner"||meta.version!==version||
       meta.sourceCommit!==manifest.sourceCommit||meta.target!==target||meta.sha256!==artifact.sha256)continue;
    if((await digest(executable)).toLowerCase()!==artifact.sha256.toLowerCase())continue;
@@ -262,13 +296,26 @@ export class HttpRunnerRuntimeManager{
   try{
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
    await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
+   await cleanupInterruptedStaging(this.runtimeRoot);
    try{
-    const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));
-    if(meta.product==="httprunner-harness"&&meta.engine==="HttpRunner"&&meta.version===m.version&&meta.sourceCommit===m.sourceCommit&&meta.target===target&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
-     await health(exe,m.version,this.spawnImpl,dir,this.healthCheckTimeoutMs,this.terminationGraceMs);
-     return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
+    const dirInfo=await lstat(dir);
+    const metaPath=path.join(dir,"runtime.json");
+    const metaInfo=await lstat(metaPath);
+    const exeInfo=await lstat(exe);
+    if(dirInfo.isDirectory()&&!dirInfo.isSymbolicLink()&&metaInfo.isFile()&&!metaInfo.isSymbolicLink()&&
+       exeInfo.isFile()&&!exeInfo.isSymbolicLink()){
+     const meta=JSON.parse(await readFile(metaPath,"utf8"));
+     if(meta.product==="httprunner-harness"&&meta.engine==="HttpRunner"&&meta.version===m.version&&meta.sourceCommit===m.sourceCommit&&meta.target===target&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
+      await health(exe,m.version,this.spawnImpl,dir,this.healthCheckTimeoutMs,this.terminationGraceMs);
+      await cleanupCommittedBackups(this.runtimeRoot,m.version);
+      return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
+     }
     }
-   }catch{}
+   }catch(error){
+    if(error.code!=="ENOENT"&&error.code!=="ENOTDIR")this.lastIntegrityError=error.message;
+   }
+   if(await hasRuntimeLease(this.runtimeRoot,m.version))
+    throw new Error("The installed HttpRunner runtime failed integrity verification while a process lease exists; preserving the runtime until all users have exited.");
    const stage=path.join(this.runtimeRoot,`.staging-${process.pid}-${crypto.randomUUID()}`);
    const backup=path.join(this.runtimeRoot,`.backup-${m.version}-${crypto.randomUUID()}`);
    let backedUp=false;

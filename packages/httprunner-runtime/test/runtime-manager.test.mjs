@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
@@ -73,6 +73,72 @@ test("installs atomically, reports progress, and reuses a verified runtime", asy
   assert.deepEqual((await readdir(path.join(root, "runtime", "httprunner"))).filter(x => x.startsWith(".staging-")), []);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+test("removes abandoned staging directories while holding the install lock",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-orphan-staging-"));
+ try{
+  const fixture=runtimeFixture();
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  const abandoned=path.join(runtimeRoot,".staging-123-abandoned");
+  await mkdir(abandoned,{recursive:true});
+  await writeFile(path.join(abandoned,"partial.bin"),"incomplete");
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+  });
+  await manager.initialize();
+  await assert.rejects(lstat(abandoned),{code:"ENOENT"});
+  assert.equal(fixture.downloads,1);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("defers backup cleanup while any runtime lease exists",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-backup-lease-guard-"));
+ try{
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+  });
+  await manager.initialize();
+  const runtimeRoot=manager.runtimeRoot;
+  const backup=path.join(runtimeRoot,".backup-5.0.0-interrupted");
+  await mkdir(backup);
+  await writeFile(path.join(backup,"retained.txt"),"may be in use");
+  const lease=path.join(runtimeRoot,".lease-5.0.0-active");
+  await writeFile(lease,JSON.stringify({state:"running"}));
+  await manager.initialize();
+  assert.equal(await readFile(path.join(backup,"retained.txt"),"utf8"),"may be in use");
+  await rm(lease);
+  await manager.initialize();
+  await assert.rejects(lstat(backup),{code:"ENOENT"});
+  assert.equal(fixture.downloads,1);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("rejects a symlinked installed executable and repairs it from the signed artifact",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-symlink-executable-"));
+ try{
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+  });
+  const installed=await manager.initialize();
+  const outside=path.join(root,"outside-executable");
+  await writeFile(outside,await readFile(installed.executable),{mode:0o700});
+  await rm(installed.executable);
+  await symlink(outside,installed.executable);
+  const repaired=await manager.initialize();
+  const info=await lstat(repaired.executable);
+  assert.equal(info.isSymbolicLink(),false);
+  assert.equal(info.isFile(),true);
+  assert.equal(fixture.downloads,2);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test("rejects an installed runtime with matching bytes but incorrect provenance metadata", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-provenance-"));
  try {
