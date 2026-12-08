@@ -27,10 +27,10 @@ async function shutdown(reason,force=false){
   if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
   send({type:"stopped",reason});
   try{process.stdin.unpipe();process.stdin.destroy();}catch{}
-  const flushOutput=stream=>new Promise(resolve=>{try{stream.write("",()=>resolve());}catch{resolve();}});
-  await Promise.all([flushOutput(process.stdout),flushOutput(process.stderr)]);
   try{if(process.connected)process.disconnect();}catch{}
-  process.exit(0);
+  // Allow queued stdout/stderr writes to drain, then close even if inherited
+  // stdio handles remain open after the parent application has disappeared.
+  setTimeout(()=>process.exit(0),100);
   return true;
  })();
  return closePromise;
