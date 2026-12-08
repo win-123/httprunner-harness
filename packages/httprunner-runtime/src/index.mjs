@@ -108,7 +108,7 @@ function compareRuntimeVersions(left,right){
  for(let i=0;i<Math.max(a.length,b.length);i++){
   const x=a[i]??"0",y=b[i]??"0";
   if(x===y)continue;
-  if(/^\\d+$/.test(x)&&/^\\d+$/.test(y)){const delta=Number(x)-Number(y);if(delta)return delta;}
+  if(/^\d+$/.test(x)&&/^\d+$/.test(y)){const delta=Number(x)-Number(y);if(delta)return delta;}
   else return x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
  }
  return 0;
