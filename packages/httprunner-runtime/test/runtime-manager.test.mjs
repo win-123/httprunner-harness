@@ -273,6 +273,46 @@ test("prunes old runtimes but preserves active leases and one rollback version",
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("releases a runtime lease when spawning HttpRunner throws synchronously", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-spawn-failure-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  manager.spawnImpl = () => { throw new Error("simulated process creation failure"); };
+  await assert.rejects(manager.spawnHrp(["run", "case.yml"]), /simulated process creation failure/);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")), false);
+  assert.equal((await readdir(runtimeRoot)).includes(".install.lock"), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("releases a runtime lease when the child reports a spawn error without a PID", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-spawn-error-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  manager.spawnImpl = () => child;
+  await manager.spawnHrp(["run", "case.yml"]);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")), true);
+  child.emit("error", Object.assign(new Error("spawn failed"), { code: "ENOENT" }));
+  for (let attempt = 0; attempt < 20 && (await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("holds a runtime lease for the full lifetime of a spawned HttpRunner process", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-process-lease-"));
  try {
