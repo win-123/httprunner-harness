@@ -119,7 +119,7 @@ app.on("before-quit", event => {
     } catch (error) {
       console.error("[desktop] Shutdown failed:", error);
       quitting = false;
-      await dialog.showMessageBox(mainWindow, {
+      await showShutdownDialog({
         type: "error",
         title: "Shutdown could not be completed",
         message: "HttpRunner Harness is still running.",
