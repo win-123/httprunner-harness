@@ -117,3 +117,47 @@ test("validates MCP tool arguments against discovered JSON schema", () => {
   assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "invalid" }), /allowed value/);
   assert.throws(() => validateMcpToolArguments(tool, { x: 20, mode: "single", extra: true }), /Unknown MCP argument/);
 });
+
+
+test("waits for the managed MCP child to exit before reporting stopped", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false;
+  child.kill = signal => {
+    child.killed = true;
+    assert.equal(signal, "SIGTERM");
+    setTimeout(() => child.emit("close", null, "SIGTERM"), 15);
+    return true;
+  };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  service.child = child;
+  service.state = "ready";
+  const startedAt = Date.now();
+  const status = await service.stop();
+  assert.ok(Date.now() - startedAt >= 10);
+  assert.equal(status.state, "stopped");
+  assert.equal(status.running, false);
+  assert.equal(service.child, null);
+});
+
+test("force-terminates a managed MCP child that ignores graceful shutdown", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false;
+  child.kill = signal => {
+    child.killed = true;
+    if (signal === "SIGKILL") queueMicrotask(() => child.emit("close", null, "SIGKILL"));
+    return true;
+  };
+  const signals = [];
+  const originalKill = child.kill;
+  child.kill = signal => { signals.push(signal); return originalKill(signal); };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, shutdownTimeoutMs: 5 });
+  service.child = child;
+  service.state = "ready";
+  const status = await service.stop();
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(status.state, "stopped");
+});
