@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   buildWorkflowExecutionPlan, createWorkflow, createWorkflowNode,
   normalizeWorkflow, validateWorkflow, WORKFLOW_NODE_TYPES,
-  inspectWorkflowExecution,
 } from "../src/index.mjs";
+import { inspectWorkflowExecution } from "../src/execution.mjs";
 
 function sampleWorkflow() {
   const workflow = createWorkflow({ id: "login-flow", name: "Login smoke test", metadata: { owner: "qa" } });
