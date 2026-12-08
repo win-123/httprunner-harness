@@ -15,9 +15,10 @@ export const HTTPRUNNER_COMMANDS = Object.freeze([
 const ONE_SHOT_COMMANDS = new Set(["build", "convert", "pytest", "report", "run", "scaffold", "wiki"]);
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
-  constructor({ runtimeManager, defaultTimeoutMs = 30 * 60 * 1000 } = {}) {
+  constructor({ runtimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
-    this.runtimeManager = runtimeManager; this.defaultTimeoutMs = defaultTimeoutMs;
+    if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
+    this.runtimeManager = runtimeManager; this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
     if (!ONE_SHOT_COMMANDS.has(command)) {
@@ -33,12 +34,28 @@ export class HttpRunnerEngineService {
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1) throw new RangeError("timeoutMs must be a positive finite number.");
     if (signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const child = await this.runtimeManager.spawnHrp(args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    let settled = false, timedOut = false, abortListener, timer;
+    let settled = false, timedOut = false, abortListener, timer, terminationTimer;
     return await new Promise((resolve, reject) => {
-      const cleanup = () => { if (timer) clearTimeout(timer); if (signal && abortListener) signal.removeEventListener("abort", abortListener); };
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        if (terminationTimer) clearTimeout(terminationTimer);
+        if (signal && abortListener) signal.removeEventListener("abort", abortListener);
+      };
       const finish = result => { if (settled) return; settled = true; cleanup(); resolve(result); };
       const fail = error => { if (settled) return; settled = true; cleanup(); reject(error); };
-      const stop = () => { if (!child.killed) child.kill(); };
+      const stop = () => {
+        if (settled || child.exitCode !== null && child.exitCode !== undefined) return;
+        if (!child.killed) {
+          try { child.kill("SIGTERM"); }
+          catch { try { child.kill("SIGKILL"); } catch {} }
+        }
+        if (!terminationTimer) {
+          terminationTimer = setTimeout(() => {
+            if (settled || child.exitCode !== null && child.exitCode !== undefined) return;
+            try { child.kill("SIGKILL"); } catch {}
+          }, this.terminationGraceMs);
+        }
+      };
       onState({ status: "running", pid: child.pid ?? null });
       for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) source?.on("data", chunk => onOutput({ stream, text: chunk.toString("utf8") }));
       child.once("error", fail);
