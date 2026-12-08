@@ -44,11 +44,9 @@ export function verifySignedManifest(envelope,publicKeyPem){
 }
 async function acquireInstallLock(lockPath){
  for(let attempt=0;attempt<2;attempt++){
-  try{
-   const handle=await open(lockPath,"wx",0o600);
-   await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));
-   return handle;
-  }catch(error){
+  let handle;
+  try{handle=await open(lockPath,"wx",0o600);}
+  catch(error){
    if(error.code!=="EEXIST")throw error;
    let owner,info;
    try{
@@ -71,6 +69,9 @@ async function acquireInstallLock(lockPath){
    if(!latest||latest.dev!==info.dev||latest.ino!==info.ino)continue;
    await rm(lockPath,{force:true});
   }
+  try{await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));}
+  catch(error){await handle.close().catch(()=>{});await rm(lockPath,{force:true});throw error;}
+  return handle;
  }
  throw new Error("Could not recover stale HttpRunner runtime installation lock.");
 }
