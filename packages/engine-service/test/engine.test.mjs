@@ -191,3 +191,25 @@ test("rejects invalid process termination grace periods", () => {
     terminationGraceMs: 0,
   }), /terminationGraceMs/);
 });
+
+
+test("does not report MCP stopped when the child ignores SIGKILL", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false;
+  const signals = [];
+  child.kill = signal => { signals.push(signal); child.killed = true; return true; };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    shutdownTimeoutMs: 5,
+  });
+  service.child = child;
+  service.state = "ready";
+  const status = await service.stop();
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(status.state, "failed");
+  assert.equal(status.running, true);
+  assert.equal(service.child, child);
+  assert.match(status.error, /did not confirm process exit/);
+});
