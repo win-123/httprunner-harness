@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
+import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
 
 const binaryPath = process.env.HTTPRUNNER_HRP_BINARY;
 const version = process.env.HTTPRUNNER_RUNTIME_VERSION;
@@ -49,7 +50,8 @@ const fetchImpl = async url => {
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"));
 const appDataDir = path.join(workspace, "app-data");
 const server = http.createServer((req, res) => {
-  const body = JSON.stringify({ token: req.headers["x-workflow-token"] || null });
+  const token = req.url === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
+  const body = JSON.stringify({ token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
@@ -131,6 +133,57 @@ teststeps:
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
   await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
 
+  const loginPath = path.join(workspace, "workflow-login.json");
+  const protectedPath = path.join(workspace, "workflow-protected.yaml");
+  const loginTestcase = {
+    config: { name: "real workflow login and token extraction", base_url: baseUrl },
+    teststeps: [{
+      name: "login and export access token",
+      request: { method: "GET", url: "/login" },
+      extract: { access_token: "body.token" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  };
+  await writeFile(loginPath, JSON.stringify(loginTestcase, null, 2));
+  await writeFile(protectedPath, `config:
+  name: real workflow protected request
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: use token from previous request
+    request:
+      method: GET
+      url: /protected
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: real-login-token
+`);
+  const workflowResult = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+      { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+        { name: "access_token", fromNodeId: "login", path: "access_token" },
+      ] } },
+      { nodeId: "protected", type: "request", title: "Protected request", args: ["run", "workflow-protected.yaml", "--log-json"] },
+    ] },
+    engineService: engine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+  });
+  assert.equal(workflowResult.status, "succeeded", JSON.stringify(workflowResult.steps));
+  assert.deepEqual(workflowResult.contextNames, ["access_token"]);
+  assert.deepEqual(workflowResult.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal((await readFile(protectedPath, "utf8")).includes("original-token"), true);
+  const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith(".harness-workflow-"));
+  assert.deepEqual(leftovers, []);
+
   console.log(JSON.stringify({
     status: "passed",
     runtimeVersion: runtime.version,
@@ -141,6 +194,9 @@ teststeps:
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
       "failed real hrp run still cleans temporary overlay",
+      "real workflow extraction reads hrp_summary.json",
+      "login token is injected into the next YAML testcase",
+      "workflow temporary overlays are cleaned",
       "source testcase files remain unchanged",
     ],
   }, null, 2));
