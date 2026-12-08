@@ -1094,3 +1094,34 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   await rm(root,{recursive:true,force:true});
  }
 });
+
+
+test("runtime manager launches real HttpRunner through the independent supervisor and proxies stdio", async () => {
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-supervised-spawn-"));
+ try{
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   platform:"darwin",arch:"arm64",
+  });
+  const runtime=await manager.initialize();
+  await writeFile(runtime.executable,
+   "#!/bin/sh\nexec node -e 'process.stdin.on(\"data\",d=>process.stdout.write(d));process.stdin.on(\"end\",()=>process.exit(0))'\n",
+   {mode:0o700});
+  const child=await manager.spawnHrp(["run","case.yml"],{stdio:["pipe","pipe","pipe"]});
+  let output="";
+  child.stdout.setEncoding("utf8").on("data",chunk=>output+=chunk);
+  const closed=new Promise((resolve,reject)=>{
+   child.once("error",reject);
+   child.once("close",(code,signal)=>resolve({code,signal}));
+  });
+  child.stdin.write("supervised-stdio");
+  child.stdin.end();
+  const result=await closed;
+  assert.equal(result.code,0);
+  assert.equal(output,"supervised-stdio");
+  const leases=(await readdir(manager.runtimeRoot)).filter(name=>name.startsWith(".lease-5.0.0-"));
+  assert.deepEqual(leases,[]);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
