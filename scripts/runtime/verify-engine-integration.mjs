@@ -167,7 +167,7 @@ teststeps:
         expect: ${token}
 `;
   await writeFile(yamlPath, yaml("injected-yaml"));
-  await writeFile(failurePath, yaml("intentionally-wrong-value"));
+  await writeFile(failurePath, yaml("injected-yaml").replace("expect: 200", "expect: 201"));
 
   await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
