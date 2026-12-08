@@ -166,7 +166,7 @@ export async function executeWorkflowSequence({
     } catch (error) {
       const finishedAt = new Date().toISOString();
       const stepResult = {
-        nodeId: step.nodeId, title: step.title, status: signal?.aborted ? "cancelled" : "failed",
+        nodeId: step.nodeId, type: step.type || "request", title: step.title, status: signal?.aborted ? "cancelled" : "failed",
         exitCode: null, signal: null, error: error.message,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
