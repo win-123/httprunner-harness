@@ -102,3 +102,12 @@ Execution behavior:
 - A successful preflight is not a guarantee that the testcase itself will pass. The runtime must be initialized and the testcase must be valid and runnable.
 
 This stage does not add branching, retries within a workflow, browser/mobile workflow nodes, or workflow-level conditional semantics.
+
+
+## Workflow execution diagnostics and history
+
+Workflow executions use the shared run-history and event-stream APIs. The history view identifies workflow runs by workflow name and expands a node-level result list containing status, testcase path, duration, exit code, and a sanitized error message when available. Live events are correlated to the originating node ID, so output from different request nodes remains distinguishable.
+
+The persisted node result list is bounded by the run-history serializer and sensitive values in error/output strings are redacted using the same sanitizer as ordinary run output. Legacy non-workflow history records do not gain workflow-only fields. The run detail endpoint also returns the latest retained workflow events and combined output.
+
+This diagnostic view is observational: it does not change retry semantics. Re-running a workflow as a first-class saved-workflow operation remains a separate capability.
