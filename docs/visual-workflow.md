@@ -131,7 +131,7 @@ The node-level rerun is a workflow-level restart from a selected request node, n
 
 The sequential executor now supports three node types in a linear workflow:
 
-- **Request** runs a workspace-relative YAML/JSON testcase through the managed HttpRunner engine. JSON-lines stdout is parsed using the result model; extracted values exposed by HttpRunner log records are collected into the in-memory workflow context.
+- **Request** runs a workspace-relative YAML/JSON testcase through the managed HttpRunner engine and requests HttpRunner's `--save-tests` summary. The executor locates the `hrp_summary.json` path from structured engine logs, validates that the file is inside the workspace, and reads each step's `export_vars` through the result model. It does not assume extracted values are emitted as console log records.
 - **Extract** uses `config.mappings` to copy a dotted property path from an earlier request node's extracted values into a named workflow variable. Example:
 
 ```json
@@ -163,8 +163,8 @@ Workflow variables produced by request extraction or extract nodes are now injec
 
 - The workbench creates a private, uniquely named temporary testcase overlay beside the source testcase, preserving relative references to nearby data files. The original testcase is never edited.
 - Both JSON and YAML testcases are parsed with structured parsers. The overlay merges workflow context into `config.variables`; workflow values take precedence over same-named testcase defaults, while unrelated testcase variables are preserved.
-- The overlay is passed to the existing managed `hrp run` command using a workspace-relative path. It is removed after execution, including failed or cancelled executions.
+- The overlay is passed to the existing managed `hrp run` command using a workspace-relative path. It is removed after execution, including failed or cancelled executions. The temporary `hrp_summary.json` used to retrieve extracted values is also removed after parsing.
 - Overlay creation rejects paths outside the workspace, malformed or non-object testcase configuration, unsafe variable names, non-JSON values, more than 100 context variables, and testcase/overlay content above 1 MiB.
 - Temporary files are created with owner-only permissions. Variable values are not written to workflow history or node results; only variable names are retained. If captured HttpRunner stdout exceeds 1 MiB, the request result is marked as truncated and dependent extraction nodes fail explicitly rather than silently using incomplete output.
 
-This makes sequential API testcases context-aware without requiring an undocumented HttpRunner CLI variable flag. The overlay adapter is tested with mocked engine execution; a real packaged HttpRunner end-to-end run is still required to validate runtime compatibility with all supported HttpRunner testcase features. Context injection currently targets testcase-level `config.variables`; it does not claim to rewrite arbitrary embedded references, global project configuration, or external data files.
+This makes sequential API testcases context-aware without requiring an undocumented HttpRunner CLI variable flag. CI now builds the pinned HttpRunner source and exercises the real `hrp` executable through the managed runtime manager, including JSON/YAML variable injection, summary-based token extraction, downstream token transfer, failed-run cleanup, and source-file preservation. This validates the pinned CLI integration path; it does not yet prove that a published signed production runtime release is available or that every upstream testcase feature has been exercised. Context injection currently targets testcase-level `config.variables`; it does not claim to rewrite arbitrary embedded references, global project configuration, or external data files.
