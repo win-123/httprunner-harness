@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../src/index.mjs";
@@ -33,8 +33,10 @@ function fakeSpawn(executable, args) {
   child.signalCode = null;
   child.kill = () => true;
   if (args[0] === "-v") {
-    setImmediate(() => {
-      child.stdout.end(path.basename(path.dirname(executable)) + "\n");
+    setImmediate(async () => {
+      const contents = await readFile(executable, "utf8");
+      const version = contents === "runtime-one" ? "1.0.0" : "2.0.0";
+      child.stdout.end(version + "\n");
       child.exitCode = 0;
       child.emit("close", 0, null);
     });
