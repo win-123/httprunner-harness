@@ -244,6 +244,35 @@ test("retries initialization after a transient manifest network failure", async 
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("holds a runtime lease for the full lifetime of a spawned HttpRunner process", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-process-lease-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  let child;
+  manager.spawnImpl = () => {
+   child = new EventEmitter();
+   child.stdout = new PassThrough(); child.stderr = new PassThrough();
+   child.kill = () => true;
+   return child;
+  };
+  const running = await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal(running, child);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const lease = (await readdir(runtimeRoot)).find(name => name.startsWith(".lease-5.0.0-"));
+  assert.ok(lease, "a process lease must exist while hrp is running");
+  assert.equal(JSON.parse(await readFile(path.join(runtimeRoot, lease), "utf8")).pid, process.pid);
+  child.emit("close", 0, null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-5.0.0-")), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("keeps the cross-process install lock until installation work is complete", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-cross-process-lock-"));
  try {
