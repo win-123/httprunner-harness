@@ -67,9 +67,30 @@ async function cleanupCommittedBackups(runtimeRoot,version){
  }
  return removed;
 }
-async function hasRuntimeLease(runtimeRoot,version){
+async function hasRuntimeLease(runtimeRoot,version,platform,processIdentityImpl){
  const entries=await readdir(runtimeRoot);
- return entries.some(name=>name.startsWith(`.lease-${version}-`));
+ const names=entries.filter(name=>name.startsWith(`.lease-${version}-`));
+ for(const name of names){
+  const leasePath=path.join(runtimeRoot,name);
+  let record,info;
+  try{info=await stat(leasePath);record=JSON.parse(await readFile(leasePath,"utf8"));}
+  catch{return true;}
+  if(record.state==="starting"||!Number.isSafeInteger(record.pid)||record.pid<1)return true;
+  let ownerAlive=true;
+  try{process.kill(record.pid,0);}catch(error){if(error.code==="ESRCH")ownerAlive=false;else return true;}
+  if(ownerAlive){
+   const identity=typeof record.processIdentity==="string"&&record.processIdentity
+    ?await processIdentityImpl(record.pid,platform):null;
+   if(!identity||identity===record.processIdentity)return true;
+  }
+  // A dead supervisor does not release a lease while its HttpRunner child lives.
+  if(record.supervisor===true&&Number.isSafeInteger(record.childPid)&&record.childPid>0){
+   try{process.kill(record.childPid,0);return true;}
+   catch(error){if(error.code!=="ESRCH")return true;}
+  }
+  if(!await removeLeaseIfUnchanged(leasePath,info,record))return true;
+ }
+ return false;
 }
 async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact,target,spawnImpl,healthCheckTimeoutMs,terminationGraceMs){
  try{await access(installDir);return false;}catch(error){if(error.code!=="ENOENT")throw error;}
@@ -314,7 +335,7 @@ export class HttpRunnerRuntimeManager{
    }catch(error){
     if(error.code!=="ENOENT"&&error.code!=="ENOTDIR")this.lastIntegrityError=error.message;
    }
-   if(await hasRuntimeLease(this.runtimeRoot,m.version))
+   if(await hasRuntimeLease(this.runtimeRoot,m.version,this.platform,this.processIdentityImpl))
     throw new Error("The installed HttpRunner runtime failed integrity verification while a process lease exists; preserving the runtime until all users have exited.");
    const stage=path.join(this.runtimeRoot,`.staging-${process.pid}-${crypto.randomUUID()}`);
    const backup=path.join(this.runtimeRoot,`.backup-${m.version}-${crypto.randomUUID()}`);
