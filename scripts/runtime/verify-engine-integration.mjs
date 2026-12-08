@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, access } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, access, readdir } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
@@ -87,6 +87,15 @@ const runtimeManager = new HttpRunnerRuntimeManager({
 });
 const engine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 120000 });
 
+async function findSummaryFiles(directory, found = []) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory() && !entry.isSymbolicLink()) await findSummaryFiles(absolute, found);
+    else if (entry.isFile() && entry.name === "hrp_summary.json") found.push(absolute);
+  }
+  return found;
+}
+
 async function executeOverlay(testcasePath, variables, expectedSuccess) {
   const original = await readFile(testcasePath, "utf8");
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
@@ -98,13 +107,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
       onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
     });
     assert.equal(result.status, "succeeded", `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode})`);
-    const summaryRecord = output.split(/\\r?\\n/).map(line => {
-      try { return JSON.parse(line); } catch { return null; }
-    }).find(record => record?.message === "summary saved successfully" && typeof record.path === "string");
-    assert.ok(summaryRecord, `HttpRunner did not emit a summary path for ${path.basename(testcasePath)}`);
-    const summaryPath = path.resolve(workspace, summaryRecord.path);
+    const summaries = await findSummaryFiles(workspace);
+    assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
+    const summaryPath = summaries.sort()[summaries.length - 1];
     assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
-    assert.equal(path.basename(summaryPath), "hrp_summary.json");
     const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}`);
