@@ -475,3 +475,41 @@ test("reports a health-check process that does not exit after SIGKILL", async ()
   assert.equal(manager.getSnapshot().phase, "error");
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("sends SIGTERM immediately and escalates to SIGKILL when lease persistence fails", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-lease-termination-escalation-"));
+ try {
+  const fixture = runtimeFixture();
+  const signals = [];
+  let child;
+  let writes = 0;
+  const writeFileImpl = async (...args) => {
+   if (++writes === 2) throw new Error("simulated lease PID write failure");
+   return writeFile(...args);
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, writeFileImpl,
+   platform: "darwin", arch: "arm64", terminationGraceMs: 30,
+  });
+  await manager.initialize();
+  manager.spawnImpl = () => {
+   child = new EventEmitter();
+   child.pid = 12345;
+   child.stdout = new PassThrough();
+   child.stderr = new PassThrough();
+   child.kill = signal => {
+    signals.push(signal);
+    if (signal === "SIGKILL") setImmediate(() => child.emit("close", null, signal));
+    return true;
+   };
+   return child;
+  };
+  await assert.rejects(manager.spawnHrp(["run", "case.yml"]), /simulated lease PID write failure/);
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")), false);
+  assert.equal((await readdir(runtimeRoot)).includes(".install.lock"), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});

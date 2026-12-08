@@ -116,9 +116,10 @@ function compareRuntimeVersions(left,right){
 async function terminateSpawnedChild(child,graceMs){
  if(!child)return;
  const alreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
- const closed=alreadyExited?Promise.resolve(true):new Promise(resolve=>child.once("close",()=>resolve(true)));
+ if(alreadyExited)return;
+ const closed=new Promise(resolve=>child.once("close",()=>resolve(true)));
  const wait=async()=>{let timer;const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),graceMs);});const result=await Promise.race([closed,timeout]);clearTimeout(timer);return result;};
- if(await wait())return;
+ // Ask the child to terminate immediately; only escalate after the grace period.
  try{child.kill("SIGTERM");}catch{}
  if(await wait())return;
  try{child.kill("SIGKILL");}catch{}
