@@ -1231,6 +1231,28 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
 
 
 
+test("propagates nonzero HttpRunner child exit codes through the supervisor", { skip: process.platform === "win32" }, async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-supervisor-exit-code-"));
+ try {
+  const fixture = runtimeFixture({ executableScript: true });
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   platform: "darwin", arch: "arm64",
+  });
+  const runtime = await manager.initialize();
+  await writeFile(runtime.executable, "#!/bin/sh\nexit 7\n", { mode: 0o700 });
+  const child = await manager.spawnHrp(["run", "case.yml"]);
+  const result = await new Promise((resolve, reject) => {
+   child.once("error", reject);
+   child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.deepEqual(result, { code: 7, signal: null });
+  assert.deepEqual((await readdir(manager.runtimeRoot)).filter(name => name.startsWith(".lease-5.0.0-")), [],
+   "the lease must still be released after a failed HttpRunner run");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("runtime manager launches real HttpRunner through the independent supervisor and proxies stdio", { skip: process.platform === "win32" }, async () => {
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-supervised-spawn-"));
  try{
