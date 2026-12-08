@@ -51,6 +51,7 @@ const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id
 let activeRunId = null;
 let activeRunCompletion = null;
 let shutdownPromise = null;
+let shuttingDown = false;
 const activeUixtOperations = new Set();
 
 
@@ -712,6 +713,7 @@ async function getHrpStatus() {
 
 const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
+  if (shuttingDown) return json(res, 503, { error: "Workbench is shutting down. Retry after it is available." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
@@ -997,6 +999,7 @@ const server = http.createServer(async (req, res) => {
 
 export function shutdown() {
   if (shutdownPromise) return shutdownPromise;
+  shuttingDown = true;
   shutdownPromise = (async () => {
     const activeRun = activeRunId ? runs.get(activeRunId) : null;
     const activeRunCancelled = Boolean(activeRun && !activeRun.finishedAt);
@@ -1018,6 +1021,7 @@ export function shutdown() {
     }
     if (activeUixtOperations.size) await Promise.allSettled([...activeUixtOperations]);
     if (mcpShutdown?.running) {
+      shuttingDown = false;
       await persistRuns();
       return {
         stopped: false,
@@ -1037,8 +1041,14 @@ export function shutdown() {
     return { stopped: true, activeRunCancelled, mcp: mcpShutdown ? { state: mcpShutdown.state, running: false } : { state: "not_started", running: false } };
   })();
   shutdownPromise.then(result => {
-    if (!result?.stopped && shutdownPromise) shutdownPromise = null;
-  }, () => { shutdownPromise = null; });
+    if (!result?.stopped) {
+      shuttingDown = false;
+      shutdownPromise = null;
+    }
+  }, () => {
+    shuttingDown = false;
+    shutdownPromise = null;
+  });
   return shutdownPromise;
 }
 
