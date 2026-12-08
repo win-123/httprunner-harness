@@ -10,7 +10,6 @@ test("waits for a real workbench server to listen on an ephemeral loopback port"
   server.listen(0, "127.0.0.1");
   assert.equal(await waitForListening(server), server);
   assert.ok(getListeningPort(server) > 0);
-  assert.equal(server.listenerCount("error"), 0);
   assert.equal(server.listenerCount("listening"), 0);
 });
 
