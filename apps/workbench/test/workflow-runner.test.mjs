@@ -58,7 +58,7 @@ test("requires a successful preflight and managed engine", async () => {
 });
 
 
-test("reruns from a selected node and marks earlier nodes skipped", async () => {
+test("reruns the prefix to rebuild context before the selected node", async () => {
   const engine = mockEngine();
   const events = [];
   const result = await executeWorkflowSequence({
@@ -66,10 +66,12 @@ test("reruns from a selected node and marks earlier nodes skipped", async () => 
     startNodeId: "node-1", onEvent: event => events.push(event),
   });
   assert.equal(result.status, "succeeded");
-  assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/1.yaml", "tests/2.yaml"]);
-  assert.deepEqual(result.steps.map(step => step.status), ["skipped", "succeeded", "succeeded"]);
-  assert.match(result.steps[0].reason, /later node/);
-  assert.equal(events.find(event => event.type === "step-start").index, 1);
+  assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/0.yaml", "tests/1.yaml", "tests/2.yaml"]);
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal(result.steps[0].contextRebuilt, true);
+  assert.equal(result.steps[1].contextRebuilt, true);
+  assert.equal(result.steps[2].contextRebuilt, undefined);
+  assert.equal(events.find(event => event.type === "step-start").contextRebuilt, true);
 });
 
 test("rejects a rerun start node outside the preflight plan", async () => {
@@ -87,8 +89,9 @@ test("keeps the remaining suffix skipped when a selected-node rerun fails", asyn
     startNodeId: "node-1",
   });
   assert.equal(result.status, "failed");
-  assert.deepEqual(result.steps.map(step => step.status), ["skipped", "failed", "skipped"]);
-  assert.equal(engine.calls.length, 1);
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "failed", "skipped"]);
+  assert.equal(result.steps[0].contextRebuilt, true);
+  assert.equal(engine.calls.length, 2);
 });
 
 
@@ -165,7 +168,7 @@ test("injects extracted workflow context into the next testcase using a temporar
   ] };
   try {
     const result = await executeWorkflowSequence({
-      preflight, engineService: engine, cwd: root,
+      preflight, engineService: engine, cwd: root, startNodeId: "next",
       resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
     });
     assert.equal(result.status, "succeeded");
