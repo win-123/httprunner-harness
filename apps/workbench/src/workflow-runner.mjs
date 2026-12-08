@@ -5,6 +5,7 @@ export async function executeWorkflowSequence({
   cwd,
   signal,
   onEvent = () => {},
+  startNodeId = null,
 }) {
   if (!preflight || preflight.runnable !== true || !Array.isArray(preflight.steps) || !preflight.steps.length) {
     throw new Error("A successful workflow execution preflight is required.");
@@ -14,22 +15,28 @@ export async function executeWorkflowSequence({
   }
   if (typeof resolveTestcase !== "function") throw new TypeError("A workspace testcase resolver is required.");
 
-  const results = [];
+  const startIndex = startNodeId === null ? 0 : preflight.steps.findIndex(step => step.nodeId === startNodeId);
+  if (startIndex < 0) throw new Error("The requested start node is not part of this executable workflow.");
+  const results = preflight.steps.slice(0, startIndex).map(step => ({
+    nodeId: step.nodeId, title: step.title, status: "skipped", exitCode: null, signal: null,
+    reason: "Skipped by workflow rerun starting at a later node.",
+  }));
   let exitCode = 0;
   let childSignal = null;
   let status = "succeeded";
 
-  for (const [index, step] of preflight.steps.entries()) {
+  for (const [index, step] of preflight.steps.slice(startIndex).entries()) {
+    const absoluteIndex = startIndex + index;
     if (signal?.aborted) {
       status = "cancelled";
-      for (const pending of preflight.steps.slice(index)) {
+      for (const pending of preflight.steps.slice(absoluteIndex)) {
         results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
       }
       break;
     }
 
     const startedAt = new Date().toISOString();
-    onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index, total: preflight.steps.length, at: startedAt });
+    onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt });
     let resolved;
     try {
       resolved = await resolveTestcase(step.args?.[1]);
@@ -55,7 +62,7 @@ export async function executeWorkflowSequence({
         status = "cancelled";
         exitCode = execution.exitCode;
         childSignal = execution.signal;
-        for (const pending of preflight.steps.slice(index + 1)) {
+        for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
           results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
         }
         break;
