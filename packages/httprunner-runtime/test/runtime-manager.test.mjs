@@ -965,3 +965,87 @@ test("retains a live lease when process identity cannot be verified",async()=>{
   assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)),true);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+
+test("does not unlink a lease that is replaced while stale-owner identity is being checked", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-lease-replacement-"));
+ try {
+  const fixture = runtimeFixture();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  let replacementWritten = false;
+  const leasePath = path.join(runtimeRoot, "4.7.0");
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+   processIdentityImpl: async pid => {
+    if (pid === process.pid && !replacementWritten) {
+     replacementWritten = true;
+     await writeFile(leasePath, JSON.stringify({
+      pid: process.pid, parentPid: process.pid, ownerIdentity: "new-owner",
+      processIdentity: "new-process-start", state: "running", version: "4.7.0",
+      startedAt: "replacement",
+     }));
+     return "different-process-start";
+    }
+    return null;
+   },
+  });
+  await manager.initialize();
+  await mkdir(path.join(runtimeRoot, "4.7.0"), { recursive: true });
+  await mkdir(path.join(runtimeRoot, "4.8.0"), { recursive: true });
+  await writeFile(leasePath, JSON.stringify({
+   pid: process.pid, parentPid: 123, ownerIdentity: "old-owner",
+   processIdentity: "old-process-start", state: "running", version: "4.7.0",
+   startedAt: "original",
+  }));
+  // Trigger replacement only during the subsequent cleanup pass.
+  replacementWritten = false;
+  manager.spawnImpl = () => {
+   const child = new EventEmitter();
+   child.stdout = new PassThrough(); child.stderr = new PassThrough();
+   return child;
+  };
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal(replacementWritten, true);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true,
+   "a replacement lease must continue protecting its runtime");
+  const retained = JSON.parse(await readFile(leasePath, "utf8"));
+  assert.equal(retained.startedAt, "replacement");
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
+
+test("preserves ambiguous starting leases after the parent process has exited", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-orphan-starting-lease-"));
+ try {
+  const fixture = runtimeFixture();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+   processIdentityImpl: async () => null,
+  });
+  await manager.initialize();
+  await mkdir(path.join(runtimeRoot, "4.7.0"), { recursive: true });
+  await mkdir(path.join(runtimeRoot, "4.8.0"), { recursive: true });
+  const leasePath = path.join(runtimeRoot, ".lease-4.7.0-999999-dead-parent");
+  await writeFile(leasePath, JSON.stringify({
+   pid: 999999, parentPid: 999999, ownerIdentity: null, processIdentity: null,
+   state: "starting", version: "4.7.0", startedAt: new Date().toISOString(),
+  }));
+  manager.spawnImpl = () => {
+   const child = new EventEmitter();
+   child.stdout = new PassThrough(); child.stderr = new PassThrough();
+   return child;
+  };
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), true,
+   "without a supervisor handshake, an orphaned child cannot be ruled out safely");
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});

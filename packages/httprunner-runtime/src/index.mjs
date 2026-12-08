@@ -122,6 +122,18 @@ async function acquireInstallLock(lockPath,platform,processIdentityImpl){
  throw new Error("Could not safely recover the stale HttpRunner runtime installation lock.");
 }
 
+async function removeLeaseIfUnchanged(leasePath,observedInfo,observedRecord){
+ const latestInfo=await stat(leasePath).catch(()=>null);
+ if(!latestInfo||latestInfo.dev!==observedInfo.dev||latestInfo.ino!==observedInfo.ino)return false;
+ let latestRecord;
+ try{latestRecord=JSON.parse(await readFile(leasePath,"utf8"));}catch{return false;}
+ // Reclaim only the exact lease record we inspected. This narrows replacement
+ // races; Node does not expose an atomic compare-and-unlink filesystem primitive.
+ for(const key of ["pid","parentPid","ownerIdentity","processIdentity","state","version","startedAt"])
+  if(latestRecord[key]!==observedRecord[key])return false;
+ await rm(leasePath,{force:true});
+ return true;
+}
 function compareRuntimeVersions(left,right){
  const a=left.split(/[.+_-]/),b=right.split(/[.+_-]/);
  for(let i=0;i<Math.max(a.length,b.length);i++){
@@ -187,8 +199,8 @@ async function cleanupOldVersions(runtimeRoot,currentVersion,platform,processIde
   let active=false;
   for(const name of leases){
    const leasePath=path.join(runtimeRoot,name);
-   let record;
-   try{record=JSON.parse(await readFile(leasePath,"utf8"));}catch{active=true;continue;}
+   let record,leaseInfo;
+   try{leaseInfo=await stat(leasePath);record=JSON.parse(await readFile(leasePath,"utf8"));}catch{active=true;continue;}
    // A "starting" lease means the parent may have spawned the child but crashed
    // before persisting its PID. There is no portable way to discover that orphaned
    // child reliably, so retain the runtime rather than risk deleting files it uses.
@@ -200,11 +212,13 @@ async function cleanupOldVersions(runtimeRoot,currentVersion,platform,processIde
      ?await processIdentityImpl(record.pid,platform):null;
     // Missing identity (including legacy leases) is treated as active. A mismatch
     // proves that the PID now belongs to a different process.
-    if(identity&&identity!==record.processIdentity)await rm(leasePath,{force:true});
-    else active=true;
+    if(identity&&identity!==record.processIdentity){
+     if(!await removeLeaseIfUnchanged(leasePath,leaseInfo,record))active=true;
+    }else active=true;
    }catch(error){
-    if(error.code==="ESRCH")await rm(leasePath,{force:true});
-    else active=true;
+    if(error.code==="ESRCH"){
+     if(!await removeLeaseIfUnchanged(leasePath,leaseInfo,record))active=true;
+    }else active=true;
    }
   }
   if(!active)await rm(item.dir,{recursive:true,force:true});
