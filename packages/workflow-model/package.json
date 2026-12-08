@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.mjs",
-    "./editor": "./src/editor.mjs"
+    "./editor": "./src/editor.mjs",
+    "./execution": "./src/execution.mjs"
   }
 }
