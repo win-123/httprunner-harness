@@ -42,6 +42,38 @@ export function verifySignedManifest(envelope,publicKeyPem){
  if(!crypto.verify(null,payload,publicKeyPem,signature))throw new Error("Runtime manifest signature verification failed.");
  let manifest;try{manifest=JSON.parse(payload.toString("utf8"));}catch{throw new Error("Signed runtime manifest contains invalid JSON.");}return validateManifest(manifest);
 }
+async function acquireInstallLock(lockPath){
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const handle=await open(lockPath,"wx",0o600);
+   await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));
+   return handle;
+  }catch(error){
+   if(error.code!=="EEXIST")throw error;
+   let owner,info;
+   try{
+    info=await stat(lockPath);
+    owner=JSON.parse(await readFile(lockPath,"utf8"));
+   }catch(readError){
+    if(readError.code==="ENOENT")continue;
+    const age=Date.now()-(info?.mtimeMs??Date.now());
+    if(age>60000){
+     const latest=await stat(lockPath).catch(()=>null);
+     if(latest&&info&&latest.dev===info.dev&&latest.ino===info.ino){await rm(lockPath,{force:true});continue;}
+    }
+    throw new Error("HttpRunner runtime installation is already in progress.");
+   }
+   if(!Number.isSafeInteger(owner.pid)||owner.pid<1)throw new Error("HttpRunner runtime installation is already in progress.");
+   let alive=true;
+   try{process.kill(owner.pid,0);}catch(signalError){alive=signalError.code!=="ESRCH";}
+   if(alive)throw new Error("HttpRunner runtime installation is already in progress.");
+   const latest=await stat(lockPath).catch(()=>null);
+   if(!latest||latest.dev!==info.dev||latest.ino!==info.ino)continue;
+   await rm(lockPath,{force:true});
+  }
+ }
+ throw new Error("Could not recover stale HttpRunner runtime installation lock.");
+}
 function digest(file){return new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=createReadStream(file);s.on("data",c=>h.update(c));s.on("error",reject);s.on("end",()=>resolve(h.digest("hex")));});}
 function health(exe,version,spawnImpl,cwd){return new Promise((resolve,reject)=>{const p=spawnImpl(exe,["-v"],{cwd,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});let out="",done=false;const finish=(e)=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve(out.trim());};const timer=setTimeout(()=>{p.kill();finish(new Error("HttpRunner runtime health check timed out."));},8000);for(const s of [p.stdout,p.stderr])s.on("data",c=>{out=(out+c.toString()).slice(-65536);});p.once("error",finish);p.once("close",code=>code===0&&out.includes(version)?finish():finish(new Error(`Bundled HttpRunner health check failed (exit ${code}): ${out.trim()}`)));});}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
@@ -57,9 +89,7 @@ export class HttpRunnerRuntimeManager{
   if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
   await mkdir(this.runtimeRoot,{recursive:true,mode:0o700});
   const lockPath=path.join(this.runtimeRoot,".install.lock");
-  let lock;
-  try{lock=await open(lockPath,"wx",0o600);}
-  catch(e){if(e.code==="EEXIST")throw new Error("HttpRunner runtime installation is already in progress.");throw e;}
+  const lock=await acquireInstallLock(lockPath);
   try{
    await lock.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString(),version:m.version}));
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
