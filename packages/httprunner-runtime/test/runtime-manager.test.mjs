@@ -274,6 +274,36 @@ test("prunes old runtimes but preserves active leases and one rollback version",
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("terminates an already spawned child if persisting its PID lease fails", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-lease-write-failure-"));
+ try {
+  const fixture = runtimeFixture();
+  let writes = 0;
+  let child;
+  const writeFileImpl = async (...args) => {
+   writes++;
+   if (writes === 2) throw new Error("simulated lease PID write failure");
+   return writeFile(...args);
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: () => {
+    child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
+    return child;
+   },
+   writeFileImpl, platform: "darwin", arch: "arm64", terminationGraceMs: 100,
+  });
+  await manager.initialize();
+  await assert.rejects(manager.spawnHrp(["run", "case.yml"]), /simulated lease PID write failure/);
+  assert.ok(child, "the process should have been created before lease persistence failed");
+  assert.ok(child.exitCode !== null || child.signalCode !== null, "the spawned process must be stopped before its lease is removed");
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-")), false);
+  assert.equal((await readdir(runtimeRoot)).includes(".install.lock"), false);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("releases a runtime lease when spawning HttpRunner throws synchronously", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-spawn-failure-"));
  try {
