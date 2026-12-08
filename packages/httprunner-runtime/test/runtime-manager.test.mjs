@@ -33,7 +33,7 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  assert.throws(() => validatePublicKey(rsa), /must be Ed25519/);
 });
 
-function runtimeFixture({ corruptFirstDownload = false } = {}) {
+function runtimeFixture({ corruptFirstDownload = false, executableScript = false } = {}) {
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
  const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
  const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
@@ -79,7 +79,7 @@ test("rejects an installed runtime with matching bytes but incorrect provenance 
   const fixture = runtimeFixture();
   const runtimeRoot = path.join(root, "runtime", "httprunner");
   const installDir = path.join(runtimeRoot, "5.0.0");
-  const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+  const bytes = Buffer.from(executableScript ? "#!/bin/sh\necho 5.0.0\n" : "#!/bin/sh\\necho 5.0.0\\n");
   await mkdir(installDir, { recursive: true });
   await writeFile(path.join(installDir, "hrp"), bytes, { mode: 0o700 });
   await writeFile(path.join(installDir, "runtime.json"), JSON.stringify({
@@ -1059,6 +1059,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
  let supervisor, childPid;
  try {
   const leasePath = path.join(root, ".lease-supervisor-test");
+  await writeFile(leasePath, JSON.stringify({state:"starting"}));
   supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["pipe","pipe","pipe","ipc"]});
   const stderr=[],stdout=[];
   supervisor.stderr?.setEncoding("utf8").on("data",chunk=>stderr.push(chunk));
@@ -1099,7 +1100,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
 test("runtime manager launches real HttpRunner through the independent supervisor and proxies stdio", async () => {
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-supervised-spawn-"));
  try{
-  const fixture=runtimeFixture();
+  const fixture=runtimeFixture({executableScript:true});
   const manager=new HttpRunnerRuntimeManager({
    appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
    publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
