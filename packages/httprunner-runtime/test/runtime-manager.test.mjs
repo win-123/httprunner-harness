@@ -576,13 +576,14 @@ test("preserves an older runtime lease across independent managers and reclaims 
   const cleanupManager = new HttpRunnerRuntimeManager({
    appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
    publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
-   spawnImpl: () => {
-    const fake = new EventEmitter();
-    fake.stdout = new PassThrough(); fake.stderr = new PassThrough();
-    return fake;
-   },
-   platform: "darwin", arch: "arm64",
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
   });
+  await cleanupManager.initialize();
+  cleanupManager.spawnImpl = () => {
+   const fake = new EventEmitter();
+   fake.stdout = new PassThrough(); fake.stderr = new PassThrough();
+   return fake;
+  };
   await cleanupManager.spawnHrp(["run", "case.yml"]);
   assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true);
   assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), true);
