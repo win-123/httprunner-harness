@@ -130,22 +130,22 @@ async function terminateSpawnedChild(child,graceMs,platform){
  try{child.kill("SIGKILL");}catch{}
  if(!await wait())throw new Error("HttpRunner process could not be confirmed stopped after lease persistence failed.");
 }
-async function getProcessIdentity(pid,platform=process.platform){
+export async function getProcessIdentity(pid,platform=process.platform){
  if(!Number.isSafeInteger(pid)||pid<1)return null;
  try{
   if(platform==="win32"){
    const script="(Get-Process -Id "+pid+" -ErrorAction Stop).StartTime.ToUniversalTime().Ticks";
    const {stdout}=await execFileAsync("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],{timeout:4000,windowsHide:true});
    const ticks=stdout.trim();
-   return /^\\d+$/.test(ticks)?`windows-start:${ticks}`:null;
+   return /^\d+$/.test(ticks)?`windows-start:${ticks}`:null;
   }
   if(platform==="linux"){
    const statText=await readFile(`/proc/${pid}/stat`,"utf8");
    const close=statText.lastIndexOf(")");
    if(close<0)return null;
-   const fields=statText.slice(close+1).trim().split(/\\s+/);
+   const fields=statText.slice(close+1).trim().split(/\s+/);
    const startTicks=fields[19];
-   return /^\\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
+   return /^\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
   }
   // macOS has no sufficiently precise process start-time API in Node core.
   // ps lstart is only second-precision and cannot rule out same-second PID reuse.

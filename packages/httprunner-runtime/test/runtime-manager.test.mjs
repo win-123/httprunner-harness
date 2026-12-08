@@ -854,6 +854,12 @@ test("protects an older runtime used by a child owned by an independent process"
  }
 });
 
+test("reads a stable Linux process start identity from procfs",async()=>{
+ const identity=await getProcessIdentity(process.pid,"linux");
+ assert.match(identity,/^linux-start:\\d+$/);
+ assert.equal(await getProcessIdentity(-1,"linux"),null);
+});
+
 test("reclaims a lease when its PID has been reused by a different process",async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-pid-reuse-"));
  try{
