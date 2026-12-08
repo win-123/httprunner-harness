@@ -71,6 +71,7 @@ export async function executeWorkflowSequence({
     reason: "Skipped by workflow rerun starting at a later node.",
   }));
   const requestOutputs = new Map();
+  const truncatedOutputs = new Set();
   const context = Object.create(null);
   let exitCode = 0;
   let childSignal = null;
@@ -90,7 +91,9 @@ export async function executeWorkflowSequence({
     onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt });
     if (step.type === "extract") {
       const missing = [];
+      const incompleteSources = new Set();
       for (const mapping of step.config?.mappings || []) {
+        if (truncatedOutputs.has(mapping.fromNodeId)) incompleteSources.add(mapping.fromNodeId);
         const source = requestOutputs.get(mapping.fromNodeId);
         const found = readSafePath(source, mapping.path);
         if (!found.found) missing.push(mapping.fromNodeId + "." + mapping.path);
@@ -99,7 +102,8 @@ export async function executeWorkflowSequence({
       const finishedAt = new Date().toISOString();
       const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: missing.length ? "failed" : "succeeded",
         exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
-        ...(missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
+        ...(incompleteSources.size ? { error: "HttpRunner output exceeded the 1 MiB capture limit; extraction may be incomplete for: " + [...incompleteSources].join(", ") }
+          : missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
       results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
       if (missing.length) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
@@ -128,13 +132,18 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       let stdout = "";
+      let stdoutTruncated = false;
       let execution;
       try {
         execution = await engineService.executeCommand("run", args, {
           cwd,
           signal,
           onOutput: output => {
-            if (output.stream === "stdout" && typeof output.text === "string" && stdout.length < 1024 * 1024) stdout += output.text.slice(0, 1024 * 1024 - stdout.length);
+            if (output.stream === "stdout" && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - stdout.length;
+              if (output.text.length > remaining) stdoutTruncated = true;
+              if (remaining > 0) stdout += output.text.slice(0, remaining);
+            }
             onEvent({ type: "log", nodeId: step.nodeId, ...output });
           },
           onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
@@ -145,12 +154,13 @@ export async function executeWorkflowSequence({
       let extracted = {};
       try { extracted = collectExtractedValues(stdout); } catch {}
       requestOutputs.set(step.nodeId, extracted);
+      if (stdoutTruncated) truncatedOutputs.add(step.nodeId);
       for (const [name, value] of Object.entries(extracted)) context[name] = value;
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, testcase: resolved.relative,
         status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
-        extractedNames: Object.keys(extracted),
+        extractedNames: Object.keys(extracted), outputTruncated: stdoutTruncated,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
       results.push(stepResult);
