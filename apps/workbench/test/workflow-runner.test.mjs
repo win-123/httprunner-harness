@@ -97,7 +97,7 @@ test("passes extracted HttpRunner values through extract and assert workflow nod
   const engine = {
     async executeCommand(command, args, options) {
       calls.push({ command, args });
-      options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "secret-value", status_code: 200 } }) + "\\n" });
+      options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "secret-value", status_code: 200 } }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
