@@ -21,6 +21,11 @@ export function serializeRunHistory(runs) {
     reports: Array.isArray(run.reports) ? run.reports : [],
     reportDiscovery: run.reportDiscovery || "not_applicable",
     kind: run.kind === "uixt" ? "uixt" : "httprunner",
+    ...(typeof run.parentRunId === "string" ? {
+      parentRunId: run.parentRunId.slice(0, 64),
+      rerunMode: ["full", "from-node"].includes(run.rerunMode) ? run.rerunMode : null,
+      startNodeId: typeof run.startNodeId === "string" ? sanitizeRunOutput(run.startNodeId).slice(0, 64) : null,
+    } : {}),
     ...(run.workflow && typeof run.workflow === "object" ? {
       workflow: {
         id: sanitizeRunOutput(run.workflow.id).slice(0, 64),
