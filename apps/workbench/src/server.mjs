@@ -401,8 +401,7 @@ export function summarizeRun(run) {
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
     failedSteps: run.failedSteps ?? summarizeFailedSteps(run.resultDetails),
-    workflow: run.workflow ?? null,
-    workflowResults: run.workflowResults ?? [],
+    ...(run.workflow ? { workflow: run.workflow, workflowResults: run.workflowResults ?? [] } : {}),
   };
 }
 
