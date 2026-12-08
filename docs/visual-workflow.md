@@ -154,4 +154,17 @@ The sequential executor now supports three node types in a linear workflow:
 
 Assertion and extraction nodes produce ordinary per-node execution results. A missing extraction path or failed assertion stops the workflow and marks later nodes skipped. Only bounded, safe property paths and built-in comparison operators are accepted; no user-supplied JavaScript or expression evaluation is executed.
 
-Extracted values remain in memory for the duration of the workflow run. Run history stores extracted variable names and node statuses, not their values, to avoid persisting tokens or other response data. This phase does not yet rewrite downstream testcase files or inject context variables into HttpRunner testcase configuration; native cross-testcase variable injection remains a separate engine-integration task. Browser, Mobile, Wait, and reusable-workflow adapters remain unavailable, and conditional graph edges are still not executable.
+Extracted values remain in memory for the duration of the workflow run. Run history stores extracted variable names and node statuses, not their values, to avoid persisting tokens or other response data.  Browser, Mobile, Wait, and reusable-workflow adapters remain unavailable, and conditional graph edges are still not executable.
+
+
+## Workflow context injection into downstream testcases
+
+Workflow variables produced by request extraction or extract nodes are now injected into each subsequent request testcase before it is passed to the managed HttpRunner runtime:
+
+- The workbench creates a private, uniquely named temporary testcase overlay inside the workspace. The original testcase is never edited.
+- Both JSON and YAML testcases are parsed with structured parsers. The overlay merges workflow context into `config.variables`; workflow values take precedence over same-named testcase defaults, while unrelated testcase variables are preserved.
+- The overlay is passed to the existing managed `hrp run` command using a workspace-relative path. It is removed after execution, including failed or cancelled executions.
+- Overlay creation rejects paths outside the workspace, malformed or non-object testcase configuration, unsafe variable names, non-JSON values, more than 100 context variables, and testcase/overlay content above 1 MiB.
+- Temporary files are created with owner-only permissions. Variable values are not written to workflow history or node results; only variable names are retained.
+
+This makes sequential API testcases context-aware without requiring an undocumented HttpRunner CLI variable flag. The overlay adapter is tested with mocked engine execution; a real packaged HttpRunner end-to-end run is still required to validate runtime compatibility with all supported HttpRunner testcase features. Context injection currently targets testcase-level `config.variables`; it does not claim to rewrite arbitrary embedded references, global project configuration, or external data files.
