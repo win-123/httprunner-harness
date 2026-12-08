@@ -36,14 +36,15 @@ process.on("message",async message=>{
  leasePath=message.leasePath;
  try{
   child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
+  child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error");});
+  child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close");});
   if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
   const lease=JSON.parse(await readFile(leasePath,"utf8"));
   await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,childStartedAt:new Date().toISOString()}),{mode:0o600});
+  if(stopping){await rm(leasePath,{force:true}).catch(()=>{});return;}
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
   child.stdout?.pipe(process.stdout);child.stderr?.pipe(process.stderr);
-  child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error");});
-  child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close");});
   send({type:"started",pid:child.pid});
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error");}
 });
