@@ -83,7 +83,9 @@ test("rejects a rerun start node outside the preflight plan", async () => {
 
 
 test("keeps the remaining suffix skipped when a selected-node rerun fails", async () => {
-  const engine = mockEngine(async () => ({ status: "failed", exitCode: 9, signal: null }));
+  const engine = mockEngine(async () => engine.calls.length === 2
+    ? ({ status: "failed", exitCode: 9, signal: null })
+    : ({ status: "succeeded", exitCode: 0, signal: null }));
   const result = await executeWorkflowSequence({
     preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
     startNodeId: "node-1",
@@ -94,6 +96,18 @@ test("keeps the remaining suffix skipped when a selected-node rerun fails", asyn
   assert.equal(engine.calls.length, 2);
 });
 
+
+test("stops a node rerun when a context-rebuild prefix step fails", async () => {
+  const engine = mockEngine(async () => ({ status: "failed", exitCode: 8, signal: null }));
+  const result = await executeWorkflowSequence({
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+    startNodeId: "node-2",
+  });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(step => step.status), ["failed", "skipped", "skipped"]);
+  assert.equal(result.steps[0].contextRebuilt, true);
+  assert.equal(engine.calls.length, 1);
+});
 
 test("passes extracted HttpRunner values through extract and assert workflow nodes", async () => {
   const calls = [];
