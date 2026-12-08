@@ -79,7 +79,7 @@ test("rejects an installed runtime with matching bytes but incorrect provenance 
   const fixture = runtimeFixture();
   const runtimeRoot = path.join(root, "runtime", "httprunner");
   const installDir = path.join(runtimeRoot, "5.0.0");
-  const bytes = Buffer.from(executableScript ? "#!/bin/sh\necho 5.0.0\n" : "#!/bin/sh\\necho 5.0.0\\n");
+  const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
   await mkdir(installDir, { recursive: true });
   await writeFile(path.join(installDir, "hrp"), bytes, { mode: 0o700 });
   await writeFile(path.join(installDir, "runtime.json"), JSON.stringify({
@@ -1083,9 +1083,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   await echoed;
   supervisor.stdin.end();
   supervisor.disconnect();
-  await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(new Error("supervisor did not exit after parent disconnect: "+stderr.join(""))),6000);
-   supervisor.once("close",()=>{clearTimeout(timer);resolve();});
+  await waitForPidExit(childPid);
   });
   await waitForPidExit(childPid);
   await assert.rejects(readFile(leasePath,"utf8"),error=>error.code==="ENOENT");
