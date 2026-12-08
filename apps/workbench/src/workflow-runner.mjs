@@ -50,7 +50,7 @@ function collectExtractedValues(output) {
 }
 
 function findSummaryPath(output) {
-  for (const line of String(output || "").split(/\\r?\\n/)) {
+  for (const line of String(output || "").split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const record = JSON.parse(line);
@@ -203,7 +203,6 @@ export async function executeWorkflowSequence({
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
         else extracted = collectExtractedValues(engineOutput);
       } catch (error) {
-        const finishedAt = new Date().toISOString();
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
       }
       requestOutputs.set(step.nodeId, extracted);
