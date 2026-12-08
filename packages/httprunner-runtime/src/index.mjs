@@ -201,9 +201,8 @@ async function cleanupOldVersions(runtimeRoot,currentVersion,platform,processIde
    const leasePath=path.join(runtimeRoot,name);
    let record,leaseInfo;
    try{leaseInfo=await stat(leasePath);record=JSON.parse(await readFile(leasePath,"utf8"));}catch{active=true;continue;}
-   // A "starting" lease means the parent may have spawned the child but crashed
-   // before persisting its PID. There is no portable way to discover that orphaned
-   // child reliably, so retain the runtime rather than risk deleting files it uses.
+   // A "starting" lease means the supervisor has not durably recorded its child PID.
+   // If it dies in that narrow window, preserve the runtime rather than guess.
    if(record.state==="starting"){active=true;continue;}
    if(!Number.isSafeInteger(record.pid)||record.pid<1){active=true;continue;}
    let ownerAlive=true;
@@ -315,7 +314,7 @@ export class HttpRunnerRuntimeManager{
     child=fork(supervisorPath,[],{execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},windowsHide:true,execArgv:[],stdio:["pipe","pipe","pipe","ipc"]});
     const ownerIdentity=await this.processIdentityImpl(child.pid,this.platform);
     leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${child.pid}-${crypto.randomUUID()}`);
-    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity:ownerIdentity,state:"running",supervisor:true,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity:ownerIdentity,state:"starting",supervisor:true,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
     let released=false;
     const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
     child.once("close",release);

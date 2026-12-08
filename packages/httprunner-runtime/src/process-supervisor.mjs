@@ -40,7 +40,7 @@ process.on("message",async message=>{
   child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close");});
   if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
   const lease=JSON.parse(await readFile(leasePath,"utf8"));
-  await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,childStartedAt:new Date().toISOString()}),{mode:0o600});
+  await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,state:"running",childStartedAt:new Date().toISOString()}),{mode:0o600});
   if(stopping){await rm(leasePath,{force:true}).catch(()=>{});return;}
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
