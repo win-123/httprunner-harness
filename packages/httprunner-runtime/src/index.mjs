@@ -103,6 +103,16 @@ async function acquireInstallLock(lockPath){
  }
  throw new Error("Could not recover stale HttpRunner runtime installation lock.");
 }
+function compareRuntimeVersions(left,right){
+ const a=left.split(/[.+_-]/),b=right.split(/[.+_-]/);
+ for(let i=0;i<Math.max(a.length,b.length);i++){
+  const x=a[i]??"0",y=b[i]??"0";
+  if(x===y)continue;
+  if(/^\\d+$/.test(x)&&/^\\d+$/.test(y)){const delta=Number(x)-Number(y);if(delta)return delta;}
+  else return x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
+ }
+ return 0;
+}
 async function cleanupOldVersions(runtimeRoot,currentVersion){
  const entries=await readdir(runtimeRoot,{withFileTypes:true});
  const versions=[];
@@ -111,7 +121,7 @@ async function cleanupOldVersions(runtimeRoot,currentVersion){
   const dir=path.join(runtimeRoot,entry.name);
   versions.push({version:entry.name,dir,mtime:(await stat(dir)).mtimeMs});
  }
- versions.sort((a,b)=>b.mtime-a.mtime);
+ versions.sort((a,b)=>compareRuntimeVersions(b.version,a.version)||b.mtime-a.mtime);
  const keep=new Set([currentVersion,...versions.filter(item=>item.version!==currentVersion).slice(0,1).map(item=>item.version)]);
  for(const item of versions){
   if(keep.has(item.version))continue;
