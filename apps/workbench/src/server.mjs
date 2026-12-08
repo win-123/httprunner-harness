@@ -7,6 +7,7 @@ import os from "node:os";
 import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
+import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -400,6 +401,8 @@ export function summarizeRun(run) {
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
     failedSteps: run.failedSteps ?? summarizeFailedSteps(run.resultDetails),
+    workflow: run.workflow ?? null,
+    workflowResults: run.workflowResults ?? [],
   };
 }
 
@@ -547,6 +550,59 @@ function startRun(input) {
   return run;
 }
 
+function startWorkflowRun(workflow, preflight) {
+  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  const id = crypto.randomUUID();
+  const run = {
+    id, command: "workflow", status: "starting",
+    args: preflight.steps.flatMap(step => step.args),
+    workflow: { id: workflow.id, name: workflow.name },
+    workflowResults: [], events: [], clients: new Set(),
+    startedAt: new Date().toISOString(), controller: new AbortController(),
+  };
+  runs.set(id, run);
+  activeRunId = id;
+  publish(run, "status", { status: "starting", workflow: run.workflow, totalSteps: preflight.steps.length });
+  void persistRuns();
+  (async () => {
+    try {
+      run.reportDiscovery = "scanning";
+      run.reportSnapshot = await listWorkspaceReports();
+      const result = await executeWorkflowSequence({
+        preflight,
+        engineService: getEngineService(),
+        cwd: WORKSPACE,
+        signal: run.controller.signal,
+        resolveTestcase: async testcase => {
+          const resolved = await workspaceFile(testcase);
+          return { relative: path.relative(WORKSPACE, resolved.absolute).split(path.sep).join("/") };
+        },
+        onEvent: event => {
+          if (event.type === "log") {
+            publish(run, "log", event);
+          } else if (event.type === "step-complete") {
+            run.workflowResults.push(event);
+            publish(run, event.type, event);
+            void persistRuns();
+          } else {
+            publish(run, event.type, event);
+          }
+        },
+      });
+      run.workflowResults = result.steps;
+      run.status = result.status;
+      publish(run, "status", { status: result.status, workflow: run.workflow, stepResults: result.steps });
+      await finishRun(run, result.exitCode, result.signal);
+    } catch (error) {
+      run.status = run.controller.signal.aborted ? "cancelled" : "failed";
+      run.error = error.message;
+      publish(run, "error", { message: error.message, code: "WORKFLOW_EXECUTION_FAILED" });
+      await finishRun(run, run.status === "failed" ? 1 : null, null);
+    }
+  })();
+  return run;
+}
+
 function startCommand(input) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
   const args = validateCommandRequest(input.command, input.args ?? []);
@@ -636,6 +692,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
       return json(res, 200, { capabilities: listWorkflowExecutionCapabilities() });
+    }
+    if (req.method === "POST" && url.pathname === "/api/workflows/run") {
+      const body = await readJson(req, 1024 * 1024);
+      const workflow = body.workflow ?? (body.workflowId ? await readStoredWorkflow(WORKFLOW_STORAGE_ROOT, body.workflowId) : null);
+      if (!workflow) return json(res, 400, { error: "Provide a workflow document or workflowId." });
+      const preflight = inspectWorkflowExecution(workflow);
+      if (!preflight.runnable) return json(res, 409, { error: "Workflow is not executable by the current adapter set.", preflight });
+      const run = startWorkflowRun(workflow, preflight);
+      return json(res, 202, { id: run.id, status: run.status, workflow: run.workflow, totalSteps: preflight.steps.length });
     }
     if (req.method === "POST" && url.pathname === "/api/workflows/preflight") {
       const body = await readJson(req, 1024 * 1024);
