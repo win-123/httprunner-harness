@@ -109,7 +109,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
-const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
+const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",downloading:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
 function renderRuntime(state){
   const panel=$("runtimeProgress");
   if(!state||state.phase==="idle"||state.phase==="ready"){panel.hidden=true;$("runtimeRetry").hidden=true;return;}
