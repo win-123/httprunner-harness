@@ -150,7 +150,7 @@ test("injects extracted workflow context into the next testcase using a temporar
   const engine = {
     async executeCommand(command, args, options) {
       calls.push(args[0]);
-      if (calls.length === 1) options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "private-token" } }) + "\\n" });
+      if (calls.length === 1) options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "private-token" } }) + "\n" });
       else {
         const injected = JSON.parse(await readFile(path.join(root, args[0]), "utf8"));
         assert.deepEqual(injected.config.variables, { tenant: "demo", access_token: "private-token", token: "private-token" });
