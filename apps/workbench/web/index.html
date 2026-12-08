@@ -172,7 +172,7 @@ function renderHistory(runs){
   const root=$("history");root.replaceChildren();
   if(!runs.length){root.textContent="暂无执行记录。";return}
   for(const run of runs){
-    const item=document.createElement("div");item.className="run-item";
+    const item=document.createElement("div");item.className="run-item";item.id="run-"+run.id;
     const head=document.createElement("div");head.className="run-head";
     const name=document.createElement("strong");name.textContent=run.workflow?"工作流 · "+(run.workflow.name||run.workflow.id):run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
     const tools=document.createElement("div");tools.className="run-tools";
@@ -201,8 +201,9 @@ function renderHistory(runs){
     head.append(name,tools);item.append(head);
     if(run.parentRunId){
       const relation=document.createElement("div");relation.className="run-meta";
-      relation.textContent="关联原始执行："+run.parentRunId+" · "+(run.rerunMode==="from-node"?"从节点 "+(run.startNodeId||"")+" 继续":"完整重跑");
-      item.append(relation);
+      relation.textContent="关联原始执行："+run.parentRunId+" · "+(run.rerunMode==="from-node"?"从节点 "+(run.startNodeId||"")+" 继续":"完整重跑")+" · ";
+      const parentLink=document.createElement("a");parentLink.href="#run-"+run.parentRunId;parentLink.textContent="定位原始记录";
+      relation.append(parentLink);item.append(relation);
     }
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
