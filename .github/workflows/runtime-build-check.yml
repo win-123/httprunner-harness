@@ -52,6 +52,10 @@ jobs:
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream/httprunner
           persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Apply HttpRunner CLI compatibility patch
         run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Set up Go
