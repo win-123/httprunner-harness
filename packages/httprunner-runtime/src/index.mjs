@@ -6,7 +6,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
-import { execFile, spawn } from "node:child_process";
+import { execFile, fork, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync=promisify(execFile);
 
@@ -305,18 +305,47 @@ export class HttpRunnerRuntimeManager{
   try{
    await cleanupOldVersions(this.runtimeRoot,runtime.version,this.platform,this.processIdentityImpl);
    await access(runtime.executable);
-   leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
-   const ownerIdentity=await this.processIdentityImpl(process.pid,this.platform);
-   await this.writeFileImpl(leasePath,JSON.stringify({pid:process.pid,parentPid:process.pid,ownerIdentity,state:"starting",version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
-   child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
-   let released=false;
-   const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
-   child.once("close",release);
-   child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
-   if(Number.isSafeInteger(child.pid)&&child.pid>0){
-    const processIdentity=await this.processIdentityImpl(child.pid,this.platform);
-    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity,state:"running",version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
-    if(released)await rm(leasePath,{force:true});
+   if(this.spawnImpl===spawn){
+    const supervisorDir=path.join(this.appDataDir,"runtime");
+    await mkdir(supervisorDir,{recursive:true,mode:0o700});
+    const supervisorPath=path.join(supervisorDir,"process-supervisor.mjs");
+    const supervisorSource=await readFile(new URL("./process-supervisor.mjs",import.meta.url),"utf8");
+    await writeFile(supervisorPath,supervisorSource,{mode:0o600});
+    child=fork(supervisorPath,[],{execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},windowsHide:true,stdio:["ignore","pipe","pipe","ipc"]});
+    const ownerIdentity=await this.processIdentityImpl(child.pid,this.platform);
+    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${child.pid}-${crypto.randomUUID()}`);
+    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity:ownerIdentity,state:"running",supervisor:true,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+    let released=false;
+    const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
+    child.once("close",release);
+    child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
+    await new Promise((resolve,reject)=>{
+     let settled=false;
+     const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);child.off("message",onMessage);child.off("close",onClose);error?reject(error):resolve();};
+     const timer=setTimeout(()=>finish(new Error("HttpRunner process supervisor did not become ready.")),10000);
+     const onMessage=message=>{
+      if(message?.type==="started"&&Number.isSafeInteger(message.pid)&&message.pid>0)finish();
+      else if(message?.type==="error")finish(new Error(message.message||"HttpRunner process supervisor failed."));
+      else if(message?.type==="exit"&&!settled)finish(new Error("HttpRunner exited before supervisor startup completed."));
+     };
+     const onClose=(code,signal)=>finish(new Error("HttpRunner process supervisor exited during startup (code "+code+", signal "+signal+")."));
+     child.on("message",onMessage);child.once("close",onClose);
+     child.send({type:"start",executable:runtime.executable,args,cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},leasePath});
+    });
+   }else{
+    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
+    const ownerIdentity=await this.processIdentityImpl(process.pid,this.platform);
+    await this.writeFileImpl(leasePath,JSON.stringify({pid:process.pid,parentPid:process.pid,ownerIdentity,state:"starting",version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+    child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
+    let released=false;
+    const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
+    child.once("close",release);
+    child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
+    if(Number.isSafeInteger(child.pid)&&child.pid>0){
+     const processIdentity=await this.processIdentityImpl(child.pid,this.platform);
+     await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity,state:"running",version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+     if(released)await rm(leasePath,{force:true});
+    }
    }
   }catch(error){
    if(child){

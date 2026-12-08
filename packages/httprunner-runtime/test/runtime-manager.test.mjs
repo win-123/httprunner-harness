@@ -1050,3 +1050,37 @@ test("preserves ambiguous starting leases after the parent process has exited", 
   await rm(root, { recursive: true, force: true });
  }
 });
+
+
+test("independent process supervisor stops HttpRunner when its parent disconnects", async () => {
+ const { fork } = await import("node:child_process");
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-process-supervisor-"));
+ const supervisorPath = new URL("../src/process-supervisor.mjs", import.meta.url);
+ let supervisor, childPid;
+ try {
+  const leasePath = path.join(root, ".lease-supervisor-test");
+  supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["ignore","ignore","pipe","ipc"]});
+  const stderr=[];
+  supervisor.stderr?.setEncoding("utf8").on("data",chunk=>stderr.push(chunk));
+  const started=new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor startup timed out")),5000);
+   supervisor.on("message",message=>{
+    if(message?.type==="started"){clearTimeout(timer);resolve(message.pid);}
+    if(message?.type==="error"){clearTimeout(timer);reject(new Error(message.message));}
+   });
+   supervisor.once("error",error=>{clearTimeout(timer);reject(error);});
+  });
+  supervisor.send({type:"start",executable:process.execPath,args:["-e","setInterval(()=>{},1000)"],cwd:root,env:process.env,leasePath});
+  childPid=await started;process.kill(childPid,0);supervisor.disconnect();
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor did not exit after parent disconnect: "+stderr.join(""))),6000);
+   supervisor.once("close",()=>{clearTimeout(timer);resolve();});
+  });
+  await waitForPidExit(childPid);
+  await assert.rejects(readFile(leasePath,"utf8"),error=>error.code==="ENOENT");
+ }finally{
+  if(supervisor&&supervisor.exitCode===null){try{supervisor.kill("SIGKILL");}catch{}}
+  if(childPid){try{process.kill(childPid,"SIGKILL");}catch{}}
+  await rm(root,{recursive:true,force:true});
+ }
+});

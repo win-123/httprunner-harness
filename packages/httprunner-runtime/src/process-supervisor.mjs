@@ -1,0 +1,46 @@
+import { spawn } from "node:child_process";
+import { rm } from "node:fs/promises";
+let child=null,leasePath=null,stopping=false,closePromise=null;
+function send(message){try{if(process.connected)process.send(message);}catch{}}
+function waitForClose(target,timeoutMs){
+ if(target.exitCode!==null&&target.exitCode!==undefined)return Promise.resolve(true);
+ return new Promise(resolve=>{
+  let done=false;
+  const finish=value=>{if(done)return;done=true;clearTimeout(timer);target.off("close",onClose);resolve(value);};
+  const onClose=()=>finish(true),timer=setTimeout(()=>finish(false),timeoutMs);
+  target.once("close",onClose);
+ });
+}
+async function stopChild(){
+ if(!child||child.exitCode!==null&&child.exitCode!==undefined)return true;
+ try{child.kill("SIGTERM");}catch{}
+ if(await waitForClose(child,2000))return true;
+ try{child.kill("SIGKILL");}catch{}
+ return waitForClose(child,2000);
+}
+async function shutdown(reason){
+ if(closePromise)return closePromise;
+ stopping=true;
+ closePromise=(async()=>{
+  if(!await stopChild()){send({type:"error",message:"HttpRunner child did not confirm exit during supervisor shutdown."});return false;}
+  if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
+  send({type:"stopped",reason});
+  try{if(process.connected)process.disconnect();}catch{}
+  return true;
+ })();
+ return closePromise;
+}
+process.on("message",message=>{
+ if(message?.type!=="start"||child||stopping)return;
+ leasePath=message.leasePath;
+ try{
+  child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});
+  child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
+  child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error");});
+  child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close");});
+  send({type:"started",pid:child.pid});
+ }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error");}
+});
+process.on("disconnect",()=>{void shutdown("parent-disconnected");});
+process.on("SIGTERM",()=>{void shutdown("supervisor-sigterm");});
+process.on("SIGINT",()=>{void shutdown("supervisor-sigint");});
