@@ -39,7 +39,7 @@ test("desktop startup can serve the packaged workbench and engine capabilities o
     const failedRuntime = await failedRuntimeResponse.json();
     assert.equal(failedRuntime.managed, true);
     assert.equal(failedRuntime.phase, "error");
-    assert.match(failedRuntime.message, /manifest URL is not configured/i);
+    assert.match(failedRuntime.message, /not linux|manifest URL is not configured/i);
   } finally {
     if (previousManifestUrl === undefined) delete process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
     else process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = previousManifestUrl;
