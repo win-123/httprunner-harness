@@ -42,14 +42,30 @@ export function verifySignedManifest(envelope,publicKeyPem){
  if(!crypto.verify(null,payload,publicKeyPem,signature))throw new Error("Runtime manifest signature verification failed.");
  let manifest;try{manifest=JSON.parse(payload.toString("utf8"));}catch{throw new Error("Signed runtime manifest contains invalid JSON.");}return validateManifest(manifest);
 }
-async function restoreInterruptedBackup(runtimeRoot,installDir,version){
+async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact,target,spawnImpl,healthCheckTimeoutMs,terminationGraceMs){
  try{await access(installDir);return false;}catch(error){if(error.code!=="ENOENT")throw error;}
- const names=(await readdir(runtimeRoot)).filter(name=>name.startsWith(`.backup-${version}-`));
+ const version=manifest.version;
+ const names=(await readdir(runtimeRoot,{withFileTypes:true}))
+  .filter(entry=>entry.isDirectory()&&entry.name.startsWith(`.backup-${version}-`))
+  .map(entry=>entry.name);
  const candidates=await Promise.all(names.map(async name=>({name,mtime:(await stat(path.join(runtimeRoot,name))).mtimeMs})));
  candidates.sort((a,b)=>b.mtime-a.mtime);
  for(const candidate of candidates){
-  try{await rename(path.join(runtimeRoot,candidate.name),installDir);return true;}
-  catch(error){if(error.code!=="ENOENT"&&error.code!=="EEXIST")throw error;}
+  const backup=path.join(runtimeRoot,candidate.name);
+  try{
+   const meta=JSON.parse(await readFile(path.join(backup,"runtime.json"),"utf8"));
+   const executable=path.join(backup,artifact.fileName);
+   if(meta.product!=="httprunner-harness"||meta.engine!=="HttpRunner"||meta.version!==version||
+      meta.sourceCommit!==manifest.sourceCommit||meta.target!==target||meta.sha256!==artifact.sha256)continue;
+   if((await digest(executable)).toLowerCase()!==artifact.sha256.toLowerCase())continue;
+   await health(executable,version,spawnImpl,backup,healthCheckTimeoutMs,terminationGraceMs);
+   await rename(backup,installDir);
+   return true;
+  }catch(error){
+   if(error.code==="ENOENT"||error.code==="EEXIST")continue;
+   // An invalid or unhealthy backup must never be promoted to the active runtime.
+   continue;
+  }
  }
  return false;
 }
@@ -124,7 +140,7 @@ export class HttpRunnerRuntimeManager{
   const lock=await acquireInstallLock(lockPath);
   try{
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
-   await restoreInterruptedBackup(this.runtimeRoot,dir,m.version);
+   await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
    try{
     const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));
     if(meta.version===m.version&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
