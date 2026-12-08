@@ -20,7 +20,7 @@ function validateTestcaseReference(value, nodeId) {
   }
   const testcase = value.trim();
   const segments = testcase.replace(/\\/g, "/").split("/");
-  if (testcase.includes("\\0") || testcase.startsWith("/") || /^[A-Za-z]:/.test(testcase)
+  if (testcase.includes("\0") || testcase.startsWith("/") || /^[A-Za-z]:/.test(testcase)
     || segments.some(segment => segment === ".." || segment === "." || !segment)) {
     return { code: "UNSAFE_TESTCASE_PATH", nodeId, message: "Testcase path must be a normalized relative path inside the workspace." };
   }
