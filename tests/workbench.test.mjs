@@ -354,3 +354,9 @@ test("exports quality history as Excel-compatible CSV and neutralizes formula in
   assert.match(csv, /"'=HYPERLINK\(""https:\/\/bad\.test""\)"/);
   assert.match(csv, /"failed","100","run-1","1","root-1","1"/);
 });
+
+test("renders the managed runtime download phase emitted before and during transfer", async () => {
+  const html = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
+  assert.match(html, /download:\s*"下载 HttpRunner"/);
+  assert.match(html, /downloading:\s*"下载 HttpRunner"/);
+});
