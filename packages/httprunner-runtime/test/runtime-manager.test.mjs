@@ -244,6 +244,35 @@ test("retries initialization after a transient manifest network failure", async 
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("prunes old runtimes but preserves active leases and one rollback version", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-prune-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  for (const version of ["4.6.0", "4.7.0", "4.9.0"]) await mkdir(path.join(runtimeRoot, version));
+  const activeLease = path.join(runtimeRoot, `.lease-4.7.0-${process.pid}-active`);
+  const staleLease = path.join(runtimeRoot, ".lease-4.6.0-99999999-stale");
+  await writeFile(activeLease, JSON.stringify({ pid: process.pid, version: "4.7.0" }));
+  await writeFile(staleLease, JSON.stringify({ pid: 99999999, version: "4.6.0" }));
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  manager.spawnImpl = () => child;
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("5.0.0"), true);
+  assert.equal((await readdir(runtimeRoot)).includes("4.9.0"), true);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true);
+  assert.equal((await readdir(runtimeRoot)).includes("4.6.0"), false);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(staleLease)), false);
+  child.emit("close", 0, null);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("holds a runtime lease for the full lifetime of a spawned HttpRunner process", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-process-lease-"));
  try {
