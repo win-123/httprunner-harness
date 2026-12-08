@@ -177,3 +177,27 @@ test("injects extracted workflow context into the next testcase using a temporar
     assert.equal(JSON.stringify(result).includes("private-token"), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("fails extraction explicitly when HttpRunner stdout exceeds the capture limit", async () => {
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stdout", text: "x".repeat(1024 * 1024 + 1) });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const preflight = { runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+    { nodeId: "extract", type: "extract", title: "Extract", config: { mappings: [
+      { name: "token", fromNodeId: "login", path: "access_token" },
+    ] } },
+    { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+  ] };
+  const result = await executeWorkflowSequence({
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "failed");
+  assert.match(result.steps[1].error, /exceeded the 1 MiB capture limit/);
+  assert.equal(result.steps[2].status, "skipped");
+  assert.equal(result.steps[0].outputTruncated, true);
+});
