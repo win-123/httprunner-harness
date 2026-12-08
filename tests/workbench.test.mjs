@@ -361,7 +361,6 @@ test("renders the managed runtime download phase emitted before and during trans
   assert.match(html, /downloading:\s*"下载 HttpRunner"/);
 });
 
-import { createRuntimeInitializationController } from "../apps/workbench/src/server.mjs";
 
 function deferred() {
   let resolve;
