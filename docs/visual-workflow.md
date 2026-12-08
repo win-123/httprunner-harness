@@ -111,3 +111,17 @@ Workflow executions use the shared run-history and event-stream APIs. The histor
 The persisted node result list is bounded by the run-history serializer and sensitive values in error/output strings are redacted using the same sanitizer as ordinary run output. Legacy non-workflow history records do not gain workflow-only fields. The run detail endpoint also returns the latest retained workflow events and combined output.
 
 This diagnostic view is observational: it does not change retry semantics. Re-running a workflow as a first-class saved-workflow operation remains a separate capability.
+
+
+## Workflow rerun and node-level debugging
+
+Completed workflow history entries now expose two rerun actions:
+
+- **Rerun full workflow** loads the currently saved workflow document and executes it from the first node.
+- **Rerun from this node** is offered only for a node recorded as failed or timed out. The runner marks preceding nodes as skipped and executes the selected node and the remaining linear suffix.
+- Each rerun stores its parent run ID, mode, and optional start node ID. History displays the relationship so attempts can be compared and traced.
+- The API rejects unfinished/non-workflow source runs, missing saved workflow documents, unsupported current workflow definitions, and start nodes that were not failed/timed out in the source run or are absent from the current executable plan.
+- Reruns deliberately use the **currently saved** workflow version, not an unsaved editor draft or a hidden copy of the original definition. The UI confirms this before starting. Save the editor first when its latest changes should be used.
+- Cancellation continues to use the shared run cancellation endpoint and managed engine abort signal. A rerun is still subject to the single-active-run guard.
+
+The node-level rerun is a workflow-level restart from a selected request node, not an attempt to resume an in-flight HttpRunner process or restore variables/session state from earlier nodes. It therefore does not guarantee that a later request can run independently of setup performed by skipped nodes.
