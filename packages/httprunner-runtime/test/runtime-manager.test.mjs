@@ -1084,6 +1084,11 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   supervisor.stdin.end();
   supervisor.disconnect();
   await waitForPidExit(childPid);
+  const leaseDeadline=Date.now()+3000;
+  while(Date.now()<leaseDeadline){
+   try{await readFile(leasePath,"utf8");}catch(error){if(error.code==="ENOENT")break;throw error;}
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
   await assert.rejects(readFile(leasePath,"utf8"),error=>error.code==="ENOENT");
  }finally{
   if(supervisor&&supervisor.exitCode===null){try{supervisor.kill("SIGKILL");}catch{}}
