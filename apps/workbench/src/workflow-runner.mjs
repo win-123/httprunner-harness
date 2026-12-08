@@ -112,7 +112,6 @@ export async function executeWorkflowSequence({
   if (startIndex < 0) throw new Error("The requested start node is not part of this executable workflow.");
   // Replaying the prefix rebuilds in-memory variables without persisting secret values.
   const results = [];
-  const contextRebuiltThrough = startIndex > 0 ? startNodeId : null;
   const requestOutputs = new Map();
   const truncatedOutputs = new Set();
   const context = Object.create(null);
@@ -120,8 +119,7 @@ export async function executeWorkflowSequence({
   let childSignal = null;
   let status = "succeeded";
 
-  for (const [index, step] of preflight.steps.slice(startIndex).entries()) {
-    const absoluteIndex = startIndex + index;
+  for (const [absoluteIndex, step] of preflight.steps.entries()) {
     if (signal?.aborted) {
       status = "cancelled";
       for (const pending of preflight.steps.slice(absoluteIndex)) {
