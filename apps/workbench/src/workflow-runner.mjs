@@ -1,3 +1,51 @@
+import { parseHttpRunnerOutput } from "@httprunner-harness/results";
+
+function readSafePath(value, dottedPath) {
+  const parts = dottedPath.split(".");
+  let current = value;
+  for (const part of parts) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, part)) return { found: false };
+    current = current[part];
+  }
+  return { found: true, value: current };
+}
+
+function sameValue(left, right) {
+  if (Object.is(left, right)) return true;
+  if (left && right && typeof left === "object" && typeof right === "object") {
+    try { return JSON.stringify(left) === JSON.stringify(right); } catch { return false; }
+  }
+  return false;
+}
+
+function evaluateWorkflowAssertion(config, context) {
+  const exists = Object.hasOwn(context, config.variable);
+  const actual = context[config.variable];
+  switch (config.operator) {
+    case "exists": return exists;
+    case "truthy": return Boolean(actual);
+    case "equals": return exists && sameValue(actual, config.expected);
+    case "notEquals": return exists && !sameValue(actual, config.expected);
+    case "contains":
+      return exists && (typeof actual === "string" ? actual.includes(String(config.expected))
+        : Array.isArray(actual) ? actual.some(item => sameValue(item, config.expected))
+        : actual && typeof actual === "object" && Object.hasOwn(actual, String(config.expected)));
+    default: return false;
+  }
+}
+
+function collectExtractedValues(output) {
+  if (!output) return {};
+  const parsed = parseHttpRunnerOutput(output);
+  const extracted = {};
+  for (const record of parsed.records) {
+    if (record.extracted && typeof record.extracted === "object" && !Array.isArray(record.extracted)) {
+      Object.assign(extracted, record.extracted);
+    }
+  }
+  return extracted;
+}
+
 export async function executeWorkflowSequence({
   preflight,
   engineService,
@@ -21,6 +69,8 @@ export async function executeWorkflowSequence({
     nodeId: step.nodeId, title: step.title, status: "skipped", exitCode: null, signal: null,
     reason: "Skipped by workflow rerun starting at a later node.",
   }));
+  const requestOutputs = new Map();
+  const context = Object.create(null);
   let exitCode = 0;
   let childSignal = null;
   let status = "succeeded";
@@ -37,6 +87,34 @@ export async function executeWorkflowSequence({
 
     const startedAt = new Date().toISOString();
     onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt });
+    if (step.type === "extract") {
+      const missing = [];
+      for (const mapping of step.config?.mappings || []) {
+        const source = requestOutputs.get(mapping.fromNodeId);
+        const found = readSafePath(source, mapping.path);
+        if (!found.found) missing.push(mapping.fromNodeId + "." + mapping.path);
+        else context[mapping.name] = found.value;
+      }
+      const finishedAt = new Date().toISOString();
+      const stepResult = { nodeId: step.nodeId, title: step.title, status: missing.length ? "failed" : "succeeded",
+        exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
+        ...(missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
+      results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
+      if (missing.length) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
+      continue;
+    }
+    if (step.type === "assert") {
+      const passed = evaluateWorkflowAssertion(step.config || {}, context);
+      const finishedAt = new Date().toISOString();
+      const stepResult = { nodeId: step.nodeId, title: step.title, status: passed ? "succeeded" : "failed",
+        exitCode: passed ? 0 : 1, signal: null, assertion: { variable: step.config.variable, operator: step.config.operator, passed },
+        ...(!passed ? { error: "Workflow assertion failed for variable: " + step.config.variable } : {}),
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
+      results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
+      if (!passed) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
+      continue;
+    }
     let resolved;
     try {
       resolved = await resolveTestcase(step.args?.[1]);
@@ -44,16 +122,25 @@ export async function executeWorkflowSequence({
         throw new Error("Workspace testcase resolver returned an invalid relative path.");
       }
       const args = [resolved.relative, ...(step.args || []).slice(2)];
+      let stdout = "";
       const execution = await engineService.executeCommand("run", args, {
         cwd,
         signal,
-        onOutput: output => onEvent({ type: "log", nodeId: step.nodeId, ...output }),
+        onOutput: output => {
+          if (output.stream === "stdout" && typeof output.text === "string" && stdout.length < 1024 * 1024) stdout += output.text.slice(0, 1024 * 1024 - stdout.length);
+          onEvent({ type: "log", nodeId: step.nodeId, ...output });
+        },
         onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
       });
+      let extracted = {};
+      try { extracted = collectExtractedValues(stdout); } catch {}
+      requestOutputs.set(step.nodeId, extracted);
+      for (const [name, value] of Object.entries(extracted)) context[name] = value;
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, title: step.title, testcase: resolved.relative,
         status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
+        extractedNames: Object.keys(extracted),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
       results.push(stepResult);
@@ -94,5 +181,5 @@ export async function executeWorkflowSequence({
     }
   }
 
-  return { status, exitCode: status === "succeeded" ? 0 : exitCode, signal: childSignal, steps: results };
+  return { status, exitCode: status === "succeeded" ? 0 : exitCode, signal: childSignal, steps: results, contextNames: Object.keys(context) };
 }
