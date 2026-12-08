@@ -157,14 +157,14 @@ function renderQuality(quality){
   }
 }
 async function startWorkflowRerun(run,mode,startNodeId=null){
-  if(!confirm("将使用当前已保存的工作流版本执行"+(mode==="full"?"完整重跑":"从选定失败节点继续")+"。编辑器中尚未保存的内容不会参与本次执行。确定继续？"))return;
+  if(!confirm("将使用当前已保存的工作流版本执行"+(mode==="full"?"完整重跑":"从选定失败节点重跑")+"。为恢复变量上下文，目标节点之前的请求和提取步骤会重新执行，可能产生重复请求或副作用。编辑器中尚未保存的内容不会参与本次执行。确定继续？"))return;
   const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry-workflow",{
     method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify({mode,...(startNodeId?{startNodeId}:{})})
   });
   const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流重跑失败");
   $("logs").replaceChildren();
-  line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重新执行已保存工作流："+startNodeId,"info");
+  line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重跑（前序步骤用于恢复上下文）："+startNodeId,"info");
   active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("stop").disabled=false;watch(active);
 }
 function renderHistory(runs){
