@@ -822,7 +822,7 @@ test("protects an older runtime used by a child owned by an independent process"
   const holder=startIndependentLeaseProcess(sourceUrl,{...old,holdChild:true});
   const held=await holder.closed;
   assert.equal(held.code,0,held.stderr);
-  const match=held.stdout.match(/HELD:(\\d+)/);
+  const match=held.stdout.match(/HELD:(\d+)/);
   assert.ok(match,held.stdout);
   heldPid=Number(match[1]);
   const leaseNames=(await readdir(runtimeRoot)).filter(name=>name.startsWith(".lease-4.7.0-"));
