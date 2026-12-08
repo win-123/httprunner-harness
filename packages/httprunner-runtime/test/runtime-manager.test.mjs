@@ -853,3 +853,65 @@ test("protects an older runtime used by a child owned by an independent process"
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test("reclaims a lease when its PID has been reused by a different process",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-pid-reuse-"));
+ try{
+  const fixture=runtimeFixture();
+  const identities=new Map([[process.pid,"owner-start"],[45678,"new-process-start"]]);
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"win32",arch:"arm64",
+   processIdentityImpl:async pid=>identities.get(pid)||null,
+  });
+  await manager.initialize();
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  await mkdir(path.join(runtimeRoot,"4.7.0"));
+  await mkdir(path.join(runtimeRoot,"4.8.0"));
+  const staleLease=path.join(runtimeRoot,".lease-4.7.0-123-old");
+  await writeFile(staleLease,JSON.stringify({
+   pid:45678,parentPid:123,processIdentity:"old-process-start",
+   state:"running",version:"4.7.0",startedAt:new Date().toISOString(),
+  }));
+  manager.spawnImpl=()=>{
+   const child=new EventEmitter();child.pid=56789;
+   child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>true;
+   return child;
+  };
+  identities.set(56789,"new-child-start");
+  await manager.spawnHrp(["run","case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),false);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(staleLease)),false);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("retains a live lease when process identity cannot be verified",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-unknown-process-identity-"));
+ try{
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+   processIdentityImpl:async()=>null,
+  });
+  await manager.initialize();
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  await mkdir(path.join(runtimeRoot,"4.7.0"));
+  await mkdir(path.join(runtimeRoot,"4.8.0"));
+  const leasePath=path.join(runtimeRoot,".lease-4.7.0-123-unknown");
+  await writeFile(leasePath,JSON.stringify({
+   pid:process.pid,parentPid:123,processIdentity:"previous-start",
+   state:"running",version:"4.7.0",startedAt:new Date().toISOString(),
+  }));
+  manager.spawnImpl=()=>{
+   const child=new EventEmitter();child.pid=56790;
+   child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>true;
+   return child;
+  };
+  await manager.spawnHrp(["run","case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),true);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)),true);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
