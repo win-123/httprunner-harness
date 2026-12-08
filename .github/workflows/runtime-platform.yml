@@ -10,17 +10,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: runtime-platform-\${{ github.workflow }}-\${{ github.ref }}
+  group: runtime-platform-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   runtime-tests:
-    name: Runtime tests (\${{ matrix.os }})
+    name: Runtime tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - name: Checkout source
