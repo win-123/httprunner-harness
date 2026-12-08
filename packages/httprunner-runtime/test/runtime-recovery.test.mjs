@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { EventEmitter } from "node:events";
+import { PassThrough, Readable } from "node:stream";
+import { HttpRunnerRuntimeManager } from "../src/index.mjs";
+
+function makeManifest(version, artifact) {
+  return {
+    schemaVersion: 1,
+    product: "httprunner-harness",
+    version,
+    sourceCommit: "a".repeat(40),
+    artifacts: {
+      "darwin-arm64": {
+        url: "https://runtime.example.test/hrp",
+        sha256: crypto.createHash("sha256").update(artifact).digest("hex"),
+        size: artifact.length,
+        fileName: "hrp",
+      },
+    },
+  };
+}
+
+function fakeSpawn(executable, args) {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = () => true;
+  if (args[0] === "-v") {
+    setImmediate(() => {
+      child.stdout.end(path.basename(path.dirname(executable)) + "\n");
+      child.exitCode = 0;
+      child.emit("close", 0, null);
+    });
+  }
+  return child;
+}
+
+test("spawnHrp refreshes a cached runtime when another installer reclaimed its version", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-recovery-"));
+  try {
+    const artifacts = {
+      "1.0.0": Buffer.from("runtime-one"),
+      "2.0.0": Buffer.from("runtime-two"),
+    };
+    let manifest = makeManifest("1.0.0", artifacts["1.0.0"]);
+    const downloaded = [];
+    const manager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        const artifact = artifacts[manifest.version];
+        downloaded.push(manifest.version);
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+          body: Readable.toWeb(Readable.from([artifact])),
+        };
+      },
+    });
+    manager.fetchManifest = async () => manifest;
+
+    const first = await manager.initialize();
+    assert.equal(first.version, "1.0.0");
+
+    // Simulate a second application instance upgrading and reclaiming v1 after
+    // this manager cached its successful initialization result.
+    await rm(first.installDir, { recursive: true, force: true });
+    manifest = makeManifest("2.0.0", artifacts["2.0.0"]);
+
+    const child = await manager.spawnHrp(["run", "smoke.yml"]);
+    assert.ok(child instanceof EventEmitter);
+    assert.equal(manager.result.version, "2.0.0");
+    assert.deepEqual(downloaded, ["1.0.0", "2.0.0"]);
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
