@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 let child=null,leasePath=null,stopping=false,closePromise=null;
 function send(message){try{if(process.connected)process.send(message);}catch{}}
 function waitForClose(target,timeoutMs){
- if(target.exitCode!==null&&target.exitCode!==undefined)return Promise.resolve(true);
+ if(target.exitCode!==null&&target.exitCode!==undefined||target.signalCode!==null&&target.signalCode!==undefined)return Promise.resolve(true);
  return new Promise(resolve=>{
   let done=false;
   const finish=value=>{if(done)return;done=true;clearTimeout(timer);target.off("close",onClose);resolve(value);};
@@ -12,7 +12,7 @@ function waitForClose(target,timeoutMs){
  });
 }
 async function stopChild(force=false){
- if(!child||child.exitCode!==null&&child.exitCode!==undefined)return true;
+ if(!child||child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined)return true;
  if(force){try{child.kill("SIGKILL");}catch{}return waitForClose(child,2000);}
  try{child.kill("SIGTERM");}catch{}
  if(await waitForClose(child,2000))return true;
