@@ -103,7 +103,6 @@ export class HttpRunnerRuntimeManager{
   const lockPath=path.join(this.runtimeRoot,".install.lock");
   const lock=await acquireInstallLock(lockPath);
   try{
-   await lock.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString(),version:m.version}));
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
    await restoreInterruptedBackup(this.runtimeRoot,dir,m.version);
    try{
