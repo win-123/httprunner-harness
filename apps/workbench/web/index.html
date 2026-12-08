@@ -81,6 +81,13 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div><label for="workflowEdgeTarget">连线终点</label><select id="workflowEdgeTarget"></select></div>
 </div>
 <div class="actions"><button class="secondary" id="workflowConnect">连接节点</button><button class="secondary" id="workflowDisconnect">断开选中连线</button><select id="workflowEdgeSelect" style="max-width:280px"><option value="">选择连线</option></select></div>
+<div class="mcp-tools" style="margin-top:12px">
+<div><h3 style="font-size:14px;margin:0 0 8px">节点参数</h3><label for="workflowNodeTitle">节点名称</label><input id="workflowNodeTitle" placeholder="选择节点后编辑名称"><label for="workflowNodeConfig" style="margin-top:8px">节点配置 JSON</label><textarea id="workflowNodeConfig" rows="8" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea><button class="secondary" id="workflowApplyNode" style="margin-top:8px">应用节点参数</button></div>
+<div><h3 style="font-size:14px;margin:0 0 8px">连线条件</h3><label for="workflowEdgeCondition">选中连线的条件（可留空）</label><textarea id="workflowEdgeCondition" rows="8" maxlength="500" placeholder="例如：status == 200"></textarea><button class="secondary" id="workflowApplyEdge" style="margin-top:8px">应用连线条件</button><div class="muted" style="margin-top:8px">条件为流程图元数据；当前不会被执行引擎解释。</div></div>
+</div>
+<h3 style="font-size:14px;margin:16px 0 8px">流程画布</h3>
+<div id="workflowCanvas" class="run-list" style="min-height:72px;padding:12px;border:1px dashed #344765;border-radius:10px"></div>
+<div class="actions" style="margin-top:10px"><button class="secondary" id="workflowExport">导出 JSON</button><button class="secondary" id="workflowImportButton">导入 JSON</button><input id="workflowImportFile" type="file" accept="application/json,.json" hidden></div>
 <label for="workflowJson">工作流 JSON（可直接编辑）</label>
 <textarea id="workflowJson" rows="15" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace"></textarea>
 <div class="status" id="workflowStatus">尚未创建工作流。</div>
@@ -302,13 +309,38 @@ function workflowRenderSelectors(){
   const nodes=workflowCurrent?.nodes||[];
   for(const id of ["workflowNodeSelect","workflowEdgeSource","workflowEdgeTarget"]){
     const select=$(id),previous=select.value;select.replaceChildren();
+    if(id==="workflowNodeSelect"){const empty=document.createElement("option");empty.value="";empty.textContent="选择节点";select.append(empty)}
     for(const node of nodes){const option=document.createElement("option");option.value=node.id;option.textContent=(node.title||node.type)+" · "+node.id;select.append(option)}
     if(previous&&nodes.some(node=>node.id===previous))select.value=previous;
   }
   const edges=workflowCurrent?.edges||[],edgeSelect=$("workflowEdgeSelect"),previousEdge=edgeSelect.value;edgeSelect.replaceChildren();
   const empty=document.createElement("option");empty.value="";empty.textContent="选择连线";edgeSelect.append(empty);
-  for(const edge of edges){const option=document.createElement("option");option.value=edge.id;option.textContent=edge.source+" → "+edge.target;edgeSelect.append(option)}
+  for(const edge of edges){const option=document.createElement("option");option.value=edge.id;option.textContent=edge.source+" → "+edge.target+(edge.condition?" · "+edge.condition:"");edgeSelect.append(option)}
   if(edges.some(edge=>edge.id===previousEdge))edgeSelect.value=previousEdge;
+  workflowRenderCanvas();
+  workflowLoadSelectedEditors();
+}
+function workflowRenderCanvas(){
+  const root=$("workflowCanvas");root.replaceChildren();
+  const nodes=workflowCurrent?.nodes||[],edges=workflowCurrent?.edges||[];
+  if(!nodes.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="画布为空。添加节点后将在此显示流程结构。";root.append(empty);return}
+  const incoming=new Map(nodes.map(node=>[node.id,[]])),outgoing=new Map(nodes.map(node=>[node.id,[]]));
+  for(const edge of edges){if(incoming.has(edge.target))incoming.get(edge.target).push(edge);if(outgoing.has(edge.source))outgoing.get(edge.source).push(edge)}
+  for(const node of nodes){
+    const card=document.createElement("button");card.type="button";card.className="secondary";card.style.cssText="display:block;width:100%;text-align:left;margin:6px 0;padding:12px;border:1px solid #344765;border-radius:8px;background:#101a2b;color:inherit";
+    card.dataset.nodeId=node.id;
+    const title=document.createElement("strong");title.textContent=(node.title||node.type)+" · "+node.type;
+    const meta=document.createElement("div");meta.className="muted";meta.style.marginTop="4px";meta.textContent="ID: "+node.id+" · 入边 "+incoming.get(node.id).length+" · 出边 "+outgoing.get(node.id).length;
+    const links=document.createElement("div");links.className="muted";links.style.marginTop="4px";links.textContent="前置："+(incoming.get(node.id).map(edge=>edge.source+(edge.condition?" ["+edge.condition+"]":"")).join("、")||"无")+"；后续："+(outgoing.get(node.id).map(edge=>edge.target).join("、")||"无");
+    card.append(title,meta,links);card.addEventListener("click",()=>{$("workflowNodeSelect").value=node.id;workflowLoadSelectedEditors()});root.append(card);
+  }
+}
+function workflowLoadSelectedEditors(){
+  const node=workflowCurrent?.nodes?.find(item=>item.id===$("workflowNodeSelect").value);
+  $("workflowNodeTitle").value=node?.title||"";
+  $("workflowNodeConfig").value=node?JSON.stringify(node.config||{},null,2):"";
+  const edge=workflowCurrent?.edges?.find(item=>item.id===$("workflowEdgeSelect").value);
+  $("workflowEdgeCondition").value=edge?.condition||"";
 }
 function workflowMutate(action){
   try{const value=workflowReadEditor();action(value);workflowWriteEditor(value);$("workflowStatus").textContent="编辑已更新；保存后写入本地工作流库。"}
@@ -348,6 +380,33 @@ $("workflowConnect").onclick=()=>workflowMutate(value=>{
 $("workflowDisconnect").onclick=()=>workflowMutate(value=>{
  const id=$("workflowEdgeSelect").value;if(!id)throw new Error("请先选择连线");
  value.edges=value.edges.filter(edge=>edge.id!==id);
+});
+$("workflowNodeSelect").addEventListener("change",workflowLoadSelectedEditors);
+$("workflowEdgeSelect").addEventListener("change",workflowLoadSelectedEditors);
+$("workflowApplyNode").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,node=value.nodes.find(item=>item.id===id);if(!node)throw new Error("请先选择节点");
+ const config=JSON.parse($("workflowNodeConfig").value||"{}");if(!config||typeof config!=="object"||Array.isArray(config))throw new Error("节点配置必须是 JSON 对象");
+ node.title=$("workflowNodeTitle").value.trim()||node.type;node.config=config;
+});
+$("workflowApplyEdge").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowEdgeSelect").value,edge=value.edges.find(item=>item.id===id);if(!edge)throw new Error("请先选择连线");
+ const condition=$("workflowEdgeCondition").value;if(condition.length>500)throw new Error("连线条件最多 500 个字符");
+ if(condition)edge.condition=condition;else delete edge.condition;
+});
+$("workflowExport").onclick=()=>{
+ try{const value=workflowReadEditor(),blob=new Blob([JSON.stringify(value,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download=(value.id||"workflow")+".json";document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+ $("workflowStatus").textContent="工作流 JSON 已导出。";
+ }catch(error){$("workflowStatus").textContent="导出失败："+error.message}
+};
+$("workflowImportButton").onclick=()=>$("workflowImportFile").click();
+$("workflowImportFile").addEventListener("change",async event=>{
+ const file=event.target.files?.[0];if(!file)return;
+ try{if(file.size>1024*1024)throw new Error("导入文件不能超过 1 MiB");
+ const value=JSON.parse(await file.text());if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("导入内容必须是工作流 JSON 对象");
+ workflowWriteEditor(value);$("workflowStatus").textContent="已导入文件；保存前仍需通过服务端完整结构校验。";
+ }catch(error){$("workflowStatus").textContent="导入失败："+error.message}
+ finally{event.target.value=""}
 });
 $("workflowJson").addEventListener("input",()=>{
  try{workflowCurrent=workflowReadEditor();$("workflowStatus").textContent="JSON 可解析；服务端保存时还会执行完整结构校验。";workflowRenderSelectors()}
