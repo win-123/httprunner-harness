@@ -295,13 +295,17 @@ export class HttpRunnerRuntimeManager{
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
  async initialize(){if(this.initialization)return this.initialization;this.phase="checking";this.lastError=null;this.progress={phase:"checking",percent:0};this.initialization=this.#initialize().then(result=>{this.result=result;this.phase="ready";this.progress={phase:"ready",percent:100};return result;}).catch(e=>{this.phase="error";this.lastError=e.message;this.initialization=null;throw e;});return this.initialization;}
  async #initialize(){
-  this.phase="manifest";this.progress={phase:"manifest",percent:0};
-  const target=platformKey(this.platform,this.arch),m=await this.fetchManifest(),a=m.artifacts[target];
-  if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
+  const target=platformKey(this.platform,this.arch);
   await mkdir(this.runtimeRoot,{recursive:true,mode:0o700});
   const lockPath=path.join(this.runtimeRoot,".install.lock");
   const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl,this.installLockWaitMs);
   try{
+   // Fetch the signed release metadata only after obtaining the cross-instance
+   // install lock. A manager that waited behind an upgrade must not install a
+   // manifest snapshot fetched before that upgrade completed.
+   this.phase="manifest";this.progress={phase:"manifest",percent:0};
+   const m=await this.fetchManifest(),a=m.artifacts[target];
+   if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
    await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
    await cleanupInterruptedStaging(this.runtimeRoot);

@@ -546,14 +546,19 @@ test("keeps the cross-process install lock until installation work is complete",
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-cross-process-lock-"));
  try {
   const firstFixture = runtimeFixture();
-  const secondFixture = runtimeFixture();
+  const secondFixture = runtimeFixture({ version: "5.1.0" });
   let announceDownload;
   let releaseDownload;
+  let secondManifestRequests = 0;
   const downloading = new Promise(resolve => { announceDownload = resolve; });
   const gate = new Promise(resolve => { releaseDownload = resolve; });
   const firstFetch = async (url, options) => {
    if (url.includes("hrp")) { announceDownload(); await gate; }
    return firstFixture.fetchImpl(url, options);
+  };
+  const secondFetch = async (url, options) => {
+   if (url.includes("manifest")) secondManifestRequests++;
+   return secondFixture.fetchImpl(url, options);
   };
   const makeManager = (fixture, fetchImpl) => new HttpRunnerRuntimeManager({
    appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
@@ -561,17 +566,23 @@ test("keeps the cross-process install lock until installation work is complete",
    platform: "darwin", arch: "arm64",
   });
   const first = makeManager(firstFixture, firstFetch);
-  const second = makeManager(secondFixture, secondFixture.fetchImpl);
+  const second = makeManager(secondFixture, secondFetch);
   const firstInstall = first.initialize();
   await downloading;
   let secondSettled = false;
   const secondInstall = second.initialize().finally(() => { secondSettled = true; });
   await new Promise(resolve => setTimeout(resolve, 80));
   assert.equal(secondSettled, false, "a second app instance waits for the active installer");
+  assert.equal(secondManifestRequests, 0,
+   "a waiting manager must fetch its manifest after acquiring the lock, not reuse a stale pre-lock snapshot");
   releaseDownload();
   assert.equal((await firstInstall).version, "5.0.0");
-  assert.equal((await secondInstall).version, "5.0.0");
-  assert.equal(secondFixture.downloads, 0);
+  assert.equal((await secondInstall).version, "5.1.0",
+   "the waiting manager must observe and install the newer signed release");
+  assert.equal(secondFixture.downloads, 1);
+  const versions = await readdir(path.join(root, "runtime", "httprunner"));
+  assert.ok(versions.includes("5.0.0"), "the previous version remains available for rollback");
+  assert.ok(versions.includes("5.1.0"));
   await assert.rejects(readFile(path.join(root, "runtime", "httprunner", ".install.lock")), { code: "ENOENT" });
  } finally { await rm(root, { recursive: true, force: true }); }
 });
