@@ -54,10 +54,12 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
 export class HttpRunnerMcpService {
-  constructor({ runtimeManager, requestTimeoutMs = 15000, spawnArgs = ["mcp-server"] } = {}) {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"] } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
+    if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
     this.requestTimeoutMs = requestTimeoutMs;
+    this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.spawnArgs = [...spawnArgs];
     this.child = null;
     this.buffer = "";
@@ -105,11 +107,24 @@ export class HttpRunnerMcpService {
     const child = this.child;
     if (!child) { if (this.state !== "failed") this.state = "stopped"; return this.getStatus(); }
     this.state = "stopping";
-    try { child.stdin?.end(); } catch {}
-    if (!child.killed) child.kill();
-    this.child = null; this.tools = []; this.serverInfo = null;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
-    this.pending.clear(); this.state = "stopped";
+    this.pending.clear();
+    try { child.stdin?.end(); } catch {}
+    const closed = new Promise(resolve => {
+      let settled = false;
+      const finish = () => { if (settled) return; settled = true; clearTimeout(timer); child.off("close", finish); resolve(); };
+      const timer = setTimeout(() => {
+        try { if (!child.killed) child.kill("SIGKILL"); } catch {}
+        finish();
+      }, this.shutdownTimeoutMs);
+      child.once("close", finish);
+      try { if (!child.killed) child.kill("SIGTERM"); } catch { finish(); }
+      if (child.exitCode !== null && child.exitCode !== undefined) finish();
+    });
+    await closed;
+    if (this.child === child) this.child = null;
+    this.tools = []; this.serverInfo = null; this.buffer = "";
+    this.state = "stopped";
     return this.getStatus();
   }
   #consume(chunk) {
