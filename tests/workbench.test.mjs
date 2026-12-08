@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { createRuntimeInitializationController, buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -359,4 +359,75 @@ test("renders the managed runtime download phase emitted before and during trans
   const html = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
   assert.match(html, /download:\s*"下载 HttpRunner"/);
   assert.match(html, /downloading:\s*"下载 HttpRunner"/);
+});
+
+import { createRuntimeInitializationController } from "../apps/workbench/src/server.mjs";
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+test("starts managed runtime initialization once and rejects duplicate retries while active", async () => {
+  const gate = deferred();
+  let calls = 0;
+  let phase = "idle";
+  const manager = {
+    getSnapshot: () => ({ phase, message: phase }),
+    initialize() { calls += 1; phase = "checking"; return gate.promise.then(() => { phase = "ready"; }); },
+  };
+  const controller = createRuntimeInitializationController(manager, { onError() {} });
+
+  assert.equal(controller.start(), true);
+  assert.equal(controller.start(), false);
+  assert.equal(calls, 1);
+  const duplicate = controller.retry();
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.accepted, false);
+  assert.equal(calls, 1);
+
+  gate.resolve();
+  await controller.promise;
+  assert.equal(controller.getSnapshot().phase, "ready");
+  assert.equal(controller.retry().statusCode, 200);
+  assert.equal(calls, 1);
+});
+
+test("allows retry after initialization failure and clears the previous error", async () => {
+  const retryGate = deferred();
+  let calls = 0;
+  let phase = "idle";
+  const manager = {
+    getSnapshot: () => ({ phase, message: phase }),
+    initialize() {
+      calls += 1;
+      if (calls === 1) {
+        phase = "checking";
+        return Promise.reject(new Error("temporary network failure")).catch(error => { phase = "error"; throw error; });
+      }
+      phase = "checking";
+      return retryGate.promise.then(() => { phase = "ready"; });
+    },
+  };
+  const errors = [];
+  const controller = createRuntimeInitializationController(manager, { onError: error => errors.push(error.message) });
+
+  assert.equal(controller.start(), true);
+  await controller.promise;
+  assert.equal(controller.getSnapshot().message, "temporary network failure");
+  assert.equal(errors.length, 1);
+
+  const retry = controller.retry();
+  assert.equal(retry.statusCode, 202);
+  assert.equal(retry.accepted, true);
+  assert.equal(retry.status.phase, "checking");
+  assert.equal(calls, 2);
+  assert.equal(controller.getSnapshot().message, "checking");
+
+  retryGate.resolve();
+  await controller.promise;
+  assert.equal(controller.getSnapshot().phase, "ready");
+  assert.equal(controller.error, null);
 });
