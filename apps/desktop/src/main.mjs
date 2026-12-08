@@ -1,17 +1,11 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getListeningPort, waitForListening } from "./startup.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
 let mainWindow;
-
-function waitForListening(instance) {
-  return new Promise((resolve, reject) => {
-    instance.once("listening", resolve);
-    instance.once("error", reject);
-  });
-}
 
 async function createWindow(port) {
   mainWindow = new BrowserWindow({
@@ -56,11 +50,12 @@ app.whenReady().then(async () => {
     const { listen } = await import("../../workbench/src/server.mjs");
     server = listen({ port: 0, host: "127.0.0.1" });
     await waitForListening(server);
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("Could not determine local workbench port.");
-    await createWindow(address.port);
+    await createWindow(getListeningPort(server));
   } catch (error) {
     console.error("[desktop] Startup failed:", error);
+    if (server?.listening) {
+      await new Promise(resolve => server.close(resolve));
+    }
     await dialog.showMessageBox({
       type: "error",
       title: "HttpRunner Harness could not start",
