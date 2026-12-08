@@ -338,7 +338,7 @@ export class HttpRunnerRuntimeManager{
     await download(a.url,staged,a,this.fetchImpl,this.onProgress);
     this.onProgress({phase:"verifying",percent:100});
     if(this.platform!=="win32")await chmod(staged,0o700);
-    await writeFile(path.join(stage,"runtime.json"),JSON.stringify({product:"httprunner-harness",engine:"HttpRunner",version:m.version,sourceCommit:m.sourceCommit,target,sha256:a.sha256,installedAt:new Date().toISOString()},null,2),{mode:0o600});
+    await this.writeFileImpl(path.join(stage,"runtime.json"),JSON.stringify({product:"httprunner-harness",engine:"HttpRunner",version:m.version,sourceCommit:m.sourceCommit,target,sha256:a.sha256,installedAt:new Date().toISOString()},null,2),{mode:0o600});
     await health(staged,m.version,this.spawnImpl,stage,this.healthCheckTimeoutMs,this.terminationGraceMs);
     this.onProgress({phase:"installing",percent:100});
     try{await rename(dir,backup);backedUp=true;}
