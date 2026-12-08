@@ -163,7 +163,7 @@ function renderHistory(runs){
   for(const run of runs){
     const item=document.createElement("div");item.className="run-item";
     const head=document.createElement("div");head.className="run-head";
-    const name=document.createElement("strong");name.textContent=run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
+    const name=document.createElement("strong");name.textContent=run.workflow?"工作流 · "+(run.workflow.name||run.workflow.id):run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
     const tools=document.createElement("div");tools.className="run-tools";
     const status=document.createElement("span");status.textContent=run.status;tools.append(status);
     const remove=document.createElement("button");remove.className="run-delete";remove.textContent="删除记录";
@@ -211,6 +211,26 @@ function renderHistory(runs){
         for(const action of entry.actionErrors||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="动作错误："+(action.name||"")+" · "+action.error;failed.append(detail);}
       }
       item.append(failed);
+    }
+    if(run.workflow){
+      const section=document.createElement("details"),heading=document.createElement("summary");
+      const steps=run.workflowResults||[];
+      const passed=steps.filter(step=>step.status==="succeeded").length;
+      const failed=steps.filter(step=>step.status==="failed"||step.status==="timed_out").length;
+      const skipped=steps.filter(step=>step.status==="skipped").length;
+      heading.textContent="工作流节点结果（"+steps.length+"） · 成功 "+passed+" · 失败 "+failed+" · 跳过 "+skipped;
+      section.append(heading);
+      for(const step of steps){
+        const row=document.createElement("div");row.className="run-meta";
+        const icon=step.status==="succeeded"?"✓ ":step.status==="failed"||step.status==="timed_out"?"❌ ":step.status==="cancelled"?"■ ":"• ";
+        row.textContent=icon+(step.title||step.nodeId||"工作流节点")+" · "+step.status+
+          (step.durationMs!==null&&step.durationMs!==undefined?" · "+step.durationMs+" ms":"")+
+          (step.exitCode!==null&&step.exitCode!==undefined?" · exit "+step.exitCode:"")+
+          (step.testcase?" · "+step.testcase:"");
+        section.append(row);
+        if(step.error){const error=document.createElement("div");error.className="run-meta";error.style.color="#ff9da8";error.textContent="失败原因："+step.error;section.append(error);}
+      }
+      item.append(section);
     }
     if(run.resultDetails){
       const detail=run.resultDetails;
