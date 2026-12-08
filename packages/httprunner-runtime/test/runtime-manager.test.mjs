@@ -326,9 +326,7 @@ test("holds a runtime lease for the full lifetime of a spawned HttpRunner proces
   await manager.initialize();
   let child;
   manager.spawnImpl = () => {
-   child = new EventEmitter();
-   child.stdout = new PassThrough(); child.stderr = new PassThrough();
-   child.kill = () => true;
+   child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: ["ignore", "pipe", "pipe"] });
    return child;
   };
   const running = await manager.spawnHrp(["run", "case.yml"]);
@@ -336,8 +334,9 @@ test("holds a runtime lease for the full lifetime of a spawned HttpRunner proces
   const runtimeRoot = path.join(root, "runtime", "httprunner");
   const lease = (await readdir(runtimeRoot)).find(name => name.startsWith(".lease-5.0.0-"));
   assert.ok(lease, "a process lease must exist while hrp is running");
-  assert.equal(JSON.parse(await readFile(path.join(runtimeRoot, lease), "utf8")).pid, process.pid);
-  child.emit("close", 0, null);
+  assert.equal(JSON.parse(await readFile(path.join(runtimeRoot, lease), "utf8")).pid, child.pid);
+  child.kill("SIGTERM");
+  await new Promise((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
   for (let attempt = 0; attempt < 20 && (await readdir(runtimeRoot)).some(name => name.startsWith(".lease-5.0.0-")); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await readdir(runtimeRoot)).some(name => name.startsWith(".lease-5.0.0-")), false);
  } finally { await rm(root, { recursive: true, force: true }); }
