@@ -127,18 +127,36 @@ export class HttpRunnerMcpService {
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
     this.pending.clear();
     try { child.stdin?.end(); } catch {}
-    const closed = new Promise(resolve => {
-      let settled = false;
-      const finish = () => { if (settled) return; settled = true; clearTimeout(timer); child.off("close", finish); resolve(); };
-      const timer = setTimeout(() => {
-        try { child.kill("SIGKILL"); } catch {}
-        finish();
-      }, this.shutdownTimeoutMs);
-      child.once("close", finish);
-      try { if (!child.killed) child.kill("SIGTERM"); } catch { finish(); }
-      if (child.exitCode !== null && child.exitCode !== undefined) finish();
+    const closed = await new Promise(resolve => {
+      let settled = false, killTimer, finalTimer;
+      const finish = didClose => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killTimer);
+        clearTimeout(finalTimer);
+        child.off("close", onClose);
+        resolve(didClose);
+      };
+      const onClose = () => finish(true);
+      child.once("close", onClose);
+      if (child.exitCode !== null && child.exitCode !== undefined) finish(true);
+      else {
+        killTimer = setTimeout(() => {
+          try { child.kill("SIGKILL"); } catch {}
+          finalTimer = setTimeout(() => finish(false), this.shutdownTimeoutMs);
+        }, this.shutdownTimeoutMs);
+        try { child.kill("SIGTERM"); }
+        catch {
+          try { child.kill("SIGKILL"); } catch {}
+          finalTimer = setTimeout(() => finish(false), this.shutdownTimeoutMs);
+        }
+      }
     });
-    await closed;
+    if (!closed) {
+      this.error = "HttpRunner MCP server did not confirm process exit after SIGKILL.";
+      this.state = "failed";
+      return this.getStatus();
+    }
     if (this.child === child) this.child = null;
     this.tools = []; this.serverInfo = null; this.buffer = "";
     this.state = "stopped";
