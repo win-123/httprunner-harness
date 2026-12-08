@@ -172,7 +172,7 @@ export class HttpRunnerRuntimeManager{
     if(backedUp){try{await access(path.join(dir,"runtime.json"));}catch{await rename(backup,dir).catch(()=>{});}}
     throw e;
    }
-  }finally{await lock.close();await rm(lockPath,{force:true});}
+  }finally{await rm(lockPath,{force:true});await lock.close();}
  }
  async status(){try{const r=await this.initialize();return{available:true,managed:true,version:r.version,sourceCommit:r.sourceCommit,message:""};}catch(e){return{available:false,managed:true,message:e.message};}}
  async spawnHrp(args,options={}){if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");const r=await this.initialize();return this.spawnImpl(r.executable,args,{cwd:options.cwd||r.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});}
