@@ -555,7 +555,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
   const id = crypto.randomUUID();
   const run = {
     id, command: "workflow", status: "starting",
-    args: preflight.steps.flatMap(step => step.args),
+    args: preflight.steps.flatMap(step => Array.isArray(step.args) ? step.args : []),
     workflow: { id: workflow.id, name: workflow.name },
     workflowResults: [], events: [], clients: new Set(),
     ...(options.parentRunId ? { parentRunId: options.parentRunId, rerunMode: options.rerunMode, startNodeId: options.startNodeId ?? null } : {}),
