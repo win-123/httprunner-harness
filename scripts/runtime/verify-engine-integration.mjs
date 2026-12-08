@@ -116,7 +116,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
     const summaryPath = newest.sort((left, right) => right.modified - left.modified)[0].file;
     assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
     const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
-    assert.equal(summary.totals.testcases.total, 1, "HttpRunner must execute exactly one testcase rather than silently skip the overlay");
+    assert.equal(summary.totals.testcases.total, 1, `HttpRunner must execute exactly one testcase for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
