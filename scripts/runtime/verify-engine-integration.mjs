@@ -15,6 +15,10 @@ import { parseHttpRunnerSummary } from "@httprunner-harness/results";
 const binaryPath = process.env.HTTPRUNNER_HRP_BINARY;
 const version = process.env.HTTPRUNNER_RUNTIME_VERSION;
 const sourceCommit = process.env.HTTPRUNNER_SOURCE_COMMIT || "47996ed22fb19dd911e382002cceb898a2897f06";
+const runtimePlatform = process.env.HTTPRUNNER_TEST_PLATFORM || "darwin";
+const runtimeArch = process.env.HTTPRUNNER_TEST_ARCH || "x64";
+const runtimeTarget = `${runtimePlatform}-${runtimeArch}`;
+const runtimeFileName = runtimePlatform === "win32" ? "hrp.exe" : "hrp";
 if (!binaryPath || !version) throw new Error("HTTPRUNNER_HRP_BINARY and HTTPRUNNER_RUNTIME_VERSION are required.");
 const binary = await readFile(binaryPath);
 const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
@@ -25,11 +29,11 @@ const manifest = {
   version,
   sourceCommit,
   artifacts: {
-    "darwin-x64": {
+    [runtimeTarget]: {
       url: "https://runtime-test.invalid/hrp",
       sha256: crypto.createHash("sha256").update(binary).digest("hex"),
       size: binary.length,
-      fileName: "hrp",
+      fileName: runtimeFileName,
     },
   },
 };
@@ -81,9 +85,8 @@ const runtimeManager = new HttpRunnerRuntimeManager({
   publicKeyPem,
   fetchImpl,
   spawnImpl: spawn,
-  // CI executes the native Linux test binary while selecting a supported manifest slot.
-  platform: "darwin",
-  arch: "x64",
+  platform: runtimePlatform,
+  arch: runtimeArch,
 });
 const engine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 120000 });
 
