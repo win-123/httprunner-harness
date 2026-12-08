@@ -36,9 +36,10 @@ function fakeSpawn(executable, args) {
     setImmediate(async () => {
       const contents = await readFile(executable, "utf8");
       const version = contents === "runtime-one" ? "1.0.0" : "2.0.0";
-      child.stdout.end(version + "\n");
-      child.exitCode = 0;
-      child.emit("close", 0, null);
+      child.stdout.end(version + "\n", () => {
+        child.exitCode = 0;
+        child.emit("close", 0, null);
+      });
     });
   }
   return child;
