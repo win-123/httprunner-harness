@@ -51,6 +51,7 @@ const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id
 let activeRunId = null;
 let activeRunCompletion = null;
 let shutdownPromise = null;
+const activeUixtOperations = new Set();
 
 
 function trackActiveRunCompletion(run) {
@@ -135,7 +136,7 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
   return String(value);
 }
 
-async function executeUixtTool(name, args, device = selectedDevice) {
+async function executeUixtToolInternal(name, args, device = selectedDevice) {
   const startedAt = new Date().toISOString();
   const run = {
     id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", toolName: name,
@@ -173,6 +174,14 @@ async function executeUixtTool(name, args, device = selectedDevice) {
     run.clients.clear();
     throw error;
   }
+}
+
+
+function executeUixtTool(name, args, device = selectedDevice) {
+  const operation = executeUixtToolInternal(name, args, device);
+  activeUixtOperations.add(operation);
+  operation.finally(() => activeUixtOperations.delete(operation)).catch(() => {});
+  return operation;
 }
 
 function readMcpTextPayload(result) {
@@ -1002,6 +1011,7 @@ export function shutdown() {
       try { await mcpService.stop(); }
       catch (error) { console.error("[HttpRunner MCP] shutdown failed:", error.message); }
     }
+    if (activeUixtOperations.size) await Promise.allSettled([...activeUixtOperations]);
     if (runtimeInitializationPromise) await runtimeInitializationPromise;
     if (server.listening) {
       await new Promise((resolve, reject) => {
