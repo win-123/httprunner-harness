@@ -96,11 +96,12 @@ test("defers backup cleanup while any runtime lease exists",async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-backup-lease-guard-"));
  try{
   const fixture=runtimeFixture();
-  const manager=new HttpRunnerRuntimeManager({
+  const options={
    appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
    publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
    spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
-  });
+  };
+  const manager=new HttpRunnerRuntimeManager(options);
   await manager.initialize();
   const runtimeRoot=manager.runtimeRoot;
   const backup=path.join(runtimeRoot,".backup-5.0.0-interrupted");
@@ -108,10 +109,10 @@ test("defers backup cleanup while any runtime lease exists",async()=>{
   await writeFile(path.join(backup,"retained.txt"),"may be in use");
   const lease=path.join(runtimeRoot,".lease-5.0.0-active");
   await writeFile(lease,JSON.stringify({state:"running"}));
-  await manager.initialize();
+  await new HttpRunnerRuntimeManager(options).initialize();
   assert.equal(await readFile(path.join(backup,"retained.txt"),"utf8"),"may be in use");
   await rm(lease);
-  await manager.initialize();
+  await new HttpRunnerRuntimeManager(options).initialize();
   await assert.rejects(lstat(backup),{code:"ENOENT"});
   assert.equal(fixture.downloads,1);
  }finally{await rm(root,{recursive:true,force:true});}
@@ -121,17 +122,18 @@ test("rejects a symlinked installed executable and repairs it from the signed ar
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-symlink-executable-"));
  try{
   const fixture=runtimeFixture();
-  const manager=new HttpRunnerRuntimeManager({
+  const options={
    appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
    publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
    spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
-  });
+  };
+  const manager=new HttpRunnerRuntimeManager(options);
   const installed=await manager.initialize();
   const outside=path.join(root,"outside-executable");
   await writeFile(outside,await readFile(installed.executable),{mode:0o700});
   await rm(installed.executable);
   await symlink(outside,installed.executable);
-  const repaired=await manager.initialize();
+  const repaired=await new HttpRunnerRuntimeManager(options).initialize();
   const info=await lstat(repaired.executable);
   assert.equal(info.isSymbolicLink(),false);
   assert.equal(info.isFile(),true);
