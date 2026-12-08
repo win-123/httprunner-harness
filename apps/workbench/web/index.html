@@ -156,6 +156,17 @@ function renderQuality(quality){
     root.append(details);
   }
 }
+async function startWorkflowRerun(run,mode,startNodeId=null){
+  if(!confirm("将使用当前已保存的工作流版本执行"+(mode==="full"?"完整重跑":"从选定失败节点继续")+"。编辑器中尚未保存的内容不会参与本次执行。确定继续？"))return;
+  const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry-workflow",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({mode,...(startNodeId?{startNodeId}:{})})
+  });
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流重跑失败");
+  $("logs").replaceChildren();
+  line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重新执行已保存工作流："+startNodeId,"info");
+  active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("stop").disabled=false;watch(active);
+}
 function renderHistory(runs){
   if(failedOnly) runs=runs.filter(run=>run.status==="failed"||run.status==="error"||(run.resultDetails?.cases||[]).some(item=>item.status==="failed"));
   const root=$("history");root.replaceChildren();
@@ -166,6 +177,12 @@ function renderHistory(runs){
     const name=document.createElement("strong");name.textContent=run.workflow?"工作流 · "+(run.workflow.name||run.workflow.id):run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
     const tools=document.createElement("div");tools.className="run-tools";
     const status=document.createElement("span");status.textContent=run.status;tools.append(status);
+    if(run.workflow&&run.finishedAt){
+      const rerun=document.createElement("button");rerun.className="secondary";rerun.textContent="重跑整个工作流";
+      rerun.title="使用当前已保存版本，不包含未保存的编辑器内容";
+      rerun.onclick=async()=>{rerun.disabled=true;try{await startWorkflowRerun(run,"full")}catch(error){alert(error.message);rerun.disabled=false}};
+      tools.append(rerun);
+    }
     const remove=document.createElement("button");remove.className="run-delete";remove.textContent="删除记录";
     remove.disabled=run.status==="running"||run.status==="starting"||run.status==="cancelling";
     remove.onclick=async()=>{if(!confirm("仅删除这条执行历史，不会删除报告文件。确定继续？"))return;
@@ -182,6 +199,11 @@ function renderHistory(runs){
       };tools.append(retry);
     }
     head.append(name,tools);item.append(head);
+    if(run.parentRunId){
+      const relation=document.createElement("div");relation.className="run-meta";
+      relation.textContent="关联原始执行："+run.parentRunId+" · "+(run.rerunMode==="from-node"?"从节点 "+(run.startNodeId||"")+" 继续":"完整重跑");
+      item.append(relation);
+    }
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
     if(run.comparison){
@@ -228,6 +250,11 @@ function renderHistory(runs){
           (step.exitCode!==null&&step.exitCode!==undefined?" · exit "+step.exitCode:"")+
           (step.testcase?" · "+step.testcase:"");
         section.append(row);
+        if(run.finishedAt&&["failed","timed_out"].includes(step.status)){
+          const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
+          retryNode.style.margin="4px 0 8px";retryNode.onclick=async()=>{retryNode.disabled=true;try{await startWorkflowRerun(run,"from-node",step.nodeId)}catch(error){alert(error.message);retryNode.disabled=false}};
+          section.append(retryNode);
+        }
         if(step.error){const error=document.createElement("div");error.className="run-meta";error.style.color="#ff9da8";error.textContent="失败原因："+step.error;section.append(error);}
       }
       item.append(section);
