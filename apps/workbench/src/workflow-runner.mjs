@@ -1,4 +1,5 @@
 import { parseHttpRunnerOutput } from "@httprunner-harness/results";
+import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
 
 function readSafePath(value, dottedPath) {
   const parts = dottedPath.split(".");
@@ -121,17 +122,26 @@ export async function executeWorkflowSequence({
       if (!resolved || typeof resolved.relative !== "string" || !resolved.relative) {
         throw new Error("Workspace testcase resolver returned an invalid relative path.");
       }
-      const args = [resolved.relative, ...(step.args || []).slice(2)];
+      const overlay = Object.keys(context).length
+        ? await createWorkflowTestcaseOverlay({ testcasePath: resolved.absolute, workspaceRoot: cwd, variables: context })
+        : null;
+      const testcaseArgument = overlay?.relative || resolved.relative;
+      const args = [testcaseArgument, ...(step.args || []).slice(2)];
       let stdout = "";
-      const execution = await engineService.executeCommand("run", args, {
-        cwd,
-        signal,
-        onOutput: output => {
-          if (output.stream === "stdout" && typeof output.text === "string" && stdout.length < 1024 * 1024) stdout += output.text.slice(0, 1024 * 1024 - stdout.length);
-          onEvent({ type: "log", nodeId: step.nodeId, ...output });
-        },
-        onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
-      });
+      let execution;
+      try {
+        execution = await engineService.executeCommand("run", args, {
+          cwd,
+          signal,
+          onOutput: output => {
+            if (output.stream === "stdout" && typeof output.text === "string" && stdout.length < 1024 * 1024) stdout += output.text.slice(0, 1024 * 1024 - stdout.length);
+            onEvent({ type: "log", nodeId: step.nodeId, ...output });
+          },
+          onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
+        });
+      } finally {
+        await overlay?.cleanup();
+      }
       let extracted = {};
       try { extracted = collectExtractedValues(stdout); } catch {}
       requestOutputs.set(step.nodeId, extracted);
