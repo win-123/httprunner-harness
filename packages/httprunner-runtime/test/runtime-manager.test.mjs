@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
-import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager} from "../src/index.mjs";
+import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager,getProcessIdentity} from "../src/index.mjs";
 import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
 const artifact={url:"https://downloads.example.invalid/hrp",sha256:"a".repeat(64),size:1234,fileName:"hrp"};
@@ -856,7 +856,7 @@ test("protects an older runtime used by a child owned by an independent process"
 
 test("reads a stable Linux process start identity from procfs",async()=>{
  const identity=await getProcessIdentity(process.pid,"linux");
- assert.match(identity,/^linux-start:\\d+$/);
+ assert.match(identity,/^linux-start:\d+$/);
  assert.equal(await getProcessIdentity(-1,"linux"),null);
 });
 
