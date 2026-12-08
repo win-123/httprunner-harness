@@ -66,12 +66,14 @@ export function inspectWorkflowExecution(workflow) {
 
   const orderedNodes = validation.executionOrder.map(nodeId => normalized.nodes.find(item => item.id === nodeId));
   const seenNodeIds = new Set();
+  const seenRequestNodeIds = new Set();
   const steps = orderedNodes.map(node => {
     if (!node) return null;
     if (node.type === "request") {
       const reference = validateTestcaseReference(node.config?.testcase, node.id);
       if (reference.code) { errors.push(reference); return null; }
       seenNodeIds.add(node.id);
+      seenRequestNodeIds.add(node.id);
       return { nodeId: node.id, type: node.type, title: node.title || node.id, adapter: "hrp-run",
         config: node.config, command: "run", args: ["run", reference.testcase, "--log-json"] };
     }
@@ -84,7 +86,7 @@ export function inspectWorkflowExecution(workflow) {
       const names = new Set();
       for (const mapping of mappings) {
         if (!mapping || typeof mapping.name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(mapping.name)
-          || names.has(mapping.name) || typeof mapping.fromNodeId !== "string" || !seenNodeIds.has(mapping.fromNodeId)
+          || names.has(mapping.name) || typeof mapping.fromNodeId !== "string" || !seenRequestNodeIds.has(mapping.fromNodeId)
           || typeof mapping.path !== "string" || !/^[A-Za-z_][A-Za-z0-9_.-]{0,255}$/.test(mapping.path)
           || mapping.path.split(".").some(part => ["__proto__", "prototype", "constructor"].includes(part))) {
           errors.push({ code: "INVALID_EXTRACT_MAPPING", nodeId: node.id, message: "Each extract mapping needs a unique variable name, an earlier request node, and a safe dotted path." });
