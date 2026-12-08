@@ -244,6 +244,37 @@ test("retries initialization after a transient manifest network failure", async 
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("keeps the cross-process install lock until installation work is complete", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-cross-process-lock-"));
+ try {
+  const firstFixture = runtimeFixture();
+  const secondFixture = runtimeFixture();
+  let announceDownload;
+  let releaseDownload;
+  const downloading = new Promise(resolve => { announceDownload = resolve; });
+  const gate = new Promise(resolve => { releaseDownload = resolve; });
+  const firstFetch = async (url, options) => {
+   if (url.includes("hrp")) { announceDownload(); await gate; }
+   return firstFixture.fetchImpl(url, options);
+  };
+  const makeManager = (fixture, fetchImpl) => new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl, spawnImpl: fixture.spawnImpl,
+   platform: "darwin", arch: "arm64",
+  });
+  const first = makeManager(firstFixture, firstFetch);
+  const second = makeManager(secondFixture, secondFixture.fetchImpl);
+  const firstInstall = first.initialize();
+  await downloading;
+  await assert.rejects(second.initialize(), /installation is already in progress/);
+  releaseDownload();
+  assert.equal((await firstInstall).version, "5.0.0");
+  assert.equal((await second.initialize()).version, "5.0.0");
+  assert.equal(secondFixture.downloads, 0);
+  await assert.rejects(readFile(path.join(root, "runtime", "httprunner", ".install.lock")), { code: "ENOENT" });
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("coalesces concurrent first-start initialization into one runtime install", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-single-flight-"));
  try {
