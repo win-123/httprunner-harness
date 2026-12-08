@@ -161,7 +161,7 @@ Extracted values remain in memory for the duration of the workflow run. Run hist
 
 Workflow variables produced by request extraction or extract nodes are now injected into each subsequent request testcase before it is passed to the managed HttpRunner runtime:
 
-- The workbench creates a private, uniquely named temporary testcase overlay inside the workspace. The original testcase is never edited.
+- The workbench creates a private, uniquely named temporary testcase overlay beside the source testcase, preserving relative references to nearby data files. The original testcase is never edited.
 - Both JSON and YAML testcases are parsed with structured parsers. The overlay merges workflow context into `config.variables`; workflow values take precedence over same-named testcase defaults, while unrelated testcase variables are preserved.
 - The overlay is passed to the existing managed `hrp run` command using a workspace-relative path. It is removed after execution, including failed or cancelled executions.
 - Overlay creation rejects paths outside the workspace, malformed or non-object testcase configuration, unsafe variable names, non-JSON values, more than 100 context variables, and testcase/overlay content above 1 MiB.
