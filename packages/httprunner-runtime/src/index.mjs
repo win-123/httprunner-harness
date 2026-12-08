@@ -103,6 +103,35 @@ async function acquireInstallLock(lockPath){
  }
  throw new Error("Could not recover stale HttpRunner runtime installation lock.");
 }
+async function cleanupOldVersions(runtimeRoot,currentVersion){
+ const entries=await readdir(runtimeRoot,{withFileTypes:true});
+ const versions=[];
+ for(const entry of entries){
+  if(!entry.isDirectory()||!VERSION.test(entry.name))continue;
+  const dir=path.join(runtimeRoot,entry.name);
+  versions.push({version:entry.name,dir,mtime:(await stat(dir)).mtimeMs});
+ }
+ versions.sort((a,b)=>b.mtime-a.mtime);
+ const keep=new Set([currentVersion,...versions.filter(item=>item.version!==currentVersion).slice(0,1).map(item=>item.version)]);
+ for(const item of versions){
+  if(keep.has(item.version))continue;
+  const prefix=`.lease-${item.version}-`;
+  const leases=(await readdir(runtimeRoot)).filter(name=>name.startsWith(prefix));
+  let active=false;
+  for(const name of leases){
+   const leasePath=path.join(runtimeRoot,name);
+   let record;
+   try{record=JSON.parse(await readFile(leasePath,"utf8"));}catch{active=true;continue;}
+   if(!Number.isSafeInteger(record.pid)||record.pid<1){active=true;continue;}
+   try{process.kill(record.pid,0);active=true;}
+   catch(error){
+    if(error.code==="ESRCH")await rm(leasePath,{force:true});
+    else active=true;
+   }
+  }
+  if(!active)await rm(item.dir,{recursive:true,force:true});
+ }
+}
 function digest(file){return new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=createReadStream(file);s.on("data",c=>h.update(c));s.on("error",reject);s.on("end",()=>resolve(h.digest("hex")));});}
 function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return new Promise((resolve,reject)=>{
  const p=spawnImpl(exe,["-v"],{cwd,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});
@@ -180,19 +209,22 @@ export class HttpRunnerRuntimeManager{
   const runtime=await this.initialize();
   const lockPath=path.join(this.runtimeRoot,".install.lock");
   const lock=await acquireInstallLock(lockPath);
-  let leasePath;
+  let leasePath,child;
   try{
+   await cleanupOldVersions(this.runtimeRoot,runtime.version);
    await access(runtime.executable);
    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
    await writeFile(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
-  }finally{await rm(lockPath,{force:true});await lock.close();}
-  let child;
-  try{child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});}
-  catch(error){await rm(leasePath,{force:true});throw error;}
+   child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
+   if(Number.isSafeInteger(child.pid)&&child.pid>0)await writeFile(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+  }catch(error){
+   if(leasePath)await rm(leasePath,{force:true});
+   throw error;
+  }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
   let released=false;
   const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
   child.once("close",release);
-  child.once("error",release);
+  child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
   return child;
  }
 }
