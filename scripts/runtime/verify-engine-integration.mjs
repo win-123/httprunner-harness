@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, access, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, access, readdir, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
@@ -102,6 +102,9 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
   assert.ok(overlay, "workflow variables must produce an overlay");
   let output = "";
   try {
+    // Each invocation gets an isolated summary selection; stale reports from
+    // earlier testcase runs must never determine this testcase's outcome.
+    for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
     const result = await engine.executeCommand("run", [overlay.relative, "--log-json", "--save-tests"], {
       cwd: workspace, timeoutMs: 120000,
       onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
@@ -109,7 +112,8 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
     assert.equal(result.status, "succeeded", `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode})`);
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
-    const summaryPath = summaries.sort()[summaries.length - 1];
+    const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
+    const summaryPath = newest.sort((left, right) => right.modified - left.modified)[0].file;
     assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
     const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
     assert.equal(summary.success, expectedSuccess,
