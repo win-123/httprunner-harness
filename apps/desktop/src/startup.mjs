@@ -25,3 +25,19 @@ export function getListeningPort(instance) {
   }
   return address.port;
 }
+
+export async function restoreWindow({
+  windowCount,
+  server,
+  createWindow,
+  onError = () => {},
+}) {
+  if (windowCount !== 0 || !server?.listening) return false;
+  try {
+    await createWindow(getListeningPort(server));
+    return true;
+  } catch (error) {
+    await onError(error);
+    return false;
+  }
+}
