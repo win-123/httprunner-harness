@@ -82,7 +82,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
     await overlay.cleanup();
   }
   assert.equal(await readFile(testcasePath, "utf8"), original, "the source testcase must remain unchanged");
-  await assert.rejects(access(overlay.absolutePath), { code: "ENOENT" }, "the temporary overlay must be removed");
+  await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
 }
 
 try {
