@@ -828,7 +828,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/runtime/retry") {
       const manager = getRuntimeManager();
       const current = manager.getSnapshot();
-      if (["checking", "manifest", "downloading", "verifying", "installing"].includes(current.phase)) {
+      if (["checking", "manifest", "download", "downloading", "verifying", "installing"].includes(current.phase)) {
         return json(res, 409, { accepted: false, status: current, error: "HttpRunner runtime initialization is already in progress." });
       }
       if (current.phase === "ready") return json(res, 200, { accepted: false, status: current });
