@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { executeWorkflowSequence } from "../src/workflow-runner.mjs";
+
+function plan(count = 3) {
+  return { runnable: true, steps: Array.from({ length: count }, (_, index) => ({
+    nodeId: "node-" + index, title: "Node " + index,
+    command: "run", args: ["run", "tests/" + index + ".yaml", "--log-json"],
+  })) };
+}
+function mockEngine(handler = async () => ({ status: "succeeded", exitCode: 0, signal: null })) {
+  const calls = [];
+  return { calls, executeCommand: async (...args) => { calls.push(args); return handler(...args); } };
+}
+const resolve = async testcase => ({ relative: testcase });
+
+test("executes request nodes sequentially and records each result", async () => {
+  const engine = mockEngine();
+  const events = [];
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace", onEvent: event => events.push(event) });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/0.yaml", "tests/1.yaml", "tests/2.yaml"]);
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal(events.filter(event => event.type === "step-start").length, 3);
+  assert.equal(events.filter(event => event.type === "step-complete").length, 3);
+});
+
+test("stops after first failed request and marks later nodes skipped", async () => {
+  const engine = mockEngine(async () => ({ status: "failed", exitCode: 7, signal: null }));
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace" });
+  assert.equal(result.status, "failed");
+  assert.equal(result.exitCode, 7);
+  assert.equal(engine.calls.length, 1);
+  assert.deepEqual(result.steps.map(step => step.status), ["failed", "skipped", "skipped"]);
+});
+
+test("honors cancellation before starting the next request", async () => {
+  const controller = new AbortController();
+  const engine = mockEngine(async () => { controller.abort(); return { status: "cancelled", exitCode: null, signal: "SIGTERM" }; });
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace", signal: controller.signal });
+  assert.equal(result.status, "cancelled");
+  assert.equal(engine.calls.length, 1);
+  assert.deepEqual(result.steps.map(step => step.status), ["cancelled", "skipped", "skipped"]);
+});
+
+test("stops safely when testcase resolution fails", async () => {
+  const engine = mockEngine();
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: async () => { throw new Error("outside workspace"); }, cwd: "/workspace" });
+  assert.equal(result.status, "failed");
+  assert.equal(engine.calls.length, 0);
+  assert.equal(result.steps[0].error, "outside workspace");
+  assert.equal(result.steps[1].status, "skipped");
+});
+
+test("requires a successful preflight and managed engine", async () => {
+  await assert.rejects(() => executeWorkflowSequence({ preflight: { runnable: false, steps: [] }, engineService: mockEngine(), resolveTestcase: resolve }), /preflight/);
+  await assert.rejects(() => executeWorkflowSequence({ preflight: plan(), resolveTestcase: resolve }), /engine service/);
+});
