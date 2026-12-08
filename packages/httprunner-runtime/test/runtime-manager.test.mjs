@@ -151,7 +151,7 @@ test("rejects a corrupted interrupted backup and installs a verified runtime ins
   const backup = path.join(runtimeRoot, ".backup-5.0.0-corrupted");
   await mkdir(backup, { recursive: true });
   const fixture = runtimeFixture();
-  const expectedSha = crypto.createHash("sha256").update(Buffer.from("#!/bin/sh\\\\necho 5.0.0\\\\n")).digest("hex");
+  const expectedSha = crypto.createHash("sha256").update(Buffer.from("#!/bin/sh\\necho 5.0.0\\n")).digest("hex");
   await writeFile(path.join(backup, "hrp"), "tampered executable", { mode: 0o700 });
   await writeFile(path.join(backup, "runtime.json"), JSON.stringify({
    product: "httprunner-harness", engine: "HttpRunner", version: "5.0.0",
