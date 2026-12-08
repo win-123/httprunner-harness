@@ -134,3 +134,46 @@ test("fails an assertion and skips following workflow nodes", async () => {
   assert.equal(engine.calls.length, 0);
   assert.deepEqual(result.steps.map(step => step.status), ["failed", "skipped"]);
 });
+
+
+test("injects extracted workflow context into the next testcase using a temporary overlay", async () => {
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-workflow-runner-"));
+  const login = path.join(root, "login.json");
+  const next = path.join(root, "next.json");
+  await writeFile(login, JSON.stringify({ config: { variables: {} } }));
+  const original = JSON.stringify({ config: { variables: { tenant: "demo" } }, teststeps: [] }, null, 2);
+  await writeFile(next, original);
+  const calls = [];
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls.push(args[0]);
+      if (calls.length === 1) options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "private-token" } }) + "\\n" });
+      else {
+        const injected = JSON.parse(await readFile(path.join(root, args[0]), "utf8"));
+        assert.deepEqual(injected.config.variables, { tenant: "demo", access_token: "private-token", token: "private-token" });
+      }
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const preflight = { runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+    { nodeId: "extract", type: "extract", title: "Extract", config: { mappings: [{ name: "token", fromNodeId: "login", path: "access_token" }] } },
+    { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+  ] };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight, engineService: engine, cwd: root,
+      resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+    });
+    assert.equal(result.status, "succeeded");
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].startsWith(".harness-workflow-"), true);
+    assert.equal(await readFile(next, "utf8"), original);
+    const leftovers = (await (await import("node:fs/promises")).readdir(root)).filter(name => name.startsWith(".harness-workflow-"));
+    assert.deepEqual(leftovers, []);
+    assert.equal(JSON.stringify(result).includes("private-token"), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
