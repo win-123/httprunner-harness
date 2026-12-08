@@ -49,6 +49,7 @@ const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
 let activeRunId = null;
+let shutdownPromise = null;
 
 async function persistRuns() {
   try { await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]); }
@@ -971,6 +972,32 @@ const server = http.createServer(async (req, res) => {
     return json(res, 400, { error: error.message || "Request failed." });
   }
 });
+
+export function shutdown() {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    const activeRun = activeRunId ? runs.get(activeRunId) : null;
+    if (activeRun && !activeRun.finishedAt) {
+      activeRun.status = "cancelling";
+      activeRun.controller.abort();
+      publish(activeRun, "status", { status: "cancelling", reason: "application-shutdown" });
+    }
+    if (mcpService) {
+      try { await mcpService.stop(); }
+      catch (error) { console.error("[HttpRunner MCP] shutdown failed:", error.message); }
+    }
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+        server.closeIdleConnections?.();
+        server.closeAllConnections?.();
+      });
+    }
+    await persistRuns();
+    return { stopped: true, activeRunCancelled: Boolean(activeRun && !activeRun.finishedAt) };
+  })();
+  return shutdownPromise;
+}
 
 export function listen({ port = PORT, host = HOST } = {}) {
   server.listen(port, host, () => {
