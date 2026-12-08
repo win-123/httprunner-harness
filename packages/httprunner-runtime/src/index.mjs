@@ -286,7 +286,7 @@ export class HttpRunnerRuntimeManager{
   if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");
   const runtime=await this.initialize();
   const lockPath=path.join(this.runtimeRoot,".install.lock");
-  const lock=await acquireInstallLock(lockPath);
+  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl);
   let leasePath,child;
   try{
    await cleanupOldVersions(this.runtimeRoot,runtime.version,this.platform,this.processIdentityImpl);
