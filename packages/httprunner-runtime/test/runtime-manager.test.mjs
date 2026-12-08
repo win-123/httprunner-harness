@@ -33,11 +33,11 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  assert.throws(() => validatePublicKey(rsa), /must be Ed25519/);
 });
 
-function runtimeFixture({ corruptFirstDownload = false, executableScript = false } = {}) {
+function runtimeFixture({ corruptFirstDownload = false, executableScript = false, version = "5.0.0", healthVersion = version } = {}) {
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
-  const bytes = Buffer.from(executableScript ? "#!/bin/sh\necho 5.0.0\n" : "#!/bin/sh\\necho 5.0.0\\n");
+  const bytes = Buffer.from(executableScript ? `#!/bin/sh\necho ${version}\n` : `#!/bin/sh\\necho ${version}\\n`);
  const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
- const manifest = { schemaVersion: 1, product: "httprunner-harness", version: "5.0.0", sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
+ const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
  const payload = Buffer.from(JSON.stringify(manifest));
  const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
  let downloads = 0;
@@ -51,7 +51,7 @@ function runtimeFixture({ corruptFirstDownload = false, executableScript = false
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => {};
-  setImmediate(() => { child.stdout.write("5.0.0\\n"); child.stdout.end(); child.stderr.end(); child.emit("close", 0, null); });
+  setImmediate(() => { child.stdout.write(healthVersion + "\\n"); child.stdout.end(); child.stderr.end(); child.emit("close", 0, null); });
   return child;
  };
  return { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }), fetchImpl, spawnImpl, get downloads() { return downloads; } };
@@ -73,6 +73,39 @@ test("installs atomically, reports progress, and reuses a verified runtime", asy
   assert.deepEqual((await readdir(path.join(root, "runtime", "httprunner"))).filter(x => x.startsWith(".staging-")), []);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+test("failed runtime upgrade preserves the previous version and a healthy upgrade retains rollback", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-upgrade-rollback-"));
+ try {
+  const firstFixture = runtimeFixture();
+  const options = fixture => ({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const previous = await new HttpRunnerRuntimeManager(options(firstFixture)).initialize();
+  const previousBytes = await readFile(previous.executable);
+  const previousMetadata = await readFile(path.join(previous.installDir, "runtime.json"), "utf8");
+
+  const unhealthyFixture = runtimeFixture({ version: "5.1.0", healthVersion: "unexpected-version" });
+  const unhealthyManager = new HttpRunnerRuntimeManager(options(unhealthyFixture));
+  await assert.rejects(unhealthyManager.initialize(), /health check failed/);
+  assert.deepEqual(await readFile(previous.executable), previousBytes,
+   "a candidate that fails health validation must not replace the last known-good runtime");
+  assert.equal(await readFile(path.join(previous.installDir, "runtime.json"), "utf8"), previousMetadata);
+  let entries = await readdir(path.join(root, "runtime", "httprunner"));
+  assert.equal(entries.some(name => name.startsWith(".staging-") || name === ".install.lock"), false);
+
+  const healthyFixture = runtimeFixture({ version: "5.1.0" });
+  const upgraded = await new HttpRunnerRuntimeManager(options(healthyFixture)).initialize();
+  assert.equal(upgraded.version, "5.1.0");
+  assert.deepEqual(await readFile(previous.executable), previousBytes,
+   "installing a new version must leave the previous version directory immutable");
+  entries = await readdir(path.join(root, "runtime", "httprunner"));
+  assert.ok(entries.includes("5.0.0"), "the previous verified version remains available as a rollback candidate");
+  assert.ok(entries.includes("5.1.0"));
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("removes abandoned staging directories while holding the install lock",async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-orphan-staging-"));
  try{
