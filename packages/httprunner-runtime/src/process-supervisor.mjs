@@ -35,7 +35,9 @@ process.on("message",message=>{
  leasePath=message.leasePath;
  try{
   child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
-  process.stdin.pipe(child.stdin);\n  process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});\n  child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
+  process.stdin.pipe(child.stdin);
+  process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
+  child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
   child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error");});
   child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close");});
   send({type:"started",pid:child.pid});
