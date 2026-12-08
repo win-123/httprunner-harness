@@ -113,6 +113,25 @@ function compareRuntimeVersions(left,right){
  }
  return 0;
 }
+async function waitForChildClose(child,timeoutMs){
+ let timer;
+ const closed=new Promise(resolve=>{
+  if(child.exitCode!==null||child.signalCode!==null){resolve(true);return;}
+  child.once("close",()=>resolve(true));
+ });
+ const timedOut=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),timeoutMs);});
+ const result=await Promise.race([closed,timedOut]);
+ clearTimeout(timer);
+ return result;
+}
+async function terminateSpawnedChild(child,graceMs){
+ if(!child)return;
+ if(await waitForChildClose(child,1))return;
+ try{child.kill("SIGTERM");}catch{}
+ if(await waitForChildClose(child,graceMs))return;
+ try{child.kill("SIGKILL");}catch{}
+ if(!await waitForChildClose(child,graceMs))throw new Error("HttpRunner process could not be confirmed stopped after lease persistence failed.");
+}
 async function cleanupOldVersions(runtimeRoot,currentVersion){
  const entries=await readdir(runtimeRoot,{withFileTypes:true});
  const versions=[];
@@ -226,15 +245,22 @@ export class HttpRunnerRuntimeManager{
    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
    await writeFile(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
    child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
-   if(Number.isSafeInteger(child.pid)&&child.pid>0)await writeFile(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+   let released=false;
+   const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
+   child.once("close",release);
+   child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
+   if(Number.isSafeInteger(child.pid)&&child.pid>0){
+    await writeFile(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+    if(released)await rm(leasePath,{force:true});
+   }
   }catch(error){
+   if(child){
+    try{await terminateSpawnedChild(child,this.terminationGraceMs);}
+    catch(stopError){throw new AggregateError([error,stopError],"HttpRunner process lease persistence failed and process termination could not be confirmed.");}
+   }
    if(leasePath)await rm(leasePath,{force:true});
    throw error;
   }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
-  let released=false;
-  const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
-  child.once("close",release);
-  child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
   return child;
  }
 }
