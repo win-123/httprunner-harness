@@ -96,7 +96,7 @@ export async function executeWorkflowSequence({
         else context[mapping.name] = found.value;
       }
       const finishedAt = new Date().toISOString();
-      const stepResult = { nodeId: step.nodeId, title: step.title, status: missing.length ? "failed" : "succeeded",
+      const stepResult = { nodeId: step.nodeId, type: step.type, title: step.title, status: missing.length ? "failed" : "succeeded",
         exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
         ...(missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
@@ -107,7 +107,7 @@ export async function executeWorkflowSequence({
     if (step.type === "assert") {
       const passed = evaluateWorkflowAssertion(step.config || {}, context);
       const finishedAt = new Date().toISOString();
-      const stepResult = { nodeId: step.nodeId, title: step.title, status: passed ? "succeeded" : "failed",
+      const stepResult = { nodeId: step.nodeId, type: step.type, title: step.title, status: passed ? "succeeded" : "failed",
         exitCode: passed ? 0 : 1, signal: null, assertion: { variable: step.config.variable, operator: step.config.operator, passed },
         ...(!passed ? { error: "Workflow assertion failed for variable: " + step.config.variable } : {}),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
@@ -138,7 +138,7 @@ export async function executeWorkflowSequence({
       for (const [name, value] of Object.entries(extracted)) context[name] = value;
       const finishedAt = new Date().toISOString();
       const stepResult = {
-        nodeId: step.nodeId, title: step.title, testcase: resolved.relative,
+        nodeId: step.nodeId, type: step.type || "request", title: step.title, testcase: resolved.relative,
         status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
         extractedNames: Object.keys(extracted),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
