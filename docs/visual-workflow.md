@@ -125,3 +125,33 @@ Completed workflow history entries now expose two rerun actions:
 - Cancellation continues to use the shared run cancellation endpoint and managed engine abort signal. A rerun is still subject to the single-active-run guard.
 
 The node-level rerun is a workflow-level restart from a selected request node, not an attempt to resume an in-flight HttpRunner process or restore variables/session state from earlier nodes. It therefore does not guarantee that a later request can run independently of setup performed by skipped nodes.
+
+
+## Workflow extraction and assertions
+
+The sequential executor now supports three node types in a linear workflow:
+
+- **Request** runs a workspace-relative YAML/JSON testcase through the managed HttpRunner engine. JSON-lines stdout is parsed using the result model; extracted values exposed by HttpRunner log records are collected into the in-memory workflow context.
+- **Extract** uses `config.mappings` to copy a dotted property path from an earlier request node's extracted values into a named workflow variable. Example:
+
+```json
+{
+  "mappings": [
+    { "name": "accessToken", "fromNodeId": "login", "path": "access_token" }
+  ]
+}
+```
+
+- **Assert** checks a previously available workflow variable. Supported operators are `exists`, `truthy`, `equals`, `notEquals`, and `contains`. Example:
+
+```json
+{
+  "variable": "statusCode",
+  "operator": "equals",
+  "expected": 200
+}
+```
+
+Assertion and extraction nodes produce ordinary per-node execution results. A missing extraction path or failed assertion stops the workflow and marks later nodes skipped. Only bounded, safe property paths and built-in comparison operators are accepted; no user-supplied JavaScript or expression evaluation is executed.
+
+Extracted values remain in memory for the duration of the workflow run. Run history stores extracted variable names and node statuses, not their values, to avoid persisting tokens or other response data. This phase does not yet rewrite downstream testcase files or inject context variables into HttpRunner testcase configuration; native cross-testcase variable injection remains a separate engine-integration task. Browser, Mobile, Wait, and reusable-workflow adapters remain unavailable, and conditional graph edges are still not executable.
