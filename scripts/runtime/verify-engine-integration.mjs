@@ -49,8 +49,10 @@ const fetchImpl = async url => {
 
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"));
 const appDataDir = path.join(workspace, "app-data");
+const receivedTokens = [];
 const server = http.createServer((req, res) => {
   const token = req.url === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
+  if (req.url === "/protected") receivedTokens.push(token);
   const body = JSON.stringify({ token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
@@ -165,6 +167,7 @@ teststeps:
         assert: equals
         expect: real-login-token
 `);
+  const workflowEvents = [];
   const workflowResult = await executeWorkflowSequence({
     preflight: { runnable: true, steps: [
       { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
@@ -176,8 +179,17 @@ teststeps:
     engineService: engine,
     cwd: workspace,
     resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => workflowEvents.push(event),
   });
+  if (workflowResult.status !== "succeeded") {
+    console.error(JSON.stringify({
+      steps: workflowResult.steps,
+      receivedTokens,
+      engineLogs: workflowEvents.filter(event => event.type === "log").map(event => ({ nodeId: event.nodeId, stream: event.stream, text: event.text })),
+    }, null, 2));
+  }
   assert.equal(workflowResult.status, "succeeded", JSON.stringify(workflowResult.steps));
+  assert.deepEqual(receivedTokens, ["real-login-token"]);
   assert.deepEqual(workflowResult.contextNames, ["access_token"]);
   assert.deepEqual(workflowResult.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal((await readFile(protectedPath, "utf8")).includes("original-token"), true);
