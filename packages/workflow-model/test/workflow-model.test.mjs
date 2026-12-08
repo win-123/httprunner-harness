@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildWorkflowExecutionPlan, createWorkflow, createWorkflowNode,
   normalizeWorkflow, validateWorkflow, WORKFLOW_NODE_TYPES,
+  inspectWorkflowExecution,
 } from "../src/index.mjs";
 
 function sampleWorkflow() {
@@ -88,4 +89,48 @@ test("throws actionable validation details before building an execution plan", (
     assert.ok(Array.isArray(error.details));
     return true;
   });
+});
+
+
+test("preflights request, extraction, and assertion nodes in a linear workflow", () => {
+  const workflow = createWorkflow({ id: "data-flow", name: "Request data flow" });
+  workflow.nodes = [
+    createWorkflowNode({ id: "login", type: "request", config: { testcase: "tests/login.yaml" } }),
+    createWorkflowNode({ id: "extract", type: "extract", config: { mappings: [
+      { name: "token", fromNodeId: "login", path: "access_token" },
+    ] } }),
+    createWorkflowNode({ id: "assert", type: "assert", config: { variable: "token", operator: "exists" } }),
+  ];
+  workflow.edges = [
+    { id: "e1", source: "login", target: "extract" },
+    { id: "e2", source: "extract", target: "assert" },
+  ];
+  const preflight = inspectWorkflowExecution(workflow);
+  assert.equal(preflight.runnable, true);
+  assert.deepEqual(preflight.steps.map(step => step.type), ["request", "extract", "assert"]);
+  assert.equal(preflight.steps[1].config.mappings[0].name, "token");
+});
+
+test("rejects extraction mappings that reference a future or non-request node", () => {
+  const workflow = createWorkflow({ id: "bad-data-flow", name: "Invalid extraction source" });
+  workflow.nodes = [
+    createWorkflowNode({ id: "extract", type: "extract", config: { mappings: [
+      { name: "token", fromNodeId: "later", path: "access_token" },
+    ] } }),
+    createWorkflowNode({ id: "later", type: "request", config: { testcase: "tests/login.yaml" } }),
+  ];
+  workflow.edges = [{ id: "e1", source: "extract", target: "later" }];
+  const preflight = inspectWorkflowExecution(workflow);
+  assert.equal(preflight.runnable, false);
+  assert.ok(preflight.errors.some(error => error.code === "INVALID_EXTRACT_MAPPING"));
+});
+
+test("rejects assertion operators outside the safe built-in set", () => {
+  const workflow = createWorkflow({ id: "bad-assert", name: "Invalid assertion" });
+  workflow.nodes = [createWorkflowNode({ id: "assert", type: "assert", config: {
+    variable: "token", operator: "eval", expected: "true",
+  } })];
+  const preflight = inspectWorkflowExecution(workflow);
+  assert.equal(preflight.runnable, false);
+  assert.ok(preflight.errors.some(error => error.code === "INVALID_ASSERTION"));
 });
