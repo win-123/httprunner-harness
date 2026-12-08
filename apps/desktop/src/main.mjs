@@ -9,6 +9,12 @@ let mainWindow;
 let shutdownWorkbench;
 let quitting = false;
 
+async function showShutdownDialog(options) {
+  return mainWindow
+    ? dialog.showMessageBox(mainWindow, options)
+    : dialog.showMessageBox(options);
+}
+
 async function createWindow(port) {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -86,7 +92,7 @@ app.on("before-quit", event => {
       const result = shutdownWorkbench ? await shutdownWorkbench() : null;
       if (result?.stopped === false) {
         quitting = false;
-        await dialog.showMessageBox(mainWindow, {
+        await showShutdownDialog({
           type: "warning",
           title: "HttpRunner Harness is still shutting down",
           message: "A managed MCP process has not confirmed that it exited.",
