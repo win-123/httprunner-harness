@@ -73,6 +73,36 @@ test("installs atomically, reports progress, and reuses a verified runtime", asy
   assert.deepEqual((await readdir(path.join(root, "runtime", "httprunner"))).filter(x => x.startsWith(".staging-")), []);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+test("rejects an installed runtime with matching bytes but incorrect provenance metadata", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-provenance-"));
+ try {
+  const fixture = runtimeFixture();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const installDir = path.join(runtimeRoot, "5.0.0");
+  const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+  await mkdir(installDir, { recursive: true });
+  await writeFile(path.join(installDir, "hrp"), bytes, { mode: 0o700 });
+  await writeFile(path.join(installDir, "runtime.json"), JSON.stringify({
+   product: "untrusted-product", engine: "HttpRunner", version: "5.0.0",
+   sourceCommit: commit, target: "darwin-arm64",
+   sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+  }), { mode: 0o600 });
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(fixture.downloads, 1);
+  const metadata = JSON.parse(await readFile(path.join(installDir, "runtime.json"), "utf8"));
+  assert.equal(metadata.product, "httprunner-harness");
+  assert.equal(metadata.engine, "HttpRunner");
+  assert.equal(metadata.sourceCommit, commit);
+  assert.equal(metadata.target, "darwin-arm64");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("cleans a failed staged download and permits a clean retry", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-retry-"));
  try {
