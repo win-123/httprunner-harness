@@ -1059,7 +1059,7 @@ export function shutdown() {
         mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
       };
     }
-    if (getRuntimeInitializationController().promise) await getRuntimeInitializationController().promise;
+    if (runtimeInitializationController?.promise) await runtimeInitializationController.promise;
     if (server.listening) {
       await new Promise((resolve, reject) => {
         server.close(error => error ? reject(error) : resolve());
