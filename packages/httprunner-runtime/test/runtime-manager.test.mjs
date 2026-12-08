@@ -200,6 +200,50 @@ test("rejects a corrupted interrupted backup and installs a verified runtime ins
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("does not treat a reused PID as the owner of an old installation lock",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-reused-lock-pid-"));
+ try{
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  await mkdir(runtimeRoot,{recursive:true});
+  const lockPath=path.join(runtimeRoot,".install.lock");
+  await writeFile(lockPath,JSON.stringify({
+   pid:process.pid,processIdentity:"previous-process-start",
+   startedAt:"2020-01-01T00:00:00.000Z",
+  }),{mode:0o600});
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+   processIdentityImpl:async()=> "current-process-start",
+  });
+  const result=await manager.initialize();
+  assert.equal(result.version,"5.0.0");
+  await assert.rejects(readFile(lockPath),{code:"ENOENT"});
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("preserves an unreadable installation lock instead of age-based deletion",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-malformed-lock-"));
+ try{
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  await mkdir(runtimeRoot,{recursive:true});
+  const lockPath=path.join(runtimeRoot,".install.lock");
+  await writeFile(lockPath,"{partial", {mode:0o600});
+  const old=new Date(Date.now()-120000);
+  await utimes(lockPath,old,old);
+  const fixture=runtimeFixture();
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
+  });
+  await assert.rejects(manager.initialize(),/unreadable; preserving it/);
+  assert.equal(await readFile(lockPath,"utf8"),"{partial");
+  assert.equal(fixture.downloads,0);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test("does not reclaim an installation lock owned by a live process", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-lock-"));
  try {

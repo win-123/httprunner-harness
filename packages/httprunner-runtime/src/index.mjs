@@ -71,8 +71,8 @@ async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact
  }
  return false;
 }
-async function acquireInstallLock(lockPath){
- for(let attempt=0;attempt<2;attempt++){
+async function acquireInstallLock(lockPath,platform,processIdentityImpl){
+ for(let attempt=0;attempt<3;attempt++){
   let handle;
   try{handle=await open(lockPath,"wx",0o600);}
   catch(error){
@@ -83,28 +83,45 @@ async function acquireInstallLock(lockPath){
     owner=JSON.parse(await readFile(lockPath,"utf8"));
    }catch(readError){
     if(readError.code==="ENOENT")continue;
-    const age=Date.now()-(info?.mtimeMs??Date.now());
-    if(age>60000){
-     const latest=await stat(lockPath).catch(()=>null);
-     if(latest&&info&&latest.dev===info.dev&&latest.ino===info.ino){await rm(lockPath,{force:true});continue;}
-    }
-    throw new Error("HttpRunner runtime installation is already in progress.");
+    // A malformed or partially written lock is ambiguous. Never remove it based
+    // only on age: another process may still be writing through an open handle.
+    throw new Error("HttpRunner runtime installation lock is unreadable; preserving it for safety.");
    }
    if(!Number.isSafeInteger(owner.pid)||owner.pid<1)throw new Error("HttpRunner runtime installation is already in progress.");
    let alive=true;
    try{process.kill(owner.pid,0);}catch(signalError){alive=signalError.code!=="ESRCH";}
-   if(alive)throw new Error("HttpRunner runtime installation is already in progress.");
+   if(alive){
+    const identity=typeof owner.processIdentity==="string"&&owner.processIdentity
+     ?await processIdentityImpl(owner.pid,platform):null;
+    // A live PID with unknown identity is conservatively considered the owner.
+    if(!identity||identity===owner.processIdentity)
+     throw new Error("HttpRunner runtime installation is already in progress.");
+   }
+   // Re-read both inode and owner record immediately before reclaiming. This
+   // narrows replacement races and prevents deleting a lock already observed
+   // to belong to a different owner. Unverifiable changes are retried, never removed.
    const latest=await stat(lockPath).catch(()=>null);
    if(!latest||latest.dev!==info.dev||latest.ino!==info.ino)continue;
+   let latestOwner;
+   try{latestOwner=JSON.parse(await readFile(lockPath,"utf8"));}catch{continue;}
+   if(latestOwner.pid!==owner.pid||latestOwner.processIdentity!==owner.processIdentity)continue;
    await rm(lockPath,{force:true});
    continue;
   }
-  try{await handle.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString()}));}
-  catch(error){await handle.close().catch(()=>{});await rm(lockPath,{force:true});throw error;}
+  try{
+   const processIdentity=await processIdentityImpl(process.pid,platform);
+   await handle.writeFile(JSON.stringify({pid:process.pid,processIdentity,startedAt:new Date().toISOString()}));
+  }catch(error){
+   await handle.close().catch(()=>{});
+   // Do not unlink by pathname after a write failure: the path may no longer
+   // designate the file represented by this handle.
+   throw error;
+  }
   return handle;
  }
- throw new Error("Could not recover stale HttpRunner runtime installation lock.");
+ throw new Error("Could not safely recover the stale HttpRunner runtime installation lock.");
 }
+
 function compareRuntimeVersions(left,right){
  const a=left.split(/[.+_-]/),b=right.split(/[.+_-]/);
  for(let i=0;i<Math.max(a.length,b.length);i++){
@@ -227,7 +244,7 @@ export class HttpRunnerRuntimeManager{
   if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
   await mkdir(this.runtimeRoot,{recursive:true,mode:0o700});
   const lockPath=path.join(this.runtimeRoot,".install.lock");
-  const lock=await acquireInstallLock(lockPath);
+  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl);
   try{
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
    await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
