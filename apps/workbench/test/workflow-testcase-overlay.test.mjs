@@ -19,6 +19,7 @@ test("injects JSON workflow variables without modifying the source testcase", as
     const original = await readFile(f.testcase, "utf8");
     const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "secret", userId: 42 } });
     assert.ok(overlay);
+    assert.match(path.basename(overlay.absolute), /^harness-workflow-/ , "HttpRunner overlays must not use hidden dot-prefixed filenames");
     const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
     assert.deepEqual(data.config.variables, { existing: 1, token: "secret", userId: 42 });
     assert.equal(await readFile(f.testcase, "utf8"), original);
@@ -32,6 +33,7 @@ test("injects YAML workflow variables and preserves unrelated testcase data", as
   const f = await fixture(".yaml", "config:\n  name: sample\n  variables:\n    region: us\nteststeps:\n  - name: ping\n    request:\n      url: https://example.com\n");
   try {
     const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { accessToken: "secret", count: 2 } });
+    assert.match(path.basename(overlay.absolute), /^harness-workflow-/ , "HttpRunner overlays must not use hidden dot-prefixed filenames");
     const data = parse(await readFile(overlay.absolute, "utf8"));
     assert.deepEqual(data.config.variables, { region: "us", accessToken: "secret", count: 2 });
     assert.equal(data.teststeps[0].name, "ping");

@@ -70,7 +70,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   }
   if (Buffer.byteLength(serialized, "utf8") > MAX_TESTCASE_BYTES) throw new Error("Injected testcase exceeds the 1 MB overlay limit.");
 
-  const overlayPath = path.join(path.dirname(fileReal), ".harness-workflow-" + randomUUID() + extension);
+  const overlayPath = path.join(path.dirname(fileReal), "harness-workflow-" + randomUUID() + extension);
   try {
     await writeFile(overlayPath, serialized, { encoding: "utf8", mode: 0o600, flag: "wx" });
   } catch (error) {

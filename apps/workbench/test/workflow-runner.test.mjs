@@ -187,9 +187,9 @@ test("injects extracted workflow context into the next testcase using a temporar
     });
     assert.equal(result.status, "succeeded");
     assert.equal(calls.length, 2);
-    assert.equal(calls[1].startsWith(".harness-workflow-"), true);
+    assert.equal(calls[1].startsWith("harness-workflow-"), true);
     assert.equal(await readFile(next, "utf8"), original);
-    const leftovers = (await (await import("node:fs/promises")).readdir(root)).filter(name => name.startsWith(".harness-workflow-"));
+    const leftovers = (await (await import("node:fs/promises")).readdir(root)).filter(name => name.startsWith("harness-workflow-"));
     assert.deepEqual(leftovers, []);
     assert.equal(JSON.stringify(result).includes("private-token"), false);
   } finally { await rm(root, { recursive: true, force: true }); }
