@@ -66,7 +66,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <select id="workflowSaved" style="max-width:280px"><option value="">选择已保存工作流</option></select>
 <button class="secondary" id="workflowLoad">加载</button>
 <button class="primary" id="workflowSave">保存</button>
-<button class="danger" id="workflowDelete">删除</button><button class="secondary" id="workflowPreflight">执行能力检查</button>
+<button class="danger" id="workflowDelete">删除</button><button class="secondary" id="workflowPreflight">执行能力检查</button><button class="primary" id="workflowRun">执行工作流</button>
 </div>
 <div class="mcp-tools" style="margin-top:12px">
 <div><label for="workflowName">工作流名称</label><input id="workflowName" value="新工作流"></div>
@@ -279,10 +279,12 @@ function watch(id){
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
   source.onmessage=event=>{
     const item=JSON.parse(event.data);
-    if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
+    if(item.type==="log") line((item.nodeId?`[${item.nodeId}] `:"")+item.text, item.stream==="stderr"?"err":"");
+    else if(item.type==="step-start") line(`[节点开始] ${item.title||item.nodeId} (${item.index+1}/${item.total})`,"info");
+    else if(item.type==="step-complete") line(`[节点完成] ${item.title||item.nodeId} · ${item.status}${item.durationMs!==undefined?" · "+item.durationMs+" ms":""}`,item.status==="succeeded"?"info":"err");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;refreshHistory();}
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("workflowRun").disabled=false;$("stop").disabled=true;refreshHistory();}
   };
   source.onerror=()=>{};
 }
@@ -422,6 +424,17 @@ $("workflowPreflight").onclick=async()=>{
   $("workflowPreflightResult").textContent=JSON.stringify(result,null,2);
   $("workflowStatus").textContent=result.runnable?"能力检查通过：当前工作流符合已接入执行适配器的范围；尚未启动执行。":"当前工作流不可执行，请查看能力检查结果。";
  }catch(error){$("workflowPreflightResult").textContent=error.message;$("workflowStatus").textContent="执行能力检查失败："+error.message}
+};
+$("workflowRun").onclick=async()=>{
+ try{
+  const workflow=workflowReadEditor();workflow.id=$("workflowId").value;workflow.name=$("workflowName").value;
+  $("logs").replaceChildren();line("正在进行服务端执行能力复核…","info");
+  $("run").disabled=true;$("workflowRun").disabled=true;
+  const response=await fetch("/api/workflows/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流启动失败");
+  active=data.id;line("工作流已启动："+data.workflow.name+" · "+data.totalSteps+" 个请求节点","info");
+  $("stop").disabled=false;watch(active);
+ }catch(error){line(error.message,"err");$("run").disabled=false;$("workflowRun").disabled=false}
 };
 $("workflowSave").onclick=async()=>{
  try{
