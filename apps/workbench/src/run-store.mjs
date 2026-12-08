@@ -33,7 +33,14 @@ export function serializeRunHistory(runs) {
       },
       workflowResults: Array.isArray(run.workflowResults) ? run.workflowResults.slice(0, 200).map(step => ({
         nodeId: sanitizeRunOutput(step.nodeId).slice(0, 64),
+        type: ["request", "extract", "assert"].includes(step.type) ? step.type : null,
         title: sanitizeRunOutput(step.title).slice(0, 160),
+        extractedNames: Array.isArray(step.extractedNames) ? step.extractedNames.slice(0, 50).filter(name => typeof name === "string").map(name => sanitizeRunOutput(name).slice(0, 64)) : [],
+        assertion: step.assertion && typeof step.assertion === "object" ? {
+          variable: sanitizeRunOutput(step.assertion.variable).slice(0, 64),
+          operator: ["exists", "equals", "notEquals", "contains", "truthy"].includes(step.assertion.operator) ? step.assertion.operator : null,
+          passed: step.assertion.passed === true,
+        } : null,
         testcase: typeof step.testcase === "string" ? sanitizeRunOutput(step.testcase).slice(0, 1024) : null,
         status: ["succeeded", "failed", "cancelled", "timed_out", "skipped"].includes(step.status) ? step.status : "unknown",
         exitCode: Number.isInteger(step.exitCode) ? step.exitCode : null,
