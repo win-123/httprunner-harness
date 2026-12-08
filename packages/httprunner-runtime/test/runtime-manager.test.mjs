@@ -1080,6 +1080,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   });
   supervisor.stdin.write("supervisor-input");
   await echoed;
+  supervisor.stdin.end();
   supervisor.disconnect();
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(new Error("supervisor did not exit after parent disconnect: "+stderr.join(""))),6000);
