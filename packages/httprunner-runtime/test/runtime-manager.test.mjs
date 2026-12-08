@@ -288,13 +288,14 @@ test("terminates an already spawned child if persisting its PID lease fails", as
   const manager = new HttpRunnerRuntimeManager({
    appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
    publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
-   spawnImpl: () => {
-    child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
-    return child;
-   },
+   spawnImpl: fixture.spawnImpl,
    writeFileImpl, platform: "darwin", arch: "arm64", terminationGraceMs: 100,
   });
   await manager.initialize();
+  manager.spawnImpl = () => {
+   child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
+   return child;
+  };
   await assert.rejects(manager.spawnHrp(["run", "case.yml"]), /simulated lease PID write failure/);
   assert.ok(child, "the process should have been created before lease persistence failed");
   assert.ok(child.exitCode !== null || child.signalCode !== null, "the spawned process must be stopped before its lease is removed");
