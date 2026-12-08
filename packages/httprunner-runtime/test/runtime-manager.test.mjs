@@ -1375,3 +1375,41 @@ test("removes partial staging data after an interrupted response stream and retr
   await rm(root, { recursive: true, force: true });
  }
 });
+
+test("rejects malformed artifact content-length headers before writing runtime bytes", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-invalid-length-"));
+ try {
+  const fixture = runtimeFixture();
+  let malformed = true;
+  const fetchImpl = async url => {
+   const response = await fixture.fetchImpl(url);
+   if (!url.includes("manifest") && malformed) {
+    malformed = false;
+    return {
+     ...response,
+     headers: { get: name => name === "content-length" ? "not-a-number" : response.headers.get(name) },
+    };
+   }
+   return response;
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root,
+   manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem,
+   fetchImpl,
+   spawnImpl: fixture.spawnImpl,
+   platform: "darwin",
+   arch: "arm64",
+  });
+  await assert.rejects(manager.initialize(), /invalid content length/);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.deepEqual(
+   (await readdir(runtimeRoot)).filter(name => name.startsWith(".staging-") || name === ".install.lock"),
+   [],
+  );
+  assert.equal((await manager.initialize()).version, "5.0.0");
+  assert.equal(fixture.downloads, 2);
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
