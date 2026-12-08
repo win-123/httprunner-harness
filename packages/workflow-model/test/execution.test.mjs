@@ -10,16 +10,15 @@ const request = (id, testcase = "tests/" + id + ".yaml") => ({ id, type: "reques
 test("reports conditional request adapter and explicitly blocked node types", () => {
   const capabilities = listWorkflowExecutionCapabilities();
   assert.equal(capabilities.find(item => item.type === "request").adapter, "hrp-run");
-  for (const type of ["browser", "mobile", "wait", "assert", "extract", "reusable"]) {
-    assert.equal(capabilities.find(item => item.type === type).status, "blocked");
-  }
+  for (const type of ["assert", "extract"]) assert.equal(capabilities.find(item => item.type === type).status, "supported");
+  for (const type of ["browser", "mobile", "wait", "reusable"]) assert.equal(capabilities.find(item => item.type === type).status, "blocked");
 });
 
 test("preflights a single request node into a managed hrp run command", () => {
   const result = inspectWorkflowExecution(workflow([request("login", "tests/login.yaml")]));
   assert.equal(result.runnable, true);
-  assert.deepEqual(result.steps, [{ nodeId: "login", title: "login", adapter: "hrp-run",
-    command: "run", args: ["run", "tests/login.yaml", "--log-json"] }]);
+  assert.deepEqual(result.steps, [{ nodeId: "login", type: "request", title: "login", adapter: "hrp-run",
+    config: { testcase: "tests/login.yaml" }, command: "run", args: ["run", "tests/login.yaml", "--log-json"] }]);
 });
 
 test("preflights a linear request chain in deterministic topological order", () => {
@@ -30,12 +29,12 @@ test("preflights a linear request chain in deterministic topological order", () 
   assert.deepEqual(result.steps.map(step => step.nodeId), ["first", "second"]);
 });
 
-test("blocks unsupported node adapters and conditional edges", () => {
+test("validates assertion node configuration and blocks conditional edges", () => {
   const result = inspectWorkflowExecution(workflow([
     request("request"), { id: "assertion", type: "assert", config: {} },
   ], [{ id: "edge", source: "request", target: "assertion", condition: "success" }]));
   assert.equal(result.runnable, false);
-  assert.ok(result.errors.some(item => item.code === "NODE_ADAPTER_UNAVAILABLE"));
+  assert.ok(result.errors.some(item => item.code === "INVALID_ASSERTION"));
   assert.ok(result.errors.some(item => item.code === "EDGE_CONDITION_UNSUPPORTED"));
 });
 
