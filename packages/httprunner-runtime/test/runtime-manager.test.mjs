@@ -513,3 +513,50 @@ test("sends SIGTERM immediately and escalates to SIGKILL when lease persistence 
   assert.equal((await readdir(runtimeRoot)).includes(".install.lock"), false);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("preserves an older runtime while its leased child process is alive and reclaims it after exit", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-child-lease-"));
+ let child;
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const oldRuntime = path.join(runtimeRoot, "4.7.0");
+  await mkdir(oldRuntime);
+  child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
+  await new Promise((resolve, reject) => {
+   child.once("spawn", resolve);
+   child.once("error", reject);
+  });
+  const leasePath = path.join(runtimeRoot, ".lease-4.7.0-child-process");
+  await writeFile(leasePath, JSON.stringify({
+   pid: child.pid, parentPid: process.pid, version: "4.7.0",
+   startedAt: new Date().toISOString(),
+  }));
+  manager.spawnImpl = () => {
+   const fake = new EventEmitter();
+   fake.stdout = new PassThrough(); fake.stderr = new PassThrough();
+   return fake;
+  };
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), true);
+
+  child.kill("SIGTERM");
+  await new Promise((resolve, reject) => {
+   child.once("error", reject);
+   child.once("close", resolve);
+  });
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), false);
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), false);
+ } finally {
+  if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  await rm(root, { recursive: true, force: true });
+ }
+});
