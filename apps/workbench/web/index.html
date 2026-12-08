@@ -253,7 +253,7 @@ function renderHistory(runs){
           (Array.isArray(step.extractedNames)&&step.extractedNames.length?" · 提取变量："+step.extractedNames.join(", "):"")+
           (step.assertion?" · 断言 "+step.assertion.variable+" "+step.assertion.operator+"："+(step.assertion.passed?"通过":"未通过"):"");
         section.append(row);
-        if(run.finishedAt&&["failed","timed_out"].includes(step.status)){
+        if(run.finishedAt&&step.type==="request"&&["failed","timed_out"].includes(step.status)){
           const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
           retryNode.style.margin="4px 0 8px";retryNode.onclick=async()=>{retryNode.disabled=true;try{await startWorkflowRerun(run,"from-node",step.nodeId)}catch(error){alert(error.message);retryNode.disabled=false}};
           section.append(retryNode);
