@@ -347,9 +347,9 @@ test("does not reclaim an installation lock owned by a live process", async () =
   const manager = new HttpRunnerRuntimeManager({
    appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
    publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
-   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64", installLockWaitMs: 20,
   });
-  await assert.rejects(manager.initialize(), /installation is already in progress/);
+  await assert.rejects(manager.initialize(), /Timed out waiting for another HttpRunner runtime installation/);
   assert.equal(JSON.parse(await readFile(lockPath, "utf8")).pid, process.pid);
   assert.equal(fixture.downloads, 0);
  } finally { await rm(root, { recursive: true, force: true }); }
@@ -531,10 +531,13 @@ test("keeps the cross-process install lock until installation work is complete",
   const second = makeManager(secondFixture, secondFixture.fetchImpl);
   const firstInstall = first.initialize();
   await downloading;
-  await assert.rejects(second.initialize(), /installation is already in progress/);
+  let secondSettled = false;
+  const secondInstall = second.initialize().finally(() => { secondSettled = true; });
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(secondSettled, false, "a second app instance waits for the active installer");
   releaseDownload();
   assert.equal((await firstInstall).version, "5.0.0");
-  assert.equal((await second.initialize()).version, "5.0.0");
+  assert.equal((await secondInstall).version, "5.0.0");
   assert.equal(secondFixture.downloads, 0);
   await assert.rejects(readFile(path.join(root, "runtime", "httprunner", ".install.lock")), { code: "ENOENT" });
  } finally { await rm(root, { recursive: true, force: true }); }

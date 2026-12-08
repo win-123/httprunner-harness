@@ -126,35 +126,28 @@ async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact
  }
  return false;
 }
-async function acquireInstallLock(lockPath,platform,processIdentityImpl){
- for(let attempt=0;attempt<3;attempt++){
+async function acquireInstallLock(lockPath,platform,processIdentityImpl,waitMs=150000){
+ const deadline=Date.now()+waitMs;
+ for(;;){
   let handle;
   try{handle=await open(lockPath,"wx",0o600);}
   catch(error){
    if(error.code!=="EEXIST")throw error;
    let owner,info;
-   try{
-    info=await stat(lockPath);
-    owner=JSON.parse(await readFile(lockPath,"utf8"));
-   }catch(readError){
-    if(readError.code==="ENOENT")continue;
-    // A malformed or partially written lock is ambiguous. Never remove it based
-    // only on age: another process may still be writing through an open handle.
-    throw new Error("HttpRunner runtime installation lock is unreadable; preserving it for safety.");
-   }
-   if(!Number.isSafeInteger(owner.pid)||owner.pid<1)throw new Error("HttpRunner runtime installation is already in progress.");
+   try{info=await stat(lockPath);owner=JSON.parse(await readFile(lockPath,"utf8"));}
+   catch(readError){if(readError.code==="ENOENT")continue;throw new Error("HttpRunner runtime installation lock is unreadable; preserving it for safety.");}
+   if(!Number.isSafeInteger(owner.pid)||owner.pid<1)throw new Error("HttpRunner runtime installation lock has an invalid owner; preserving it for safety.");
    let alive=true;
    try{process.kill(owner.pid,0);}catch(signalError){alive=signalError.code!=="ESRCH";}
    if(alive){
-    const identity=typeof owner.processIdentity==="string"&&owner.processIdentity
-     ?await processIdentityImpl(owner.pid,platform):null;
-    // A live PID with unknown identity is conservatively considered the owner.
-    if(!identity||identity===owner.processIdentity)
-     throw new Error("HttpRunner runtime installation is already in progress.");
+    const identity=typeof owner.processIdentity==="string"&&owner.processIdentity?await processIdentityImpl(owner.pid,platform):null;
+    if(!identity||identity===owner.processIdentity){
+     const remaining=deadline-Date.now();
+     if(remaining<=0)throw new Error("Timed out waiting for another HttpRunner runtime installation to finish.");
+     await new Promise(resolve=>setTimeout(resolve,Math.min(100,remaining)));
+     continue;
+    }
    }
-   // Re-read both inode and owner record immediately before reclaiming. This
-   // narrows replacement races and prevents deleting a lock already observed
-   // to belong to a different owner. Unverifiable changes are retried, never removed.
    const latest=await stat(lockPath).catch(()=>null);
    if(!latest||latest.dev!==info.dev||latest.ino!==info.ino)continue;
    let latestOwner;
@@ -166,15 +159,9 @@ async function acquireInstallLock(lockPath,platform,processIdentityImpl){
   try{
    const processIdentity=await processIdentityImpl(process.pid,platform);
    await handle.writeFile(JSON.stringify({pid:process.pid,processIdentity,startedAt:new Date().toISOString()}));
-  }catch(error){
-   await handle.close().catch(()=>{});
-   // Do not unlink by pathname after a write failure: the path may no longer
-   // designate the file represented by this handle.
-   throw error;
-  }
+  }catch(error){await handle.close().catch(()=>{});throw error;}
   return handle;
  }
- throw new Error("Could not safely recover the stale HttpRunner runtime installation lock.");
 }
 
 async function removeLeaseIfUnchanged(leasePath,observedInfo,observedRecord){
@@ -302,7 +289,7 @@ function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return n
 });}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,processIdentityImpl=getProcessIdentity}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.processIdentityImpl=processIdentityImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.processIdentityImpl=processIdentityImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
@@ -313,7 +300,7 @@ export class HttpRunnerRuntimeManager{
   if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
   await mkdir(this.runtimeRoot,{recursive:true,mode:0o700});
   const lockPath=path.join(this.runtimeRoot,".install.lock");
-  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl);
+  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl,this.installLockWaitMs);
   try{
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
    await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
@@ -368,7 +355,7 @@ export class HttpRunnerRuntimeManager{
   if(!Array.isArray(args)||args.some(x=>typeof x!=="string"))throw new TypeError("HttpRunner arguments must be an array of strings.");
   const runtime=await this.initialize();
   const lockPath=path.join(this.runtimeRoot,".install.lock");
-  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl);
+  const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl,this.installLockWaitMs);
   let leasePath,child;
   try{
    await cleanupOldVersions(this.runtimeRoot,runtime.version,this.platform,this.processIdentityImpl);
