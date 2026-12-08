@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager} from "../src/index.mjs";
@@ -91,10 +92,16 @@ test("recovers an installation lock left by a process that no longer exists", as
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-stale-lock-"));
  try {
   const runtimeRoot = path.join(root, "runtime", "httprunner");
-  await (await import("node:fs/promises")).mkdir(runtimeRoot, { recursive: true });
-  await (await import("node:fs/promises")).writeFile(
+  await mkdir(runtimeRoot, { recursive: true });
+  const child = spawn(process.execPath, ["-e", "process.exit(0)"], { stdio: "ignore" });
+  const deadPid = child.pid;
+  await new Promise((resolve, reject) => {
+   child.once("error", reject);
+   child.once("close", resolve);
+  });
+  await writeFile(
    path.join(runtimeRoot, ".install.lock"),
-   JSON.stringify({ pid: 2147483647, startedAt: "2020-01-01T00:00:00.000Z" }),
+   JSON.stringify({ pid: deadPid, startedAt: "2020-01-01T00:00:00.000Z" }),
    { mode: 0o600 },
   );
   const fixture = runtimeFixture();
