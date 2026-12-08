@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
+import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -633,6 +634,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
+    if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
+      return json(res, 200, { capabilities: listWorkflowExecutionCapabilities() });
+    }
+    if (req.method === "POST" && url.pathname === "/api/workflows/preflight") {
+      const body = await readJson(req, 1024 * 1024);
+      const workflow = body.workflow ?? body;
+      return json(res, 200, { preflight: inspectWorkflowExecution(workflow) });
+    }
     if (req.method === "POST" && url.pathname === "/api/workflows") {
       const body = await readJson(req, 1024 * 1024);
       const workflow = body.workflow ?? body;
