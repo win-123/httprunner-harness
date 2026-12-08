@@ -62,3 +62,15 @@ API contract:
 - `DELETE /api/workflows/:id` — delete one workflow.
 
 The editor is a document and graph editor, not an execution engine. Node configuration remains schema-validated JSON; executing these nodes through the embedded HttpRunner runtime is a later integration stage.
+
+## Editor stage 2
+
+The workbench editor now also provides:
+
+- A node canvas showing each node, its type, stable ID, and incoming/outgoing connections. Selecting a card selects the corresponding node; this is a structured graph view, not freeform drag-and-drop.
+- A node properties editor for the title and JSON configuration object. Existing configuration keys are retained when the user edits the JSON object explicitly.
+- An edge-condition editor. Conditions are limited to 500 characters by the schema and remain descriptive metadata until a runtime adapter defines their semantics.
+- JSON file import and export in the browser. Imports are limited to 1 MiB and remain subject to the server-side schema validator when saved.
+
+The editor still does not execute workflow nodes. In particular, the canvas does not imply that browser/mobile/request node adapters or conditional branching are implemented.
+
