@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+
+test("patches CLI validation reporting safely and is idempotent", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
+  try {
+    await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
+    await writeFile(path.join(root, "runner.go"),
+      "package hrp\nimport \"testing\"\nfunc NewRunner(t *testing.T) {\n\tif t == nil {\n\t\tt = &testing.T{}\n\t}\n}\n");
+    await writeFile(path.join(root, "step_request_response.go"),
+      "package hrp\ntype responseObject struct { t *testing.T }\n" +
+      "func (v *responseObject) Validate() {\n\tresult := assertFunc(v.t, checkValue, expectValue)\n\tif !result {\n\t\tv.t.Fail()\n\t}\n}\n");
+    await applyUpstreamCompatibilityPatches(root);
+    const runner = await readFile(path.join(root, "runner.go"), "utf8");
+    const response = await readFile(path.join(root, "step_request_response.go"), "utf8");
+    assert.match(runner, /CLI mode keeps a nil testing reporter/);
+    assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
+    assert.match(response, /type validationReporter struct\{\}/);
+    assert.match(response, /assertFunc\(reporter, checkValue, expectValue\)/);
+    assert.match(response, /if v\.t != nil \{ v\.t\.Fail\(\) \}/);
+    await applyUpstreamCompatibilityPatches(root);
+    assert.equal((await readFile(path.join(root, "step_request_response.go"), "utf8")).match(/type validationReporter struct\{\}/g).length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses to patch an unrelated Go module", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-guard-"));
+  try {
+    await writeFile(path.join(root, "go.mod"), "module example.invalid/other\n");
+    await assert.rejects(() => applyUpstreamCompatibilityPatches(root), /unexpected HttpRunner source tree/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
