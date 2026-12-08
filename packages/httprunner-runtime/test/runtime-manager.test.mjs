@@ -116,3 +116,30 @@ test("recovers an installation lock left by a process that no longer exists", as
   await assert.rejects(readFile(path.join(runtimeRoot, ".install.lock")), { code: "ENOENT" });
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("restores the previous runtime after a process exits during directory swap", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-backup-recovery-"));
+ try {
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const backup = path.join(runtimeRoot, ".backup-5.0.0-interrupted");
+  await mkdir(backup, { recursive: true });
+  const bytes = Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
+  const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+  await writeFile(path.join(backup, "hrp"), bytes, { mode: 0o700 });
+  await writeFile(path.join(backup, "runtime.json"), JSON.stringify({
+   product: "httprunner-harness", engine: "HttpRunner", version: "5.0.0",
+   sourceCommit: commit, target: "darwin-arm64", sha256,
+  }), { mode: 0o600 });
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(installed.executable, path.join(runtimeRoot, "5.0.0", "hrp"));
+  assert.equal(fixture.downloads, 0);
+  await assert.rejects(readFile(backup), { code: "ENOENT" });
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
