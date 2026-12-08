@@ -1107,9 +1107,9 @@ test("runtime manager launches real HttpRunner through the independent superviso
    platform:"darwin",arch:"arm64",
   });
   const runtime=await manager.initialize();
-  await writeFile(runtime.executable,
-   "#!/bin/sh\nexec node -e 'process.stdin.on(\"data\",d=>process.stdout.write(d));process.stdin.on(\"end\",()=>process.exit(0))'\n",
-   {mode:0o700});
+  await writeFile(runtime.executable, `#!/bin/sh
+exec node -e 'process.stdin.on("data",d=>process.stdout.write(d));process.stdin.on("end",()=>process.exit(0))'
+`, {mode:0o700});
   const child=await manager.spawnHrp(["run","case.yml"],{stdio:["pipe","pipe","pipe"]});
   let output="";
   child.stdout.setEncoding("utf8").on("data",chunk=>output+=chunk);
