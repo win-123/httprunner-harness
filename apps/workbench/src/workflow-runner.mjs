@@ -71,21 +71,24 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot) {
   }
   const info = await stat(fileReal);
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
-  const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
-  const extracted = {};
-  for (const testcase of parsed.cases) {
-    for (const step of testcase.steps) {
-      if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
-        Object.assign(extracted, step.extracted);
+  try {
+    const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
+    const extracted = {};
+    for (const testcase of parsed.cases) {
+      for (const step of testcase.steps) {
+        if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
+          Object.assign(extracted, step.extracted);
+        }
+      }
+      if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
+        Object.assign(extracted, testcase.exportVars);
       }
     }
-    if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
-      Object.assign(extracted, testcase.exportVars);
-    }
+    return extracted;
+  } finally {
+    await rm(fileReal, { force: true });
+    await rmdir(path.dirname(fileReal)).catch(() => {});
   }
-  await rm(fileReal, { force: true });
-  await rmdir(path.dirname(fileReal)).catch(() => {});
-  return extracted;
 }
 
 export async function executeWorkflowSequence({
@@ -173,7 +176,7 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
-      let stdout = "";
+      let engineOutput = "";
       let stdoutTruncated = false;
       let execution;
       try {
@@ -181,10 +184,10 @@ export async function executeWorkflowSequence({
           cwd,
           signal,
           onOutput: output => {
-            if (output.stream === "stdout" && typeof output.text === "string") {
-              const remaining = 1024 * 1024 - stdout.length;
+            if ((output.stream === "stdout" || output.stream === "stderr") && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - engineOutput.length;
               if (output.text.length > remaining) stdoutTruncated = true;
-              if (remaining > 0) stdout += output.text.slice(0, remaining);
+              if (remaining > 0) engineOutput += output.text.slice(0, remaining);
             }
             onEvent({ type: "log", nodeId: step.nodeId, ...output });
           },
@@ -196,9 +199,9 @@ export async function executeWorkflowSequence({
       let extracted = {};
       let summaryAvailable = false;
       try {
-        const summaryValues = await collectExtractedValuesFromSummary(stdout, cwd);
+        const summaryValues = await collectExtractedValuesFromSummary(engineOutput, cwd);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
-        else extracted = collectExtractedValues(stdout);
+        else extracted = collectExtractedValues(engineOutput);
       } catch (error) {
         const finishedAt = new Date().toISOString();
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
