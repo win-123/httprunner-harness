@@ -143,7 +143,7 @@ export class HttpRunnerRuntimeManager{
    await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
    try{
     const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));
-    if(meta.version===m.version&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
+    if(meta.product==="httprunner-harness"&&meta.engine==="HttpRunner"&&meta.version===m.version&&meta.sourceCommit===m.sourceCommit&&meta.target===target&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
      await health(exe,m.version,this.spawnImpl,dir,this.healthCheckTimeoutMs,this.terminationGraceMs);
      return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
     }
