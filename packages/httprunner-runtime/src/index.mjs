@@ -201,7 +201,7 @@ export class HttpRunnerRuntimeManager{
     if(backedUp){try{await access(path.join(dir,"runtime.json"));}catch{await rename(backup,dir).catch(()=>{});}}
     throw e;
    }
-  }finally{await rm(lockPath,{force:true});await lock.close();}
+  }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
  }
  async status(){try{const r=await this.initialize();return{available:true,managed:true,version:r.version,sourceCommit:r.sourceCommit,message:""};}catch(e){return{available:false,managed:true,message:e.message};}}
  async spawnHrp(args,options={}){
