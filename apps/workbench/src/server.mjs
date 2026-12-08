@@ -49,7 +49,14 @@ const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
 let activeRunId = null;
+let activeRunCompletion = null;
 let shutdownPromise = null;
+
+
+function trackActiveRunCompletion(run) {
+  run.completion = new Promise(resolve => { run.resolveCompletion = resolve; });
+  activeRunCompletion = run.completion;
+}
 
 async function persistRuns() {
   try { await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]); }
@@ -522,6 +529,7 @@ function startRun(input) {
   runs.set(id, run);
   void persistRuns();
   activeRunId = id;
+  trackActiveRunCompletion(run);
   publish(run, "status", { status: "starting", args });
   (async () => {
     try {
@@ -564,6 +572,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
   };
   runs.set(id, run);
   activeRunId = id;
+  trackActiveRunCompletion(run);
   publish(run, "status", { status: "starting", workflow: run.workflow, totalSteps: preflight.steps.length });
   void persistRuns();
   (async () => {
@@ -613,6 +622,7 @@ function startCommand(input) {
   const run = { id, command: input.command, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
   activeRunId = id;
+  trackActiveRunCompletion(run);
   publish(run, "status", { status: "starting", command: run.command, args });
   (async () => {
     try {
@@ -667,6 +677,8 @@ async function finishRun(run, code, signal) {
   publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt, reports: run.reports ?? [], reportDiscovery: run.reportDiscovery ?? "not_applicable" });
   for (const client of run.clients) client.end();
   run.clients.clear();
+  run.resolveCompletion?.();
+  if (activeRunCompletion === run.completion) activeRunCompletion = null;
 }
 
 let runtimeInitializationStarted = false;
@@ -978,11 +990,14 @@ export function shutdown() {
   if (shutdownPromise) return shutdownPromise;
   shutdownPromise = (async () => {
     const activeRun = activeRunId ? runs.get(activeRunId) : null;
-    if (activeRun && !activeRun.finishedAt) {
+    const activeRunCancelled = Boolean(activeRun && !activeRun.finishedAt);
+    const completion = activeRunCompletion;
+    if (activeRunCancelled) {
       activeRun.status = "cancelling";
       activeRun.controller.abort();
       publish(activeRun, "status", { status: "cancelling", reason: "application-shutdown" });
     }
+    if (completion) await completion;
     if (mcpService) {
       try { await mcpService.stop(); }
       catch (error) { console.error("[HttpRunner MCP] shutdown failed:", error.message); }
@@ -996,7 +1011,7 @@ export function shutdown() {
       });
     }
     await persistRuns();
-    return { stopped: true, activeRunCancelled: Boolean(activeRun && !activeRun.finishedAt) };
+    return { stopped: true, activeRunCancelled };
   })();
   return shutdownPromise;
 }
