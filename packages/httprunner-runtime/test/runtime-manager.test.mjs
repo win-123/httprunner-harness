@@ -546,7 +546,7 @@ test("retains an ambiguous starting lease after its parent crashes", async () =>
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("preserves an older runtime while its leased child process is alive and reclaims it after exit", async () => {
+test("preserves an older runtime lease across independent managers and reclaims it after child exit", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-child-lease-"));
  let child;
  try {
@@ -571,12 +571,19 @@ test("preserves an older runtime while its leased child process is alive and rec
    pid: child.pid, parentPid: process.pid, version: "4.7.0",
    startedAt: new Date().toISOString(),
   }));
-  manager.spawnImpl = () => {
-   const fake = new EventEmitter();
-   fake.stdout = new PassThrough(); fake.stderr = new PassThrough();
-   return fake;
-  };
-  await manager.spawnHrp(["run", "case.yml"]);
+  // A second manager instance models another application process sharing the
+  // same app-data directory. Its cleanup must honor the first process's lease.
+  const cleanupManager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: () => {
+    const fake = new EventEmitter();
+    fake.stdout = new PassThrough(); fake.stderr = new PassThrough();
+    return fake;
+   },
+   platform: "darwin", arch: "arm64",
+  });
+  await cleanupManager.spawnHrp(["run", "case.yml"]);
   assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true);
   assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), true);
 
@@ -585,7 +592,7 @@ test("preserves an older runtime while its leased child process is alive and rec
    child.once("error", reject);
    child.once("close", resolve);
   });
-  await manager.spawnHrp(["run", "case.yml"]);
+  await cleanupManager.spawnHrp(["run", "case.yml"]);
   assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), false);
   assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), false);
  } finally {
