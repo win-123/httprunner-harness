@@ -1059,9 +1059,10 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
  let supervisor, childPid;
  try {
   const leasePath = path.join(root, ".lease-supervisor-test");
-  supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["pipe","ignore","pipe","ipc"]});
-  const stderr=[];
+  supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["pipe","pipe","pipe","ipc"]});
+  const stderr=[],stdout=[];
   supervisor.stderr?.setEncoding("utf8").on("data",chunk=>stderr.push(chunk));
+  supervisor.stdout?.setEncoding("utf8").on("data",chunk=>stdout.push(chunk));
   const started=new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(new Error("supervisor startup timed out")),5000);
    supervisor.on("message",message=>{
@@ -1070,8 +1071,16 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
    });
    supervisor.once("error",error=>{clearTimeout(timer);reject(error);});
   });
-  supervisor.send({type:"start",executable:process.execPath,args:["-e","setInterval(()=>{},1000)"],cwd:root,env:process.env,leasePath});
-  childPid=await started;process.kill(childPid,0);supervisor.disconnect();
+  supervisor.send({type:"start",executable:process.execPath,args:["-e","process.stdin.on(\"data\",d=>process.stdout.write(d))"],cwd:root,env:process.env,leasePath});
+  childPid=await started;process.kill(childPid,0);
+  const echoed=new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor did not forward stdin: "+stdout.join(""))),3000);
+   const poll=()=>{if(stdout.join("").includes("supervisor-input")){clearTimeout(timer);resolve();}else setTimeout(poll,20);};
+   poll();
+  });
+  supervisor.stdin.write("supervisor-input");
+  await echoed;
+  supervisor.disconnect();
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(new Error("supervisor did not exit after parent disconnect: "+stderr.join(""))),6000);
    supervisor.once("close",()=>{clearTimeout(timer);resolve();});
