@@ -223,6 +223,9 @@ export class HttpRunnerMcpService {
     if (this.state === "stopping" || this.state === "stopped") return;
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
+    this.tools = [];
+    this.serverInfo = null;
+    this.buffer = "";
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
     this.pending.clear();
   }
