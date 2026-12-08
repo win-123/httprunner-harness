@@ -113,24 +113,16 @@ function compareRuntimeVersions(left,right){
  }
  return 0;
 }
-async function waitForChildClose(child,timeoutMs){
- let timer;
- const closed=new Promise(resolve=>{
-  if(child.exitCode!==null||child.signalCode!==null){resolve(true);return;}
-  child.once("close",()=>resolve(true));
- });
- const timedOut=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),timeoutMs);});
- const result=await Promise.race([closed,timedOut]);
- clearTimeout(timer);
- return result;
-}
 async function terminateSpawnedChild(child,graceMs){
  if(!child)return;
- if(await waitForChildClose(child,1))return;
+ const alreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
+ const closed=alreadyExited?Promise.resolve(true):new Promise(resolve=>child.once("close",()=>resolve(true)));
+ const wait=async()=>{let timer;const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),graceMs);});const result=await Promise.race([closed,timeout]);clearTimeout(timer);return result;};
+ if(await wait())return;
  try{child.kill("SIGTERM");}catch{}
- if(await waitForChildClose(child,graceMs))return;
+ if(await wait())return;
  try{child.kill("SIGKILL");}catch{}
- if(!await waitForChildClose(child,graceMs))throw new Error("HttpRunner process could not be confirmed stopped after lease persistence failed.");
+ if(!await wait())throw new Error("HttpRunner process could not be confirmed stopped after lease persistence failed.");
 }
 async function cleanupOldVersions(runtimeRoot,currentVersion){
  const entries=await readdir(runtimeRoot,{withFileTypes:true});
@@ -184,7 +176,7 @@ function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return n
 });}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{}}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;this.terminationGraceMs=terminationGraceMs;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
@@ -243,14 +235,14 @@ export class HttpRunnerRuntimeManager{
    await cleanupOldVersions(this.runtimeRoot,runtime.version);
    await access(runtime.executable);
    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
-   await writeFile(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+   await this.writeFileImpl(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
    child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
    let released=false;
    const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
    child.once("close",release);
    child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
    if(Number.isSafeInteger(child.pid)&&child.pid>0){
-    await writeFile(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
     if(released)await rm(leasePath,{force:true});
    }
   }catch(error){
