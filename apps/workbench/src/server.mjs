@@ -691,24 +691,62 @@ async function finishRun(run, code, signal) {
   if (activeRunCompletion === run.completion) activeRunCompletion = null;
 }
 
-let runtimeInitializationStarted = false;
-let runtimeInitializationPromise = null;
-let runtimeInitializationError = null;
+export function createRuntimeInitializationController(manager, { onError = error => console.error("[HttpRunner runtime] initialization failed:", error.message) } = {}) {
+  let started = false;
+  let initializationPromise = null;
+  let initializationError = null;
+  const activePhases = new Set(["checking", "manifest", "download", "downloading", "verifying", "installing"]);
+
+  function start() {
+    if (started) return false;
+    started = true;
+    initializationError = null;
+    initializationPromise = manager.initialize().catch(error => {
+      initializationError = error?.message || String(error);
+      onError(error);
+    });
+    return true;
+  }
+
+  function retry() {
+    const snapshot = manager.getSnapshot();
+    if (activePhases.has(snapshot.phase)) {
+      return { statusCode: 409, accepted: false, status: snapshot, error: "HttpRunner runtime initialization is already in progress." };
+    }
+    if (snapshot.phase === "ready") return { statusCode: 200, accepted: false, status: snapshot };
+    if (started && snapshot.phase === "idle") {
+      return { statusCode: 409, accepted: false, status: snapshot, error: "HttpRunner runtime initialization is already being scheduled." };
+    }
+    started = false;
+    initializationError = null;
+    start();
+    return { statusCode: 202, accepted: true, status: manager.getSnapshot() };
+  }
+
+  function getSnapshot() {
+    const snapshot = manager.getSnapshot();
+    return initializationError ? { ...snapshot, message: initializationError } : snapshot;
+  }
+
+  return {
+    start,
+    retry,
+    getSnapshot,
+    get promise() { return initializationPromise; },
+    get error() { return initializationError; },
+  };
+}
+
+let runtimeInitializationController;
+function getRuntimeInitializationController() {
+  if (!runtimeInitializationController) runtimeInitializationController = createRuntimeInitializationController(getRuntimeManager());
+  return runtimeInitializationController;
+}
 function startRuntimeInitialization() {
-  if (runtimeInitializationStarted) return;
-  runtimeInitializationStarted = true;
-  runtimeInitializationPromise = getRuntimeManager().initialize().catch(error => {
-    runtimeInitializationError = error.message;
-    console.error("[HttpRunner runtime] initialization failed:", error.message);
-  });
+  getRuntimeInitializationController().start();
 }
 async function getHrpStatus() {
-  const manager = getRuntimeManager();
-  const snapshot = manager.getSnapshot?.();
-  if (snapshot && snapshot.phase !== "idle") {
-    return { ...snapshot, ...(runtimeInitializationError ? { message: runtimeInitializationError } : {}) };
-  }
-  return manager.status();
+  return getRuntimeInitializationController().getSnapshot();
 }
 
 const server = http.createServer(async (req, res) => {
@@ -851,16 +889,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, getRuntimeManager().getSnapshot());
     }
     if (req.method === "POST" && url.pathname === "/api/runtime/retry") {
-      const manager = getRuntimeManager();
-      const current = manager.getSnapshot();
-      if (["checking", "manifest", "download", "downloading", "verifying", "installing"].includes(current.phase)) {
-        return json(res, 409, { accepted: false, status: current, error: "HttpRunner runtime initialization is already in progress." });
-      }
-      if (current.phase === "ready") return json(res, 200, { accepted: false, status: current });
-      runtimeInitializationStarted = false;
-      runtimeInitializationError = null;
-      startRuntimeInitialization();
-      return json(res, 202, { accepted: true, status: manager.getSnapshot() });
+      const result = getRuntimeInitializationController().retry();
+      return json(res, result.statusCode, { accepted: result.accepted, status: result.status, ...(result.error ? { error: result.error } : {}) });
     }
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
@@ -1029,7 +1059,7 @@ export function shutdown() {
         mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
       };
     }
-    if (runtimeInitializationPromise) await runtimeInitializationPromise;
+    if (getRuntimeInitializationController().promise) await getRuntimeInitializationController().promise;
     if (server.listening) {
       await new Promise((resolve, reject) => {
         server.close(error => error ? reject(error) : resolve());
