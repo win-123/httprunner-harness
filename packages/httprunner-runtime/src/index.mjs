@@ -206,20 +206,21 @@ async function cleanupOldVersions(runtimeRoot,currentVersion,platform,processIde
    // child reliably, so retain the runtime rather than risk deleting files it uses.
    if(record.state==="starting"){active=true;continue;}
    if(!Number.isSafeInteger(record.pid)||record.pid<1){active=true;continue;}
-   try{
-    process.kill(record.pid,0);
+   let ownerAlive=true;
+   try{process.kill(record.pid,0);}catch(error){if(error.code==="ESRCH")ownerAlive=false;else active=true;}
+   if(ownerAlive){
     const identity=typeof record.processIdentity==="string"&&record.processIdentity
      ?await processIdentityImpl(record.pid,platform):null;
-    // Missing identity (including legacy leases) is treated as active. A mismatch
-    // proves that the PID now belongs to a different process.
-    if(identity&&identity!==record.processIdentity){
-     if(!await removeLeaseIfUnchanged(leasePath,leaseInfo,record))active=true;
-    }else active=true;
-   }catch(error){
-    if(error.code==="ESRCH"){
-     if(!await removeLeaseIfUnchanged(leasePath,leaseInfo,record))active=true;
-    }else active=true;
+    // Missing identity is conservatively active; a mismatch means this PID was reused.
+    if(!identity||identity===record.processIdentity)active=true;
    }
+   // If the supervisor crashed, its HttpRunner child may still be alive. Keep the
+   // runtime protected until that child is also confirmed gone.
+   if(!active&&record.supervisor===true&&Number.isSafeInteger(record.childPid)&&record.childPid>0){
+    try{process.kill(record.childPid,0);active=true;}
+    catch(error){if(error.code!=="ESRCH")active=true;}
+   }
+   if(!active&&!await removeLeaseIfUnchanged(leasePath,leaseInfo,record))active=true;
   }
   if(!active)await rm(item.dir,{recursive:true,force:true});
  }

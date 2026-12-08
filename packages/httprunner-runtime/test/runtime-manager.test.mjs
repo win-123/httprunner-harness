@@ -1125,3 +1125,40 @@ test("runtime manager launches real HttpRunner through the independent superviso
   assert.deepEqual(leases,[]);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+
+test("retains an old runtime when its supervisor died but the HttpRunner child remains alive", async () => {
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-orphan-child-"));
+ let child;
+ try{
+  const fixture=runtimeFixture();
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,spawnImpl:fixture.spawnImpl,
+   platform:"darwin",arch:"arm64",processIdentityImpl:async()=>null,
+  });
+  await manager.initialize();
+  await mkdir(path.join(runtimeRoot,"4.7.0"),{recursive:true});
+  await mkdir(path.join(runtimeRoot,"4.8.0"),{recursive:true});
+  child=spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});
+  await new Promise((resolve,reject)=>{child.once("spawn",resolve);child.once("error",reject);});
+  const leasePath=path.join(runtimeRoot,".lease-4.7.0-supervisor-crashed");
+  await writeFile(leasePath,JSON.stringify({
+   pid:999999,parentPid:123,ownerIdentity:null,processIdentity:null,
+   state:"running",supervisor:true,childPid:child.pid,version:"4.7.0",startedAt:new Date().toISOString(),
+  }));
+  await manager.spawnHrp(["run","case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),true,
+   "a surviving HttpRunner child must continue protecting its runtime after supervisor loss");
+  child.kill("SIGTERM");
+  await waitForPidExit(child.pid);
+  child=undefined;
+  await manager.spawnHrp(["run","case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),false,
+   "the old runtime becomes reclaimable after the orphaned child exits");
+ }finally{
+  if(child){try{child.kill("SIGKILL");}catch{}}
+  await rm(root,{recursive:true,force:true});
+ }
+});

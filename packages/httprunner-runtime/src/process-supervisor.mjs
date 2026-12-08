@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 let child=null,leasePath=null,stopping=false,closePromise=null;
 function send(message){try{if(process.connected)process.send(message);}catch{}}
 function waitForClose(target,timeoutMs){
@@ -31,11 +31,14 @@ async function shutdown(reason,force=false){
  })();
  return closePromise;
 }
-process.on("message",message=>{
+process.on("message",async message=>{
  if(message?.type!=="start"||child||stopping)return;
  leasePath=message.leasePath;
  try{
   child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
+  if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
+  const lease=JSON.parse(await readFile(leasePath,"utf8"));
+  await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,childStartedAt:new Date().toISOString()}),{mode:0o600});
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
   child.stdout?.pipe(process.stdout);child.stderr?.pipe(process.stderr);
