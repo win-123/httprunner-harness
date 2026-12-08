@@ -110,10 +110,9 @@ export async function executeWorkflowSequence({
 
   const startIndex = startNodeId === null ? 0 : preflight.steps.findIndex(step => step.nodeId === startNodeId);
   if (startIndex < 0) throw new Error("The requested start node is not part of this executable workflow.");
-  const results = preflight.steps.slice(0, startIndex).map(step => ({
-    nodeId: step.nodeId, title: step.title, status: "skipped", exitCode: null, signal: null,
-    reason: "Skipped by workflow rerun starting at a later node.",
-  }));
+  // Replaying the prefix rebuilds in-memory variables without persisting secret values.
+  const results = [];
+  const contextRebuiltThrough = startIndex > 0 ? startNodeId : null;
   const requestOutputs = new Map();
   const truncatedOutputs = new Set();
   const context = Object.create(null);
@@ -132,7 +131,8 @@ export async function executeWorkflowSequence({
     }
 
     const startedAt = new Date().toISOString();
-    onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt });
+    const contextRebuilt = startIndex > 0 && absoluteIndex < startIndex;
+    onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt, ...(contextRebuilt ? { contextRebuilt: true } : {}) });
     if (step.type === "extract") {
       const missing = [];
       const incompleteSources = new Set();
@@ -144,7 +144,7 @@ export async function executeWorkflowSequence({
         else context[mapping.name] = found.value;
       }
       const finishedAt = new Date().toISOString();
-      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: missing.length ? "failed" : "succeeded",
+      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: missing.length ? "failed" : "succeeded", ...(contextRebuilt ? { contextRebuilt: true } : {}),
         exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
         ...(incompleteSources.size ? { error: "HttpRunner output exceeded the 1 MiB capture limit; extraction may be incomplete for: " + [...incompleteSources].join(", ") }
           : missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
@@ -156,7 +156,7 @@ export async function executeWorkflowSequence({
     if (step.type === "assert") {
       const passed = evaluateWorkflowAssertion(step.config || {}, context);
       const finishedAt = new Date().toISOString();
-      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: passed ? "succeeded" : "failed",
+      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: passed ? "succeeded" : "failed", ...(contextRebuilt ? { contextRebuilt: true } : {}),
         exitCode: passed ? 0 : 1, signal: null, assertion: { variable: step.config.variable, operator: step.config.operator, passed },
         ...(!passed ? { error: "Workflow assertion failed for variable: " + step.config.variable } : {}),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
@@ -218,6 +218,7 @@ export async function executeWorkflowSequence({
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, testcase: resolved.relative,
+        ...(contextRebuilt ? { contextRebuilt: true } : {}),
         status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
         extractedNames: Object.keys(extracted), outputTruncated,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
