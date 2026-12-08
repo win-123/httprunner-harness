@@ -862,7 +862,7 @@ test("reclaims a lease when its PID has been reused by a different process",asyn
   const manager=new HttpRunnerRuntimeManager({
    appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
    publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
-   spawnImpl:fixture.spawnImpl,platform:"win32",arch:"arm64",
+   spawnImpl:fixture.spawnImpl,platform:"darwin",arch:"arm64",
    processIdentityImpl:async pid=>identities.get(pid)||null,
   });
   await manager.initialize();
