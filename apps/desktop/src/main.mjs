@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getListeningPort, waitForListening } from "./startup.mjs";
+import { getListeningPort, restoreWindow, waitForListening } from "./startup.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -16,7 +16,7 @@ async function showShutdownDialog(options) {
 }
 
 async function createWindow(port) {
-  mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 1440,
     height: 960,
     minWidth: 960,
@@ -32,18 +32,28 @@ async function createWindow(port) {
       webSecurity: true,
     },
   });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  mainWindow = window;
+  window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
   });
-  mainWindow.webContents.on("will-navigate", (event, url) => {
+  window.webContents.on("will-navigate", (event, url) => {
     const allowed = `http://127.0.0.1:${port}/`;
     if (url !== allowed && !url.startsWith(`${allowed}#`)) event.preventDefault();
   });
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
-  await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
-  mainWindow.on("closed", () => { mainWindow = null; });
+  window.once("ready-to-show", () => {
+    if (!window.isDestroyed()) window.show();
+  });
+  window.on("closed", () => {
+    if (mainWindow === window) mainWindow = null;
+  });
+  try {
+    await window.loadURL(`http://127.0.0.1:${port}/`);
+  } catch (error) {
+    if (!window.isDestroyed()) window.destroy();
+    if (mainWindow === window) mainWindow = null;
+    throw error;
+  }
 }
 
 app.whenReady().then(async () => {
@@ -63,7 +73,9 @@ app.whenReady().then(async () => {
     await createWindow(getListeningPort(server));
   } catch (error) {
     console.error("[desktop] Startup failed:", error);
-    if (server?.listening) {
+    if (shutdownWorkbench) {
+      await shutdownWorkbench();
+    } else if (server?.listening) {
       await new Promise(resolve => server.close(resolve));
     }
     await dialog.showMessageBox({
@@ -77,10 +89,20 @@ app.whenReady().then(async () => {
 });
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0 && server?.listening) {
-    const address = server.address();
-    if (address && typeof address !== "string") void createWindow(address.port);
-  }
+  void restoreWindow({
+    windowCount: BrowserWindow.getAllWindows().length,
+    server,
+    createWindow,
+    onError: async error => {
+      console.error("[desktop] Window restoration failed:", error);
+      await dialog.showMessageBox({
+        type: "error",
+        title: "HttpRunner Harness window could not be restored",
+        message: "The local workbench is still running, but its window could not be opened.",
+        detail: error.message,
+      });
+    },
+  });
 });
 
 app.on("before-quit", event => {
