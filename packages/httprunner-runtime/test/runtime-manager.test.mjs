@@ -561,3 +561,49 @@ test("preserves an older runtime while its leased child process is alive and rec
   await rm(root, { recursive: true, force: true });
  }
 });
+
+
+test("allows a Windows child to exit before forceful lease-failure termination", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-windows-lease-termination-"));
+ try {
+  const fixture = runtimeFixture();
+  const signals = [];
+  let child;
+  let announceSpawn;
+  const spawned = new Promise(resolve => { announceSpawn = resolve; });
+  let writes = 0;
+  const writeFileImpl = async (...args) => {
+   if (++writes === 2) throw new Error("simulated lease PID write failure");
+   return writeFile(...args);
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, writeFileImpl,
+   platform: "darwin", arch: "arm64", terminationGraceMs: 30,
+  });
+  await manager.initialize();
+  // The runtime fixture is macOS-only; exercise the Windows termination policy
+  // after installation without changing the artifact selected by initialize().
+  manager.platform = "win32";
+  manager.spawnImpl = () => {
+   child = new EventEmitter();
+   child.pid = 23456;
+   child.stdout = new PassThrough();
+   child.stderr = new PassThrough();
+   child.kill = signal => {
+    signals.push(signal);
+    if (signal === "SIGTERM") setImmediate(() => child.emit("close", null, signal));
+    return true;
+   };
+   announceSpawn();
+   return child;
+  };
+  const attempt = manager.spawnHrp(["run", "case.yml"]);
+  await spawned;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(signals, [], "Windows should allow the process a grace window before forceful termination");
+  await assert.rejects(attempt, /simulated lease PID write failure/);
+  assert.deepEqual(signals, ["SIGTERM"]);
+ } finally { await rm(root, { recursive: true, force: true }); }
+});

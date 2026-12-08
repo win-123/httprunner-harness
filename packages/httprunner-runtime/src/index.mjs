@@ -113,13 +113,16 @@ function compareRuntimeVersions(left,right){
  }
  return 0;
 }
-async function terminateSpawnedChild(child,graceMs){
+async function terminateSpawnedChild(child,graceMs,platform){
  if(!child)return;
  const alreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
  if(alreadyExited)return;
  const closed=new Promise(resolve=>child.once("close",()=>resolve(true)));
  const wait=async()=>{let timer;const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(false),graceMs);});const result=await Promise.race([closed,timeout]);clearTimeout(timer);return result;};
- // Ask the child to terminate immediately; only escalate after the grace period.
+ // Windows maps SIGTERM and SIGKILL to the same abrupt termination. Give the child
+ // a grace window to finish on its own before using the first forceful termination.
+ if(platform==="win32"&&await wait())return;
+ // On macOS, SIGTERM is catchable and gives the child a graceful shutdown opportunity.
  try{child.kill("SIGTERM");}catch{}
  if(await wait())return;
  try{child.kill("SIGKILL");}catch{}
@@ -248,7 +251,7 @@ export class HttpRunnerRuntimeManager{
    }
   }catch(error){
    if(child){
-    try{await terminateSpawnedChild(child,this.terminationGraceMs);}
+    try{await terminateSpawnedChild(child,this.terminationGraceMs,this.platform);}
     catch(stopError){throw new AggregateError([error,stopError],"HttpRunner process lease persistence failed and process termination could not be confirmed.");}
    }
    if(leasePath)await rm(leasePath,{force:true});
