@@ -144,6 +144,32 @@ test("restores the previous runtime after a process exits during directory swap"
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("rejects a corrupted interrupted backup and installs a verified runtime instead", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-corrupt-backup-"));
+ try {
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const backup = path.join(runtimeRoot, ".backup-5.0.0-corrupted");
+  await mkdir(backup, { recursive: true });
+  const fixture = runtimeFixture();
+  const expectedSha = crypto.createHash("sha256").update(Buffer.from("#!/bin/sh\\\\necho 5.0.0\\\\n")).digest("hex");
+  await writeFile(path.join(backup, "hrp"), "tampered executable", { mode: 0o700 });
+  await writeFile(path.join(backup, "runtime.json"), JSON.stringify({
+   product: "httprunner-harness", engine: "HttpRunner", version: "5.0.0",
+   sourceCommit: commit, target: "darwin-arm64", sha256: expectedSha,
+  }), { mode: 0o600 });
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(fixture.downloads, 1);
+  assert.equal(manager.getSnapshot().phase, "ready");
+  assert.equal(await readFile(path.join(backup, "hrp"), "utf8"), "tampered executable");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("does not reclaim an installation lock owned by a live process", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-lock-"));
  try {
