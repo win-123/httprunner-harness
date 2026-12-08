@@ -79,6 +79,8 @@ export class HttpRunnerMcpService {
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.spawnArgs = [...spawnArgs];
     this.child = null;
+    this.spawnPromise = null;
+    this.stopPromise = null;
     this.buffer = "";
     this.nextId = 1;
     this.pending = new Map();
@@ -90,10 +92,13 @@ export class HttpRunnerMcpService {
   getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null }; }
   async start() {
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
-    if (this.child) throw new Error("HttpRunner MCP server is already starting or stopping.");
+    if (this.child || this.state === "starting" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.state = "starting"; this.error = null;
+    const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
+    this.spawnPromise = spawnPromise;
     try {
-      const child = await this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
+      const child = await spawnPromise;
+      if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.child = child;
       child.stdout?.on("data", chunk => this.#consume(chunk));
       child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
@@ -109,8 +114,11 @@ export class HttpRunnerMcpService {
       this.state = "ready";
       return { ...this.getStatus(), tools: this.tools };
     } catch (error) {
-      this.error = error.message; this.state = "failed";
-      await this.stop(); this.state = "failed";
+      if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
+      this.error = error.message;
+      if (this.state !== "stopping") this.state = "failed";
+      await this.stop();
+      if (this.state !== "stopped") this.state = "failed";
       throw error;
     }
   }
@@ -121,9 +129,17 @@ export class HttpRunnerMcpService {
     return this.#request("tools/call", { name, arguments: argumentsValue });
   }
   async stop() {
-    const child = this.child;
-    if (!child) { if (this.state !== "failed") this.state = "stopped"; return this.getStatus(); }
-    this.state = "stopping";
+    if (this.stopPromise) return this.stopPromise;
+    const operation = (async () => {
+      if (!this.child && this.spawnPromise) {
+        try { await this.spawnPromise; } catch {}
+      }
+      const child = this.child;
+      if (!child) {
+        if (this.state !== "failed") this.state = "stopped";
+        return this.getStatus();
+      }
+      this.state = "stopping";
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("HttpRunner MCP server stopped.")); }
     this.pending.clear();
     try { child.stdin?.end(); } catch {}
@@ -159,8 +175,12 @@ export class HttpRunnerMcpService {
     }
     if (this.child === child) this.child = null;
     this.tools = []; this.serverInfo = null; this.buffer = "";
-    this.state = "stopped";
-    return this.getStatus();
+      this.state = "stopped";
+      return this.getStatus();
+    })();
+    this.stopPromise = operation;
+    try { return await operation; }
+    finally { if (this.stopPromise === operation) this.stopPromise = null; }
   }
   #consume(chunk) {
     this.buffer += chunk.toString("utf8");
