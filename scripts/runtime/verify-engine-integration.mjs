@@ -54,6 +54,16 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
+  if (pathname === "/slow") {
+    const timer = setTimeout(() => {
+      if (res.destroyed) return;
+      const body = JSON.stringify({ token: req.headers["x-workflow-token"] || null });
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    }, 2500);
+    res.once("close", () => clearTimeout(timer));
+    return;
+  }
   const body = JSON.stringify({ token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
@@ -194,6 +204,62 @@ teststeps:
   assert.deepEqual(workflowResult.contextNames, ["access_token"]);
   assert.deepEqual(workflowResult.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal((await readFile(protectedPath, "utf8")).includes("original-token"), true);
+
+  const slowPath = path.join(workspace, "workflow-slow.yaml");
+  await writeFile(slowPath, `config:
+  name: real workflow cancellation and timeout cleanup
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: slow request
+    request:
+      method: GET
+      url: /slow
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const sequencePreflight = () => ({ runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+    { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+      { name: "access_token", fromNodeId: "login", path: "access_token" },
+    ] } },
+    { nodeId: "slow", type: "request", title: "Slow request", args: ["run", "workflow-slow.yaml", "--log-json"] },
+  ] });
+  const cancelController = new AbortController();
+  let cancelTimer;
+  const cancelled = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: engine,
+    cwd: workspace,
+    signal: cancelController.signal,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => {
+      if (event.type === "step-start" && event.nodeId === "slow") {
+        cancelTimer = setTimeout(() => cancelController.abort(), 150);
+      }
+    },
+  });
+  if (cancelTimer) clearTimeout(cancelTimer);
+  assert.equal(cancelled.status, "cancelled", JSON.stringify(cancelled.steps));
+  assert.equal(cancelled.steps.at(-1).status, "cancelled");
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith(".harness-workflow-")), []);
+
+  const timeoutEngine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 700 });
+  const timedOut = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: timeoutEngine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+  });
+  assert.equal(timedOut.status, "failed", JSON.stringify(timedOut.steps));
+  assert.equal(timedOut.steps.at(-1).status, "timed_out", JSON.stringify(timedOut.steps));
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith(".harness-workflow-")), []);
+
   const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith(".harness-workflow-"));
   assert.deepEqual(leftovers, []);
 
@@ -210,6 +276,8 @@ teststeps:
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
       "workflow temporary overlays are cleaned",
+      "workflow overlays are cleaned after real process cancellation",
+      "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
     ],
   }, null, 2));
