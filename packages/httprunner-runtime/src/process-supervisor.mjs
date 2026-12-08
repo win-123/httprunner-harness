@@ -27,8 +27,14 @@ async function shutdown(reason,force=false){
   if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
   send({type:"stopped",reason});
   try{process.stdin.unpipe();process.stdin.destroy();}catch{}
-  try{process.stdout.end();process.stderr.end();}catch{}
   try{if(process.connected)process.disconnect();}catch{}
+  const endOutput=stream=>new Promise(resolve=>{
+   if(stream.writableFinished)return resolve();
+   stream.once("finish",resolve);
+   if(!stream.writableEnded)stream.end();
+  });
+  await Promise.all([endOutput(process.stdout),endOutput(process.stderr)]);
+  process.exit(0);
   return true;
  })();
  return closePromise;
