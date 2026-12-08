@@ -1075,8 +1075,13 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   supervisor.send({type:"start",executable:process.execPath,args:["-e","process.stdin.on(\"data\",d=>process.stdout.write(d))"],cwd:root,env:process.env,leasePath});
   childPid=await started;process.kill(childPid,0);
   const echoed=new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(new Error("supervisor did not forward stdin: "+stdout.join(""))),3000);
-   const poll=()=>{if(stdout.join("").includes("supervisor-input")){clearTimeout(timer);resolve();}else setTimeout(poll,20);};
+   let finished=false;
+   const timer=setTimeout(()=>{finished=true;reject(new Error("supervisor did not forward stdin: "+stdout.join("")));},3000);
+   const poll=()=>{
+    if(finished)return;
+    if(stdout.join("").includes("supervisor-input")){finished=true;clearTimeout(timer);resolve();}
+    else setTimeout(poll,20);
+   };
    poll();
   });
   supervisor.stdin.write("supervisor-input");
@@ -1084,6 +1089,10 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   supervisor.stdin.end();
   supervisor.disconnect();
   await waitForPidExit(childPid);
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor did not exit after child shutdown")),3000);
+   supervisor.once("close",()=>{clearTimeout(timer);resolve();});
+  });
   const leaseDeadline=Date.now()+3000;
   while(Date.now()<leaseDeadline){
    try{await readFile(leasePath,"utf8");}catch(error){if(error.code==="ENOENT")break;throw error;}
