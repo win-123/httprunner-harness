@@ -114,7 +114,7 @@ export class HttpRunnerMcpService {
       let settled = false;
       const finish = () => { if (settled) return; settled = true; clearTimeout(timer); child.off("close", finish); resolve(); };
       const timer = setTimeout(() => {
-        try { if (!child.killed) child.kill("SIGKILL"); } catch {}
+        try { child.kill("SIGKILL"); } catch {}
         finish();
       }, this.shutdownTimeoutMs);
       child.once("close", finish);
