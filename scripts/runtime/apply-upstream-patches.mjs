@@ -12,7 +12,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   }
 
   const runnerPath = path.join(root, "runner.go");
-  let runner = await readFile(runnerPath, "utf8");
+  let runner = (await readFile(runnerPath, "utf8")).replace(/\r\n/g, "\n");
   const uninitializedTestingT = "\tif t == nil {\n\t\tt = &testing.T{}\n\t}\n";
   const runnerMarker = "// CLI mode keeps a nil testing reporter";
   if (runner.includes(uninitializedTestingT)) {
@@ -23,7 +23,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   }
 
   const responsePath = path.join(root, "step_request_response.go");
-  let response = await readFile(responsePath, "utf8");
+  let response = (await readFile(responsePath, "utf8")).replace(/\r\n/g, "\n");
   const structMarker = "type validationReporter struct{}";
   if (!response.includes(structMarker)) {
     const responseStruct = "type responseObject struct {";

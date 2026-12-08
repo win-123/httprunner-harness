@@ -10,7 +10,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
   try {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
     await writeFile(path.join(root, "runner.go"),
-      "package hrp\nimport \"testing\"\nfunc NewRunner(t *testing.T) {\n\tif t == nil {\n\t\tt = &testing.T{}\n\t}\n}\n");
+      "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n");
     await writeFile(path.join(root, "step_request_response.go"),
       "package hrp\ntype responseObject struct { t *testing.T }\n" +
       "func (v *responseObject) Validate() {\n\tresult := assertFunc(v.t, checkValue, expectValue)\n\tif !result {\n\t\tv.t.Fail()\n\t}\n}\n");
