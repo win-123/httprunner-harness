@@ -88,10 +88,29 @@ async function acquireInstallLock(lockPath){
  throw new Error("Could not recover stale HttpRunner runtime installation lock.");
 }
 function digest(file){return new Promise((resolve,reject)=>{const h=crypto.createHash("sha256"),s=createReadStream(file);s.on("data",c=>h.update(c));s.on("error",reject);s.on("end",()=>resolve(h.digest("hex")));});}
-function health(exe,version,spawnImpl,cwd){return new Promise((resolve,reject)=>{const p=spawnImpl(exe,["-v"],{cwd,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});let out="",done=false;const finish=(e)=>{if(done)return;done=true;clearTimeout(timer);e?reject(e):resolve(out.trim());};const timer=setTimeout(()=>{p.kill();finish(new Error("HttpRunner runtime health check timed out."));},8000);for(const s of [p.stdout,p.stderr])s.on("data",c=>{out=(out+c.toString()).slice(-65536);});p.once("error",finish);p.once("close",code=>code===0&&out.includes(version)?finish():finish(new Error(`Bundled HttpRunner health check failed (exit ${code}): ${out.trim()}`)));});}
+function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return new Promise((resolve,reject)=>{
+ const p=spawnImpl(exe,["-v"],{cwd,shell:false,windowsHide:true,stdio:["ignore","pipe","pipe"]});
+ let out="",done=false,timedOut=false,killTimer,finalTimer;
+ const finish=(error)=>{if(done)return;done=true;clearTimeout(timer);clearTimeout(killTimer);clearTimeout(finalTimer);error?reject(error):resolve(out.trim());};
+ const timer=setTimeout(()=>{
+  timedOut=true;
+  try{p.kill("SIGTERM");}catch{}
+  killTimer=setTimeout(()=>{
+   if(done)return;
+   try{p.kill("SIGKILL");}catch{}
+   if(!done)finalTimer=setTimeout(()=>finish(new Error("HttpRunner runtime health check timed out and the process did not exit after SIGKILL.")),terminationGraceMs);
+  },terminationGraceMs);
+ },timeoutMs);
+ for(const stream of [p.stdout,p.stderr])stream?.on("data",chunk=>{out=(out+chunk.toString()).slice(-65536);});
+ p.once("error",error=>finish(timedOut?new Error("HttpRunner runtime health check timed out: "+error.message):error));
+ p.once("close",code=>{
+  if(timedOut)return finish(new Error("HttpRunner runtime health check timed out; the process was terminated."));
+  return code===0&&out.includes(version)?finish():finish(new Error("Bundled HttpRunner health check failed (exit "+code+"): "+out.trim()));
+ });
+});}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const len=Number(r.headers.get("content-length")||0);if(len&&len!==a.size)throw new Error("HttpRunner download length mismatch.");let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,onProgress=()=>{}}={}){this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{}}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;this.terminationGraceMs=terminationGraceMs;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
@@ -109,7 +128,7 @@ export class HttpRunnerRuntimeManager{
    try{
     const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));
     if(meta.version===m.version&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
-     await health(exe,m.version,this.spawnImpl,dir);
+     await health(exe,m.version,this.spawnImpl,dir,this.healthCheckTimeoutMs,this.terminationGraceMs);
      return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
     }
    }catch{}
@@ -124,7 +143,7 @@ export class HttpRunnerRuntimeManager{
     this.onProgress({phase:"verifying",percent:100});
     if(this.platform!=="win32")await chmod(staged,0o700);
     await writeFile(path.join(stage,"runtime.json"),JSON.stringify({product:"httprunner-harness",engine:"HttpRunner",version:m.version,sourceCommit:m.sourceCommit,target,sha256:a.sha256,installedAt:new Date().toISOString()},null,2),{mode:0o600});
-    await health(staged,m.version,this.spawnImpl,stage);
+    await health(staged,m.version,this.spawnImpl,stage,this.healthCheckTimeoutMs,this.terminationGraceMs);
     this.onProgress({phase:"installing",percent:100});
     try{await rename(dir,backup);backedUp=true;}
     catch(e){if(e.code!=="ENOENT")throw e;}
