@@ -90,3 +90,47 @@ test("keeps the remaining suffix skipped when a selected-node rerun fails", asyn
   assert.deepEqual(result.steps.map(step => step.status), ["skipped", "failed", "skipped"]);
   assert.equal(engine.calls.length, 1);
 });
+
+
+test("passes extracted HttpRunner values through extract and assert workflow nodes", async () => {
+  const calls = [];
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls.push({ command, args });
+      options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "secret-value", status_code: 200 } }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const preflight = { runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "login.yaml", "--log-json"] },
+    { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+      { name: "token", fromNodeId: "login", path: "access_token" },
+      { name: "status", fromNodeId: "login", path: "status_code" },
+    ] } },
+    { nodeId: "check-status", type: "assert", title: "Check status", config: { variable: "status", operator: "equals", expected: 200 } },
+  ] };
+  const result = await executeWorkflowSequence({
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.deepEqual(result.steps[0].extractedNames, ["access_token", "status_code"]);
+  assert.deepEqual(result.steps[1].extractedNames, ["token", "status"]);
+  assert.deepEqual(result.contextNames.sort(), ["access_token", "status", "status_code", "token"]);
+  assert.equal(JSON.stringify(result).includes("secret-value"), false);
+});
+
+test("fails an assertion and skips following workflow nodes", async () => {
+  const preflight = { runnable: true, steps: [
+    { nodeId: "check", type: "assert", title: "Check token", config: { variable: "token", operator: "exists" } },
+    { nodeId: "later", type: "request", title: "Later", args: ["run", "later.yaml", "--log-json"] },
+  ] };
+  const engine = mockEngine();
+  const result = await executeWorkflowSequence({
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(engine.calls.length, 0);
+  assert.deepEqual(result.steps.map(step => step.status), ["failed", "skipped"]);
+});
