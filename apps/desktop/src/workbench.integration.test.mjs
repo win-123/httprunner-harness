@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listen } from "../../workbench/src/server.mjs";
+import { listen, shutdown } from "../../workbench/src/server.mjs";
 import { getListeningPort, waitForListening } from "./startup.mjs";
 
 test("desktop startup can serve the packaged workbench and engine capabilities over loopback", async t => {
@@ -44,4 +44,8 @@ test("desktop startup can serve the packaged workbench and engine capabilities o
     if (previousManifestUrl === undefined) delete process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
     else process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = previousManifestUrl;
   }
+
+  const shutdownResult = await shutdown();
+  assert.equal(shutdownResult.stopped, true);
+  assert.equal(server.listening, false);
 });
