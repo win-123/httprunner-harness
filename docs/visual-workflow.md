@@ -74,3 +74,15 @@ The workbench editor now also provides:
 
 The editor still does not execute workflow nodes. In particular, the canvas does not imply that browser/mobile/request node adapters or conditional branching are implemented.
 
+
+
+## Execution adapter stage 1: capability preflight
+
+The workbench exposes `GET /api/workflow-capabilities` and `POST /api/workflows/preflight`. Preflight is non-executing: it validates the workflow and reports whether it fits the currently connected adapter subset.
+
+Current adapter contract:
+
+- `request` is conditionally supported when `config.testcase` names a normalized, workspace-relative `.yaml`, `.yml`, or `.json` HttpRunner testcase. The planned operation maps to the existing application-managed `hrp run <testcase> --log-json` command.
+- The first adapter subset accepts only a single linear chain of request nodes. Branches, merges, disconnected graphs, and conditional edges are blocked.
+- `browser`, `mobile`, `wait`, `assert`, `extract`, and `reusable` remain blocked until dedicated adapters and semantics are implemented.
+- Preflight does not start a process, modify the workflow, or claim that a workflow has executed. Actual workflow orchestration and per-step result aggregation remain subsequent work.
