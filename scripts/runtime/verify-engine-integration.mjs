@@ -51,8 +51,9 @@ const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"
 const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
 const server = http.createServer((req, res) => {
-  const token = req.url === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
-  if (req.url === "/protected") receivedTokens.push(token);
+  const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\\/+$/, "") || "/";
+  const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
+  if (pathname === "/protected") receivedTokens.push(token);
   const body = JSON.stringify({ token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
