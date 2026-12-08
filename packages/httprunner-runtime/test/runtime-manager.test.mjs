@@ -1084,7 +1084,6 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
   supervisor.stdin.end();
   supervisor.disconnect();
   await waitForPidExit(childPid);
-  });
   await waitForPidExit(childPid);
   await assert.rejects(readFile(leasePath,"utf8"),error=>error.code==="ENOENT");
  }finally{
