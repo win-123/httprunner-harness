@@ -391,7 +391,7 @@ export function summarizeFailedSteps(details) {
 export function summarizeRun(run) {
   return {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
-    parentRunId: run.parentRunId ?? null, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null,
+    ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
