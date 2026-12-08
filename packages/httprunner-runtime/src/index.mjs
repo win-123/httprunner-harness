@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { createReadStream, createWriteStream } from "node:fs";
-import { access, chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import { spawn } from "node:child_process";
@@ -41,6 +41,17 @@ export function verifySignedManifest(envelope,publicKeyPem){
  const payload=decode(envelope?.payload,"payload"),signature=decode(envelope?.signature,"signature");
  if(!crypto.verify(null,payload,publicKeyPem,signature))throw new Error("Runtime manifest signature verification failed.");
  let manifest;try{manifest=JSON.parse(payload.toString("utf8"));}catch{throw new Error("Signed runtime manifest contains invalid JSON.");}return validateManifest(manifest);
+}
+async function restoreInterruptedBackup(runtimeRoot,installDir,version){
+ try{await access(installDir);return false;}catch(error){if(error.code!=="ENOENT")throw error;}
+ const names=(await readdir(runtimeRoot)).filter(name=>name.startsWith(`.backup-${version}-`));
+ const candidates=await Promise.all(names.map(async name=>({name,mtime:(await stat(path.join(runtimeRoot,name))).mtimeMs})));
+ candidates.sort((a,b)=>b.mtime-a.mtime);
+ for(const candidate of candidates){
+  try{await rename(path.join(runtimeRoot,candidate.name),installDir);return true;}
+  catch(error){if(error.code!=="ENOENT"&&error.code!=="EEXIST")throw error;}
+ }
+ return false;
 }
 async function acquireInstallLock(lockPath){
  for(let attempt=0;attempt<2;attempt++){
@@ -94,6 +105,7 @@ export class HttpRunnerRuntimeManager{
   try{
    await lock.writeFile(JSON.stringify({pid:process.pid,startedAt:new Date().toISOString(),version:m.version}));
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
+   await restoreInterruptedBackup(this.runtimeRoot,dir,m.version);
    try{
     const meta=JSON.parse(await readFile(path.join(dir,"runtime.json"),"utf8"));
     if(meta.version===m.version&&meta.sha256===a.sha256&&(await digest(exe)).toLowerCase()===a.sha256.toLowerCase()){
