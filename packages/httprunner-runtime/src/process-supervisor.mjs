@@ -27,13 +27,9 @@ async function shutdown(reason,force=false){
   if(leasePath)await rm(leasePath,{force:true}).catch(()=>{});
   send({type:"stopped",reason});
   try{process.stdin.unpipe();process.stdin.destroy();}catch{}
+  const flushOutput=stream=>new Promise(resolve=>{try{stream.write("",()=>resolve());}catch{resolve();}});
+  await Promise.all([flushOutput(process.stdout),flushOutput(process.stderr)]);
   try{if(process.connected)process.disconnect();}catch{}
-  const endOutput=stream=>new Promise(resolve=>{
-   if(stream.writableFinished)return resolve();
-   stream.once("finish",resolve);
-   if(!stream.writableEnded)stream.end();
-  });
-  await Promise.all([endOutput(process.stdout),endOutput(process.stderr)]);
   process.exit(0);
   return true;
  })();
@@ -52,7 +48,7 @@ process.on("message",async message=>{
   if(stopping){await rm(leasePath,{force:true}).catch(()=>{});return;}
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
-  child.stdout?.pipe(process.stdout);child.stderr?.pipe(process.stderr);
+  child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
   send({type:"started",pid:child.pid});
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error");}
 });
