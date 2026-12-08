@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { readFile, rm, writeFile } from "node:fs/promises";
-let child=null,leasePath=null,stopping=false,closePromise=null;
+let child=null,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null;
 function send(message){try{if(process.connected)process.send(message);}catch{}}
 function waitForClose(target,timeoutMs){
  if(target.exitCode!==null&&target.exitCode!==undefined||target.signalCode!==null&&target.signalCode!==undefined)return Promise.resolve(true);
@@ -47,7 +47,7 @@ process.on("message",async message=>{
  try{
   child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
   child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error",false,1);});
-  child.once("close",(code,signal)=>{send({type:"exit",code,signal});void shutdown("child-close",false,childExitCode(code,signal));});
+  child.once("close",(code,signal)=>{if(!startupComplete){pendingChildExit={code,signal};return;}send({type:"exit",code,signal});void shutdown("child-close",false,childExitCode(code,signal));});
   if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
   const lease=JSON.parse(await readFile(leasePath,"utf8"));
   await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,state:"running",childStartedAt:new Date().toISOString()}),{mode:0o600});
@@ -55,7 +55,7 @@ process.on("message",async message=>{
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
   child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
-  send({type:"started",pid:child.pid});
+  send({type:"started",pid:child.pid});startupComplete=true;if(pendingChildExit){const result=pendingChildExit;pendingChildExit=null;send({type:"exit",code:result.code,signal:result.signal});void shutdown("child-close",false,childExitCode(result.code,result.signal));}
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error",false,1);}
 });
 process.on("message",message=>{if(message?.type==="shutdown")void shutdown(message.reason||"parent-requested-stop",message.force===true);});
