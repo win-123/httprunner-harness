@@ -918,9 +918,10 @@ const server = http.createServer(async (req, res) => {
       const allItems = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
       const items = allItems.slice(0, 100);
       const summaries = items.map(run => {
-        const previous = allItems.find(candidate => candidate.id !== run.id && candidate.finishedAt
-          && candidate.startedAt < run.startedAt && candidate.command === run.command
-          && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
+        const previous = (run.parentRunId ? allItems.find(candidate => candidate.id === run.parentRunId) : null)
+          || allItems.find(candidate => candidate.id !== run.id && candidate.finishedAt
+            && candidate.startedAt < run.startedAt && candidate.command === run.command
+            && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
         return { ...summarizeRun(run), comparison: previous ? compareRunHistory(run, previous) : null };
       });
       return json(res, 200, { runs: summaries, activeRunId, quality: summarizeHistoryQuality(allItems), retryOutcomes: summarizeRetryOutcomes(allItems) });
