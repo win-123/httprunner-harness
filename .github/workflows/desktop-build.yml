@@ -46,9 +46,24 @@ jobs:
       - name: Run tests
         run: npm test
 
+  runtime-signing-readiness:
+    name: Check production runtime signing configuration
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report deferred production packaging
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY == '' }}
+        run: |
+          echo "::notice::Production desktop installers are deferred until the Ed25519 runtime manifest public key is configured."
+          echo "Source validation and tests have completed. No unsigned or unverifiable production installer will be published."
+      - name: Confirm signing trust anchor is available
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        run: echo "Runtime signing public key is configured."
+
   package:
     name: Package ${{ matrix.platform }}
-    needs: validate
+    if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+    needs: [validate, runtime-signing-readiness]
     strategy:
       fail-fast: false
       matrix:
