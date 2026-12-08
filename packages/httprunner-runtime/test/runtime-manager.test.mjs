@@ -1021,7 +1021,7 @@ test("protects an older runtime used by a child owned by an independent process"
  }
 });
 
-test("reads a stable Linux process start identity from procfs",async()=>{
+test("reads a stable Linux process start identity from procfs", { skip: process.platform !== "linux" }, async()=>{
  const identity=await getProcessIdentity(process.pid,"linux");
  assert.match(identity,/^linux-start:\d+$/);
  assert.equal(await getProcessIdentity(-1,"linux"),null);
@@ -1231,7 +1231,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
 
 
 
-test("runtime manager launches real HttpRunner through the independent supervisor and proxies stdio", async () => {
+test("runtime manager launches real HttpRunner through the independent supervisor and proxies stdio", { skip: process.platform === "win32" }, async () => {
  const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-supervised-spawn-"));
  try{
   const fixture=runtimeFixture({executableScript:true});
