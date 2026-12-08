@@ -9,6 +9,8 @@ on:
       - "packages/httprunner-runtime/**"
       - "packages/engine-service/**"
       - "apps/workbench/src/workflow-testcase-overlay.mjs"
+      - "apps/workbench/src/workflow-runner.mjs"
+      - "packages/result-model/**"
       - "scripts/runtime/**"
       - "package.json"
   pull_request:
