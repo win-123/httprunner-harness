@@ -1330,3 +1330,48 @@ test("retains an old runtime when its supervisor died but the HttpRunner child r
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test("removes partial staging data after an interrupted response stream and retries cleanly", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-stream-retry-"));
+ try {
+  const fixture = runtimeFixture();
+  let interrupted = false;
+  const fetchImpl = async url => {
+   const response = await fixture.fetchImpl(url);
+   if (!url.includes("manifest") && !interrupted) {
+    interrupted = true;
+    return {
+     ...response,
+     body: Readable.toWeb(Readable.from((async function* () {
+      yield Buffer.from("partial-runtime-bytes");
+      throw new Error("simulated connection reset during artifact stream");
+     })())),
+    };
+   }
+   return response;
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root,
+   manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem,
+   fetchImpl,
+   spawnImpl: fixture.spawnImpl,
+   platform: "darwin",
+   arch: "arm64",
+  });
+  await assert.rejects(manager.initialize(), /simulated connection reset/);
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  assert.deepEqual(
+   (await readdir(runtimeRoot)).filter(name => name.startsWith(".staging-") || name === ".install.lock"),
+   [],
+   "an interrupted response must not leave partial executable bytes or a stale install lock",
+  );
+
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(fixture.downloads, 2);
+  assert.equal(manager.getSnapshot().phase, "ready");
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
