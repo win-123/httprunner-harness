@@ -83,16 +83,44 @@ app.on("before-quit", event => {
   quitting = true;
   void (async () => {
     try {
-      if (shutdownWorkbench) await shutdownWorkbench();
-      else if (server?.listening) await new Promise((resolve, reject) => {
-        server.close(error => error ? reject(error) : resolve());
-        server.closeIdleConnections?.();
-        server.closeAllConnections?.();
-      });
+      const result = shutdownWorkbench ? await shutdownWorkbench() : null;
+      if (result?.stopped === false) {
+        quitting = false;
+        await dialog.showMessageBox(mainWindow, {
+          type: "warning",
+          title: "HttpRunner Harness is still shutting down",
+          message: "A managed MCP process has not confirmed that it exited.",
+          detail: "The workbench remains available so you can retry shutdown after checking the managed process.",
+          buttons: ["Retry shutdown", "Keep app open"],
+          defaultId: 0,
+          cancelId: 1,
+        }).then(({ response }) => {
+          if (response === 0) app.quit();
+        });
+        if (!quitting && !mainWindow && server?.listening) {
+          await createWindow(getListeningPort(server));
+        }
+        return;
+      }
+      if (!shutdownWorkbench && server?.listening) {
+        await new Promise((resolve, reject) => {
+          server.close(error => error ? reject(error) : resolve());
+          server.closeIdleConnections?.();
+          server.closeAllConnections?.();
+        });
+      }
+      app.quit();
     } catch (error) {
       console.error("[desktop] Shutdown failed:", error);
-    } finally {
-      app.quit();
+      quitting = false;
+      await dialog.showMessageBox(mainWindow, {
+        type: "error",
+        title: "Shutdown could not be completed",
+        message: "HttpRunner Harness is still running.",
+        detail: error.message,
+        buttons: ["Keep app open"],
+      });
+      if (!mainWindow && server?.listening) await createWindow(getListeningPort(server));
     }
   })();
 });
