@@ -736,3 +736,120 @@ test("recovers an install lock left by an independently crashed process",async()
   assert.equal((await readdir(path.join(root,"runtime","httprunner"))).includes(".install.lock"),false);
  } finally { await rm(root,{recursive:true,force:true}); }
 });
+
+
+function independentLeaseFixture(root,version) {
+ const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");
+ const bytes=Buffer.from(`#!/bin/sh\\necho ${version}\\n`);
+ const artifactMeta={url:"https://downloads.example.invalid/hrp",sha256:crypto.createHash("sha256").update(bytes).digest("hex"),size:bytes.length,fileName:"hrp"};
+ const manifest={schemaVersion:1,product:"httprunner-harness",version,sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
+ const payload=Buffer.from(JSON.stringify(manifest));
+ return {root,version,bytes:bytes.toString("base64"),publicKeyPem:publicKey.export({type:"spki",format:"pem"}),envelope:{payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")}};
+}
+function independentLeaseProcessScript(sourceUrl) {
+ return `
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { spawn } from "node:child_process";
+import { HttpRunnerRuntimeManager } from ${JSON.stringify(sourceUrl)};
+const cfg=JSON.parse(Buffer.from(process.env.RUNTIME_TEST_CONFIG,"base64").toString("utf8"));
+const fetchImpl=async url=>url.includes("manifest")
+ ? {ok:true,url,status:200,json:async()=>cfg.envelope}
+ : {ok:true,url,status:200,headers:{get:name=>name==="content-length"?String(Buffer.from(cfg.bytes,"base64").length):null},body:(await import("node:stream")).Readable.toWeb((await import("node:stream")).Readable.from([Buffer.from(cfg.bytes,"base64")]))};
+const spawnImpl=(exe,args,options)=>{
+ if(args[0]==="-v"){
+  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>true;
+  setImmediate(()=>{child.stdout.write(cfg.version+"\\n");child.stdout.end();child.stderr.end();child.emit("close",0,null);});
+  return child;
+ }
+ if(cfg.holdChild){
+  return spawn(process.execPath,["-e","setInterval(()=>{},1000)"],options);
+ }
+ const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>true;
+ setImmediate(()=>{child.stdout.end();child.stderr.end();child.emit("close",0,null);});
+ return child;
+};
+const manager=new HttpRunnerRuntimeManager({
+ appDataDir:cfg.root,manifestUrl:"https://downloads.example.invalid/manifest",
+ publicKeyPem:cfg.publicKeyPem,fetchImpl,spawnImpl,platform:"darwin",arch:"arm64",
+});
+try{
+ await manager.initialize();
+ if(cfg.seedVersion) await (await import("node:fs/promises")).mkdir(new URL(".", "file://"+cfg.root+"/"),{recursive:true});
+ const child=await manager.spawnHrp(["run","case.yml"]);
+ if(cfg.holdChild){
+  child.unref();child.stdout?.destroy();child.stderr?.destroy();
+  process.stdout.write("HELD:"+child.pid);
+ }else{
+  await new Promise(resolve=>setTimeout(resolve,120));
+  process.stdout.write("CLEANUP_DONE");
+ }
+}catch(error){process.stderr.write(error.stack||error.message);process.exitCode=1;}
+`;
+}
+function startIndependentLeaseProcess(sourceUrl,config){
+ const child=spawn(process.execPath,["--input-type=module","-e",independentLeaseProcessScript(sourceUrl)],{
+  env:{...process.env,RUNTIME_TEST_CONFIG:Buffer.from(JSON.stringify(config)).toString("base64")},
+  stdio:["ignore","pipe","pipe"],
+ });
+ let stdout="",stderr="";
+ child.stdout.setEncoding("utf8").on("data",chunk=>stdout+=chunk);
+ child.stderr.setEncoding("utf8").on("data",chunk=>stderr+=chunk);
+ const closed=new Promise((resolve,reject)=>{
+  child.once("error",reject);
+  child.once("close",(code,signal)=>resolve({code,signal,stdout,stderr}));
+ });
+ return {child,closed};
+}
+async function waitForPidExit(pid){
+ const deadline=Date.now()+4000;
+ while(Date.now()<deadline){
+  try{process.kill(pid,0);}catch(error){if(error.code==="ESRCH")return;}
+  await new Promise(resolve=>setTimeout(resolve,40));
+ }
+ throw new Error(`Child process ${pid} did not exit in time.`);
+}
+test("protects an older runtime used by a child owned by an independent process",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-independent-live-lease-"));
+ let heldPid;
+ try{
+  const sourceUrl=new URL("../src/index.mjs",import.meta.url).href;
+  const old=independentLeaseFixture(root,"4.7.0");
+  const middle=independentLeaseFixture(root,"4.8.0");
+  const current=independentLeaseFixture(root,"5.0.0");
+  const runtimeRoot=path.join(root,"runtime","httprunner");
+  await mkdir(path.join(runtimeRoot,"4.8.0"),{recursive:true});
+  const holder=startIndependentLeaseProcess(sourceUrl,{...old,holdChild:true});
+  const held=await holder.closed;
+  assert.equal(held.code,0,held.stderr);
+  const match=held.stdout.match(/HELD:(\\d+)/);
+  assert.ok(match,held.stdout);
+  heldPid=Number(match[1]);
+  const leaseNames=(await readdir(runtimeRoot)).filter(name=>name.startsWith(".lease-4.7.0-"));
+  assert.equal(leaseNames.length,1);
+  const lease=JSON.parse(await readFile(path.join(runtimeRoot,leaseNames[0]),"utf8"));
+  assert.equal(lease.pid,heldPid);
+  process.kill(heldPid,0);
+
+  const cleanup=startIndependentLeaseProcess(sourceUrl,{...current,holdChild:false});
+  const cleaned=await cleanup.closed;
+  assert.equal(cleaned.code,0,cleaned.stderr);
+  assert.equal(cleaned.stdout,"CLEANUP_DONE");
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),true,
+   "a different process must not delete an old runtime while its child is alive");
+  assert.equal((await readdir(runtimeRoot)).includes(leaseNames[0]),true);
+
+  process.kill(heldPid,"SIGTERM");
+  await waitForPidExit(heldPid);
+  heldPid=undefined;
+  const reclaim=startIndependentLeaseProcess(sourceUrl,{...current,holdChild:false});
+  const reclaimed=await reclaim.closed;
+  assert.equal(reclaimed.code,0,reclaimed.stderr);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"),false,
+   "the old runtime should be reclaimed after the independent child exits");
+  assert.equal((await readdir(runtimeRoot)).includes(leaseNames[0]),false);
+ }finally{
+  if(heldPid){try{process.kill(heldPid,"SIGKILL");}catch{}}
+  await rm(root,{recursive:true,force:true});
+ }
+});
