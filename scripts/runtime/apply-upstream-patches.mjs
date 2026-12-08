@@ -24,8 +24,8 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
-  const timeImport = '\\t"time"\\n';
-  const tzdataImport = '\\t_ "time/tzdata"\\n';
+  const timeImport = "\t\"time\"\n";
+  const tzdataImport = "\t_ \"time/tzdata\"\n";
   if (!logger.includes(tzdataImport)) {
     if (!logger.includes(timeImport) || !logger.includes("time.LoadLocation(")) {
       throw new Error("Pinned HttpRunner logger timezone initialization changed; refusing an unreviewed patch.");
