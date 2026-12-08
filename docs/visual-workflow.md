@@ -2,7 +2,7 @@
 
 ## Scope
 
-The workflow model is a platform-neutral graph contract for the visual editor. It is deliberately separate from the HttpRunner execution engine: it validates and plans workflow data but does not pretend to execute browser, mobile, or request nodes.
+The workflow model is a platform-neutral graph contract for the visual editor. It validates and plans workflow data; the workbench owns runtime orchestration. The current runtime adapter executes only linear chains of request nodes through the application-managed HttpRunner engine. Browser, mobile, and other node types remain unavailable until dedicated adapters are implemented.
 
 ## Schema v1
 
