@@ -56,3 +56,25 @@ test("requires a successful preflight and managed engine", async () => {
   await assert.rejects(() => executeWorkflowSequence({ preflight: { runnable: false, steps: [] }, engineService: mockEngine(), resolveTestcase: resolve }), /preflight/);
   await assert.rejects(() => executeWorkflowSequence({ preflight: plan(), resolveTestcase: resolve }), /engine service/);
 });
+
+
+test("reruns from a selected node and marks earlier nodes skipped", async () => {
+  const engine = mockEngine();
+  const events = [];
+  const result = await executeWorkflowSequence({
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+    startNodeId: "node-1", onEvent: event => events.push(event),
+  });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/1.yaml", "tests/2.yaml"]);
+  assert.deepEqual(result.steps.map(step => step.status), ["skipped", "succeeded", "succeeded"]);
+  assert.match(result.steps[0].reason, /later node/);
+  assert.equal(events.find(event => event.type === "step-start").index, 1);
+});
+
+test("rejects a rerun start node outside the preflight plan", async () => {
+  await assert.rejects(() => executeWorkflowSequence({
+    preflight: plan(), engineService: mockEngine(), resolveTestcase: resolve,
+    startNodeId: "missing-node",
+  }), /not part of this executable workflow/);
+});
