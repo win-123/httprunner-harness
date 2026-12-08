@@ -43,6 +43,7 @@ process.on("message",message=>{
   send({type:"started",pid:child.pid});
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error");}
 });
+process.on("message",message=>{if(message?.type==="shutdown")void shutdown(message.reason||"parent-requested-stop");});
 process.on("disconnect",()=>{void shutdown("parent-disconnected");});
 process.on("SIGTERM",()=>{void shutdown("supervisor-sigterm");});
 process.on("SIGINT",()=>{void shutdown("supervisor-sigint");});

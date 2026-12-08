@@ -319,6 +319,11 @@ export class HttpRunnerRuntimeManager{
     const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
     child.once("close",release);
     child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
+    const terminateSupervisor=child.kill.bind(child);
+    child.kill=(signal="SIGTERM")=>{
+     if(signal==="SIGTERM"){try{child.send({type:"shutdown",reason:"parent-requested-stop"});return true;}catch{return false;}}
+     return terminateSupervisor(signal);
+    };
     await new Promise((resolve,reject)=>{
      let settled=false;
      const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);child.off("message",onMessage);child.off("close",onClose);error?reject(error):resolve();};
