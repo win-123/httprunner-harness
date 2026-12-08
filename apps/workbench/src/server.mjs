@@ -712,7 +712,7 @@ const server = http.createServer(async (req, res) => {
       if (mode === "from-node") {
         startNodeId = typeof body.startNodeId === "string" ? body.startNodeId : "";
         const failedStep = (previous.workflowResults || []).find(step => step.nodeId === startNodeId);
-        if (!failedStep || failedStep.type !== "request" || !["failed", "timed_out"].includes(failedStep.status)) {
+        if (!failedStep || failedStep.nodeType !== "request" || !["failed", "timed_out"].includes(failedStep.status)) {
           return json(res, 400, { error: "Choose a request node that failed or timed out in the original workflow run. Context-dependent extract/assert nodes must be rerun from their preceding request node." });
         }
         if (!preflight.steps.some(step => step.nodeId === startNodeId)) {
