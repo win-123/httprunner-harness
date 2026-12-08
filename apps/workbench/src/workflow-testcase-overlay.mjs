@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseDocument, stringify } from "yaml";
 
@@ -69,17 +70,16 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   }
   if (Buffer.byteLength(serialized, "utf8") > MAX_TESTCASE_BYTES) throw new Error("Injected testcase exceeds the 1 MB overlay limit.");
 
-  const tempRoot = await mkdtemp(path.join(rootReal, ".harness-workflow-"));
-  const overlayPath = path.join(tempRoot, "testcase" + extension);
+  const overlayPath = path.join(path.dirname(fileReal), ".harness-workflow-" + randomUUID() + extension);
   try {
     await writeFile(overlayPath, serialized, { encoding: "utf8", mode: 0o600, flag: "wx" });
   } catch (error) {
-    await rm(tempRoot, { recursive: true, force: true }).catch(() => {});
+    await rm(overlayPath, { force: true }).catch(() => {});
     throw error;
   }
   return {
     relative: path.relative(rootReal, overlayPath).split(path.sep).join("/"),
     absolute: overlayPath,
-    cleanup: () => rm(tempRoot, { recursive: true, force: true }),
+    cleanup: () => rm(overlayPath, { force: true }),
   };
 }
