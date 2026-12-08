@@ -86,3 +86,26 @@ test("cleans a failed staged download and permits a clean retry", async () => {
   assert.equal(fixture.downloads, 2);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("recovers an installation lock left by a process that no longer exists", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-stale-lock-"));
+ try {
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  await (await import("node:fs/promises")).mkdir(runtimeRoot, { recursive: true });
+  await (await import("node:fs/promises")).writeFile(
+   path.join(runtimeRoot, ".install.lock"),
+   JSON.stringify({ pid: 2147483647, startedAt: "2020-01-01T00:00:00.000Z" }),
+   { mode: 0o600 },
+  );
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  const installed = await manager.initialize();
+  assert.equal(installed.version, "5.0.0");
+  assert.equal(manager.getSnapshot().phase, "ready");
+  await assert.rejects(readFile(path.join(runtimeRoot, ".install.lock")), { code: "ENOENT" });
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
