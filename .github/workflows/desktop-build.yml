@@ -57,6 +57,10 @@ jobs:
             os: windows-latest
             command: npm run desktop:dist -- --win nsis --x64
             artifact: windows-x64-installer
+          - platform: windows-arm64
+            os: windows-latest
+            command: npm run desktop:dist -- --win nsis --arm64
+            artifact: windows-arm64-installer
           - platform: macos-universal
             os: macos-14
             command: npm run desktop:dist -- --mac dmg zip --universal
