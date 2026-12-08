@@ -1068,8 +1068,7 @@ test("independent process supervisor stops HttpRunner after its parent process c
    });
    supervisor.on("message",message=>{
     if(message?.type==="started"){
-     process.stdout.write(JSON.stringify({supervisorPid:supervisor.pid,childPid:message.pid})+"\\n");
-     process.exit(0);
+     process.stdout.write(JSON.stringify({supervisorPid:supervisor.pid,childPid:message.pid})+"\\n",()=>process.exit(0));
     }
     if(message?.type==="error"){
      process.stderr.write(message.message||"supervisor startup failed");
