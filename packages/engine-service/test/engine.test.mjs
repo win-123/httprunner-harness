@@ -161,3 +161,33 @@ test("force-terminates a managed MCP child that ignores graceful shutdown", asyn
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
   assert.equal(status.state, "stopped");
 });
+
+
+test("force-terminates a command process that ignores cancellation", async () => {
+  const child = fakeChild(), signals = [];
+  child.kill = signal => {
+    signals.push(signal);
+    if (signal === "SIGKILL") queueMicrotask(() => child.emit("close", null, "SIGKILL"));
+    child.killed = true;
+    return true;
+  };
+  const controller = new AbortController();
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => child },
+    terminationGraceMs: 5,
+  });
+  const promise = engine.execute(["run"], { signal: controller.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  const result = await promise;
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.signal, "SIGKILL");
+});
+
+test("rejects invalid process termination grace periods", () => {
+  assert.throws(() => new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => fakeChild() },
+    terminationGraceMs: 0,
+  }), /terminationGraceMs/);
+});
