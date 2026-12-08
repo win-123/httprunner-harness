@@ -311,7 +311,7 @@ export class HttpRunnerRuntimeManager{
     const supervisorPath=path.join(supervisorDir,"process-supervisor.mjs");
     const supervisorSource=await readFile(new URL("./process-supervisor.mjs",import.meta.url),"utf8");
     await writeFile(supervisorPath,supervisorSource,{mode:0o600});
-    child=fork(supervisorPath,[],{execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},windowsHide:true,stdio:["ignore","pipe","pipe","ipc"]});
+    child=fork(supervisorPath,[],{execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},windowsHide:true,execArgv:[],stdio:["pipe","pipe","pipe","ipc"]});
     const ownerIdentity=await this.processIdentityImpl(child.pid,this.platform);
     leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${child.pid}-${crypto.randomUUID()}`);
     await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,ownerIdentity,processIdentity:ownerIdentity,state:"running",supervisor:true,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});

@@ -1059,7 +1059,7 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
  let supervisor, childPid;
  try {
   const leasePath = path.join(root, ".lease-supervisor-test");
-  supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["ignore","ignore","pipe","ipc"]});
+  supervisor = fork(supervisorPath, [], {execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},stdio:["pipe","ignore","pipe","ipc"]});
   const stderr=[];
   supervisor.stderr?.setEncoding("utf8").on("data",chunk=>stderr.push(chunk));
   const started=new Promise((resolve,reject)=>{
