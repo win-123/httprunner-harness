@@ -147,6 +147,10 @@ async function cleanupOldVersions(runtimeRoot,currentVersion){
    const leasePath=path.join(runtimeRoot,name);
    let record;
    try{record=JSON.parse(await readFile(leasePath,"utf8"));}catch{active=true;continue;}
+   // A "starting" lease means the parent may have spawned the child but crashed
+   // before persisting its PID. There is no portable way to discover that orphaned
+   // child reliably, so retain the runtime rather than risk deleting files it uses.
+   if(record.state==="starting"){active=true;continue;}
    if(!Number.isSafeInteger(record.pid)||record.pid<1){active=true;continue;}
    try{process.kill(record.pid,0);active=true;}
    catch(error){
@@ -239,14 +243,14 @@ export class HttpRunnerRuntimeManager{
    await cleanupOldVersions(this.runtimeRoot,runtime.version);
    await access(runtime.executable);
    leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
-   await this.writeFileImpl(leasePath,JSON.stringify({pid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
+   await this.writeFileImpl(leasePath,JSON.stringify({pid:process.pid,parentPid:process.pid,state:"starting",version:runtime.version,startedAt:new Date().toISOString()}),{flag:"wx",mode:0o600});
    child=this.spawnImpl(runtime.executable,args,{cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},shell:false,windowsHide:true,stdio:options.stdio||["ignore","pipe","pipe"]});
    let released=false;
    const release=()=>{if(released)return;released=true;void rm(leasePath,{force:true}).catch(()=>{});};
    child.once("close",release);
    child.once("error",()=>{if(!Number.isSafeInteger(child.pid)||child.pid<1)release();});
    if(Number.isSafeInteger(child.pid)&&child.pid>0){
-    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
+    await this.writeFileImpl(leasePath,JSON.stringify({pid:child.pid,parentPid:process.pid,state:"running",version:runtime.version,startedAt:new Date().toISOString()}),{mode:0o600});
     if(released)await rm(leasePath,{force:true});
    }
   }catch(error){

@@ -514,6 +514,38 @@ test("sends SIGTERM immediately and escalates to SIGKILL when lease persistence 
  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("retains an ambiguous starting lease after its parent crashes", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-orphaned-start-lease-"));
+ try {
+  const fixture = runtimeFixture();
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root, manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: fixture.publicKeyPem, fetchImpl: fixture.fetchImpl,
+   spawnImpl: fixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await manager.initialize();
+  const runtimeRoot = path.join(root, "runtime", "httprunner");
+  const oldRuntime = path.join(runtimeRoot, "4.7.0");
+  await mkdir(path.join(runtimeRoot, "4.10.0"));
+  await mkdir(oldRuntime);
+  const leasePath = path.join(runtimeRoot, ".lease-4.7.0-99999999-crashed-parent");
+  await writeFile(leasePath, JSON.stringify({
+   pid: 99999999, parentPid: 99999999, state: "starting",
+   version: "4.7.0", startedAt: new Date().toISOString(),
+  }));
+  manager.spawnImpl = () => {
+   const child = new EventEmitter();
+   child.stdout = new PassThrough(); child.stderr = new PassThrough();
+   return child;
+  };
+  await manager.spawnHrp(["run", "case.yml"]);
+  assert.equal((await readdir(runtimeRoot)).includes("4.7.0"), true,
+   "an ambiguous lease must protect a runtime even after its parent PID disappears");
+  assert.equal((await readdir(runtimeRoot)).includes(path.basename(leasePath)), true,
+   "the ambiguous lease must remain for conservative recovery");
+ } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("preserves an older runtime while its leased child process is alive and reclaims it after exit", async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-live-child-lease-"));
  let child;
