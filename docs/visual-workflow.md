@@ -86,3 +86,19 @@ Current adapter contract:
 - The first adapter subset accepts only a single linear chain of request nodes. Branches, merges, disconnected graphs, and conditional edges are blocked.
 - `browser`, `mobile`, `wait`, `assert`, `extract`, and `reusable` remain blocked until dedicated adapters and semantics are implemented.
 - Preflight does not start a process, modify the workflow, or claim that a workflow has executed. Actual workflow orchestration and per-step result aggregation remain subsequent work.
+
+
+## Sequential request workflow execution
+
+The workbench now exposes `POST /api/workflows/run`. The server reruns execution preflight and rejects unsupported graphs before creating a run. The first execution runner supports only the preflight-approved linear chain of request nodes.
+
+Execution behavior:
+
+- Each request node resolves its testcase through the workbench workspace resolver, including realpath containment checks, before the managed engine is invoked.
+- Nodes execute sequentially through the application's managed `HttpRunnerEngineService.executeCommand("run", ...)`; no shell command string or system PATH lookup is used.
+- The first failed, timed-out, or errored node stops the chain. Remaining nodes are recorded as skipped.
+- Cancellation uses the existing run cancellation endpoint and abort signal. The current node is stopped by the engine service; remaining nodes are skipped.
+- Run events include node start, node status, node logs, node completion, and overall completion. Per-node status, timing, exit code, and safe error summaries are persisted in run history.
+- A successful preflight is not a guarantee that the testcase itself will pass. The runtime must be initialized and the testcase must be valid and runnable.
+
+This stage does not add branching, retries within a workflow, browser/mobile workflow nodes, or workflow-level conditional semantics.
