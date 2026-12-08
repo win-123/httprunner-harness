@@ -5,8 +5,8 @@ const CAPABILITY = Object.freeze({
   browser: { status: "blocked", adapter: null, description: "No workflow Browser node adapter is connected yet." },
   mobile: { status: "blocked", adapter: null, description: "No workflow Mobile node adapter is connected yet." },
   wait: { status: "blocked", adapter: null, description: "No workflow wait-node adapter is connected yet." },
-  assert: { status: "blocked", adapter: null, description: "No workflow assertion-node adapter is connected yet." },
-  extract: { status: "blocked", adapter: null, description: "No workflow extraction-node adapter is connected yet." },
+  assert: { status: "supported", adapter: "workflow-context", description: "Evaluates a bounded assertion against variables extracted by earlier request nodes." },
+  extract: { status: "supported", adapter: "workflow-context", description: "Maps extracted values from an earlier request node into workflow variables." },
   reusable: { status: "blocked", adapter: null, description: "Reusable workflow invocation is not connected yet." },
 });
 
@@ -43,7 +43,7 @@ export function inspectWorkflowExecution(workflow) {
   if (!normalized.nodes.length) errors.push({ code: "EMPTY_WORKFLOW", message: "Add at least one node before execution." });
 
   for (const node of normalized.nodes) {
-    if (node.type !== "request") {
+    if (!["request", "extract", "assert"].includes(node.type)) {
       errors.push({ code: "NODE_ADAPTER_UNAVAILABLE", nodeId: node.id, nodeType: node.type,
         message: "Node type \"" + node.type + "\" has no connected execution adapter yet." });
     }
@@ -64,13 +64,46 @@ export function inspectWorkflowExecution(workflow) {
     errors.push({ code: "GRAPH_SHAPE_UNSUPPORTED", message: "The first execution adapter supports one linear chain only; branches, merges, and disconnected nodes are not executable yet." });
   }
 
-  const steps = validation.executionOrder.map(nodeId => {
-    const node = normalized.nodes.find(item => item.id === nodeId);
-    if (!node || node.type !== "request") return null;
-    const reference = validateTestcaseReference(node.config?.testcase, node.id);
-    if (reference.code) { errors.push(reference); return null; }
-    return { nodeId: node.id, title: node.title || node.id, adapter: "hrp-run",
-      command: "run", args: ["run", reference.testcase, "--log-json"] };
+  const orderedNodes = validation.executionOrder.map(nodeId => normalized.nodes.find(item => item.id === nodeId));
+  const seenNodeIds = new Set();
+  const steps = orderedNodes.map(node => {
+    if (!node) return null;
+    if (node.type === "request") {
+      const reference = validateTestcaseReference(node.config?.testcase, node.id);
+      if (reference.code) { errors.push(reference); return null; }
+      seenNodeIds.add(node.id);
+      return { nodeId: node.id, type: node.type, title: node.title || node.id, adapter: "hrp-run",
+        config: node.config, command: "run", args: ["run", reference.testcase, "--log-json"] };
+    }
+    if (node.type === "extract") {
+      const mappings = node.config?.mappings;
+      if (!Array.isArray(mappings) || !mappings.length || mappings.length > 50) {
+        errors.push({ code: "EXTRACT_MAPPINGS_REQUIRED", nodeId: node.id, message: "Extract node requires 1-50 config.mappings entries." });
+        return null;
+      }
+      const names = new Set();
+      for (const mapping of mappings) {
+        if (!mapping || typeof mapping.name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(mapping.name)
+          || names.has(mapping.name) || typeof mapping.fromNodeId !== "string" || !seenNodeIds.has(mapping.fromNodeId)
+          || typeof mapping.path !== "string" || !/^[A-Za-z_][A-Za-z0-9_.-]{0,255}$/.test(mapping.path)
+          || mapping.path.split(".").some(part => ["__proto__", "prototype", "constructor"].includes(part))) {
+          errors.push({ code: "INVALID_EXTRACT_MAPPING", nodeId: node.id, message: "Each extract mapping needs a unique variable name, an earlier request node, and a safe dotted path." });
+        }
+      }
+      seenNodeIds.add(node.id);
+      return { nodeId: node.id, type: node.type, title: node.title || node.id, adapter: "workflow-context", config: node.config };
+    }
+    if (node.type === "assert") {
+      const config = node.config || {};
+      if (typeof config.variable !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(config.variable)
+        || !["exists", "equals", "notEquals", "contains", "truthy"].includes(config.operator)
+        || (config.operator !== "exists" && config.operator !== "truthy" && !Object.hasOwn(config, "expected"))) {
+        errors.push({ code: "INVALID_ASSERTION", nodeId: node.id, message: "Assert node requires config.variable and a supported operator (exists, equals, notEquals, contains, truthy); value comparisons also require config.expected." });
+      }
+      seenNodeIds.add(node.id);
+      return { nodeId: node.id, type: node.type, title: node.title || node.id, adapter: "workflow-context", config };
+    }
+    return null;
   }).filter(Boolean);
 
   return { runnable: errors.length === 0 && steps.length === normalized.nodes.length,
