@@ -124,7 +124,7 @@ function renderRuntime(state){
 }
 $("runtimeRetry").addEventListener("click",async()=>{
   $("runtimeRetry").disabled=true;
-  try{await fetch("/api/runtime/retry",{method:"POST"});await refresh();}
+  try{const response=await fetch("/api/runtime/retry",{method:"POST"});const result=await response.json();if(result.status)renderRuntime(result.status);if(!response.ok)throw new Error(result.error||"运行时重试请求失败");await refresh();}
   catch(e){$("runtimeMessage").textContent=e.message;$("runtimeRetry").disabled=false;}
 });
 async function refresh(){
