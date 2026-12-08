@@ -249,7 +249,9 @@ function renderHistory(runs){
         row.textContent=icon+(step.title||step.nodeId||"工作流节点")+" · "+step.status+
           (step.durationMs!==null&&step.durationMs!==undefined?" · "+step.durationMs+" ms":"")+
           (step.exitCode!==null&&step.exitCode!==undefined?" · exit "+step.exitCode:"")+
-          (step.testcase?" · "+step.testcase:"");
+          (step.testcase?" · "+step.testcase:"")+
+          (Array.isArray(step.extractedNames)&&step.extractedNames.length?" · 提取变量："+step.extractedNames.join(", "):"")+
+          (step.assertion?" · 断言 "+step.assertion.variable+" "+step.assertion.operator+"："+(step.assertion.passed?"通过":"未通过"):"");
         section.append(row);
         if(run.finishedAt&&["failed","timed_out"].includes(step.status)){
           const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
