@@ -6,6 +6,8 @@ import { getListeningPort, waitForListening } from "./startup.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
 let mainWindow;
+let shutdownWorkbench;
+let quitting = false;
 
 async function createWindow(port) {
   mainWindow = new BrowserWindow({
@@ -47,7 +49,9 @@ app.whenReady().then(async () => {
     process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
       process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
       "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
-    const { listen } = await import("../../workbench/src/server.mjs");
+    const workbench = await import("../../workbench/src/server.mjs");
+    const { listen } = workbench;
+    shutdownWorkbench = workbench.shutdown;
     server = listen({ port: 0, host: "127.0.0.1" });
     await waitForListening(server);
     await createWindow(getListeningPort(server));
@@ -73,8 +77,24 @@ app.on("activate", () => {
   }
 });
 
-app.on("before-quit", () => {
-  if (server?.listening) server.close();
+app.on("before-quit", event => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  void (async () => {
+    try {
+      if (shutdownWorkbench) await shutdownWorkbench();
+      else if (server?.listening) await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+        server.closeIdleConnections?.();
+        server.closeAllConnections?.();
+      });
+    } catch (error) {
+      console.error("[desktop] Shutdown failed:", error);
+    } finally {
+      app.quit();
+    }
+  })();
 });
 
 app.on("window-all-closed", () => {
