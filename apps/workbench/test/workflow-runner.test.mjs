@@ -78,3 +78,15 @@ test("rejects a rerun start node outside the preflight plan", async () => {
     startNodeId: "missing-node",
   }), /not part of this executable workflow/);
 });
+
+
+test("keeps the remaining suffix skipped when a selected-node rerun fails", async () => {
+  const engine = mockEngine(async () => ({ status: "failed", exitCode: 9, signal: null }));
+  const result = await executeWorkflowSequence({
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+    startNodeId: "node-1",
+  });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(step => step.status), ["skipped", "failed", "skipped"]);
+  assert.equal(engine.calls.length, 1);
+});
