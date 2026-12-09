@@ -107,11 +107,13 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
           await save(workflow);
         } catch (error) {
-          step.status = "failed";
+          const verificationRequired = error?.uixtOutcomeAssessment?.requiresVerification === true;
+          step.status = verificationRequired ? "verification_required" : "failed";
           step.error = String(error?.message || error).slice(0, 2000);
+          step.outcomeAssessment = error?.uixtOutcomeAssessment ?? null;
           step.finishedAt = new Date().toISOString();
           step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
-          workflow.status = "failed";
+          workflow.status = verificationRequired ? "verification_required" : "failed";
           workflow.error = step.error;
           workflow.currentStepId = step.id;
           await save(workflow);
@@ -189,6 +191,40 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
       else void launch(workflow).catch(error => {
+        workflow.status = "failed";
+        workflow.error = String(error?.message || error);
+        void save(workflow);
+      });
+      return structuredClone(workflow);
+    },
+    async verifyStep(id, stepId, decision, note = "") {
+      const workflow = workflows.get(id);
+      const step = workflow?.steps.find(item => item.id === stepId);
+      if (!workflow || workflow.status !== "verification_required" || step?.status !== "verification_required"
+        || !["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(decision)) return null;
+      step.verification = { decision, note: String(note).slice(0, 500), verifiedAt: new Date().toISOString() };
+      if (decision === "unresolved") {
+        await save(workflow);
+        return structuredClone(workflow);
+      }
+      if (decision === "confirmed_succeeded") {
+        step.status = "succeeded";
+        step.result = { verification: "confirmed_succeeded" };
+      } else {
+        step.status = "pending";
+        step.startedAt = null;
+        step.finishedAt = null;
+        step.durationMs = null;
+        step.error = null;
+        step.result = null;
+      }
+      step.outcomeAssessment = null;
+      workflow.currentStepId = null;
+      workflow.error = null;
+      workflow.status = "queued";
+      workflow.finishedAt = null;
+      await save(workflow);
+      void launch(workflow).catch(error => {
         workflow.status = "failed";
         workflow.error = String(error?.message || error);
         void save(workflow);
