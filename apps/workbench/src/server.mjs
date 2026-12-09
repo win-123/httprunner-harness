@@ -12,7 +12,7 @@ import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
-import { summarizeDeviceConnection } from "./device-state.mjs";
+import { summarizeDeviceConnection, reconcileSelectedDevice } from "./device-state.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -856,28 +856,21 @@ const server = http.createServer(async (req, res) => {
         }
         const payload = readMcpTextPayload(result);
         discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
-        let selectionRestoreError = null;
-        if (selectedDevice) {
-          const previousSelection = selectedDevice;
-          const list = previousSelection.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
-          if (!list.includes(previousSelection.serial)) {
-            selectedDevice = null;
-          } else if (previousGeneration !== processGeneration) {
-            try {
-              const restored = await service.callTool("select_device", { platform: previousSelection.platform, serial: previousSelection.serial });
-              const restoredStatus = service.getStatus();
-              if (restoredStatus.state !== "ready" || restoredStatus.processGeneration !== processGeneration) {
-                throw new Error("MCP restarted while restoring the selected device.");
-              }
-              const restoredPayload = readMcpTextPayload(restored);
-              if (restoredPayload.success === false) throw new Error(restoredPayload.message || "UIXT could not restore the selected device.");
-              selectedDevice = { ...previousSelection, deviceUUID: restoredPayload.deviceUUID || null, selectedAt: new Date().toISOString() };
-            } catch (error) {
-              selectedDevice = null;
-              selectionRestoreError = error.message;
+        const reconciled = await reconcileSelectedDevice({
+          devices: discoveredDevices,
+          selectedDevice,
+          processGeneration,
+          selectDevice: async selection => {
+            const restored = await service.callTool("select_device", selection);
+            const restoredStatus = service.getStatus();
+            if (restoredStatus.state !== "ready" || restoredStatus.processGeneration !== processGeneration) {
+              throw new Error("MCP restarted while refreshing the selected device.");
             }
-          }
-        }
+            return readMcpTextPayload(restored);
+          },
+        });
+        selectedDevice = reconciled.selectedDevice;
+        const selectionRestoreError = reconciled.selectionRestoreError;
         const finalStatus = service.getStatus();
         return json(res, 200, { ...discoveredDevices, selectedDevice, selectionRestoreError, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, finalStatus.state, finalStatus.processGeneration) });
       });
@@ -947,11 +940,27 @@ const server = http.createServer(async (req, res) => {
         }
         if (body.name === "list_available_devices") {
           discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
-          if (selectedDevice) {
-            const available = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
-            if (!available.includes(selectedDevice.serial)) selectedDevice = null;
-          }
-          return json(res, 200, { result, devices: discoveredDevices, selectedDevice });
+          const reconciled = await reconcileSelectedDevice({
+            devices: discoveredDevices,
+            selectedDevice,
+            processGeneration,
+            selectDevice: async selection => {
+              const restored = await service.callTool("select_device", selection);
+              const restoredStatus = service.getStatus();
+              if (restoredStatus.state !== "ready" || restoredStatus.processGeneration !== processGeneration) {
+                throw new Error("MCP restarted while refreshing the selected device.");
+              }
+              return readMcpTextPayload(restored);
+            },
+          });
+          selectedDevice = reconciled.selectedDevice;
+          return json(res, 200, { result, devices: discoveredDevices, selectedDevice, selectionRestoreError: reconciled.selectionRestoreError });
+        }
+        if (body.name === "select_device") {
+          const payload = readMcpTextPayload(result);
+          if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
+          selectedDevice = { ...device, platform: args.platform, serial: args.serial, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+          return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
       });
