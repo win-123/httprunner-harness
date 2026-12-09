@@ -99,7 +99,7 @@ test("MCP auto-restart closes the old device session without reassigning its scr
   const service = new HttpRunnerMcpService({
     runtimeManager, restartDelayMs: 5, restartStableMs: 10000,
     onProcessExit: async ({ processGeneration }) => {
-      await closeUixtSessionsForMcpReconnect(store, processGeneration, processGeneration + 1);
+      await closeUixtSessionsForMcpReconnect(store, processGeneration, processGeneration + 1, { reason: "mcp-process-exited" });
     },
   });
   try {
