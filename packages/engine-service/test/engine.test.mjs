@@ -307,7 +307,7 @@ test("ignores late events from an exited MCP child after restart", async () => {
   assert.equal(service.getStatus().state, "ready");
   assert.equal(service.getStatus().toolCount, 1);
 
-  oldChild.stdout.write("not-json\\n");
+  oldChild.stdout.write("not-json" + String.fromCharCode(10));
   oldChild.emit("error", new Error("late old-process error"));
   oldChild.emit("close", 2, null);
 
