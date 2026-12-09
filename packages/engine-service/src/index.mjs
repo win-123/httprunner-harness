@@ -154,8 +154,14 @@ export class HttpRunnerMcpService {
       if (this.state !== "stopping") this.state = "failed";
       const shouldRecover = !this.stopRequested;
       await this.stop();
-      if (shouldRecover) this.state = "failed";
-      this.#scheduleRestart();
+      if (shouldRecover) {
+        // stop() is also used to reap a child after a failed handshake. Restore
+        // the recovery intent so this internal cleanup does not suppress the
+        // bounded automatic restart path.
+        this.stopRequested = false;
+        this.state = "failed";
+        this.#scheduleRestart();
+      }
       throw error;
     }
   }
