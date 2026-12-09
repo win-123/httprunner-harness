@@ -102,6 +102,7 @@ export class HttpRunnerMcpService {
     this.serverInfo = null;
     this.tools = [];
     this.toolListRevision = 0;
+    this.toolRefreshPromise = null;
     this.stderrTail = "";
   }
   getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
@@ -122,7 +123,7 @@ export class HttpRunnerMcpService {
       child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
       child.once("error", error => this.#fail(error, child));
       child.once("close", (code, signal) => this.#closed(code, signal, child));
-      const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
+      const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: { listChanged: true } }, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
       if (!initialized?.protocolVersion || !initialized?.serverInfo) throw new Error("MCP server returned an invalid initialize response.");
       this.serverInfo = initialized.serverInfo;
       this.#notify("notifications/initialized", {});
@@ -221,7 +222,9 @@ export class HttpRunnerMcpService {
       let message;
       try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
       if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "ready") {
-        this.toolListRevision += 1;
+        this.#refreshTools(child).catch(error => {
+          if (this.child === child && this.state === "ready") this.error = "Unable to refresh MCP tools: " + error.message;
+        });
         continue;
       }
       const pending = this.pending.get(message.id);
@@ -232,13 +235,29 @@ export class HttpRunnerMcpService {
       }
     }
   }
-  #request(method, params) {
-    if (!this.child?.stdin?.writable) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
+  async #refreshTools(child) {
+    if (!child || this.child !== child || this.state !== "ready") return this.tools;
+    if (this.toolRefreshPromise) return this.toolRefreshPromise;
+    const operation = (async () => {
+      const listed = await this.#request("tools/list", {}, child);
+      if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
+      if (this.child !== child || this.state !== "ready") return this.tools;
+      this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
+      this.toolListRevision += 1;
+      this.error = null;
+      return this.tools;
+    })();
+    this.toolRefreshPromise = operation;
+    try { return await operation; }
+    finally { if (this.toolRefreshPromise === operation) this.toolRefreshPromise = null; }
+  }
+  #request(method, params, child = this.child) {
+    if (!child?.stdin?.writable || this.child !== child) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, this.requestTimeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", error => {
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", error => {
         if (error) { const pending = this.pending.get(id); if (pending) { this.pending.delete(id); clearTimeout(timer); reject(error); } }
       });
     });
