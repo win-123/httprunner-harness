@@ -54,6 +54,7 @@ export function createUixtScreenshotStore({
   if (!Number.isFinite(retentionMs) || retentionMs < 60_000) throw new RangeError("Invalid screenshot retention period.");
   const imageRoot = path.join(root, "images");
   const indexPath = path.join(root, "index.json");
+  const backupIndexPath = indexPath + ".bak";
   let queue = Promise.resolve();
   const serialize = task => {
     const next = queue.then(task, task);
@@ -66,26 +67,39 @@ export function createUixtScreenshotStore({
     if (!ext) throw new Error("Unsupported screenshot media type.");
     return path.join(imageRoot, id + "." + ext);
   };
-  async function loadIndex() {
-    let raw;
-    try { raw = await readFile(indexPath, "utf8"); }
-    catch (error) { if (error.code === "ENOENT") return []; throw error; }
-    if (Buffer.byteLength(raw, "utf8") > MAX_INDEX_BYTES) throw new Error("Screenshot index exceeds the storage limit.");
+  function parseIndex(raw, source) {
+    if (Buffer.byteLength(raw, "utf8") > MAX_INDEX_BYTES) throw new Error(`Screenshot index ${source} exceeds the storage limit.`);
     const parsed = JSON.parse(raw);
-    if (parsed?.version !== VERSION || !Array.isArray(parsed.items)) throw new Error("Unsupported UIXT screenshot index.");
+    if (parsed?.version !== VERSION || !Array.isArray(parsed.items)) throw new Error(`Unsupported UIXT screenshot index in ${source}.`);
     return parsed.items.filter(item => item && ID_PATTERN.test(item.id) && TYPES.has(item.mimeType)).slice(-MAX_RECORDS);
   }
-  async function saveIndex(items) {
-    const serialized = JSON.stringify({ version: VERSION, items }, null, 2) + "\n";
-    if (Buffer.byteLength(serialized, "utf8") > MAX_INDEX_BYTES) throw new Error("Screenshot index exceeds the storage limit.");
-    const temp = indexPath + "." + crypto.randomUUID() + ".tmp";
+  async function loadIndex() {
     try {
-      await writeFile(temp, serialized, { encoding: "utf8", mode: 0o600 });
-      await rename(temp, indexPath);
+      return parseIndex(await readFile(indexPath, "utf8"), "primary file");
+    } catch (primaryError) {
+      try {
+        return parseIndex(await readFile(backupIndexPath, "utf8"), "backup file");
+      } catch (backupError) {
+        if (primaryError.code === "ENOENT" && backupError.code === "ENOENT") return [];
+        throw new Error("Screenshot index is corrupt and backup recovery failed: " + backupError.message, { cause: primaryError });
+      }
+    }
+  }
+  async function writeIndexFile(target, serialized) {
+    const temp = target + "." + crypto.randomUUID() + ".tmp";
+    try {
+      await writeFile(temp, serialized, { encoding: "utf8", mode: 0o600, flag: "wx" });
+      await rename(temp, target);
     } catch (error) {
       await unlink(temp).catch(() => {});
       throw error;
     }
+  }
+  async function saveIndex(items) {
+    const serialized = JSON.stringify({ version: VERSION, items }, null, 2) + "\n";
+    if (Buffer.byteLength(serialized, "utf8") > MAX_INDEX_BYTES) throw new Error("Screenshot index exceeds the storage limit.");
+    await writeIndexFile(indexPath, serialized);
+    await writeIndexFile(backupIndexPath, serialized);
   }
   async function removeItems(items, keep) {
     const removed = items.filter(item => !keep.has(item.id));
