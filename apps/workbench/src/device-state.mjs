@@ -29,3 +29,11 @@ export async function reconcileSelectedDevice({ devices, selectedDevice, process
     return { selectedDevice: null, selectionRestoreError: error instanceof Error ? error.message : String(error) };
   }
 }
+
+export function markDeviceListStale(devices, error) {
+  return {
+    ...devices,
+    deviceListStale: true,
+    deviceListError: error instanceof Error ? error.message : String(error || "Device state requires a fresh scan."),
+  };
+}
