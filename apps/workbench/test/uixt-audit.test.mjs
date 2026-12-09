@@ -42,13 +42,11 @@ test("requires explicit confirmation for high-risk tools", () => {
   assert.equal(requiresUixtRiskConfirmation("run_action", "irreversible action", false), true);
 });
 
-
 test("records uncertain device outcomes as verification_required in the audit trail", () => {
   assert.equal(getUixtAuditOutcome({ requiresVerification: true }), "verification_required");
   assert.equal(getUixtAuditOutcome({ requiresVerification: false }), "failed");
   assert.equal(getUixtAuditOutcome(null), "failed");
 });
-
 
 test("strict UIXT history persistence propagates write failures without swallowing them", async () => {
   const failure = new Error("disk full");
@@ -63,4 +61,43 @@ test("strict UIXT history persistence resolves only after the snapshot is saved"
   const result = await persistUixtRunHistory(async snapshot => { saved = snapshot; }, [{ id: "operation-2" }]);
   assert.deepEqual(saved, [{ id: "operation-2" }]);
   assert.deepEqual(result, { persisted: true });
+});
+
+test("redacts sensitive nested arguments and connection fields at the audit boundary", () => {
+  const record = createUixtAuditRecord({
+    operationId: "operation-secret", toolName: "tap", riskLevel: "normal",
+    arguments: {
+      username: "tester",
+      password: "top-secret",
+      nested: [{ authorization: "Bearer abc123", note: "token=inline-secret" }],
+    },
+    connection: { state: "ready", credentials: { api_key: "key-value" } },
+  });
+  assert.equal(record.arguments.username, "tester");
+  assert.equal(record.arguments.password, "[REDACTED]");
+  assert.equal(record.arguments.nested[0].authorization, "[REDACTED]");
+  assert.equal(record.arguments.nested[0].note, "token=[REDACTED]");
+  assert.equal(record.before.credentials.api_key, "[REDACTED]");
+  const finalized = finalizeUixtAudit(record, {
+    outcome: "succeeded",
+    connection: { state: "ready", private_key: "private-value" },
+  });
+  assert.equal(finalized.after.private_key, "[REDACTED]");
+});
+
+test("rejects malformed audit records and invalid terminal states", () => {
+  assert.throws(() => createUixtAuditRecord({ toolName: "tap", riskLevel: "normal" }), /operationId/);
+  assert.throws(() => createUixtAuditRecord({ operationId: "op", toolName: "tap", riskLevel: "unknown" }), /riskLevel/);
+  assert.throws(() => createUixtAuditRecord({ operationId: "op", toolName: "tap", riskLevel: "normal", requestedAt: "not-a-date" }), /requestedAt/);
+  const record = createUixtAuditRecord({ operationId: "op", toolName: "tap", riskLevel: "normal" });
+  assert.throws(() => finalizeUixtAudit(record, { outcome: "running" }), /outcome/);
+  assert.throws(() => finalizeUixtAudit(null, { outcome: "failed" }), /record/);
+});
+
+test("preserves frozen storage errors when annotating a persistence failure", async () => {
+  const failure = Object.freeze(new Error("read-only filesystem"));
+  await assert.rejects(
+    persistUixtRunHistory(async () => { throw failure; }, []),
+    error => error === failure,
+  );
 });

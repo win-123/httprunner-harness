@@ -1,6 +1,24 @@
 const READ_ONLY = /^(?:list|query|get|read|inspect|describe|find|search|check|dump)_/i;
 const HIGH_RISK = /(?:^|[^a-z])(?:delete|remove|uninstall|reset|wipe|format|clear|factory|shutdown|reboot|restart|lock|unlock|install|launch|purchase|pay|send|submit|confirm|grant|revoke|permission|credential|account|transaction)(?:$|[^a-z])/i;
 const INTERACTION = /(?:click|tap|press|type|input|swipe|scroll|drag|long_press|back|home|open|close|navigate|gesture|touch)/i;
+const SENSITIVE_FIELD = /(?:password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
+const INLINE_SECRET = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\s:=]+)([^,\s"'&]+)/gi;
+const VALID_RISKS = new Set(["read_only", "normal", "high"]);
+const VALID_OUTCOMES = new Set(["succeeded", "failed", "verification_required"]);
+
+function sanitizeAuditValue(value, key = "", depth = 0, seen = new WeakSet()) {
+  if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 6) return "[TRUNCATED]";
+  if (typeof value === "string") return value.slice(0, 4000).replace(INLINE_SECRET, "$1$2[REDACTED]");
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "bigint") return String(value);
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[CIRCULAR]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeAuditValue(item, "", depth + 1, seen));
+  return Object.fromEntries(Object.entries(value).slice(0, 100)
+    .map(([name, item]) => [name, sanitizeAuditValue(item, name, depth + 1, seen)]));
+}
 
 export function classifyUixtRisk(toolName, description = "") {
   const name = String(toolName || "");
@@ -10,22 +28,32 @@ export function classifyUixtRisk(toolName, description = "") {
   return "high";
 }
 
-export function createUixtAuditRecord({ operationId, toolName, riskLevel, device, arguments: args, connection, requestedAt = new Date().toISOString() }) {
+export function createUixtAuditRecord({ operationId, toolName, riskLevel, device, arguments: args, connection, requestedAt = new Date().toISOString() } = {}) {
+  if (typeof operationId !== "string" || !operationId.trim()) throw new TypeError("UIXT audit operationId is required.");
+  if (typeof toolName !== "string" || !toolName.trim()) throw new TypeError("UIXT audit toolName is required.");
+  if (!VALID_RISKS.has(riskLevel)) throw new TypeError("UIXT audit riskLevel is invalid.");
+  if (typeof requestedAt !== "string" || !Number.isFinite(Date.parse(requestedAt))) throw new TypeError("UIXT audit requestedAt must be a valid timestamp.");
   return {
-    operationId,
-    action: toolName,
+    operationId: operationId.slice(0, 128),
+    action: toolName.slice(0, 200),
     riskLevel,
     requestedAt,
-    device: device ? { platform: device.platform, serial: device.serial } : null,
-    arguments: args,
-    before: connection,
+    device: device && typeof device === "object" ? {
+      platform: typeof device.platform === "string" ? device.platform.slice(0, 40) : null,
+      serial: typeof device.serial === "string" ? device.serial.slice(0, 200) : null,
+    } : null,
+    arguments: sanitizeAuditValue(args ?? {}),
+    before: sanitizeAuditValue(connection ?? null),
     after: null,
     outcome: "running",
   };
 }
 
-export function finalizeUixtAudit(record, { outcome, connection, finishedAt = new Date().toISOString() }) {
-  return { ...record, outcome, finishedAt, after: connection };
+export function finalizeUixtAudit(record, { outcome, connection, finishedAt = new Date().toISOString() } = {}) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) throw new TypeError("UIXT audit record must be an object.");
+  if (!VALID_OUTCOMES.has(outcome)) throw new TypeError("UIXT audit outcome is invalid.");
+  if (typeof finishedAt !== "string" || !Number.isFinite(Date.parse(finishedAt))) throw new TypeError("UIXT audit finishedAt must be a valid timestamp.");
+  return { ...record, outcome, finishedAt, after: sanitizeAuditValue(connection ?? null) };
 }
 
 export function requiresUixtRiskConfirmation(toolName, description = "", confirmed = false) {
@@ -41,7 +69,10 @@ export async function persistUixtRunHistory(save, runs) {
     await save(runs);
     return { persisted: true };
   } catch (error) {
-    if (error && typeof error === "object") error.runHistoryPersistenceFailure = true;
+    // Preserve the original storage error even when it is frozen or non-extensible.
+    try {
+      if (error && typeof error === "object") error.runHistoryPersistenceFailure = true;
+    } catch {}
     throw error;
   }
 }
