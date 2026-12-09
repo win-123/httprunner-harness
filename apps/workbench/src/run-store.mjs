@@ -126,24 +126,61 @@ async function readValidHistory(filePath) {
   return serializeRunHistory(parsed.runs);
 }
 
+
+export function recoverInterruptedRun(run, recoveredAt = new Date().toISOString()) {
+  if (run?.finishedAt) {
+    return { ...run, events: [], clients: new Set(), controller: new AbortController() };
+  }
+  const recovered = {
+    ...run,
+    status: "interrupted",
+    finishedAt: recoveredAt,
+    events: [],
+    clients: new Set(),
+    controller: new AbortController(),
+  };
+  if (run?.kind === "uixt") {
+    const message = "应用在 UIXT 操作完成前退出。设备端是否已执行无法确定；请重新连接并核实设备状态，禁止自动重放。";
+    recovered.uixt = {
+      ...(run.uixt && typeof run.uixt === "object" ? run.uixt : {}),
+      error: run.uixt?.error || message,
+      failureCategory: "unknown",
+      recoveryHint: message,
+      outcomeAssessment: {
+        outcomeStatus: "verification_required",
+        requiresVerification: true,
+        message,
+      },
+      verification: {
+        status: "verification_required",
+        requestedAt: recoveredAt,
+        note: "",
+      },
+    };
+    if (recovered.uixt.audit) {
+      recovered.uixt.audit = {
+        ...recovered.uixt.audit,
+        outcome: "verification_required",
+        finishedAt: recoveredAt,
+        after: recovered.uixt.audit.after ?? null,
+      };
+    }
+    recovered.exitCode = null;
+    recovered.signal = null;
+  }
+  return recovered;
+}
+
 export async function loadRunHistory(filePath) {
   try {
-    return (await readValidHistory(filePath)).map(run => ({
-      ...run, status: run.finishedAt ? run.status : "interrupted",
-      finishedAt: run.finishedAt || new Date().toISOString(),
-      events: [], clients: new Set(), controller: new AbortController(),
-    }));
+    return (await readValidHistory(filePath)).map(run => recoverInterruptedRun(run));
   } catch (error) {
     if (error.code === "ENOENT") return [];
     const backupPath = filePath + ".bak";
     try {
       const recovered = await readValidHistory(backupPath);
       await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
-      return recovered.map(run => ({
-        ...run, status: run.finishedAt ? run.status : "interrupted",
-        finishedAt: run.finishedAt || new Date().toISOString(),
-        events: [], clients: new Set(), controller: new AbortController(),
-      }));
+      return recovered.map(run => recoverInterruptedRun(run));
     } catch {
       if (error.code !== "ENOENT") await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
       return [];
