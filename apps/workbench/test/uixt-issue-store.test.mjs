@@ -24,7 +24,8 @@ test("persists issue lifecycle and audit history across store instances", async 
 
 test("rejects stale concurrent updates and invalid lifecycle transitions", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "uixt-issues-"));
-  const store = createUixtIssueStore({ filePath: path.join(root, "issues.json") });
+  let clock = 0;
+  const store = createUixtIssueStore({ filePath: path.join(root, "issues.json"), now: () => new Date(1_800_000_000_000 + clock++).toISOString() });
   try {
     const opened = await store.update({ id: "wf:step", status: "open" });
     await store.update({ id: "wf:step", status: "in_progress", expectedUpdatedAt: opened.updatedAt });
