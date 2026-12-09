@@ -420,14 +420,16 @@ export function summarizeFailedSteps(details) {
 
 export function summarizeRun(run) {
   return {
-    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,\n    ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null } : {}),
+    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
+    ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     reports: run.reports ?? [],
     reportDiscovery: run.reportDiscovery ?? "not_applicable",
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
-    error: run.error ?? run.uixt?.error ?? null,\n    ...(run.kind === "uixt" ? { uixt: run.uixt ?? null } : {}),
+    error: run.error ?? run.uixt?.error ?? null,
+    ...(run.kind === "uixt" ? { uixt: run.uixt ?? null } : {}),
     hasOutput: typeof run.output === "string" && run.output.length > 0,
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
