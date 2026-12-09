@@ -111,6 +111,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="status" id="uixtWorkflowStatus">尚未启动 UIXT 工作流。</div>
 <div class="run-list" id="uixtWorkflowList"><span class="empty">正在读取 UIXT 工作流历史…</span></div>
 </section>
+<section class="card mcp-card">
+<h2>UIXT 截图历史</h2>
+<p class="muted">截图从 MCP 图像结果自动提取并保存在本机应用数据目录。记录关联设备、操作、工作流步骤及 MCP 会话代次；默认保留 30 天，最多 500 张。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtScreenshotRefresh">刷新截图</button><span class="muted" id="uixtScreenshotStatus">正在读取截图历史…</span></div>
+<div id="uixtScreenshotList" class="run-list"><span class="empty">正在读取截图历史…</span></div>
+</section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
@@ -750,6 +756,31 @@ setInterval(async()=>{
   }
   finally{deviceRefreshInFlight=false}
 },15000);
+
+async function refreshUixtScreenshots(){
+  const response=await fetch("/api/mcp/uixt/screenshots?limit=100");
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取截图历史失败");
+  const root=$("uixtScreenshotList");root.replaceChildren();
+  if(!data.items?.length){root.textContent="暂无截图记录。执行能够返回图像内容的 UIXT 工具后，截图会自动保存到本机。";}
+  for(const item of data.items||[]){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");heading.textContent=(item.toolName||"UIXT 截图")+" · "+(item.device?.serial||"未关联设备");card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent=new Date(item.capturedAt).toLocaleString()+" · "+item.mimeType+" · "+Math.ceil(item.bytes/1024)+" KB"+(item.workflowId?" · 工作流 "+item.workflowId:"")+(item.workflowStepId?" / "+item.workflowStepId:"");card.append(meta);
+    const image=document.createElement("img");image.src=item.url;image.alt="UIXT 操作截图";image.loading="lazy";
+    image.style.cssText="display:block;max-width:100%;max-height:360px;object-fit:contain;margin:10px 0;border:1px solid #344765;border-radius:8px;background:#080d18";card.append(image);
+    const actions=document.createElement("div");actions.className="actions";
+    const open=document.createElement("a");open.href=item.url;open.target="_blank";open.rel="noopener";open.textContent="打开原图";open.className="secondary";open.style.cssText="display:inline-block;text-decoration:none";actions.append(open);
+    const remove=document.createElement("button");remove.className="danger";remove.textContent="删除截图";
+    remove.onclick=async()=>{if(!confirm("确定从本机删除这张截图？"))return;try{const result=await fetch(item.url,{method:"DELETE"});const body=await result.json();if(!result.ok)throw new Error(body.error||"删除失败");await refreshUixtScreenshots()}catch(error){$("uixtScreenshotStatus").textContent=error.message}};
+    actions.append(remove);card.append(actions);root.append(card);
+  }
+  $("uixtScreenshotStatus").textContent="共 "+data.total+" 张截图（当前显示 "+(data.items||[]).length+" 张）。";
+}
+$("uixtScreenshotRefresh").addEventListener("click",()=>refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message));
+refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message);
+setInterval(()=>refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message),15000);
 
 // UIXT multi-step workflow controls. The server remains authoritative for every safety check.
 const uixtWorkflowStatusNames={queued:"排队中",running:"执行中",paused:"已暂停",cancelling:"正在取消",cancelled:"已取消",succeeded:"已完成",failed:"失败",verification_required:"需要核实",verified_not_applied:"已核实：未执行",interrupted:"应用关闭时中断"};
