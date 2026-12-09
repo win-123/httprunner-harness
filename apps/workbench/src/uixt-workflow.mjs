@@ -2,6 +2,19 @@ import crypto from "node:crypto";
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 const DEVICE_KEY = device => device ? `${device.platform}:${device.serial}` : "global";
+const SENSITIVE_FIELD = /(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)/i;
+
+function sanitizeWorkflowSnapshot(value, key = "", depth = 0) {
+  if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 6) return "[TRUNCATED]";
+  if (typeof value === "string") return value.length > 2000 ? value.slice(0, 2000) + "…[TRUNCATED]" : value;
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeWorkflowSnapshot(item, "", depth + 1));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).slice(0, 100).map(([name, item]) => [name, sanitizeWorkflowSnapshot(item, name, depth + 1)]));
+  }
+  return String(value);
+}
 
 export function validateUixtWorkflow(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Workflow must be an object." };
@@ -47,8 +60,12 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   const lockedDevices = new Set();
   let active = 0;
 
+  function snapshot(workflow) {
+    return sanitizeWorkflowSnapshot(workflow);
+  }
+
   async function save(workflow) {
-    await persist(structuredClone(workflow));
+    await persist(snapshot(workflow));
   }
 
   function drain() {
@@ -119,7 +136,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           workflow.error = step.error;
           workflow.currentStepId = step.id;
           await save(workflow);
-          return structuredClone(workflow);
+          return snapshot(workflow);
         }
       } finally {
         release();
@@ -145,7 +162,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     if (promises.has(workflow.id)) return promises.get(workflow.id);
     const promise = run(workflow).catch(error => {
       handleRunFailure(workflow, error);
-      return structuredClone(workflow);
+      return snapshot(workflow);
     }).finally(() => { promises.delete(workflow.id); });
     promises.set(workflow.id, promise);
     return promise;
@@ -167,10 +184,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     },
     get(id) {
       const workflow = workflows.get(id);
-      return workflow ? structuredClone(workflow) : null;
+      return workflow ? snapshot(workflow) : null;
     },
     list() {
-      return [...workflows.values()].map(workflow => structuredClone(workflow)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return [...workflows.values()].map(snapshot).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async pause(id) {
       const workflow = workflows.get(id);
