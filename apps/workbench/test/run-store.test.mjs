@@ -273,6 +273,42 @@ test("independent history readers and writers never observe or leave partial sna
     await rm(directory, { recursive: true, force: true });
   }
 });
+test("concurrent writers safely contend while reclaiming one abandoned history lock", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-lock-contention-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+      pid: 2147483647,
+      token: "abandoned-owner-token",
+      createdAt: Date.now() - 60000,
+    }), "utf8");
+    const writers = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const store = await import(`../src/run-store.mjs?stale-lock-contention=${index}`);
+      return store.saveRunHistory(filePath, [{
+        id: `concurrent-reclaim-${index}`,
+        status: "succeeded",
+        startedAt: "2026-12-09T10:00:00.000Z",
+        finishedAt: "2026-12-09T10:00:01.000Z",
+      }]);
+    }));
+    await Promise.all(writers);
+
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    assert.equal(primary.version, 1);
+    assert.equal(primary.runs.length, 1);
+    assert.match(primary.runs[0].id, /^concurrent-reclaim-[0-7]$/);
+    assert.equal(backup.version, 1);
+    assert.equal(backup.runs.length, 1);
+    assert.match(backup.runs[0].id, /^concurrent-reclaim-[0-7]$/);
+    assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+    assert.equal((await readdir(directory)).includes(path.basename(lockPath)), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("history lock timeout does not steal a lock held by a live process", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-lock-timeout-"));
   const filePath = path.join(directory, "run-history.json");
