@@ -559,7 +559,7 @@ test("rejects MCP tool calls while refreshed definitions are pending", async () 
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
   child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
-  let listRequestId;
+  let listRequestId, listCalls = 0;
   child.stdin.on("data", data => {
     for (const line of data.toString().trim().split("\\n")) {
       if (!line) continue;
