@@ -837,6 +837,46 @@ test("legacy migration is idempotent and writes a canonical versioned backup", a
   }
 });
 
+test("concurrent readers perform one backup recovery and observe the same repaired snapshot", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-concurrent-backup-recovery-"));
+  const filePath = path.join(directory, "run-history.json");
+  const backupPath = filePath + ".bak";
+  const corruptPrimary = "{ damaged primary snapshot";
+  const backupPayload = JSON.stringify({ version: 1, runs: [{
+    id: "single-recovery-source",
+    kind: "httprunner",
+    status: "succeeded",
+    startedAt: "2026-12-09T10:00:00.000Z",
+    finishedAt: "2026-12-09T10:00:01.000Z",
+  }] }, null, 2);
+  try {
+    await writeFile(filePath, corruptPrimary, "utf8");
+    await writeFile(backupPath, backupPayload, "utf8");
+
+    const readers = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const store = await import(`../src/run-store.mjs?concurrent-backup-recovery=${index}`);
+      return store.loadRunHistoryWithDiagnostics(filePath);
+    }));
+
+    assert.equal(readers.filter(result => result.recovery.status === "recovered_from_backup").length, 1);
+    assert.equal(readers.filter(result => result.recovery.status === "primary").length, 7);
+    for (const result of readers) {
+      assert.equal(result.runs.length, 1);
+      assert.equal(result.runs[0].id, "single-recovery-source");
+    }
+    assert.equal(await readFile(backupPath, "utf8"), backupPayload);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "single-recovery-source");
+    const files = await readdir(directory);
+    const corruptFiles = files.filter(name => name.startsWith("run-history.json.corrupt-"));
+    assert.equal(corruptFiles.length, 1);
+    assert.equal(await readFile(path.join(directory, corruptFiles[0]), "utf8"), corruptPrimary);
+    assert.equal(files.some(name => name.endsWith(".tmp")), false);
+    assert.equal(files.includes(path.basename(filePath + ".lock")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("backup replacement failure preserves the existing backup and primary snapshot", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-backup-replace-failure-"));
   const filePath = path.join(directory, "run-history.json");
