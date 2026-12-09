@@ -44,9 +44,9 @@ test("closes all old-generation sessions on MCP reconnect without touching same-
     const old = await store.open({ device: { platform: "android", serial: "old-device" }, mcpProcessGeneration: 10 });
     const current = await store.open({ device: { platform: "ios", serial: "current-device" }, mcpProcessGeneration: 11 });
     const closed = await closeUixtSessionsForMcpReconnect(store, 10, 11);
-    assert.equal(closed.length, 2); // all active sessions belong to the old Workbench connection until the next scan.
+    assert.equal(closed.length, 1); // only sessions from the old process generation are closed.
     assert.equal(store.get(old.id).closeReason, "mcp-reconnected");
-    assert.equal(store.get(current.id).status, "closed");
+    assert.equal(store.get(current.id).status, "active");
     assert.deepEqual(await closeUixtSessionsForMcpReconnect(store, 11, 11), []);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
