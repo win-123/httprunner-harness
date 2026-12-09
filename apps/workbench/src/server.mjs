@@ -215,7 +215,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.uixt.failureCategory = classifyUixtFailure(error);
     run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
     run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
-    error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
+    if (error && typeof error === "object") error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
     if (run.uixt.outcomeAssessment.requiresVerification) {
       run.uixt.verification = { status: "verification_required", requestedAt: run.finishedAt, note: "" };
     }
@@ -1061,7 +1061,19 @@ const server = http.createServer(async (req, res) => {
     const uixtWorkflowVerification = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)\/steps\/([A-Za-z0-9._-]{1,64})\/verification$/i);
     if (uixtWorkflowVerification && req.method === "POST") {
       const body = await readJson(req, 2048);
-      const workflow = await uixtWorkflowManager.verifyStep(uixtWorkflowVerification[1], uixtWorkflowVerification[2], body.decision, body.note);
+      let workflow = await uixtWorkflowManager.verifyStep(uixtWorkflowVerification[1], uixtWorkflowVerification[2], body.decision, body.note);
+      if (!workflow) {
+        const historical = uixtWorkflowHistory.find(item => item.id === uixtWorkflowVerification[1]);
+        const step = historical?.steps.find(item => item.id === uixtWorkflowVerification[2]);
+        if (historical?.status === "interrupted" && step?.status === "verification_required"
+          && ["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(body.decision)) {
+          step.verification = { decision: body.decision, note: String(body.note || "").slice(0, 500), verifiedAt: new Date().toISOString() };
+          if (body.decision === "confirmed_succeeded") step.status = "succeeded";
+          if (body.decision === "confirmed_not_applied") step.status = "verified_not_applied";
+          await uixtWorkflowStore.save(historical);
+          workflow = structuredClone(historical);
+        }
+      }
       return workflow ? json(res, 200, { workflow }) : json(res, 409, { error: "该步骤当前不需要核实，或核实决定无效。" });
     }
     const uixtWorkflowAction = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)(?:\/(pause|resume|cancel))?$/i);
