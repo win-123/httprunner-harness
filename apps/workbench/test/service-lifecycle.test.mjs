@@ -110,3 +110,32 @@ test("waits for an in-flight MCP start before stopping the child service", async
   assert.equal(result.state, "stopped");
   assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 1, mcpStops: 1 });
 });
+
+test("manual MCP stop during runtime preparation cancels the pending MCP start", async () => {
+  const f = fixtures();
+  const lifecycle = createApplicationServiceLifecycle(f);
+  const starting = lifecycle.start();
+  const stopping = lifecycle.stopMcp();
+  f.runtimeController.complete();
+  await starting;
+  const result = await stopping;
+  assert.equal(result.state, "stopped");
+  assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 0, mcpStops: 1 });
+});
+
+test("manual MCP stop waits for an in-flight MCP handshake before stopping", async () => {
+  let resolveMcpStart;
+  const f = fixtures({ mcpStart: () => new Promise(resolve => { resolveMcpStart = resolve; }) });
+  const lifecycle = createApplicationServiceLifecycle(f);
+  const starting = lifecycle.start();
+  f.runtimeController.complete();
+  await new Promise(resolve => setImmediate(resolve));
+  const stopping = lifecycle.stopMcp();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.counts().mcpStops, 0);
+  resolveMcpStart({ state: "ready" });
+  await starting;
+  const result = await stopping;
+  assert.equal(result.state, "stopped");
+  assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 1, mcpStops: 1 });
+});
