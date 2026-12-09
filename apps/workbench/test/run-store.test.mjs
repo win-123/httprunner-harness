@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -548,6 +549,53 @@ test("new history locks publish complete owner metadata as an atomic file", asyn
     assert.ok(observations > 0, "the test should observe at least one published lock");
     assert.equal(await readFile(lockPath).then(() => true, () => false), false);
     assert.equal(JSON.parse(await readFile(filePath, "utf8")).version, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("independent Node.js processes serialize writes through the history filesystem lock", { timeout: 30000 }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-process-contention-"));
+  const filePath = path.join(directory, "run-history.json");
+  const moduleUrl = new URL("../src/run-store.mjs", import.meta.url).href;
+  const workerSource = `
+    import { saveRunHistory } from ${JSON.stringify(moduleUrl)};
+    const [filePath, runId] = process.argv.slice(1);
+    await saveRunHistory(filePath, [{
+      id: runId,
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+  `;
+  const runWriter = runId => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", workerSource, filePath, runId], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`History writer ${runId} exited with code ${code} (signal ${signal ?? "none"}): ${stderr}`));
+    });
+  });
+  const runIds = Array.from({ length: 6 }, (_, index) => `process-writer-${index}`);
+  try {
+    await Promise.all(runIds.map(runWriter));
+
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    assert.equal(primary.version, 1);
+    assert.equal(primary.runs.length, 1);
+    assert.ok(runIds.includes(primary.runs[0].id));
+    assert.equal(backup.version, 1);
+    assert.equal(backup.runs.length, 1);
+    assert.ok(runIds.includes(backup.runs[0].id));
+    const remaining = await readdir(directory);
+    assert.equal(remaining.includes(path.basename(filePath + ".lock")), false);
+    assert.equal(remaining.some(name => name.includes(".claim-") || name.includes(".stale-") || name.endsWith(".tmp")), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
