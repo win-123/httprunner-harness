@@ -621,7 +621,7 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   for (let attempt = 0; attempt < 50 && failedRefreshId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.notEqual(failedRefreshId, undefined);
   child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: failedRefreshId, error: { code: -32603, message: "temporary tools/list failure" } }) + "\n");
-  for (let attempt = 0; attempt < 50 && !service.getStatus().toolListStale; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  for (let attempt = 0; attempt < 50 && !service.getStatus().toolListError; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(service.getStatus().toolListStale, true);
   assert.match(service.getStatus().toolListError, /temporary tools\/list failure/);
   await assert.rejects(service.callTool("old_tool", {}, { expectedToolListRevision: 0 }), error => error.statusCode === 409 && /could not be confirmed/.test(error.message));
