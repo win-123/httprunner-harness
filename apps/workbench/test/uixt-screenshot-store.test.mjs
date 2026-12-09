@@ -91,6 +91,29 @@ test("recovers screenshot metadata index from backup while retaining valid image
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("detects same-size screenshot corruption by validating image signatures on startup and read", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const first = createUixtScreenshotStore({ root });
+    await first.initialize();
+    const saved = await first.save({ data: png, mimeType: "image/png", operationId: "op-corrupt-image" });
+    const file = path.join(root, "images", saved.id + ".png");
+    const original = Buffer.from(png, "base64");
+    const corrupted = Buffer.from(original);
+    corrupted[0] = 0;
+    await writeFile(file, corrupted);
+    await assert.rejects(first.read(saved.id), /integrity check failed/);
+
+    const restarted = createUixtScreenshotStore({ root });
+    const result = await restarted.initialize();
+    assert.equal(result.count, 0);
+    assert.deepEqual(result.diagnostics.invalidFiles, [
+      { id: saved.id, reason: "image-signature-mismatch" },
+    ]);
+    assert.equal(await restarted.read(saved.id), null);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("reports missing, orphaned and incomplete screenshot artifacts at startup", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
   try {

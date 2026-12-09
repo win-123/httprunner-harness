@@ -19,6 +19,21 @@ function boundedText(value, max = 160) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
 }
 
+function matchesImageSignature(bytes, mimeType) {
+  if (mimeType === "image/png") {
+    return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  }
+  if (mimeType === "image/jpeg") {
+    return bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8
+      && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+  }
+  if (mimeType === "image/webp") {
+    return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF"
+      && bytes.toString("ascii", 8, 12) === "WEBP";
+  }
+  return false;
+}
+
 function safeMetadata(input, id, mimeType, bytes, now) {
   const device = input.device && ["android", "ios"].includes(input.device.platform)
     ? { platform: input.device.platform, serial: boundedText(input.device.serial, 160) }
@@ -133,7 +148,14 @@ export function createUixtScreenshotStore({
           indexedFiles.add(path.basename(file));
           try {
             const info = await stat(file);
-            if (!info.isFile() || info.size !== item.bytes) invalidFiles.push({ id: item.id, reason: "size-or-file-type-mismatch" });
+            if (!info.isFile() || info.size !== item.bytes) {
+              invalidFiles.push({ id: item.id, reason: "size-or-file-type-mismatch" });
+            } else {
+              const bytes = await readFile(file);
+              if (!matchesImageSignature(bytes, item.mimeType)) {
+                invalidFiles.push({ id: item.id, reason: "image-signature-mismatch" });
+              }
+            }
           } catch (error) {
             if (error.code === "ENOENT") missingFiles.push({ id: item.id, reason: "image-file-missing" });
             else throw error;
@@ -169,12 +191,7 @@ export function createUixtScreenshotStore({
         }
         const bytes = Buffer.from(data, "base64");
         if (!bytes.length || bytes.length > maxImageBytes || bytes.toString("base64") !== data) throw new Error("Screenshot exceeds the allowed size or has invalid encoding.");
-        const signatures = {
-          "image/png": bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
-          "image/jpeg": bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9,
-          "image/webp": bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP",
-        };
-        if (!signatures[mimeType]) throw new Error("Screenshot bytes do not match the declared media type.");
+        if (!matchesImageSignature(bytes, mimeType)) throw new Error("Screenshot bytes do not match the declared media type.");
         const items = await loadIndex();
         const kept = await prune(items, bytes.length);
         const id = crypto.randomUUID();
@@ -213,7 +230,9 @@ export function createUixtScreenshotStore({
         if (!item) return null;
         const file = imagePath(item.id, item.mimeType);
         const bytes = await readFile(file);
-        if (bytes.length !== item.bytes) throw new Error("Screenshot file integrity check failed.");
+        if (bytes.length !== item.bytes || !matchesImageSignature(bytes, item.mimeType)) {
+          throw new Error("Screenshot file integrity check failed.");
+        }
         return { metadata: { ...item }, bytes };
       });
     },
