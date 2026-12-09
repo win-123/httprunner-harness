@@ -1,7 +1,7 @@
 export async function reconcileUixtSessionSelection({
   store, previousDevice = null, nextDevice = null, processGeneration, reason = "device-list-refreshed",
 } = {}) {
-  if (!store || typeof store.open !== "function" || typeof store.closeActive !== "function") {
+  if (!store || typeof store.open !== "function" || typeof store.closeActive !== "function" || typeof store.closeGeneration !== "function") {
     throw new TypeError("A UIXT device session store is required.");
   }
   const sameDevice = previousDevice && nextDevice
@@ -15,7 +15,7 @@ export async function reconcileUixtSessionSelection({
 
 export async function closeUixtSessionsForMcpReconnect(store, previousGeneration, nextGeneration) {
   if (previousGeneration == null || nextGeneration == null || previousGeneration === nextGeneration) return [];
-  return store.closeActive({
+  return store.closeGeneration(previousGeneration, {
     reason: "mcp-reconnected",
     details: { previousGeneration, nextGeneration },
   });
