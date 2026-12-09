@@ -32,7 +32,7 @@ let runtimeManager;
 let engineService;
 let mcpService;
 let applicationServiceLifecycle;
-let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null };
+let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
 let selectedDevice = null;
 const runDeviceOperation = createDeviceOperationQueue();
 function getRuntimeManager() {
@@ -834,7 +834,7 @@ const server = http.createServer(async (req, res) => {
       return await runDeviceOperation(async () => {
         const result = await getApplicationServiceLifecycle().stopMcp();
         selectedDevice = null;
-        discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null };
+        discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
         return json(res, 200, result);
       });
     }
@@ -844,17 +844,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/refresh") {
       return await runDeviceOperation(async () => {
+        try {
         const service = getMcpService();
         const status = service.getStatus();
-        if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP is not ready; reconnect before scanning devices.", status });
+        if (status.state !== "ready") {
+          discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: "UIXT MCP is not ready." };
+          return json(res, 409, { error: "UIXT MCP is not ready; reconnect before scanning devices.", status });
+        }
         const processGeneration = status.processGeneration;
         const result = await service.callTool("list_available_devices", {});
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+          discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: "MCP restarted during device discovery." };
           return json(res, 409, { error: "MCP restarted during device discovery. Scan devices again.", connection: { state: "refresh_required" } });
         }
         const payload = readMcpTextPayload(result);
-        discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
+        discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
         const reconciled = await reconcileSelectedDevice({
           devices: discoveredDevices,
           selectedDevice,
@@ -869,9 +874,13 @@ const server = http.createServer(async (req, res) => {
           },
         });
         selectedDevice = reconciled.selectedDevice;
-        const selectionRestoreError = reconciled.selectionRestoreError;
+        discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
         const finalStatus = service.getStatus();
-        return json(res, 200, { ...discoveredDevices, selectedDevice, selectionRestoreError, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, finalStatus.state, finalStatus.processGeneration) });
+        return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, finalStatus.state, finalStatus.processGeneration) });
+        } catch (error) {
+          discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: error.message };
+          return json(res, 502, { error: error.message, ...discoveredDevices, selectedDevice, connection: { state: "refresh_required", checkedAt: discoveredDevices.refreshedAt } });
+        }
       });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
@@ -879,6 +888,9 @@ const server = http.createServer(async (req, res) => {
       return await runDeviceOperation(async () => {
         const status = getMcpService().getStatus();
         if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP is not ready; reconnect before selecting a device.", status });
+        if (discoveredDevices.deviceListStale) {
+          return json(res, 409, { error: "Device list is stale. Refresh devices before selecting one.", connection: { state: "refresh_required" } });
+        }
         if (discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
           return json(res, 409, { error: "MCP has reconnected. Refresh the device list before selecting a device.", connection: { state: "refresh_required" } });
         }
@@ -891,6 +903,7 @@ const server = http.createServer(async (req, res) => {
         const payload = readMcpTextPayload(result);
         if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
         selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+        discoveredDevices = { ...discoveredDevices, selectionRestoreError: null };
         return json(res, 200, { selectedDevice, result: payload });
       });
     }
@@ -926,6 +939,9 @@ const server = http.createServer(async (req, res) => {
         const device = selectedDevice;
         let requestedSelection = null;
         if (body.name === "select_device") {
+          if (discoveredDevices.deviceListStale) {
+            return json(res, 409, { error: "Device list is stale. Refresh devices before selecting one." });
+          }
           if (discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
             return json(res, 409, { error: "MCP has reconnected. Refresh the device list before selecting a device." });
           }
@@ -936,6 +952,9 @@ const server = http.createServer(async (req, res) => {
         const properties = tool.inputSchema?.properties ?? {};
         if (!["list_available_devices", "select_device"].includes(body.name)
           && (Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial"))) {
+          if (discoveredDevices.deviceListStale || discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
+            return json(res, 409, { error: "Device state is not current. Refresh devices before calling this UIXT tool." });
+          }
           if (!device) return json(res, 409, { error: "Select a device before calling this UIXT tool." });
           if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
           if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
