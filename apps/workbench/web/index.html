@@ -793,12 +793,10 @@ $("uixtWorkflowStart").addEventListener("click",async()=>{
     if(deviceData.deviceListStale)throw new Error("设备列表已过期，请先重新扫描设备。");
     const selected=deviceData.selectedDevice;
     const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
-    const confirmations=[];
     for(const step of definition.steps){
       const tool=policy.tools?.find(item=>item.name===step.toolName);
       if(!tool)throw new Error("工具不存在或尚未发现："+step.toolName);
       if(tool.blocked)throw new Error("工具被安全策略禁止："+step.toolName);
-      if(policy.confirmationRequired.includes(tool.riskLevel))confirmations.push(step.toolName+"（"+(riskNames[tool.riskLevel]||tool.riskLevel)+"）");
     }
     for(const step of definition.steps){
       const tool=policy.tools.find(item=>item.name===step.toolName);
