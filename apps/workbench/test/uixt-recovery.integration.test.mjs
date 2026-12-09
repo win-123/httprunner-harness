@@ -157,6 +157,17 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         assert.equal(auditCsvResponse.headers.get("x-content-type-options"), "nosniff");
 
         assert.match(await auditCsvResponse.text(), /"tap"/);
+        const filteredAuditCsvResponse = await fetch(origin
+          + "/api/mcp/uixt/audit.csv?risk=normal&outcome=succeeded&serial=recovery-01");
+        assert.equal(filteredAuditCsvResponse.status, 200);
+        const filteredAuditCsv = await filteredAuditCsvResponse.text();
+        assert.match(filteredAuditCsv, /"d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62"/);
+        assert.match(filteredAuditCsv, /"emulator-recovery-01"/);
+        const emptyAuditCsvResponse = await fetch(origin + "/api/mcp/uixt/audit.csv?tool=does-not-exist");
+        assert.equal(emptyAuditCsvResponse.status, 200);
+        const emptyAuditCsv = await emptyAuditCsvResponse.text();
+        assert.equal(emptyAuditCsv.trim().split("\\r\\n").length, 1);
+
 
 
         const workflowResponse = await fetch(origin + "/api/mcp/uixt/workflows");
