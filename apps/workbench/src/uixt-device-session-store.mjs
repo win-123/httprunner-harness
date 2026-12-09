@@ -35,13 +35,13 @@ function normalizeSessionHistory(raw, maxSessions) {
       || !Array.isArray(item.events)) continue;
     if (item.status === "closed" && (!validTimestamp(item.closedAt) || typeof item.closeReason !== "string" || !item.closeReason.trim())) continue;
     if (item.status === "active" && (item.closedAt != null || item.closeReason != null)) continue;
-    seen.add(item.id);
     const events = item.events.filter(event => event && typeof event.id === "string" && event.id.trim()
       && typeof event.type === "string" && event.type.trim() && validTimestamp(event.at)
       && event.details && typeof event.details === "object" && !Array.isArray(event.details))
       .slice(-MAX_EVENTS_PER_SESSION)
       .map(event => ({ id: event.id.slice(0, 128), type: event.type.slice(0, 100), at: event.at, details: structuredClone(event.details) }));
     if (!events.length) continue;
+    seen.add(item.id);
     recovered.push({
       id: item.id, device: { platform: item.device.platform, serial: item.device.serial },
       status: item.status, mcpProcessGeneration: item.mcpProcessGeneration ?? null,
@@ -168,6 +168,8 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
     },
     async closeGeneration(mcpProcessGeneration, { reason = "mcp-reconnected", details = {}, at = new Date().toISOString() } = {}) {
       if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      if (!validTimestamp(at)) throw new TypeError("A valid ISO timestamp is required.");
+      if (typeof reason !== "string" || !reason.trim() || reason.length > 160) throw new TypeError("A valid session reason is required.");
       const targets = sessions.filter(item => item.status === "active" && item.mcpProcessGeneration === mcpProcessGeneration);
       const closed = [];
       for (const session of targets) {
