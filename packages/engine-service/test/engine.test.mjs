@@ -695,7 +695,7 @@ test("fences stale events across repeated MCP reconnect cycles", async () => {
         const request = JSON.parse(line);
         if (!request.id) continue;
         const result = request.method === "initialize"
-          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "cycle-" + (children.length + 1) } }
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "cycle-" + (children.length) } }
           : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
         child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
