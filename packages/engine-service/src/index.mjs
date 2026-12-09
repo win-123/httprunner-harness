@@ -100,10 +100,10 @@ export class HttpRunnerMcpService {
       const child = await spawnPromise;
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.child = child;
-      child.stdout?.on("data", chunk => this.#consume(chunk));
+      child.stdout?.on("data", chunk => this.#consume(chunk, child));
       child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
-      child.once("error", error => this.#fail(error));
-      child.once("close", (code, signal) => this.#closed(code, signal));
+      child.once("error", error => this.#fail(error, child));
+      child.once("close", (code, signal) => this.#closed(code, signal, child));
       const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
       if (!initialized?.protocolVersion || !initialized?.serverInfo) throw new Error("MCP server returned an invalid initialize response.");
       this.serverInfo = initialized.serverInfo;
@@ -182,10 +182,11 @@ export class HttpRunnerMcpService {
     try { return await operation; }
     finally { if (this.stopPromise === operation) this.stopPromise = null; }
   }
-  #consume(chunk) {
+  #consume(chunk, child = this.child) {
+    if (!child || this.child !== child) return;
     this.buffer += chunk.toString("utf8");
     if (Buffer.byteLength(this.buffer, "utf8") > MCP_MAX_LINE_BYTES && !this.buffer.includes("\n")) {
-      this.#fail(new Error("MCP stdio message exceeds the 1 MB limit.")); this.child?.kill(); return;
+      this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child); child.kill(); return;
     }
     while (true) {
       const newline = this.buffer.indexOf("\n"); if (newline < 0) break;
@@ -193,7 +194,7 @@ export class HttpRunnerMcpService {
       if (!line) continue;
       if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit.")); this.child?.kill(); return; }
       let message;
-      try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout.")); this.child?.kill(); return; }
+      try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
       const pending = this.pending.get(message.id);
       if (pending) {
         this.pending.delete(message.id); clearTimeout(pending.timer);
@@ -214,13 +215,14 @@ export class HttpRunnerMcpService {
     });
   }
   #notify(method, params) { if (this.child?.stdin?.writable) this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); }
-  #fail(error) {
+  #fail(error, child = this.child) {
+    if (child && this.child !== child) return;
     this.error = error.message;
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
     this.pending.clear();
   }
-  #closed(code, signal) {
-    if (this.state === "stopping" || this.state === "stopped") return;
+  #closed(code, signal, child = this.child) {
+    if (!child || this.child !== child || this.state === "stopping" || this.state === "stopped") return;
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
     this.tools = [];
