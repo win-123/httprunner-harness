@@ -21,6 +21,7 @@ import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recov
 import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
+import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -258,13 +259,11 @@ async function executeUixtWorkflowStep(step, workflow) {
   const args = { ...(step.arguments ?? {}) };
   const argumentValidation = validateUixtArgumentSize(args, uixtPolicy.maxArgumentBytes);
   if (!argumentValidation.valid) throw new Error("工作流步骤参数超过安全策略限制：" + step.id);
-  const device = step.device ?? null;
+  const binding = validateUixtWorkflowDevice({ step, tool, devices: discoveredDevices, status });
+  if (!binding.valid) throw new Error(binding.error);
+  const device = binding.device;
   const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
   if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
-  if (device) {
-    try { validateDeviceSelection(discoveredDevices, device.platform, device.serial); }
-    catch (error) { throw new Error("工作流目标设备不可用：" + error.message); }
-  }
   const properties = tool.inputSchema?.properties ?? {};
   if (preconditions.requiresDevice) {
     if (!device) throw new Error("设备操作步骤必须明确指定目标设备。");
@@ -1059,13 +1058,10 @@ const server = http.createServer(async (req, res) => {
         if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) return json(res, 428, { code: "UIXT_WORKFLOW_CONFIRMATION_REQUIRED", stepId: step.id, toolName: step.toolName, riskLevel });
         const size = validateUixtArgumentSize(step.arguments ?? {}, uixtPolicy.maxArgumentBytes);
         if (!size.valid) return json(res, 413, { error: "工作流步骤参数超过安全策略限制：" + step.id });
-        const preconditions = evaluateUixtPreconditions({ tool, status: workflowStatus, devices: discoveredDevices, selectedDevice: step.device ?? null, policy: uixtPolicy });
+        const binding = validateUixtWorkflowDevice({ step, tool, devices: discoveredDevices, status: workflowStatus });
+        if (!binding.valid) return json(res, 409, { code: "UIXT_WORKFLOW_DEVICE_INVALID", stepId: step.id, error: binding.error });
+        const preconditions = evaluateUixtPreconditions({ tool, status: workflowStatus, devices: discoveredDevices, selectedDevice: binding.device, policy: uixtPolicy });
         if (!preconditions.allowed) return json(res, 409, { code: "UIXT_WORKFLOW_PRECONDITION_FAILED", stepId: step.id, issues: preconditions.issues });
-        if (preconditions.requiresDevice && !step.device) return json(res, 409, { error: "设备操作步骤必须明确指定目标设备：" + step.id });
-        if (step.device) {
-          try { validateDeviceSelection(discoveredDevices, step.device.platform, step.device.serial); }
-          catch (error) { return json(res, 409, { code: "UIXT_WORKFLOW_DEVICE_UNAVAILABLE", stepId: step.id, error: error.message }); }
-        }
       }
       const requestId = typeof body.requestId === "string" ? body.requestId : crypto.randomUUID();
       try {
