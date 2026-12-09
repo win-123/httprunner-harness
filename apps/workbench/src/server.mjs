@@ -336,9 +336,9 @@ async function executeUixtWorkflowStep(step, workflow) {
   const binding = validateUixtWorkflowDevice({ step, tool, devices: discoveredDevices, status });
   if (!binding.valid) throw new Error(binding.error);
   const device = binding.device;
-  if (device) await openUixtDeviceSession(device, status.processGeneration, "workflow-target-device");
   const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
   if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
+  if (device) await openUixtDeviceSession(device, status.processGeneration, "workflow-target-device");
   const properties = tool.inputSchema?.properties ?? {};
   if (preconditions.requiresDevice) {
     if (!device) throw new Error("设备操作步骤必须明确指定目标设备。");
