@@ -146,8 +146,13 @@ export class HttpRunnerMcpService {
       throw error;
     }
   }
-  async callTool(name, argumentsValue = {}) {
+  async callTool(name, argumentsValue = {}, options = {}) {
     if (this.state !== "ready") throw new Error("HttpRunner MCP server is not ready.");
+    if (options.expectedToolListRevision !== undefined && options.expectedToolListRevision !== this.toolListRevision) {
+      const error = new Error("UIXT tool definitions changed. Refresh the tool list and review the updated arguments before calling again.");
+      error.statusCode = 409;
+      throw error;
+    }
     if (typeof name !== "string" || !this.tools.some(tool => tool.name === name)) throw new Error("Unknown HttpRunner UIXT MCP tool.");
     validateMcpToolArguments(this.tools.find(tool => tool.name === name), argumentsValue);
     return this.#request("tools/call", { name, arguments: argumentsValue });
