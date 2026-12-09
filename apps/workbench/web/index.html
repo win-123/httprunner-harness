@@ -613,6 +613,8 @@ $("deviceChoose").onclick=async()=>{
 $("deviceClear").onclick=async()=>{try{await fetch("/api/mcp/uixt/devices/clear",{method:"POST"});await refreshDevices()}catch(error){$("deviceInfo").textContent=error.message}};
 $("mcpCall").onclick=async()=>{
   const tool=mcpSchema();if(!tool)return;const args={};
+  const toolProperties=tool.inputSchema?.properties||{};
+  const deviceScopedTool=tool.name==="select_device"||Object.hasOwn(toolProperties,"platform")||Object.hasOwn(toolProperties,"serial");
   for(const input of $("mcpArgs").querySelectorAll("[data-argument]")){
     const key=input.dataset.argument,type=input.dataset.type;
     if(type==="boolean"){if(input.checked)args[key]=true;else if((tool.inputSchema.properties[key]||{}).default!==undefined)args[key]=false}
@@ -620,7 +622,10 @@ $("mcpCall").onclick=async()=>{
   }
   $("mcpCall").disabled=true;
   try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败");if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()}
-  catch(error){$("mcpOutput").textContent=error.message}
+  catch(error){
+    $("mcpOutput").textContent=error.message;
+    if(deviceScopedTool){deviceStateReady=false;updateMcpCallAvailability();await refreshDevices()}
+  }
   finally{updateMcpCallAvailability()}
 };
 
@@ -643,7 +648,11 @@ setInterval(async()=>{
       if(!response.ok)throw new Error(data.error||"设备扫描失败");
     }
     await refreshDevices();
-  }catch(error){$("deviceInfo").textContent="设备状态刷新失败："+error.message}
+  }catch(error){
+    deviceStateReady=false;updateMcpCallAvailability();
+    $("deviceInfo").textContent="设备连接检查失败，已暂停设备工具："+error.message;
+    await refreshDevices();
+  }
   finally{deviceRefreshInFlight=false}
 },15000);
 </script>
