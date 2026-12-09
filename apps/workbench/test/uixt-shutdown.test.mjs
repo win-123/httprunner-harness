@@ -15,8 +15,10 @@ test("shutdown cancels queued and active workflows before waiting for their in-f
     cancel: async id => { events.push("cancel:" + id); },
     wait: async id => { events.push("wait:" + id); },
   };
-  const ids = await cancelUixtWorkflowsForShutdown(manager);
+  const cancellation = await cancelUixtWorkflowsForShutdown(manager);
+  const ids = cancellation.workflowIds;
   assert.deepEqual(ids, ["queued", "running", "paused"]);
+  assert.deepEqual(cancellation.persistenceErrors, []);
   assert.deepEqual(events, ["cancel:queued", "cancel:running", "cancel:paused"]);
   await waitForUixtWorkflowsAfterShutdown(manager, ids);
   assert.deepEqual(events.slice(3), ["wait:queued", "wait:running", "wait:paused"]);
@@ -44,4 +46,30 @@ test("shutdown waits for an in-flight workflow to settle without replaying its u
   assert.equal(result.status, "verification_required");
   assert.equal(result.steps[0].status, "verification_required");
   assert.equal(executions, 1);
+});
+
+
+test("shutdown collects persistence failures without skipping cancellation of other workflows", async () => {
+  const cancelled = [];
+  const manager = {
+    list: () => [{ id: "one", status: "queued" }, { id: "two", status: "running" }],
+    cancel: async id => {
+      cancelled.push(id);
+      if (id === "one") throw new Error("disk is read-only");
+      return { id, status: "cancelling" };
+    },
+    wait: async () => null,
+  };
+  const result = await cancelUixtWorkflowsForShutdown(manager);
+  assert.deepEqual(cancelled.sort(), ["one", "two"]);
+  assert.deepEqual(result.workflowIds, ["one", "two"]);
+  assert.deepEqual(result.persistenceErrors, [{ workflowId: "one", error: "disk is read-only" }]);
+  assert.deepEqual(await waitForUixtWorkflowsAfterShutdown(manager, result.workflowIds), []);
+});
+
+test("shutdown reports workflow wait failures instead of rejecting the whole barrier", async () => {
+  const errors = await waitForUixtWorkflowsAfterShutdown({
+    wait: async id => { if (id === "bad") throw new Error("workflow wait failed"); },
+  }, ["good", "bad"]);
+  assert.deepEqual(errors, [{ workflowId: "bad", error: "workflow wait failed" }]);
 });
