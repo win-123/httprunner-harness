@@ -188,6 +188,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       }
       workflow.pauseRequested = false;
       workflow.status = "queued";
+      workflow.finishedAt = null;
       await save(workflow);
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
@@ -210,6 +211,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       }
       if (decision === "confirmed_succeeded") {
         step.status = "succeeded";
+        step.error = null;
         step.result = { verification: "confirmed_succeeded" };
       } else {
         step.status = "pending";
