@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -153,11 +153,16 @@ async function writeRunHistorySnapshot(filePath, payload) {
   const backupTemporary = backupPath + "." + crypto.randomUUID() + ".tmp";
   try {
     await writeFile(temporary, payload, { encoding: "utf8", mode: 0o600 });
+    let previousRuns = null;
     try {
-      await copyFile(filePath, backupTemporary);
+      previousRuns = await readValidHistory(filePath);
+    } catch {
+      // Never replace a known-good backup with an unreadable primary snapshot.
+    }
+    if (previousRuns !== null) {
+      const backupPayload = JSON.stringify({ version: 1, runs: previousRuns }, null, 2);
+      await writeFile(backupTemporary, backupPayload, { encoding: "utf8", mode: 0o600 });
       await rename(backupTemporary, backupPath);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
     }
     await rename(temporary, filePath);
   } catch (error) {

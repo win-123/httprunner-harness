@@ -528,3 +528,64 @@ test("unknown future run history versions are rejected and valid backup remains 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("legacy migration is idempotent and writes a canonical versioned backup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-migration-idempotent-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath, JSON.stringify([{
+      id: "idempotent-legacy",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      output: "legacy output",
+    }]), "utf8");
+
+    const first = await loadRunHistoryWithDiagnostics(filePath);
+    const primaryAfterFirst = await readFile(filePath, "utf8");
+    const backupAfterFirst = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    assert.equal(backupAfterFirst.version, 1);
+    assert.equal(backupAfterFirst.runs[0].id, "idempotent-legacy");
+
+    const second = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(second.recovery.status, "primary");
+    assert.deepEqual(second.runs, first.runs);
+    assert.equal(await readFile(filePath, "utf8"), primaryAfterFirst);
+    assert.equal(JSON.parse(await readFile(filePath + ".bak", "utf8")).version, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("saving over an unreadable primary does not replace a valid backup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-preserve-backup-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    const backupPayload = JSON.stringify({ version: 1, runs: [{
+      id: "known-good-backup",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] });
+    await writeFile(filePath, "{ malformed primary", "utf8");
+    await writeFile(filePath + ".bak", backupPayload, "utf8");
+
+    await saveRunHistory(filePath, [{
+      id: "replacement-primary",
+      status: "succeeded",
+      startedAt: "2026-12-09T11:00:00.000Z",
+      finishedAt: "2026-12-09T11:00:01.000Z",
+    }]);
+
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "replacement-primary");
+    assert.equal(await readFile(filePath + ".bak", "utf8"), backupPayload);
+    await writeFile(filePath, "{ malformed again", "utf8");
+    const recovered = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(recovered.recovery.status, "recovered_from_backup");
+    assert.equal(recovered.runs[0].id, "known-good-backup");
+    assert.equal(await readFile(filePath + ".bak", "utf8"), backupPayload);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
