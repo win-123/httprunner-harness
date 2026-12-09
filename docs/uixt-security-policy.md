@@ -49,7 +49,7 @@ Records are sourced from completed and in-progress UIXT run history and include 
 
 ## UIXT screenshot retention and access
 
-Image content blocks returned by UIXT MCP tools are extracted before run-history sanitization. PNG, JPEG and WebP images are stored under the Workbench user-data directory in `uixt-screenshots/images`; raw image bytes are not copied into the JSON run history. Each screenshot has a metadata record linking it to the run/operation/request, tool, selected device, MCP process generation (session), and, for workflow operations, workflow and step IDs.
+Image content blocks returned by UIXT MCP tools are extracted before run-history sanitization. PNG, JPEG and WebP images are stored under the Workbench user-data directory in `uixt-screenshots/images`; raw image bytes are not copied into the JSON run history. Each screenshot has a metadata record linking it to the run/operation/request, tool, selected device, persisted device session UUID and MCP process generation, and, for workflow operations, workflow and step IDs.
 
 Local API endpoints (served only by the localhost Workbench server):
 
@@ -62,7 +62,7 @@ Storage is private to the local application data directory (directory mode 0700,
 
 ## UIXT device session lifecycle
 
-Device sessions are persisted in `uixt-device-sessions.json` under the Workbench user-data directory. A session represents a Workbench-selected device bound to one MCP process generation; it is an application operation context and does **not** claim that the physical device is continuously connected. Selecting a device opens a session. Selecting another device, stopping MCP, an MCP generation change, or application restart closes the previous session with a reason event. A refreshed device list can re-establish the selected device in the new MCP generation.
+Device sessions are persisted in `uixt-device-sessions.json` under the Workbench user-data directory. A session represents a device targeted by Workbench operations within one MCP process generation; it is an application operation context and does **not** claim that the physical device is continuously connected. It can be opened by explicit workflow device targeting as well as the Workbench device selector. Selecting a device opens a session. Selecting another device, stopping MCP, an MCP generation change, or application restart closes the previous session with a reason event. A refreshed device list can re-establish the selected device in the new MCP generation.
 
 UIXT operation audit context and screenshot metadata use the persisted session UUID. Workflow steps resolve the same session for their target device and MCP generation.
 
