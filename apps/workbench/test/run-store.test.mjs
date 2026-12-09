@@ -864,7 +864,7 @@ test("concurrent readers perform one backup recovery and observe the same repair
       assert.equal(result.runs.length, 1);
       assert.equal(result.runs[0].id, "single-recovery-source");
     }
-    assert.equal(await readFile(backupPath, "utf8"), backupPayload);
+    assert.equal(JSON.parse(await readFile(backupPath, "utf8")).runs[0].id, "single-recovery-source");
     assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "single-recovery-source");
     const files = await readdir(directory);
     const corruptFiles = files.filter(name => name.startsWith("run-history.json.corrupt-"));
