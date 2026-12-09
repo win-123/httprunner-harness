@@ -113,6 +113,9 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         const workbenchHtml = await workbenchResponse.text();
         assert.match(workbenchHtml, /UIXT 恢复与关联诊断/);
         assert.match(workbenchHtml, /uixtRecoverySummary/);
+        assert.match(workbenchHtml, /UIXT 审计记录导出/);
+        assert.match(workbenchHtml, /uixtAuditExport/);
+        assert.match(workbenchHtml, /uixtAuditFrom/);
 
         const diagnosticsResponse = await fetch(origin + "/api/mcp/uixt/recovery-diagnostics");
         assert.equal(diagnosticsResponse.status, 200);
