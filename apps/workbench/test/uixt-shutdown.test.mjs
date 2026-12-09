@@ -35,8 +35,10 @@ test("shutdown waits for an in-flight workflow to settle without replaying its u
   const workflow = await manager.start({ steps: [{ id: "tap", toolName: "tap", arguments: {}, device: { platform: "android", serial: "device-1" } }] });
   for (let attempt = 0; attempt < 50 && !rejectStep; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(typeof rejectStep, "function", "the workflow must enter its in-flight step before shutdown");
-  const ids = await cancelUixtWorkflowsForShutdown(manager);
+  const cancellation = await cancelUixtWorkflowsForShutdown(manager);
+  const ids = cancellation.workflowIds;
   assert.deepEqual(ids, [workflow.id]);
+  assert.deepEqual(cancellation.persistenceErrors, []);
   const waiting = waitForUixtWorkflowsAfterShutdown(manager, ids);
   const error = new Error("MCP stopped during in-flight device operation");
   error.uixtOutcomeAssessment = { requiresVerification: true };
