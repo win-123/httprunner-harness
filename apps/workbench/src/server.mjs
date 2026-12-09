@@ -28,6 +28,7 @@ import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
+import { diagnoseUixtAssociations } from "./uixt-recovery-diagnostics.mjs";
 import { linkUixtOperationArtifacts } from "./uixt-operation-links.mjs";
 import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
 import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "./uixt-shutdown.mjs";
@@ -1076,6 +1077,16 @@ const server = http.createServer(async (req, res) => {
         discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
       }
       return json(res, result?.running ? 503 : 200, result);
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/recovery-diagnostics") {
+      const current = uixtWorkflowManager.list();
+      const activeIds = new Set(current.map(item => item.id));
+      const workflows = [...current, ...uixtWorkflowHistory.filter(item => !activeIds.has(item.id))];
+      const sessions = uixtDeviceSessionStore.list({ limit: 500 }).sessions;
+      const screenshots = (await uixtScreenshotStore.list({ limit: 500 })).items;
+      const diagnostics = diagnoseUixtAssociations({ runs: [...runs.values()], workflows, sessions, screenshots });
+      diagnostics.screenshotStorage = uixtScreenshotDiagnostics;
+      return json(res, 200, diagnostics);
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/device-report") {
       const current = uixtWorkflowManager.list();
