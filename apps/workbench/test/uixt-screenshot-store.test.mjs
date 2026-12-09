@@ -72,3 +72,21 @@ test("validates ids and bounded pagination", async () => {
     await assert.rejects(store.list({ offset: -1 }), /pagination/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("recovers screenshot metadata index from backup while retaining valid image bytes", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const first = createUixtScreenshotStore({ root });
+    await first.initialize();
+    const saved = await first.save({ data: png, mimeType: "image/png", operationId: "op-recovery" });
+    await writeFile(path.join(root, "index.json"), "{corrupt", "utf8");
+    const recovered = createUixtScreenshotStore({ root });
+    await recovered.initialize();
+    const listed = await recovered.list({ operationId: "op-recovery" });
+    assert.equal(listed.total, 1);
+    assert.equal(listed.items[0].id, saved.id);
+    assert.deepEqual((await recovered.read(saved.id)).bytes, Buffer.from(png, "base64"));
+    const repaired = await readFile(path.join(root, "index.json"), "utf8");
+    assert.doesNotThrow(() => JSON.parse(repaired));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
