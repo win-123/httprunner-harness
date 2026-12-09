@@ -192,11 +192,11 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
     },
-    restoreInterrupted(snapshot) {
-      if (!snapshot || typeof snapshot.id !== "string" || snapshot.status !== "interrupted"
-        || !Array.isArray(snapshot.steps) || workflows.has(snapshot.id)) return null;
-      if (snapshot.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
-      const workflow = structuredClone(snapshot);
+    restoreInterrupted(storedWorkflow) {
+      if (!storedWorkflow || typeof storedWorkflow.id !== "string" || storedWorkflow.status !== "interrupted"
+        || !Array.isArray(storedWorkflow.steps) || workflows.has(storedWorkflow.id)) return null;
+      if (storedWorkflow.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
+      const workflow = structuredClone(storedWorkflow);
       for (const step of workflow.steps) {
         if (step.status === "verified_not_applied") {
           step.status = "pending";
