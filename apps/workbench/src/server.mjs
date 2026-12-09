@@ -15,7 +15,7 @@ import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
 import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
-import { createUixtRequestGuard } from "./uixt-request-guard.mjs";
+import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -30,6 +30,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
+const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 let runtimeManager;
 let engineService;
@@ -70,7 +71,8 @@ let activeRunCompletion = null;
 let shutdownPromise = null;
 let shuttingDown = false;
 const activeUixtOperations = new Set();
-const uixtRequestGuard = createUixtRequestGuard({ maxEntries: 2000 });
+const uixtRequestGuard = createPersistentUixtRequestGuard({ filePath: UIXT_REQUEST_GUARD_FILE, maxEntries: 2000 });
+await uixtRequestGuard.initialize();
 
 
 function trackActiveRunCompletion(run) {
@@ -944,8 +946,11 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const requestId = body.requestId || crypto.randomUUID();
       try {
-        if (!uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
-      } catch (error) { return json(res, 400, { error: error.message }); }
+        if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
+      } catch (error) {
+        const unavailable = /valid UIXT requestId/.test(error.message) ? 400 : 503;
+        return json(res, unavailable, { error: unavailable === 503 ? "无法安全保存 UIXT 请求记录，已阻止本次操作。请检查应用数据目录的磁盘空间和写入权限后重试。" : error.message, code: unavailable === 503 ? "UIXT_REQUEST_GUARD_UNAVAILABLE" : "INVALID_UIXT_REQUEST_ID" });
+      }
       return await runDeviceOperation(async () => {
         const service = getMcpService();
         const status = service.getStatus();
