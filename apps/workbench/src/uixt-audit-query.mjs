@@ -1,0 +1,71 @@
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 1000;
+const MAX_EXPORT = 5000;
+
+function safeCell(value) {
+  let text = value == null ? "" : typeof value === "string" ? value : JSON.stringify(value);
+  // Prevent spreadsheet formula execution when an exported CSV is opened.
+  if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+function timestamp(value, name) {
+  if (value == null || value === "") return null;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) throw new Error(name + " must be a valid ISO date.");
+  return parsed;
+}
+
+export function queryUixtAuditRecords(runs, params = {}) {
+  const from = timestamp(params.from, "from");
+  const to = timestamp(params.to, "to");
+  if (from != null && to != null && from > to) throw new Error("from must be earlier than or equal to to.");
+  const limitValue = params.limit == null || params.limit === "" ? DEFAULT_LIMIT : Number(params.limit);
+  const offsetValue = params.offset == null || params.offset === "" ? 0 : Number(params.offset);
+  if (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > MAX_EXPORT) throw new Error("limit must be an integer between 1 and 5000.");
+  if (!Number.isInteger(offsetValue) || offsetValue < 0 || offsetValue > 1_000_000) throw new Error("offset must be a non-negative integer.");
+  const tool = typeof params.tool === "string" ? params.tool.trim().toLowerCase() : "";
+  const risk = typeof params.risk === "string" ? params.risk.trim().toLowerCase() : "";
+  const outcome = typeof params.outcome === "string" ? params.outcome.trim().toLowerCase() : "";
+  const serial = typeof params.serial === "string" ? params.serial.trim().toLowerCase() : "";
+  const records = [];
+  for (const run of runs || []) {
+    const audit = run?.kind === "uixt" ? run.uixt?.audit : null;
+    if (!audit || typeof audit !== "object") continue;
+    const requestedAt = audit.requestedAt || run.startedAt || null;
+    const at = requestedAt ? Date.parse(requestedAt) : NaN;
+    if (from != null && (!Number.isFinite(at) || at < from)) continue;
+    if (to != null && (!Number.isFinite(at) || at > to)) continue;
+    if (tool && !String(audit.action || run.toolName || "").toLowerCase().includes(tool)) continue;
+    if (risk && String(audit.riskLevel || "").toLowerCase() !== risk) continue;
+    if (outcome && String(audit.outcome || run.status || "").toLowerCase() !== outcome) continue;
+    if (serial && !String(audit.device?.serial || run.device?.serial || "").toLowerCase().includes(serial)) continue;
+    records.push({
+      ...audit,
+      operationId: audit.operationId || run.id,
+      requestId: audit.requestId || run.requestId || null,
+      action: audit.action || run.toolName || null,
+      outcome: audit.outcome || run.status || "running",
+      requestedAt,
+      finishedAt: audit.finishedAt || run.finishedAt || null,
+    });
+  }
+  records.sort((a, b) => String(b.requestedAt || "").localeCompare(String(a.requestedAt || "")));
+  const total = records.length;
+  const limit = Math.min(limitValue, MAX_LIMIT);
+  return { total, limit, offset: offsetValue, records: records.slice(offsetValue, offsetValue + limit) };
+}
+
+export function renderUixtAuditCsv(records) {
+  const columns = ["operationId", "requestId", "action", "riskLevel", "outcome", "requestedAt", "finishedAt", "platform", "serial", "arguments", "before", "after"];
+  const rows = [columns.map(safeCell).join(",")];
+  for (const record of records || []) {
+    const values = [
+      record.operationId, record.requestId, record.action, record.riskLevel, record.outcome,
+      record.requestedAt, record.finishedAt, record.device?.platform, record.device?.serial,
+      record.arguments, record.before, record.after,
+    ];
+    rows.push(values.map(safeCell).join(","));
+  }
+  return rows.join("\r\n") + "\r\n";
+}
