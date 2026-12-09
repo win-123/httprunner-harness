@@ -172,7 +172,18 @@ export class HttpRunnerMcpService {
   }
   async refreshTools() {
     if (this.state !== "ready" || !this.child) throw new Error("HttpRunner MCP server is not ready.");
-    return this.#refreshTools(this.child);
+    const child = this.child;
+    this.toolListStale = true;
+    this.toolListError = null;
+    try { return await this.#refreshTools(child); }
+    catch (error) {
+      if (this.child === child && this.state === "ready") {
+        this.toolListStale = true;
+        this.toolListError = error.message;
+        this.error = "Unable to refresh MCP tools: " + error.message;
+      }
+      throw error;
+    }
   }
   async stop() {
     this.stopRequested = true;
