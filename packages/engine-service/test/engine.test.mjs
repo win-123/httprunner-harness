@@ -515,3 +515,41 @@ test("retries MCP startup after an invalid initialization handshake", async () =
   assert.equal(service.getStatus().toolCount, 1);
   await service.stop();
 });
+
+
+test("retries a failed tools/list refresh when a newer change notification arrived", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  let listCalls = 0;
+  const pending = [];
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+      } else if (request.method === "tools/list") {
+        listCalls++;
+        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        else pending.push(request.id);
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  for (let attempt = 0; attempt < 50 && listCalls < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(listCalls, 2);
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pending.shift(), error: { code: -32603, message: "temporary tools/list failure" } }) + "\\n");
+  for (let attempt = 0; attempt < 50 && listCalls < 3; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(listCalls, 3, "a notification during a failed refresh must trigger a follow-up request");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pending.shift(), result: { tools: [{ name: "latest", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  for (let attempt = 0; attempt < 50 && service.getStatus().toolListRevision < 1; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(service.getStatus().toolListRevision, 1);
+  assert.equal(service.tools[0].name, "latest");
+  await service.stop();
+});
