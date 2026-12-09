@@ -3,7 +3,29 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 const writeQueues = new Map();
+const HISTORY_SENSITIVE_FIELD = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
 
+function sanitizeHistoryValue(value, key = "", depth = 0, state = { nodes: 0, characters: 0 }, seen = new WeakSet()) {
+  if (HISTORY_SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 6 || state.nodes >= 1000) return "[TRUNCATED]";
+  if (typeof value === "string") {
+    const remaining = Math.max(0, 16000 - state.characters);
+    const safe = value.slice(0, Math.min(2000, remaining));
+    state.characters += safe.length;
+    return safe.length < value.length ? safe + "…[TRUNCATED]" : safe;
+  }
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "bigint") return String(value);
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[CIRCULAR]";
+  seen.add(value);
+  state.nodes += 1;
+  if (Array.isArray(value)) {
+    return value.slice(0, 25).map(item => sanitizeHistoryValue(item, "", depth + 1, state, seen));
+  }
+  return Object.fromEntries(Object.entries(value).slice(0, 50)
+    .map(([name, item]) => [name, sanitizeHistoryValue(item, name, depth + 1, state, seen)]));
+}
 
 export function sanitizeRunOutput(value) {
   if (typeof value !== "string") return "";
@@ -15,8 +37,8 @@ export function serializeRunHistory(runs) {
   const seenIds = new Set();
   const validRuns = runs
     .filter(run => run && typeof run === "object" && !Array.isArray(run)
-      && typeof run.id === "string" && run.id.trim()
-      && typeof run.startedAt === "string" && Number.isFinite(Date.parse(run.startedAt)))
+      && typeof run.id === "string" && run.id.trim() && run.id.length <= 128
+      && typeof run.startedAt === "string" && run.startedAt.length <= 64 && Number.isFinite(Date.parse(run.startedAt)))
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .filter(run => {
       if (seenIds.has(run.id)) return false;
@@ -25,15 +47,15 @@ export function serializeRunHistory(runs) {
     });
   return validRuns.map(run => ({
     id: run.id,
-    command: run.command || "run",
+    command: typeof run.command === "string" ? run.command.slice(0, 200) : "run",
     status: run.finishedAt ? run.status : "interrupted",
-    args: Array.isArray(run.args) ? run.args.filter(value => typeof value === "string") : [],
+    args: Array.isArray(run.args) ? run.args.slice(0, 50).filter(value => typeof value === "string").map(value => value.slice(0, 1000)) : [],
     startedAt: run.startedAt,
     finishedAt: run.finishedAt || null,
     exitCode: Number.isInteger(run.exitCode) ? run.exitCode : null,
-    signal: typeof run.signal === "string" ? run.signal : null,
-    reports: Array.isArray(run.reports) ? run.reports : [],
-    reportDiscovery: run.reportDiscovery || "not_applicable",
+    signal: typeof run.signal === "string" ? run.signal.slice(0, 80) : null,
+    reports: sanitizeHistoryValue(Array.isArray(run.reports) ? run.reports : []),
+    reportDiscovery: typeof run.reportDiscovery === "string" ? run.reportDiscovery.slice(0, 100) : "not_applicable",
     kind: run.kind === "uixt" ? "uixt" : "httprunner",
     ...(typeof run.parentRunId === "string" ? {
       parentRunId: run.parentRunId.slice(0, 64),
@@ -65,16 +87,16 @@ export function serializeRunHistory(runs) {
         error: typeof step.error === "string" ? sanitizeRunOutput(step.error).slice(0, 1000) : null,
       })) : [],
     } : {}),
-    toolName: typeof run.toolName === "string" ? run.toolName : null,
-    device: run.device && typeof run.device === "object" ? { platform: run.device.platform, serial: run.device.serial } : null,
-    uixt: run.uixt && typeof run.uixt === "object" ? run.uixt : null,
+    toolName: typeof run.toolName === "string" ? run.toolName.slice(0, 200) : null,
+    device: run.device && typeof run.device === "object" && !Array.isArray(run.device) ? { platform: typeof run.device.platform === "string" ? run.device.platform.slice(0, 40) : null, serial: typeof run.device.serial === "string" ? run.device.serial.slice(0, 200) : null } : null,
+    uixt: run.uixt && typeof run.uixt === "object" && !Array.isArray(run.uixt) ? sanitizeHistoryValue(run.uixt) : null,
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: typeof run.error === "string" ? sanitizeRunOutput(run.error).slice(0, 4000) : null,
     output: sanitizeRunOutput(run.output),
     resultDetails: run.resultDetails && typeof run.resultDetails === "object" ? {
       status: ["passed", "failed", "unknown"].includes(run.resultDetails.status) ? run.resultDetails.status : "unknown",
       durationMs: Number.isFinite(run.resultDetails.durationMs) ? run.resultDetails.durationMs : null,
-      totals: run.resultDetails.totals && typeof run.resultDetails.totals === "object" ? run.resultDetails.totals : {},
+      totals: run.resultDetails.totals && typeof run.resultDetails.totals === "object" && !Array.isArray(run.resultDetails.totals) ? sanitizeHistoryValue(run.resultDetails.totals) : {},
       cases: Array.isArray(run.resultDetails.cases) ? run.resultDetails.cases.slice(0, 100).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(item => ({
         id: String(item.id ?? ""), name: sanitizeRunOutput(item.name).slice(0, 240),
         status: ["passed", "failed", "unknown"].includes(item.status) ? item.status : "unknown",
@@ -83,9 +105,9 @@ export function serializeRunHistory(runs) {
           id: String(step.id ?? ""), name: sanitizeRunOutput(step.name).slice(0, 240),
           type: sanitizeRunOutput(step.type).slice(0, 40), status: ["passed", "failed", "unknown"].includes(step.status) ? step.status : "unknown",
           durationMs: Number.isFinite(step.durationMs) ? step.durationMs : null,
-          request: step.request ? { method: sanitizeRunOutput(step.request.method).slice(0, 20), url: sanitizeRunOutput(step.request.url).slice(0, 500) } : null,
-          response: step.response ? { statusCode: step.response.statusCode ?? null } : null,
-          validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).filter(v => v && typeof v === "object" && !Array.isArray(v)).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: v.expected ?? null, checkValue: v.checkValue ?? null, message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
+          request: step.request && typeof step.request === "object" ? sanitizeHistoryValue({ method: step.request.method, url: step.request.url }) : null,
+          response: step.response && typeof step.response === "object" ? sanitizeHistoryValue({ statusCode: step.response.statusCode ?? null }) : null,
+          validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).filter(v => v && typeof v === "object" && !Array.isArray(v)).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: sanitizeHistoryValue(v.expected ?? null), checkValue: sanitizeHistoryValue(v.checkValue ?? null), message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
           actions: Array.isArray(step.actions) ? step.actions.slice(0, 50).filter(a => a && typeof a === "object" && !Array.isArray(a)).map(a => ({ name: sanitizeRunOutput(a.name).slice(0, 80), durationMs: Number.isFinite(a.durationMs) ? a.durationMs : null, error: sanitizeRunOutput(a.error).slice(0, 300) })) : [],
         })) : [],
       })) : [],

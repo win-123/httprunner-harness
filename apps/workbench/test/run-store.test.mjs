@@ -315,3 +315,55 @@ test("primary recovery persists interrupted operation verification state", async
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("history serialization bounds nested payloads and redacts sensitive fields", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-bounded-payload-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    const circular = { note: "safe" };
+    circular.self = circular;
+    const oversized = "x".repeat(5000);
+    await saveRunHistory(filePath, [{
+      id: "bounded-history",
+      kind: "uixt",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      reports: Array.from({ length: 80 }, (_, index) => ({ path: "report-" + index, api_token: "secret-value" })),
+      uixt: {
+        arguments: { password: "do-not-persist", nested: { access_key: "also-secret" } },
+        largeText: oversized,
+        manyItems: Array.from({ length: 80 }, (_, index) => index),
+        circular,
+      },
+      resultDetails: {
+        status: "passed",
+        totals: { api_key: "hidden", records: 1 },
+        cases: [{
+          id: "case-1",
+          steps: [{
+            id: "step-1",
+            validations: [{ check: "status", expected: { password: "hidden" }, checkValue: oversized }],
+          }],
+        }],
+      },
+    }]);
+
+    const persistedText = await readFile(filePath, "utf8");
+    assert.equal(persistedText.includes("do-not-persist"), false);
+    assert.equal(persistedText.includes("also-secret"), false);
+    assert.equal(persistedText.includes("secret-value"), false);
+    const [run] = await loadRunHistory(filePath);
+    assert.equal(run.uixt.arguments.password, "[REDACTED]");
+    assert.equal(run.uixt.arguments.nested.access_key, "[REDACTED]");
+    assert.equal(run.uixt.largeText.length < oversized.length, true);
+    assert.equal(run.uixt.manyItems.length, 25);
+    assert.equal(run.uixt.circular.self, "[CIRCULAR]");
+    assert.equal(run.reports.length, 25);
+    assert.equal(run.resultDetails.totals.api_key, "[REDACTED]");
+    assert.equal(run.resultDetails.cases[0].steps[0].validations[0].expected.password, "[REDACTED]");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
