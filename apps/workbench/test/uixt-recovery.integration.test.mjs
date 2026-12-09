@@ -10,6 +10,30 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
   try {
     const sessionId = "a7b3b17a-8d37-4f80-8c8d-4c3b9e4a5f60";
     await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, "run-history.json"), JSON.stringify({
+      version: 1,
+      runs: [{
+        id: "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62",
+        command: "uixt:tap",
+        kind: "uixt",
+        status: "succeeded",
+        toolName: "tap",
+        device: { platform: "android", serial: "emulator-recovery-01" },
+        startedAt: "2026-12-08T10:01:00.000Z",
+        finishedAt: "2026-12-08T10:01:01.000Z",
+        uixt: {
+          audit: {
+            operationId: "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62",
+            action: "tap",
+            outcome: "succeeded",
+            requestedAt: "2026-12-08T10:01:00.000Z",
+            finishedAt: "2026-12-08T10:01:01.000Z",
+            before: { sessionId: "${sessionId}", workflowId: null, workflowStepId: null },
+            after: { sessionId: "${sessionId}" },
+          },
+        },
+      }],
+    }), { mode: 0o600 });
     await writeFile(path.join(dataDir, "uixt-workflow-history.json"), JSON.stringify({
       version: 1,
       workflows: [{
@@ -71,7 +95,11 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         const timelineResponse = await fetch(origin + "/api/mcp/uixt/sessions/${sessionId}/timeline");
         assert.equal(timelineResponse.status, 200);
         const timeline = await timelineResponse.json();
-        assert.deepEqual(timeline.events.map(event => event.type), ["session-opened", "application-restarted"]);
+        assert.deepEqual(timeline.events.map(event => event.type), ["session-opened", "uixt-operation", "application-restarted"]);
+        const operationEvent = timeline.events.find(event => event.kind === "operation");
+        assert.equal(operationEvent.details.action, "tap");
+        assert.equal(operationEvent.details.outcome, "succeeded");
+        assert.equal(operationEvent.details.operationId, "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62");
         assert.equal(timeline.events.at(-1).details.reason, "application-restarted");
 
         const workflowResponse = await fetch(origin + "/api/mcp/uixt/workflows");
@@ -81,6 +109,26 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         assert.equal(recoveredWorkflow.status, "interrupted");
         assert.equal(recoveredWorkflow.steps[0].status, "verification_required");
         assert.match(recoveredWorkflow.error, /核实正在执行步骤/);
+
+        const verificationResponse = await fetch(origin + "/api/mcp/uixt/workflows/c8d4b17a-8d37-4f80-8c8d-4c3b9e4a5f61/steps/step-1/verification", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision: "confirmed_succeeded", note: "Checked the device manually after restart." }),
+        });
+        assert.equal(verificationResponse.status, 200);
+        const verificationPayload = await verificationResponse.json();
+        assert.equal(verificationPayload.workflow.steps[0].status, "succeeded");
+        assert.equal(verificationPayload.workflow.steps[0].verification.decision, "confirmed_succeeded");
+
+        const duplicateVerification = await fetch(origin + "/api/mcp/uixt/workflows/c8d4b17a-8d37-4f80-8c8d-4c3b9e4a5f61/steps/step-1/verification", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision: "confirmed_not_applied" }),
+        });
+        assert.equal(duplicateVerification.status, 409);
+
+        const recoverWithoutFreshMcp = await fetch(origin + "/api/mcp/uixt/workflows/c8d4b17a-8d37-4f80-8c8d-4c3b9e4a5f61/recover", { method: "POST" });
+        assert.equal(recoverWithoutFreshMcp.status, 409);
 
         const missingResponse = await fetch(origin + "/api/mcp/uixt/sessions/00000000-0000-4000-8000-000000000000");
         assert.equal(missingResponse.status, 404);
