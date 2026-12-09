@@ -1531,7 +1531,7 @@ const server = http.createServer(async (req, res) => {
           });
           const previousSelection = selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null;
           selectedDevice = reconciled.selectedDevice;
-          await reconcileUixtSessionSelection(previousSelection, selectedDevice, processGeneration);
+          await syncUixtSessionSelection(previousSelection, selectedDevice, processGeneration);
           discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
           return json(res, 200, { result, devices: discoveredDevices, selectedDevice, deviceSelectionPending: Boolean(desiredDeviceSelection && !selectedDevice), selectionRestoreError: reconciled.selectionRestoreError });
         }
