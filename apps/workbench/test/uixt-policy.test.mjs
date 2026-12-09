@@ -15,6 +15,18 @@ test("policy supports block lists and only raises risk overrides", () => {
   assert.equal(policy.requiresConfirmation("high"), true);
 });
 
+test("exposed policy collections are snapshots and cannot weaken enforcement", () => {
+  const policy = createUixtPolicy({ blockedTools: ["danger"], confirmationRequired: ["normal"] });
+  policy.blockedTools.clear();
+  policy.confirmationRequired.delete("high");
+  policy.confirmationRequired.clear();
+  assert.equal(policy.isBlocked("danger"), true);
+  assert.equal(policy.requiresConfirmation("high"), true);
+  assert.equal(policy.requiresConfirmation("normal"), true);
+  assert.deepEqual([...policy.blockedTools], ["danger"]);
+  assert.deepEqual([...policy.confirmationRequired].sort(), ["high", "normal"]);
+});
+
 test("policy accepts valid configuration and clamps argument limits", () => {
   const policy = createUixtPolicy({ maxArgumentBytes: 999999, confirmationRequired: ["normal"] });
   assert.equal(policy.maxArgumentBytes, 256 * 1024);
