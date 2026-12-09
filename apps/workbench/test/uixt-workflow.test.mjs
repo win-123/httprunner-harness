@@ -171,3 +171,19 @@ test("persistence errors cannot downgrade an uncertain step into a retryable fai
   assert.equal(result.steps[0].status, "verification_required");
   assert.equal(await manager.resume(created.id), null);
 });
+
+test("redacts secrets from workflow history and API snapshots but passes original args to executor", async () => {
+  let executed;
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { executed = current.arguments; return { ok: true }; },
+    persist: async snapshot => persisted.push(snapshot),
+  });
+  const created = await manager.start({ steps: [{ ...step("a"), arguments: { password: "do-not-store", query: "safe", nested: { accessToken: "also-secret" } } }] });
+  assert.equal(created.steps[0].arguments.password, "[REDACTED]");
+  await manager.wait(created.id);
+  assert.equal(executed.password, "do-not-store");
+  assert.equal(executed.nested.accessToken, "also-secret");
+  assert.equal(manager.get(created.id).steps[0].arguments.password, "[REDACTED]");
+  assert.ok(persisted.every(item => item.steps[0].arguments.password === "[REDACTED]"));
+});
