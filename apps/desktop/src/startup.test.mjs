@@ -72,3 +72,24 @@ test("contains window restoration failures and awaits error reporting", async ()
   assert.equal(restored, false);
   assert.equal(reported, failure);
 });
+
+test("coalesces concurrent window restoration requests into one window creation", async () => {
+  let resolveCreate;
+  let attempts = 0;
+  const createWindow = () => {
+    attempts += 1;
+    return new Promise(resolve => { resolveCreate = resolve; });
+  };
+  const options = {
+    windowCount: 0,
+    server: { listening: true, address: () => ({ port: 4321 }) },
+    createWindow,
+  };
+  const first = restoreWindow(options);
+  const second = restoreWindow(options);
+  assert.equal(first, second);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 1);
+  resolveCreate();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+});
