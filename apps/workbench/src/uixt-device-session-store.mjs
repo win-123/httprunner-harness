@@ -1,0 +1,154 @@
+import crypto from "node:crypto";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+const MAX_SESSIONS = 2000;
+const MAX_EVENTS_PER_SESSION = 500;
+const DEVICE_KEY = device => `${device.platform}:${device.serial}`;
+
+function normalizeDevice(device) {
+  if (!device || !["android", "ios"].includes(device.platform)
+    || typeof device.serial !== "string" || !device.serial.trim() || device.serial.length > 512) {
+    throw new TypeError("A valid Android or iOS device is required.");
+  }
+  return { platform: device.platform, serial: device.serial };
+}
+
+export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSIONS } = {}) {
+  if (typeof filePath !== "string" || !filePath.trim()) throw new TypeError("filePath is required.");
+  if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 20_000) throw new RangeError("maxSessions must be between 1 and 20000.");
+  const directory = path.dirname(filePath);
+  let sessions = [];
+  let initialized = false;
+  let writeQueue = Promise.resolve();
+
+  async function persist() {
+    const snapshot = JSON.stringify({ version: 1, sessions });
+    const temporary = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    await writeFile(temporary, snapshot, { mode: 0o600 });
+    await chmod(temporary, 0o600);
+    await rename(temporary, filePath);
+    await chmod(filePath, 0o600);
+  }
+
+  function schedulePersist() {
+    writeQueue = writeQueue.then(persist);
+    return writeQueue;
+  }
+
+  function appendEvent(session, type, details = {}, at = new Date().toISOString()) {
+    session.events.push({
+      id: crypto.randomUUID(), type, at,
+      details: details && typeof details === "object" ? structuredClone(details) : {},
+    });
+    if (session.events.length > MAX_EVENTS_PER_SESSION) session.events.splice(0, session.events.length - MAX_EVENTS_PER_SESSION);
+  }
+
+  function snapshot(session) {
+    return structuredClone(session);
+  }
+
+  return {
+    async initialize() {
+      if (initialized) return;
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await chmod(directory, 0o700);
+      try {
+        const parsed = JSON.parse(await readFile(filePath, "utf8"));
+        if (parsed?.version === 1 && Array.isArray(parsed.sessions)) {
+          sessions = parsed.sessions.filter(item => item && typeof item.id === "string"
+            && item.device && ["android", "ios"].includes(item.device.platform)
+            && typeof item.device.serial === "string" && Array.isArray(item.events)).slice(-maxSessions);
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") throw new Error("Could not load UIXT device session history: " + error.message);
+      }
+      const now = new Date().toISOString();
+      for (const session of sessions) {
+        if (session.status === "active") {
+          session.status = "closed";
+          session.closedAt = now;
+          session.closeReason = "application-restarted";
+          appendEvent(session, "application-restarted", { reason: "application-restarted" }, now);
+        }
+      }
+      initialized = true;
+      await schedulePersist();
+    },
+    async open({ device, mcpProcessGeneration = null, reason = "device-selected", at = new Date().toISOString() } = {}) {
+      if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      const normalized = normalizeDevice(device);
+      const key = DEVICE_KEY(normalized);
+      for (const session of sessions) {
+        if (session.status === "active" && DEVICE_KEY(session.device) === key) {
+          if (session.mcpProcessGeneration === mcpProcessGeneration) return snapshot(session);
+          session.status = "closed";
+          session.closedAt = at;
+          session.closeReason = "mcp-reconnected";
+          appendEvent(session, "mcp-reconnected", { previousGeneration: session.mcpProcessGeneration, nextGeneration: mcpProcessGeneration }, at);
+        }
+      }
+      const session = {
+        id: crypto.randomUUID(), device: normalized, status: "active",
+        mcpProcessGeneration, openedAt: at, closedAt: null, closeReason: null,
+        events: [],
+      };
+      appendEvent(session, "session-opened", { reason, mcpProcessGeneration }, at);
+      sessions.push(session);
+      sessions = sessions.slice(-maxSessions);
+      await schedulePersist();
+      return snapshot(session);
+    },
+    async close(id, { reason = "device-session-closed", details = {}, at = new Date().toISOString() } = {}) {
+      if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      const session = sessions.find(item => item.id === id);
+      if (!session || session.status !== "active") return null;
+      session.status = "closed";
+      session.closedAt = at;
+      session.closeReason = reason;
+      appendEvent(session, "session-closed", { reason, ...details }, at);
+      await schedulePersist();
+      return snapshot(session);
+    },
+    async closeActive({ device, reason = "device-session-closed", details = {} } = {}) {
+      const normalized = device ? normalizeDevice(device) : null;
+      const targets = sessions.filter(item => item.status === "active"
+        && (!normalized || DEVICE_KEY(item.device) === DEVICE_KEY(normalized)));
+      const closed = [];
+      for (const session of targets) {
+        session.status = "closed";
+        session.closedAt = new Date().toISOString();
+        session.closeReason = reason;
+        appendEvent(session, "session-closed", { reason, ...details }, session.closedAt);
+        closed.push(snapshot(session));
+      }
+      if (closed.length) await schedulePersist();
+      return closed;
+    },
+    getActive(device, mcpProcessGeneration) {
+      if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      const normalized = normalizeDevice(device);
+      const found = [...sessions].reverse().find(item => item.status === "active"
+        && DEVICE_KEY(item.device) === DEVICE_KEY(normalized)
+        && (mcpProcessGeneration == null || item.mcpProcessGeneration === mcpProcessGeneration));
+      return found ? snapshot(found) : null;
+    },
+    get(id) {
+      const found = sessions.find(item => item.id === id);
+      return found ? snapshot(found) : null;
+    },
+    list({ serial, platform, status, limit = 100, offset = 0 } = {}) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0 || offset > 1_000_000) {
+        throw new RangeError("Invalid UIXT session pagination.");
+      }
+      const filtered = sessions.filter(item => (!serial || item.device.serial.toLowerCase().includes(String(serial).toLowerCase()))
+        && (!platform || item.device.platform === platform) && (!status || item.status === status));
+      filtered.sort((a, b) => String(b.openedAt).localeCompare(String(a.openedAt)));
+      return { total: filtered.length, limit, offset, sessions: filtered.slice(offset, offset + limit).map(snapshot) };
+    },
+    timeline(id) {
+      const session = sessions.find(item => item.id === id);
+      return session ? { session: snapshot(session), events: structuredClone(session.events).sort((a, b) => a.at.localeCompare(b.at)) } : null;
+    },
+  };
+}
