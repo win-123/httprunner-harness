@@ -115,6 +115,30 @@ test("rejects MCP tool calls before startup and unknown tool names", async () =>
   await assert.rejects(service.callTool("tap_xy", {}), /not ready/);
 });
 
+test("rejects an in-flight MCP tool call when its managed process stops", async () => {
+  const child = fakeChild();
+  child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+      if (request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  const call = service.callTool("tap_xy", {});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.pending.size, 1);
+  await service.stop();
+  await assert.rejects(call, /stopped/);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "stopped");
+});
+
 test("validates MCP tool arguments against discovered JSON schema", () => {
   const tool = { name: "tap", inputSchema: { type: "object", required: ["x", "mode"], additionalProperties: false, properties: {
     x: { type: "integer", minimum: 0, maximum: 100 }, mode: { type: "string", enum: ["single", "double"] }, enabled: { type: "boolean" }
