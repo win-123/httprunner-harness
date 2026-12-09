@@ -33,13 +33,15 @@ export function restoreWindow({
   server,
   createWindow,
   onError = () => {},
+  canRestore = () => true,
 }) {
-  if (windowCount !== 0 || !server?.listening) return Promise.resolve(false);
+  if (windowCount !== 0 || !server?.listening || !canRestore()) return Promise.resolve(false);
   if (restorationPromise) return restorationPromise;
   const operation = (async () => {
     try {
-      await createWindow(getListeningPort(server));
-      return true;
+      if (!canRestore()) return false;
+      const created = await createWindow(getListeningPort(server));
+      return created !== false && canRestore();
     } catch (error) {
       await onError(error);
       return false;
