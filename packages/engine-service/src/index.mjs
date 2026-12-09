@@ -102,7 +102,7 @@ export class HttpRunnerMcpService {
     this.tools = [];
     this.stderrTail = "";
   }
-  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null }; }
+  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
   async start() {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
