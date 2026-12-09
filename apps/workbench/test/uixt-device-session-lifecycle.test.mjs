@@ -111,7 +111,7 @@ test("MCP auto-restart closes the old device session without reassigning its scr
     assert.equal(service.getStatus().state, "ready");
     assert.equal(service.getStatus().processGeneration, 2);
     assert.equal(store.get(oldSession.id).status, "closed");
-    assert.equal(store.get(oldSession.id).closeReason, "mcp-reconnected");
+    assert.equal(store.get(oldSession.id).closeReason, "mcp-process-exited");
 
     const newSession = await store.open({ device, mcpProcessGeneration: 2, reason: "device-reconfirmed-after-scan" });
     assert.notEqual(newSession.id, oldSession.id);
