@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
 
 test("classifies read-only and ordinary interaction tools", () => {
   assert.equal(classifyUixtRisk("list_available_devices"), "read_only");
@@ -40,4 +40,11 @@ test("requires explicit confirmation for high-risk tools", () => {
   assert.equal(requiresUixtRiskConfirmation("reset_device", "", false), true);
   assert.equal(requiresUixtRiskConfirmation("reset_device", "", true), false);
   assert.equal(requiresUixtRiskConfirmation("run_action", "irreversible action", false), true);
+});
+
+
+test("records uncertain device outcomes as verification_required in the audit trail", () => {
+  assert.equal(getUixtAuditOutcome({ requiresVerification: true }), "verification_required");
+  assert.equal(getUixtAuditOutcome({ requiresVerification: false }), "failed");
+  assert.equal(getUixtAuditOutcome(null), "failed");
 });
