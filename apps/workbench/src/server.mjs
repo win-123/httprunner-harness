@@ -1144,6 +1144,39 @@ const server = http.createServer(async (req, res) => {
     }
     if (uixtWorkflowAction && req.method === "POST" && uixtWorkflowAction[2]) {
       const [, id, action] = uixtWorkflowAction;
+      if (action === "recover") {
+        const historical = uixtWorkflowHistory.find(item => item.id === id);
+        if (!historical || historical.status !== "interrupted") return json(res, 409, { error: "只有已中断的历史工作流可以恢复。" });
+        const service = getMcpService();
+        const status = service.getStatus();
+        if (status.state !== "ready" || status.toolListStale) return json(res, 409, { error: "请先重新连接 UIXT MCP 并刷新工具定义。" });
+        const pendingSteps = historical.steps.filter(step => ["pending", "verified_not_applied"].includes(step.status));
+        if (historical.steps.some(step => ["running", "verification_required", "failed", "interrupted"].includes(step.status))) {
+          return json(res, 409, { error: "仍有步骤未完成核实或处于失败状态，不能恢复工作流。" });
+        }
+        if (historical.steps.some(step => step.device)) {
+          const age = discoveredDevices.refreshedAt ? Date.now() - Date.parse(discoveredDevices.refreshedAt) : Infinity;
+          if (discoveredDevices.deviceListStale || discoveredDevices.mcpProcessGeneration !== status.processGeneration || age > 30_000) {
+            return json(res, 409, { error: "设备状态尚未在当前 MCP 连接中刷新。请先扫描设备，再恢复工作流。" });
+          }
+        }
+        for (const step of pendingSteps) {
+          const tool = service.tools.find(item => item.name === step.toolName);
+          if (!tool || uixtPolicy.isBlocked(step.toolName)) return json(res, 409, { error: "待恢复步骤的工具不存在或已被安全策略禁止：" + step.toolName });
+          const riskLevel = uixtPolicy.resolveRisk(step.toolName, tool.description || "");
+          if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) return json(res, 428, { error: "待恢复步骤缺少风险确认：" + step.id });
+          const size = validateUixtArgumentSize(step.arguments ?? {}, uixtPolicy.maxArgumentBytes);
+          if (!size.valid) return json(res, 413, { error: "待恢复步骤参数超过安全策略限制：" + step.id });
+          const binding = validateUixtWorkflowDevice({ step, tool, devices: discoveredDevices, status });
+          if (!binding.valid) return json(res, 409, { error: binding.error });
+          const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: binding.device, policy: uixtPolicy });
+          if (!preconditions.allowed) return json(res, 409, { error: preconditions.issues.map(issue => issue.message).join(" ") });
+        }
+        const restored = uixtWorkflowManager.restoreInterrupted(historical);
+        if (!restored) return json(res, 409, { error: "工作流包含不可安全重放的步骤，已阻止恢复。" });
+        const resumed = await uixtWorkflowManager.resume(id);
+        return resumed ? json(res, 202, { workflow: resumed }) : json(res, 409, { error: "工作流恢复未能启动。" });
+      }
       const workflow = action === "pause" ? await uixtWorkflowManager.pause(id)
         : action === "resume" ? await uixtWorkflowManager.resume(id)
         : await uixtWorkflowManager.cancel(id);
