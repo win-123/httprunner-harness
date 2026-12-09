@@ -116,7 +116,11 @@ await uixtRequestGuard.initialize();
 const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE });
 const uixtIssueStore = createUixtIssueStore({ filePath: UIXT_ISSUE_HISTORY_FILE });
 const uixtScreenshotStore = createUixtScreenshotStore({ root: UIXT_SCREENSHOT_ROOT });
-await uixtScreenshotStore.initialize();
+const uixtScreenshotInitialization = await uixtScreenshotStore.initialize();
+const uixtScreenshotDiagnostics = uixtScreenshotInitialization.diagnostics;
+if (uixtScreenshotDiagnostics && Object.values(uixtScreenshotDiagnostics).some(items => Array.isArray(items) && items.length)) {
+  console.warn("[UIXT screenshots] Startup reconciliation found artifact inconsistencies:", JSON.stringify(uixtScreenshotDiagnostics));
+}
 const uixtDeviceSessionStore = createUixtDeviceSessionStore({ filePath: UIXT_DEVICE_SESSION_FILE });
 await uixtDeviceSessionStore.initialize();
 const uixtWorkflowHistory = await uixtWorkflowStore.load();
