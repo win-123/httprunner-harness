@@ -155,7 +155,6 @@ export function createUixtScreenshotStore({
           count: kept.length,
           diagnostics: {
             missingFiles, invalidFiles, orphanFiles, staleTemporaryFiles,
-            recoveredFromBackup: false,
           },
         };
       });
