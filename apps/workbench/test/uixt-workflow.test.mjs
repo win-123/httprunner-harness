@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createUixtWorkflowManager, validateUixtWorkflow } from "../src/uixt-workflow.mjs";
+import { createDeviceOperationQueue } from "../src/device-operation-queue.mjs";
 
 const step = (id, serial = "device-1") => ({ id, toolName: "tap", arguments: { x: 1 }, device: { platform: "android", serial } });
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -232,4 +233,27 @@ test("global lock waits behind earlier device tasks and prevents later tasks byp
   assert.deepEqual(started, ["a", "b", "global", "c"]);
   releases.get("c")();
   await Promise.all([manager.wait(a.id), manager.wait(b.id), manager.wait(global.id), manager.wait(c.id)]);
+});
+
+test("workflow and manual calls share the same per-device lock", async () => {
+  const scheduler = createDeviceOperationQueue({ maxConcurrentDevices: 2 });
+  const started = [];
+  const release = new Map();
+  const manager = createUixtWorkflowManager({
+    maxConcurrentDevices: 2,
+    executeStep: current => scheduler(async () => {
+      started.push(current.id);
+      await new Promise(resolve => release.set(current.id, resolve));
+    }, current.device),
+  });
+  const first = await manager.start({ steps: [step("workflow-A", "A")] });
+  const manual = scheduler(async () => { started.push("manual-A"); }, { platform: "android", serial: "A" });
+  const second = await manager.start({ steps: [step("workflow-B", "B")] });
+  await tick();
+  assert.deepEqual(started, ["workflow-A", "workflow-B"]);
+  release.get("workflow-A")();
+  await tick();
+  assert.deepEqual(started, ["workflow-A", "workflow-B", "manual-A"]);
+  release.get("workflow-B")();
+  await Promise.all([manager.wait(first.id), manager.wait(second.id), manual]);
 });
