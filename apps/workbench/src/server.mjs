@@ -427,7 +427,7 @@ export function summarizeRun(run) {
     reports: run.reports ?? [],
     reportDiscovery: run.reportDiscovery ?? "not_applicable",
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
-    error: run.error ?? null,
+    error: run.error ?? run.uixt?.error ?? null,\n    ...(run.kind === "uixt" ? { uixt: run.uixt ?? null } : {}),
     hasOutput: typeof run.output === "string" && run.output.length > 0,
     resultSummary: run.resultSummary ?? null,
     resultDetails: run.resultDetails ?? null,
