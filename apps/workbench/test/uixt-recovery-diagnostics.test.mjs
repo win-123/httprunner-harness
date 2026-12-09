@@ -216,10 +216,12 @@ test("diagnoses malformed audit timestamps and screenshot session or device iden
       uixt: {
         sessionId: "session-current",
         device: { platform: "android", serial: "device-current" },
+        screenshots: [{ id: "shot-cross-session-device" }],
         audit: {
           operationId: "op-invalid-metadata", outcome: "succeeded",
           requestedAt: "not-a-timestamp",
           device: { platform: "android", serial: "device-current" },
+          screenshots: [{ id: "shot-cross-session-device" }],
         },
       },
     }],
