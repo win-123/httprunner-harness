@@ -554,6 +554,7 @@ async function refreshDevices(){
     deviceStateReady=!data.deviceListStale&&connection==="connected";
     const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",refresh_required:"设备状态待确认，请重新扫描",no_selection:"未选择设备"}[connection]||connection;
     if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent=statusLabel+"："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")+" · 检查时间："+(data.connection?.checkedAt||"未知")}
+    else if(data.deviceSelectionPending&&data.desiredDeviceSelection) $("deviceInfo").textContent="等待设备重新连接："+data.desiredDeviceSelection.platform+" · "+data.desiredDeviceSelection.serial+"。检测到设备后将自动恢复选择。";
     else $("deviceInfo").textContent=statusLabel+" · 发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。";
     if(data.deviceListError) $("deviceInfo").textContent+=" · 扫描错误："+data.deviceListError;
     if(data.selectionRestoreError) $("deviceInfo").textContent+=" · 自动恢复设备选择失败："+data.selectionRestoreError;
