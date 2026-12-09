@@ -172,19 +172,91 @@ export function recoverInterruptedRun(run, recoveredAt = new Date().toISOString(
   return recovered;
 }
 
-export async function loadRunHistory(filePath) {
+export function reconcileUixtAuditOutcome(run) {
+  if (run?.kind !== "uixt" || !run.finishedAt || !run.uixt?.audit) return run;
+  const auditOutcome = run.uixt.audit.outcome;
+  const mismatch = (run.status === "succeeded" && auditOutcome !== "succeeded")
+    || (run.status === "failed" && auditOutcome === "succeeded");
+  if (!mismatch || auditOutcome === "verification_required") return run;
+  const message = "运行记录与审计结果不一致；系统未推断设备端实际结果，请核实设备状态。";
+  return {
+    ...run,
+    uixt: {
+      ...run.uixt,
+      audit: {
+        ...run.uixt.audit,
+        outcome: "verification_required",
+        reconciliation: {
+          status: "verification_required",
+          reason: "run-audit-outcome-mismatch",
+          originalAuditOutcome: auditOutcome ?? null,
+          runStatus: run.status,
+        },
+      },
+      outcomeAssessment: {
+        ...(run.uixt.outcomeAssessment && typeof run.uixt.outcomeAssessment === "object" ? run.uixt.outcomeAssessment : {}),
+        outcomeStatus: "verification_required",
+        requiresVerification: true,
+        message,
+      },
+      verification: {
+        ...(run.uixt.verification && typeof run.uixt.verification === "object" ? run.uixt.verification : {}),
+        status: "verification_required",
+        note: message,
+      },
+    },
+  };
+}
+
+function recoverHistoryRuns(runs) {
+  return runs.map(run => reconcileUixtAuditOutcome(recoverInterruptedRun(run)));
+}
+
+export async function loadRunHistoryWithDiagnostics(filePath) {
+  const backupPath = filePath + ".bak";
+  let primaryError = null;
   try {
-    return (await readValidHistory(filePath)).map(run => recoverInterruptedRun(run));
+    return {
+      runs: recoverHistoryRuns(await readValidHistory(filePath)),
+      recovery: { status: "primary", source: "primary", recovered: false, dataLoss: false },
+    };
   } catch (error) {
-    if (error.code === "ENOENT") return [];
-    const backupPath = filePath + ".bak";
-    try {
-      const recovered = await readValidHistory(backupPath);
-      await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
-      return recovered.map(run => recoverInterruptedRun(run));
-    } catch {
-      if (error.code !== "ENOENT") await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
-      return [];
-    }
+    if (error.code !== "ENOENT") primaryError = error;
   }
+
+  try {
+    const recovered = await readValidHistory(backupPath);
+    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+    return {
+      runs: recoverHistoryRuns(recovered),
+      recovery: {
+        status: "recovered_from_backup",
+        source: "backup",
+        recovered: true,
+        dataLoss: false,
+        primaryError: primaryError?.message ?? "Primary history file is missing.",
+      },
+    };
+  } catch (backupError) {
+    if (!primaryError && backupError.code === "ENOENT") {
+      return { runs: [], recovery: { status: "missing", source: null, recovered: false, dataLoss: false } };
+    }
+    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+    if (backupError.code !== "ENOENT") await rename(backupPath, backupPath + ".corrupt-" + Date.now()).catch(() => {});
+    return {
+      runs: [],
+      recovery: {
+        status: "unrecoverable",
+        source: null,
+        recovered: false,
+        dataLoss: true,
+        primaryError: primaryError?.message ?? "Primary history file is missing.",
+        backupError: backupError.message,
+      },
+    };
+  }
+}
+
+export async function loadRunHistory(filePath) {
+  return (await loadRunHistoryWithDiagnostics(filePath)).runs;
 }
