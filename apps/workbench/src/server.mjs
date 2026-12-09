@@ -43,6 +43,10 @@ const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
   ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
   : {};
 const uixtPolicy = createUixtPolicy(UIXT_POLICY_CONFIG);
+const configuredUixtConcurrency = Number(process.env.HTTPRUNNER_HARNESS_UIXT_MAX_CONCURRENT_DEVICES || 2);
+const UIXT_MAX_CONCURRENT_DEVICES = Number.isInteger(configuredUixtConcurrency)
+  ? Math.max(1, Math.min(configuredUixtConcurrency, 8))
+  : 2;
 let runtimeManager;
 let engineService;
 let mcpService;
@@ -97,7 +101,7 @@ for (const workflow of uixtWorkflowHistory) {
 const uixtWorkflowManager = createUixtWorkflowManager({
   executeStep: executeUixtWorkflowStep,
   persist: workflow => uixtWorkflowStore.save(workflow),
-  maxConcurrentDevices: 1,
+  maxConcurrentDevices: UIXT_MAX_CONCURRENT_DEVICES,
 });
 
 
@@ -241,67 +245,67 @@ function executeUixtTool(name, args, device = selectedDevice, options = {}) {
 }
 
 async function executeUixtWorkflowStep(step, workflow) {
-  return runDeviceOperation(async () => {
-    const service = getMcpService();
-    const status = service.getStatus();
-    if (status.state !== "ready" || status.toolListStale) throw new Error("UIXT MCP 或工具定义尚未就绪，工作流步骤已阻止。");
-    const tool = service.tools.find(item => item.name === step.toolName);
-    if (!tool) throw new Error("工作流工具已不存在：" + step.toolName);
-    const riskLevel = uixtPolicy.resolveRisk(step.toolName, tool.description || "");
-    if (uixtPolicy.isBlocked(step.toolName)) throw new Error("工具被本地 UIXT 安全策略禁止：" + step.toolName);
-    if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) {
-      throw new Error("工作流步骤缺少风险确认：" + step.id + "（" + riskLevel + "）");
-    }
-    const args = { ...(step.arguments ?? {}) };
-    const argumentValidation = validateUixtArgumentSize(args, uixtPolicy.maxArgumentBytes);
-    if (!argumentValidation.valid) throw new Error("工作流步骤参数超过安全策略限制：" + step.id);
-    const device = selectedDevice;
-    if (step.device && (!device || device.platform !== step.device.platform || device.serial !== step.device.serial)) {
-      throw new Error("工作流目标设备与当前已选设备不一致。请先在设备面板选择 " + step.device.platform + " / " + step.device.serial + "，再启动工作流。");
-    }
-    const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
-    if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
-    const properties = tool.inputSchema?.properties ?? {};
-    if (preconditions.requiresDevice) {
-      if (!step.device) throw new Error("设备操作步骤必须明确指定目标设备。");
-      if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
-      if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
-    }
-    const requestId = crypto.randomUUID();
-    try {
-      if (!await uixtRequestGuard.claim(requestId)) throw new Error("工作流步骤请求 ID 重复，已阻止执行。");
-    } catch (error) {
-      throw new Error("无法安全登记工作流步骤请求，已阻止执行：" + error.message);
-    }
-    const auditConnection = () => {
-      const current = service.getStatus();
-      return {
-        mcpState: current.state,
-        mcpProcessGeneration: current.processGeneration,
-        deviceListStale: Boolean(discoveredDevices.deviceListStale),
-        deviceListRefreshedAt: discoveredDevices.refreshedAt,
-        selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
-        workflowId: workflow.id,
-        workflowStepId: step.id,
-      };
+  const service = getMcpService();
+  const status = service.getStatus();
+  if (status.state !== "ready" || status.toolListStale) throw new Error("UIXT MCP 或工具定义尚未就绪，工作流步骤已阻止。");
+  const tool = service.tools.find(item => item.name === step.toolName);
+  if (!tool) throw new Error("工作流工具已不存在：" + step.toolName);
+  const riskLevel = uixtPolicy.resolveRisk(step.toolName, tool.description || "");
+  if (uixtPolicy.isBlocked(step.toolName)) throw new Error("工具被本地 UIXT 安全策略禁止：" + step.toolName);
+  if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) {
+    throw new Error("工作流步骤缺少风险确认：" + step.id + "（" + riskLevel + "）");
+  }
+  const args = { ...(step.arguments ?? {}) };
+  const argumentValidation = validateUixtArgumentSize(args, uixtPolicy.maxArgumentBytes);
+  if (!argumentValidation.valid) throw new Error("工作流步骤参数超过安全策略限制：" + step.id);
+  const device = step.device ?? null;
+  const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
+  if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
+  if (device) {
+    try { validateDeviceSelection(discoveredDevices, device.platform, device.serial); }
+    catch (error) { throw new Error("工作流目标设备不可用：" + error.message); }
+  }
+  const properties = tool.inputSchema?.properties ?? {};
+  if (preconditions.requiresDevice) {
+    if (!device) throw new Error("设备操作步骤必须明确指定目标设备。");
+    if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
+    if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
+  }
+  const requestId = crypto.randomUUID();
+  try {
+    if (!await uixtRequestGuard.claim(requestId)) throw new Error("工作流步骤请求 ID 重复，已阻止执行。");
+  } catch (error) {
+    throw new Error("无法安全登记工作流步骤请求，已阻止执行：" + error.message);
+  }
+  const auditConnection = () => {
+    const current = service.getStatus();
+    return {
+      mcpState: current.state,
+      mcpProcessGeneration: current.processGeneration,
+      deviceListStale: Boolean(discoveredDevices.deviceListStale),
+      deviceListRefreshedAt: discoveredDevices.refreshedAt,
+      selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
+      operationDevice: device ? { platform: device.platform, serial: device.serial } : null,
+      workflowId: workflow.id,
+      workflowStepId: step.id,
     };
-    const auditRecord = createUixtAuditRecord({
-      operationId: requestId, toolName: step.toolName, riskLevel, device,
-      arguments: sanitizeUixtData(args), connection: auditConnection(),
-    });
-    const processGeneration = status.processGeneration;
-    const result = await executeUixtTool(step.toolName, args, device, {
-      expectedToolListRevision: status.toolListRevision, requestId, auditRecord, getAuditConnection: auditConnection,
-    });
-    const after = service.getStatus();
-    if (after.state !== "ready" || after.processGeneration !== processGeneration) {
-      if (preconditions.requiresDevice) discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during a workflow step.");
-      const error = new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
-      error.uixtOutcomeAssessment = getUixtOutcomeAssessment("unknown");
-      throw error;
-    }
-    return sanitizeUixtData(result);
+  };
+  const auditRecord = createUixtAuditRecord({
+    operationId: requestId, toolName: step.toolName, riskLevel, device,
+    arguments: sanitizeUixtData(args), connection: auditConnection(),
   });
+  const processGeneration = status.processGeneration;
+  const result = await executeUixtTool(step.toolName, args, device, {
+    expectedToolListRevision: status.toolListRevision, requestId, auditRecord, getAuditConnection: auditConnection,
+  });
+  const after = service.getStatus();
+  if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+    if (preconditions.requiresDevice) discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during a workflow step.");
+    const error = new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
+    error.uixtOutcomeAssessment = getUixtOutcomeAssessment("unknown");
+    throw error;
+  }
+  return sanitizeUixtData(result);
 }
 
 function readMcpTextPayload(result) {
@@ -1055,13 +1059,12 @@ const server = http.createServer(async (req, res) => {
         if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) return json(res, 428, { code: "UIXT_WORKFLOW_CONFIRMATION_REQUIRED", stepId: step.id, toolName: step.toolName, riskLevel });
         const size = validateUixtArgumentSize(step.arguments ?? {}, uixtPolicy.maxArgumentBytes);
         if (!size.valid) return json(res, 413, { error: "工作流步骤参数超过安全策略限制：" + step.id });
-        const preconditions = evaluateUixtPreconditions({ tool, status: workflowStatus, devices: discoveredDevices, selectedDevice, policy: uixtPolicy });
+        const preconditions = evaluateUixtPreconditions({ tool, status: workflowStatus, devices: discoveredDevices, selectedDevice: step.device ?? null, policy: uixtPolicy });
         if (!preconditions.allowed) return json(res, 409, { code: "UIXT_WORKFLOW_PRECONDITION_FAILED", stepId: step.id, issues: preconditions.issues });
-        if (preconditions.requiresDevice && (!step.device || !selectedDevice || step.device.platform !== selectedDevice.platform || step.device.serial !== selectedDevice.serial)) {
-          return json(res, 409, { error: "所有设备操作步骤必须绑定当前已选择的设备：" + step.id });
-        }
-        if (step.device && (!selectedDevice || step.device.platform !== selectedDevice.platform || step.device.serial !== selectedDevice.serial)) {
-          return json(res, 409, { error: "工作流步骤目标设备与当前选择不一致：" + step.id });
+        if (preconditions.requiresDevice && !step.device) return json(res, 409, { error: "设备操作步骤必须明确指定目标设备：" + step.id });
+        if (step.device) {
+          try { validateDeviceSelection(discoveredDevices, step.device.platform, step.device.serial); }
+          catch (error) { return json(res, 409, { code: "UIXT_WORKFLOW_DEVICE_UNAVAILABLE", stepId: step.id, error: error.message }); }
         }
       }
       const requestId = typeof body.requestId === "string" ? body.requestId : crypto.randomUUID();
