@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
@@ -585,6 +585,36 @@ test("saving over an unreadable primary does not replace a valid backup", async 
     assert.equal(recovered.recovery.status, "recovered_from_backup");
     assert.equal(recovered.runs[0].id, "known-good-backup");
     assert.equal(await readFile(filePath + ".bak", "utf8"), backupPayload);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("startup removes only stale run history snapshot temporaries", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-temporaries-"));
+  const filePath = path.join(directory, "run-history.json");
+  const stalePrimaryTemp = filePath + ".12345678-1234-1234-1234-123456789abc.tmp";
+  const staleBackupTemp = filePath + ".bak.abcdefab-cdef-abcd-efab-cdefabcdefab.tmp";
+  const freshTemp = filePath + ".aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.tmp";
+  try {
+    await Promise.all([
+      writeFile(stalePrimaryTemp, "incomplete primary snapshot", "utf8"),
+      writeFile(staleBackupTemp, "incomplete backup snapshot", "utf8"),
+      writeFile(freshTemp, "recent temporary", "utf8"),
+    ]);
+    const staleTime = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    await Promise.all([
+      utimes(stalePrimaryTemp, staleTime, staleTime),
+      utimes(staleBackupTemp, staleTime, staleTime),
+    ]);
+
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.recovery.status, "missing");
+    const remaining = await readdir(directory);
+    assert.equal(remaining.includes(path.basename(stalePrimaryTemp)), false);
+    assert.equal(remaining.includes(path.basename(staleBackupTemp)), false);
+    assert.equal(remaining.includes(path.basename(freshTemp)), true);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -1,8 +1,9 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
 const writeQueues = new Map();
+const STALE_HISTORY_TEMP_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_RUN_HISTORY_BYTES = 5 * 1024 * 1024;
 const HISTORY_SENSITIVE_FIELD = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
 
@@ -146,6 +147,29 @@ export function serializeRunHistory(runs) {
   return serializedRuns;
 }
 
+async function cleanupStaleHistoryTemps(filePath) {
+  const directory = path.dirname(filePath);
+  const baseName = path.basename(filePath);
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const now = Date.now();
+    await Promise.all(entries.filter(entry => {
+      if (!entry.isFile() || !entry.name.startsWith(baseName + ".")) return false;
+      return /^(?:\.bak)?\.[0-9a-f-]{36}\.tmp$/i.test(entry.name.slice(baseName.length));
+    }).map(async entry => {
+      const temporaryPath = path.join(directory, entry.name);
+      try {
+        const info = await stat(temporaryPath);
+        if (now - info.mtimeMs > STALE_HISTORY_TEMP_AGE_MS) await unlink(temporaryPath);
+      } catch {
+        // A concurrent cleanup or writer may already have changed this temporary file.
+      }
+    }));
+  } catch {
+    // Temporary-file cleanup must never prevent primary or backup recovery.
+  }
+}
+
 async function writeRunHistorySnapshot(filePath, payload) {
   await mkdir(path.dirname(filePath), { recursive: true });
   const temporary = filePath + "." + crypto.randomUUID() + ".tmp";
@@ -166,7 +190,6 @@ async function writeRunHistorySnapshot(filePath, payload) {
     }
     await rename(temporary, filePath);
   } catch (error) {
-    const { unlink } = await import("node:fs/promises");
     await Promise.all([
       unlink(temporary).catch(() => {}),
       unlink(backupTemporary).catch(() => {}),
@@ -293,6 +316,7 @@ function recoverHistoryRuns(runs) {
 }
 
 export async function loadRunHistoryWithDiagnostics(filePath) {
+  await cleanupStaleHistoryTemps(filePath);
   const backupPath = filePath + ".bak";
   let primaryError = null;
   try {
