@@ -163,13 +163,14 @@ test("only permits selecting a device from the latest discovered platform list",
 });
 
 test("summarizes device connectivity only from the latest successful discovery", () => {
-  const devices = { androidDevices: ["emulator-5554"], iosDevices: [], refreshedAt: "2026-12-07T00:00:00.000Z" };
+  const devices = { androidDevices: ["emulator-5554"], iosDevices: [], refreshedAt: "2026-12-07T00:00:00.000Z", mcpProcessGeneration: 1 };
   const selected = { platform: "android", serial: "emulator-5554" };
-  assert.equal(summarizeDeviceConnection(devices, selected, "ready").state, "connected");
-  assert.equal(summarizeDeviceConnection(devices, { ...selected, serial: "gone" }, "ready").state, "disconnected");
-  assert.equal(summarizeDeviceConnection({ ...devices, refreshedAt: null }, selected, "ready").state, "unknown");
-  assert.equal(summarizeDeviceConnection(devices, selected, "failed").state, "mcp_unavailable");
-  assert.equal(summarizeDeviceConnection(devices, null, "ready").state, "no_selection");
+  assert.equal(summarizeDeviceConnection(devices, selected, "ready", 1).state, "connected");
+  assert.equal(summarizeDeviceConnection(devices, { ...selected, serial: "gone" }, "ready", 1).state, "disconnected");
+  assert.equal(summarizeDeviceConnection({ ...devices, refreshedAt: null }, selected, "ready", 1).state, "unknown");
+  assert.equal(summarizeDeviceConnection(devices, selected, "failed", 1).state, "mcp_unavailable");
+  assert.equal(summarizeDeviceConnection(devices, null, "ready", 1).state, "no_selection");
+  assert.equal(summarizeDeviceConnection(devices, selected, "ready", 2).state, "refresh_required");
 });
 
 
