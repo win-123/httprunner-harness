@@ -73,3 +73,12 @@ Local API endpoints:
 - `GET /api/mcp/uixt/sessions/{id}/timeline`: retrieve the session and its ordered lifecycle events.
 
 The session directory and metadata file are restricted to the local application user (directory mode 0700, file mode 0600). Active sessions are closed as `application-restarted` when the application starts, preventing stale sessions from appearing active after a crash or restart.
+
+
+### Device disconnect and recovery behavior
+
+A successful device scan is the authority for whether a previously selected device is still present. If the device is absent, its current session is closed with `device-no-longer-selected`; the intended device selection remains a recovery hint so a later successful scan can rebind it. When the device reappears, Workbench opens a new session rather than reviving the closed session. Clearing the device selection closes its active session explicitly.
+
+When the MCP process generation changes, only active sessions belonging to the previous generation are closed with `mcp-reconnected`. The next successful scan may establish a new session for a device that is present. A failed scan or an interrupted operation marks the device snapshot stale and blocks device operations until a fresh scan completes.
+
+An operation that times out, loses the device transport, or otherwise has an uncertain result is marked `verification_required`. Workbench does not automatically replay it. The operator must inspect the device and record one of `confirmed_succeeded`, `confirmed_not_applied`, or `unresolved`; workflow recovery remains blocked while any step is unresolved or otherwise incomplete.
