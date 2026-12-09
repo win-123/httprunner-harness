@@ -816,6 +816,7 @@ $("uixtWorkflowStart").addEventListener("click",async()=>{
 });
 $("uixtWorkflowRefresh").addEventListener("click",()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message));
 refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent="读取工作流历史失败："+error.message);
+setInterval(()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message),2000);
 
 </script>
 </body></html>
