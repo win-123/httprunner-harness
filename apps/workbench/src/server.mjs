@@ -25,6 +25,7 @@ import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize }
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
+import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -41,6 +42,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
+const UIXT_ISSUE_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-issues.json");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
   ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
@@ -92,6 +94,7 @@ const activeUixtOperations = new Set();
 const uixtRequestGuard = createPersistentUixtRequestGuard({ filePath: UIXT_REQUEST_GUARD_FILE, maxEntries: 2000 });
 await uixtRequestGuard.initialize();
 const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE });
+const uixtIssueStore = createUixtIssueStore({ filePath: UIXT_ISSUE_HISTORY_FILE });
 const uixtWorkflowHistory = await uixtWorkflowStore.load();
 for (const workflow of uixtWorkflowHistory) {
   if (["running", "queued", "paused", "cancelling"].includes(workflow.status)) {
@@ -966,7 +969,27 @@ const server = http.createServer(async (req, res) => {
       const current = uixtWorkflowManager.list();
       const activeIds = new Set(current.map(item => item.id));
       const history = uixtWorkflowHistory.filter(item => !activeIds.has(item.id));
-      return json(res, 200, summarizeUixtDeviceReport({ workflows: [...current, ...history] }));
+      const issueStates = await uixtIssueStore.list();
+      return json(res, 200, summarizeUixtDeviceReport({ workflows: [...current, ...history], issueStates }));
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/issues") {
+      return json(res, 200, { issues: await uixtIssueStore.list() });
+    }
+    const uixtIssueMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/issues\\/([A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,64})$/);
+    if (uixtIssueMatch && req.method === "POST") {
+      const body = await readJson(req, 4096);
+      try {
+        const issue = await uixtIssueStore.update({
+          id: uixtIssueMatch[1],
+          status: body.status,
+          note: body.note || "",
+          actor: "workbench",
+          expectedUpdatedAt: body.expectedUpdatedAt,
+        });
+        return json(res, 200, { issue });
+      } catch (error) {
+        return json(res, error.statusCode || 500, { error: error.message });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/lab") {
       const status = getMcpService().getStatus();
