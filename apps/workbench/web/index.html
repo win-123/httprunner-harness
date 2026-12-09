@@ -800,6 +800,11 @@ $("uixtWorkflowStart").addEventListener("click",async()=>{
     }
     for(const step of definition.steps){
       const tool=policy.tools.find(item=>item.name===step.toolName);
+      const target=step.device||selected;
+      if(target){
+        const available=target.platform==="android"?deviceData.androidDevices:target.platform==="ios"?deviceData.iosDevices:[];
+        if(!Array.isArray(available)||!available.includes(target.serial))throw new Error("目标设备不在最近一次扫描结果中："+target.platform+" / "+target.serial);
+      }
       if(policy.confirmationRequired.includes(tool.riskLevel)){
         if(!confirm("工作流步骤授权\n\n步骤："+(step.id||step.toolName)+"\n工具："+step.toolName+"\n风险："+(riskNames[tool.riskLevel]||tool.riskLevel)+"\n设备："+(step.device?.serial||selected?.serial||"未指定")+"\n\n确认执行此步骤？"))return;
         step.confirmHighRisk=true;
