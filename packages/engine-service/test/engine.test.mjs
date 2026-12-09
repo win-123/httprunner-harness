@@ -451,6 +451,48 @@ test("automatically restarts an unexpected MCP exit and rediscovers tools", asyn
   await service.stop();
 });
 
+test("reports the exited MCP process generation before automatic restart", async () => {
+  const children = [];
+  const exits = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "generation-" + (children.length + 1) } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 5, restartStableMs: 10000,
+    onProcessExit: event => { exits.push(event); },
+  });
+  await service.start();
+  children[0].emit("close", 1, "SIGTERM");
+  assert.equal(exits.length, 1);
+  assert.deepEqual(exits[0], {
+    processGeneration: 1, code: 1, signal: "SIGTERM",
+    error: "HttpRunner MCP server exited (code 1, signal SIGTERM).",
+  });
+  for (let attempt = 0; attempt < 100 && service.getStatus().processGeneration < 2; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  assert.equal(service.getStatus().processGeneration, 2);
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(exits.length, 1);
+  await service.stop();
+});
+
 test("bounds MCP auto-restart attempts after repeated spawn failures", async () => {
   let spawnCount = 0;
   const firstChild = new EventEmitter();
