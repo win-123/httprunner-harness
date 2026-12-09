@@ -16,6 +16,7 @@ async function showShutdownDialog(options) {
 }
 
 async function createWindow(port) {
+  if (quitting) return false;
   const window = new BrowserWindow({
     width: 1440,
     height: 960,
@@ -49,6 +50,12 @@ async function createWindow(port) {
   });
   try {
     await window.loadURL(`http://127.0.0.1:${port}/`);
+    if (quitting) {
+      if (!window.isDestroyed()) window.destroy();
+      if (mainWindow === window) mainWindow = null;
+      return false;
+    }
+    return true;
   } catch (error) {
     if (!window.isDestroyed()) window.destroy();
     if (mainWindow === window) mainWindow = null;
@@ -89,7 +96,9 @@ app.whenReady().then(async () => {
 });
 
 app.on("activate", () => {
+  if (quitting) return;
   void restoreWindow({
+    canRestore: () => !quitting,
     windowCount: BrowserWindow.getAllWindows().length,
     server,
     createWindow,
