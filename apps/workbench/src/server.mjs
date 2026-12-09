@@ -12,6 +12,7 @@ import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
+import { summarizeDeviceConnection } from "./device-state.mjs";
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
@@ -115,15 +116,6 @@ export function normalizeMcpDeviceList(payload) {
     iosDevices: [...new Set(iosDevices)],
     totalCount: new Set([...androidDevices, ...iosDevices]).size,
   };
-}
-
-export function summarizeDeviceConnection(devices, selectedDevice, mcpState, mcpProcessGeneration = null) {
-  if (mcpState !== "ready") return { state: "mcp_unavailable", checkedAt: devices.refreshedAt || null };
-  if (!devices.refreshedAt) return { state: "unknown", checkedAt: null };
-  if (devices.mcpProcessGeneration !== mcpProcessGeneration) return { state: "refresh_required", checkedAt: devices.refreshedAt };
-  if (!selectedDevice) return { state: "no_selection", checkedAt: devices.refreshedAt };
-  const available = selectedDevice.platform === "android" ? devices.androidDevices : devices.iosDevices;
-  return { state: available?.includes(selectedDevice.serial) ? "connected" : "disconnected", checkedAt: devices.refreshedAt };
 }
 
 export function validateDeviceSelection(devices, platform, serial) {
