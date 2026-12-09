@@ -99,7 +99,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
     <a class="secondary" href="/api/quality/report" style="display:inline-block;margin:0 0 12px;text-decoration:none">导出质量报告 HTML</a>
     <a class="secondary" href="/api/quality/report.csv" style="display:inline-block;margin:0 0 12px 8px;text-decoration:none">导出质量数据 CSV</a>
-<div class="actions" style="margin:8px 0"><button class="secondary" id="failedOnly">只看失败执行</button></div>
+<div class="actions" style="margin:8px 0;gap:8px;flex-wrap:wrap"><button class="secondary" id="failedOnly">只看失败执行</button><input id="historySearch" type="search" placeholder="搜索工具、设备、错误或记录 ID" style="max-width:280px"><select id="historyFailureCategory" style="max-width:220px"><option value="all">全部失败类型</option><option value="device_disconnected">设备断开</option><option value="timeout">操作超时</option><option value="mcp_error">MCP 错误</option><option value="user_cancelled">用户取消</option><option value="unknown">原因未知</option></select></div>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
 </section>
 <footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
@@ -107,7 +107,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <script>
 const $ = id => document.getElementById(id);
-let active = null, source = null, failedOnly = false;
+let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
 const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",downloading:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
 function renderRuntime(state){
@@ -299,7 +299,7 @@ function renderHistory(runs){
         diagnostics.append(summary,body);item.append(diagnostics);
       }
     }
-    if(run.kind==="uixt"&&run.uixt){const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)}
+    if(run.kind==="uixt"&&run.uixt){\n      if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}\n      if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}\n      const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)\n    }
     item.append(meta);
     if(run.error){const failure=document.createElement("div");failure.className="run-meta";failure.style.color="#ff9da8";failure.textContent="错误："+run.error;item.append(failure)}
     if(run.hasOutput){const outputButton=document.createElement("button");outputButton.className="secondary";outputButton.textContent="查看执行输出";
@@ -321,7 +321,7 @@ function renderHistory(runs){
     item.append(reports);root.append(item);
   }
 }
-$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
+$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};\n$("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
 async function refreshHistory(){
   try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[])}
   catch(e){$("history").textContent="无法读取执行历史："+e.message}
@@ -622,7 +622,7 @@ $("mcpCall").onclick=async()=>{
     else if(input.value!==""){args[key]=type==="number"?Number(input.value):type==="integer"?Number.parseInt(input.value,10):input.value}
   }
   $("mcpCall").disabled=true;
-  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败");if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()}
+  if(!pendingUixtRequestId)pendingUixtRequestId=crypto.randomUUID();\n  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});pendingUixtRequestId=null;const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败");if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()}
   catch(error){
     $("mcpOutput").textContent=error.message;
     if(deviceScopedTool){deviceStateReady=false;updateMcpCallAvailability();await refreshDevices()}
