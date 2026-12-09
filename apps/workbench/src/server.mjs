@@ -18,6 +18,7 @@ import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
+import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
 import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
@@ -960,6 +961,12 @@ const server = http.createServer(async (req, res) => {
       selectedDevice = null;
       discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
       return json(res, 200, result);
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/device-report") {
+      const current = uixtWorkflowManager.list();
+      const activeIds = new Set(current.map(item => item.id));
+      const history = uixtWorkflowHistory.filter(item => !activeIds.has(item.id));
+      return json(res, 200, summarizeUixtDeviceReport({ workflows: [...current, ...history] }));
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/lab") {
       const status = getMcpService().getStatus();
