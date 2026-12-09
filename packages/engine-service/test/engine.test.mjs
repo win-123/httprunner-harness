@@ -690,14 +690,14 @@ test("fences stale events across repeated MCP reconnect cycles", async () => {
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
     child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
     child.stdin.on("data", data => {
-      for (const line of data.toString().trim().split("\\n")) {
+      for (const line of data.toString().trim().split("\n")) {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
         const result = request.method === "initialize"
           ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "cycle-" + (children.length + 1) } }
           : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
     });
     children.push(child);
@@ -718,7 +718,7 @@ test("fences stale events across repeated MCP reconnect cycles", async () => {
     assert.equal(service.getStatus().state, "ready");
     assert.equal(service.getStatus().serverInfo.version, "cycle-" + (cycle + 2));
 
-    previous.stdout.write("not-json\\n");
+    previous.stdout.write("not-json\n");
     previous.emit("error", new Error("late stale child event " + cycle));
     previous.emit("close", 1, null);
     assert.equal(service.child, current);
