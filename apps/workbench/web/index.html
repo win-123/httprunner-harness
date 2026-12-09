@@ -559,7 +559,7 @@ async function refreshDevices(){
     if(data.selectionRestoreError) $("deviceInfo").textContent+=" · 自动恢复设备选择失败："+data.selectionRestoreError;
     $("deviceChoose").disabled=!select.value;
     updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice;
-  }catch(error){$("deviceInfo").textContent=error.message}
+  }catch(error){deviceStateReady=false;updateMcpCallAvailability();$("deviceInfo").textContent=error.message}
 }
 async function refreshMcp(forceTools=false){
   try{
@@ -574,6 +574,8 @@ async function refreshMcp(forceTools=false){
     $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
     if(status.state==="ready"){
       if(lastDeviceMcpGeneration!==status.processGeneration){
+        deviceStateReady=false;
+        updateMcpCallAvailability();
         lastDeviceMcpGeneration=status.processGeneration;
         try{
           const deviceResponse=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"});
@@ -604,7 +606,7 @@ $("deviceSelect").onchange=()=>{$("deviceChoose").disabled=!$("deviceSelect").va
 $("deviceChoose").onclick=async()=>{
   const [platform,serial]= $("deviceSelect").value.split("|");if(!platform||!serial)return;
   $("deviceChoose").disabled=true;
-  try{const response=await fetch("/api/mcp/uixt/devices/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({platform,serial})});const data=await response.json();if(!response.ok)throw new Error(data.error||"选择设备失败");$("deviceInfo").textContent="已选择："+platform+" · "+serial+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"");$("deviceClear").disabled=false}
+  try{const response=await fetch("/api/mcp/uixt/devices/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({platform,serial})});const data=await response.json();if(!response.ok)throw new Error(data.error||"选择设备失败");$("deviceInfo").textContent="已选择："+platform+" · "+serial+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"");$("deviceClear").disabled=false;await refreshDevices()}
   catch(error){$("deviceInfo").textContent=error.message}
   finally{$("deviceChoose").disabled=!$("deviceSelect").value}
 };
