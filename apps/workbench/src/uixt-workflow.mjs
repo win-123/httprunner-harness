@@ -133,6 +133,14 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     return structuredClone(workflow);
   }
 
+  function handleRunFailure(workflow, error) {
+    const uncertain = workflow.steps.some(step => step.status === "verification_required");
+    workflow.status = uncertain ? "verification_required" : "failed";
+    workflow.error = String(error?.message || error);
+    workflow.finishedAt = new Date().toISOString();
+    void save(workflow).catch(() => {});
+  }
+
   function launch(workflow) {
     if (promises.has(workflow.id)) return promises.get(workflow.id);
     const promise = run(workflow).finally(() => { promises.delete(workflow.id); });
@@ -151,12 +159,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       const workflow = validated.workflow;
       workflows.set(workflow.id, workflow);
       await save(workflow);
-      void launch(workflow).catch(error => {
-        workflow.status = "failed";
-        workflow.error = String(error?.message || error);
-        workflow.finishedAt = new Date().toISOString();
-        void save(workflow);
-      });
+      void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return structuredClone(workflow);
     },
     get(id) {
@@ -177,7 +180,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     async resume(id) {
       const workflow = workflows.get(id);
       if (!workflow || workflow.cancelRequested || !["paused", "failed"].includes(workflow.status)) return null;
+      if (workflow.steps.some(step => step.status === "verification_required")) return null;
       const failed = workflow.steps.find(step => step.status === "failed");
+      if (workflow.status === "failed" && !failed) return null;
       if (failed) {
         failed.status = "pending";
         failed.error = null;
@@ -193,11 +198,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       await save(workflow);
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
-      else void launch(workflow).catch(error => {
-        workflow.status = "failed";
-        workflow.error = String(error?.message || error);
-        void save(workflow);
-      });
+      else void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return structuredClone(workflow);
     },
     async verifyStep(id, stepId, decision, note = "") {
@@ -228,11 +229,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.status = "queued";
       workflow.finishedAt = null;
       await save(workflow);
-      void launch(workflow).catch(error => {
-        workflow.status = "failed";
-        workflow.error = String(error?.message || error);
-        void save(workflow);
-      });
+      void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return structuredClone(workflow);
     },
     async cancel(id) {
