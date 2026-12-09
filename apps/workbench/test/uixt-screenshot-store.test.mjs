@@ -131,4 +131,31 @@ test("reports missing, orphaned and incomplete screenshot artifacts at startup",
     assert.deepEqual(result.diagnostics.staleTemporaryFiles.map(item => item.file), ["interrupted.tmp"]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
- 
+
+test("rejects invalid capture timestamps and drops duplicate or malformed index records", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const first = createUixtScreenshotStore({ root });
+    await first.initialize();
+    await assert.rejects(first.save({ data: png, mimeType: "image/png", capturedAt: "2026-02-30T10:00:00.000Z" }), /capturedAt/);
+    const saved = await first.save({ data: png, mimeType: "image/png", operationId: "op-valid-index" });
+    const indexPath = path.join(root, "index.json");
+    const backupPath = indexPath + ".bak";
+    const validIndex = JSON.parse(await readFile(indexPath, "utf8"));
+    const valid = validIndex.items[0];
+    const malformed = [
+      { ...valid, id: "not-a-uuid" },
+      { ...valid, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", bytes: -1 },
+      { ...valid, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", capturedAt: "not-a-date" },
+      { ...valid, device: { platform: "unknown", serial: "bad-device" } },
+      { ...valid, id: saved.id, operationId: "duplicate-must-not-shadow" },
+    ];
+    const tampered = JSON.stringify({ version: 1, items: [...malformed, valid] });
+    await writeFile(indexPath, tampered, "utf8");
+    await writeFile(backupPath, tampered, "utf8");
+    const recovered = createUixtScreenshotStore({ root });
+    const result = await recovered.initialize();
+    assert.equal(result.count, 0);
+    assert.equal((await recovered.list()).total, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

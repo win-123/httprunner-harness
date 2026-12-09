@@ -19,6 +19,11 @@ function boundedText(value, max = 160) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
 }
 
+function validIsoTimestamp(value) {
+  return typeof value === "string" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
 function matchesImageSignature(bytes, mimeType) {
   if (mimeType === "image/png") {
     return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
@@ -86,7 +91,26 @@ export function createUixtScreenshotStore({
     if (Buffer.byteLength(raw, "utf8") > MAX_INDEX_BYTES) throw new Error(`Screenshot index ${source} exceeds the storage limit.`);
     const parsed = JSON.parse(raw);
     if (parsed?.version !== VERSION || !Array.isArray(parsed.items)) throw new Error(`Unsupported UIXT screenshot index in ${source}.`);
-    return parsed.items.filter(item => item && ID_PATTERN.test(item.id) && TYPES.has(item.mimeType)).slice(-MAX_RECORDS);
+    const seen = new Set();
+    const items = [];
+    for (const item of parsed.items) {
+      if (!item || typeof item.id !== "string" || !ID_PATTERN.test(item.id) || seen.has(item.id)
+        || !TYPES.has(item.mimeType) || !Number.isSafeInteger(item.bytes) || item.bytes < 1 || item.bytes > MAX_IMAGE_BYTES
+        || !validIsoTimestamp(item.capturedAt)) continue;
+      if (item.device != null && (!item.device || !["android", "ios"].includes(item.device.platform)
+        || typeof item.device.serial !== "string" || !item.device.serial.trim() || item.device.serial.length > 160)) continue;
+      seen.add(item.id);
+      items.push({
+        id: item.id, mimeType: item.mimeType, bytes: item.bytes, capturedAt: item.capturedAt,
+        runId: boundedText(item.runId, 80), operationId: boundedText(item.operationId, 80),
+        requestId: boundedText(item.requestId, 100), workflowId: boundedText(item.workflowId, 80),
+        workflowStepId: boundedText(item.workflowStepId, 80), sessionId: boundedText(item.sessionId, 160),
+        toolName: boundedText(item.toolName, 120),
+        device: item.device ? { platform: item.device.platform, serial: item.device.serial } : null,
+      });
+      if (items.length >= MAX_RECORDS) break;
+    }
+    return items;
   }
   async function loadIndex() {
     try {
@@ -192,10 +216,12 @@ export function createUixtScreenshotStore({
         const bytes = Buffer.from(data, "base64");
         if (!bytes.length || bytes.length > maxImageBytes || bytes.toString("base64") !== data) throw new Error("Screenshot exceeds the allowed size or has invalid encoding.");
         if (!matchesImageSignature(bytes, mimeType)) throw new Error("Screenshot bytes do not match the declared media type.");
+        const capturedAt = metadata.capturedAt ?? now();
+        if (!validIsoTimestamp(capturedAt)) throw new Error("Screenshot capturedAt must be a valid ISO timestamp.");
         const items = await loadIndex();
         const kept = await prune(items, bytes.length);
         const id = crypto.randomUUID();
-        const record = safeMetadata(metadata, id, mimeType, bytes.length, now);
+        const record = safeMetadata({ ...metadata, capturedAt }, id, mimeType, bytes.length, now);
         const target = imagePath(id, mimeType);
         const temp = target + "." + crypto.randomUUID() + ".tmp";
         try {
