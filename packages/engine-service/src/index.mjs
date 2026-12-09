@@ -18,7 +18,8 @@ export class HttpRunnerEngineService {
   constructor({ runtimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
-    this.runtimeManager = runtimeManager; this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
+    this.runtimeManager = runtimeManager;
+    this.onProcessExit = onProcessExit; this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
     if (!ONE_SHOT_COMMANDS.has(command)) {
@@ -71,11 +72,12 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
 export class HttpRunnerMcpService {
-  constructor({ runtimeManager, requestTimeoutMs = 15000, toolCallTimeoutMs = 120000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000 } = {}) {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, toolCallTimeoutMs = 120000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000, onProcessExit = () => {} } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
     if (!Number.isFinite(toolCallTimeoutMs) || toolCallTimeoutMs < 1) throw new RangeError("toolCallTimeoutMs must be a positive finite number.");
     if (typeof autoRestart !== "boolean") throw new TypeError("autoRestart must be a boolean.");
+    if (typeof onProcessExit !== "function") throw new TypeError("onProcessExit must be a function.");
     if (!Number.isInteger(maxRestartAttempts) || maxRestartAttempts < 0 || maxRestartAttempts > 10) throw new RangeError("maxRestartAttempts must be an integer from 0 to 10.");
     if (!Number.isFinite(restartDelayMs) || restartDelayMs < 1) throw new RangeError("restartDelayMs must be a positive finite number.");
     if (!Number.isFinite(restartBackoffFactor) || restartBackoffFactor < 1 || restartBackoffFactor > 10) throw new RangeError("restartBackoffFactor must be between 1 and 10.");
@@ -352,6 +354,10 @@ export class HttpRunnerMcpService {
     const startupInProgress = this.state === "starting";
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
+    try {
+      Promise.resolve(this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error }))
+        .catch(() => {});
+    } catch {}
     this.tools = [];
     this.serverInfo = null;
     this.buffer = "";
