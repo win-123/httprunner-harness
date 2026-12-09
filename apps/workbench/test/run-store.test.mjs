@@ -483,6 +483,40 @@ test("run history writer atomically reclaims a lock owned by a dead process", as
   }
 });
 
+
+
+test("orphaned history lock claims do not block writers and are left untouched", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-orphan-claims-"));
+  const filePath = path.join(directory, "run-history.json");
+  const malformedClaim = filePath + ".lock.claim-malformed";
+  const deadOwnerClaim = filePath + ".lock.claim-dead-owner";
+  try {
+    await writeFile(malformedClaim, "{ partially written owner", "utf8");
+    await writeFile(deadOwnerClaim, JSON.stringify({
+      pid: 2147483647,
+      token: "orphaned-claim-token",
+      createdAt: Date.now() - 60_000,
+    }), "utf8");
+
+    await saveRunHistory(filePath, [{
+      id: "writer-ignores-orphan-claims",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "writer-ignores-orphan-claims");
+    assert.equal(await readFile(malformedClaim, "utf8"), "{ partially written owner");
+    assert.deepEqual(JSON.parse(await readFile(deadOwnerClaim, "utf8")), {
+      pid: 2147483647,
+      token: "orphaned-claim-token",
+      createdAt: Date.now() - 60_000,
+    });
+    assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("new history locks publish complete owner metadata as an atomic file", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-atomic-lock-publish-"));
   const filePath = path.join(directory, "run-history.json");
