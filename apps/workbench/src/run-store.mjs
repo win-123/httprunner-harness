@@ -423,7 +423,7 @@ async function loadRunHistoryWithDiagnosticsUnlocked(filePath) {
 
   try {
     const recovered = recoverHistoryRuns(await readValidHistory(backupPath));
-    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now() + "-" + crypto.randomUUID()).catch(() => {});
     let persistenceWarning = null;
     try {
       await writeRunHistorySnapshot(filePath, JSON.stringify({ version: 1, runs: serializeRunHistory(recovered) }, null, 2));
@@ -446,7 +446,7 @@ async function loadRunHistoryWithDiagnosticsUnlocked(filePath) {
       return { runs: [], recovery: { status: "missing", source: null, recovered: false, dataLoss: false } };
     }
     if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
-    if (backupError.code !== "ENOENT") await rename(backupPath, backupPath + ".corrupt-" + Date.now()).catch(() => {});
+    if (backupError.code !== "ENOENT") await rename(backupPath, backupPath + ".corrupt-" + Date.now() + "-" + crypto.randomUUID()).catch(() => {});
     return {
       runs: [],
       recovery: {

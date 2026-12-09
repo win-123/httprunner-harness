@@ -157,6 +157,36 @@ test("failed run with a succeeded UIXT audit is also marked for verification", a
   }
 });
 
+test("corrupt history quarantine never overwrites an existing same-timestamp archive", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-quarantine-collision-"));
+  const filePath = path.join(directory, "run-history.json");
+  const backupPath = filePath + ".bak";
+  const originalPrimary = "{ broken primary";
+  const originalBackup = "{ broken backup";
+  const timestamp = Date.now();
+  const existingArchive = filePath + ".corrupt-" + timestamp;
+  const sentinel = "preserve previously quarantined evidence";
+  try {
+    await writeFile(filePath, originalPrimary, "utf8");
+    await writeFile(backupPath, originalBackup, "utf8");
+    await writeFile(existingArchive, sentinel, "utf8");
+
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+
+    assert.equal(result.recovery.status, "unrecoverable");
+    assert.equal(await readFile(existingArchive, "utf8"), sentinel);
+    const files = await readdir(directory);
+    const primaryArchives = files.filter(name => name.startsWith("run-history.json.corrupt-" + timestamp + "-"));
+    const backupArchives = files.filter(name => name.startsWith("run-history.json.bak.corrupt-" + timestamp + "-"));
+    assert.equal(primaryArchives.length, 1);
+    assert.equal(backupArchives.length, 1);
+    assert.equal(await readFile(path.join(directory, primaryArchives[0]), "utf8"), originalPrimary);
+    assert.equal(await readFile(path.join(directory, backupArchives[0]), "utf8"), originalBackup);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("invalid primary and backup history report unrecoverable data loss", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-unrecoverable-"));
   const filePath = path.join(directory, "run-history.json");
