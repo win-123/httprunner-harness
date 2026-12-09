@@ -170,8 +170,9 @@ test("a new MCP start waits until an in-progress manual stop has completed", asy
 test("rejects runtime retry while a manual MCP stop is in progress", async () => {
   const f = fixtures();
   const lifecycle = createApplicationServiceLifecycle(f);
+  const initialStart = lifecycle.start();
   f.runtimeController.complete();
-  await lifecycle.start();
+  await initialStart;
 
   let resolveStop;
   f.mcpService.stop = () => new Promise(resolve => { resolveStop = resolve; });
