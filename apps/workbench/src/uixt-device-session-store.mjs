@@ -18,17 +18,29 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
   if (typeof filePath !== "string" || !filePath.trim()) throw new TypeError("filePath is required.");
   if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 20_000) throw new RangeError("maxSessions must be between 1 and 20000.");
   const directory = path.dirname(filePath);
+  const backupPath = filePath + ".bak";
   let sessions = [];
   let initialized = false;
   let writeQueue = Promise.resolve();
 
+  async function writeSnapshot(target, snapshot) {
+    const temporary = target + "." + crypto.randomUUID() + ".tmp";
+    try {
+      await writeFile(temporary, snapshot, { mode: 0o600, flag: "wx" });
+      await chmod(temporary, 0o600);
+      await rename(temporary, target);
+      await chmod(target, 0o600);
+    } catch (error) {
+      const { unlink } = await import("node:fs/promises");
+      await unlink(temporary).catch(() => {});
+      throw error;
+    }
+  }
+
   async function persist() {
     const snapshot = JSON.stringify({ version: 1, sessions });
-    const temporary = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    await writeFile(temporary, snapshot, { mode: 0o600 });
-    await chmod(temporary, 0o600);
-    await rename(temporary, filePath);
-    await chmod(filePath, 0o600);
+    await writeSnapshot(filePath, snapshot);
+    await writeSnapshot(backupPath, snapshot);
   }
 
   function schedulePersist() {
@@ -53,15 +65,22 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
       if (initialized) return;
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await chmod(directory, 0o700);
+      const parseSessions = raw => {
+        const parsed = JSON.parse(raw);
+        if (parsed?.version !== 1 || !Array.isArray(parsed.sessions)) throw new Error("Unsupported UIXT device session history format.");
+        return parsed.sessions.filter(item => item && typeof item.id === "string"
+          && item.device && ["android", "ios"].includes(item.device.platform)
+          && typeof item.device.serial === "string" && Array.isArray(item.events)).slice(-maxSessions);
+      };
       try {
-        const parsed = JSON.parse(await readFile(filePath, "utf8"));
-        if (parsed?.version === 1 && Array.isArray(parsed.sessions)) {
-          sessions = parsed.sessions.filter(item => item && typeof item.id === "string"
-            && item.device && ["android", "ios"].includes(item.device.platform)
-            && typeof item.device.serial === "string" && Array.isArray(item.events)).slice(-maxSessions);
+        sessions = parseSessions(await readFile(filePath, "utf8"));
+      } catch (primaryError) {
+        try {
+          sessions = parseSessions(await readFile(backupPath, "utf8"));
+        } catch (backupError) {
+          if (primaryError.code === "ENOENT" && backupError.code === "ENOENT") sessions = [];
+          else throw new Error("Could not load UIXT device session history or recover its backup: " + backupError.message, { cause: primaryError });
         }
-      } catch (error) {
-        if (error.code !== "ENOENT") throw new Error("Could not load UIXT device session history: " + error.message);
       }
       const now = new Date().toISOString();
       for (const session of sessions) {
