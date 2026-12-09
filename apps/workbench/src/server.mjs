@@ -1031,10 +1031,12 @@ const server = http.createServer(async (req, res) => {
       // Cancellation must bypass the device queue so it can terminate the
       // currently running MCP request instead of waiting behind that request.
       const result = await getApplicationServiceLifecycle().stopMcp();
-      await uixtDeviceSessionStore.closeActive({ reason: "mcp-stopped" });
-      selectedDevice = null;
-      discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
-      return json(res, 200, result);
+      if (!result?.running) {
+        await uixtDeviceSessionStore.closeActive({ reason: "mcp-stopped" });
+        selectedDevice = null;
+        discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
+      }
+      return json(res, result?.running ? 503 : 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/device-report") {
       const current = uixtWorkflowManager.list();
