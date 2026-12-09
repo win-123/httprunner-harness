@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
 
 test("classifies read-only and ordinary interaction tools", () => {
   assert.equal(classifyUixtRisk("list_available_devices"), "read_only");
@@ -47,4 +47,20 @@ test("records uncertain device outcomes as verification_required in the audit tr
   assert.equal(getUixtAuditOutcome({ requiresVerification: true }), "verification_required");
   assert.equal(getUixtAuditOutcome({ requiresVerification: false }), "failed");
   assert.equal(getUixtAuditOutcome(null), "failed");
+});
+
+
+test("strict UIXT history persistence propagates write failures without swallowing them", async () => {
+  const failure = new Error("disk full");
+  await assert.rejects(
+    persistUixtRunHistory(async () => { throw failure; }, [{ id: "operation-1" }]),
+    error => error === failure && error.runHistoryPersistenceFailure === true,
+  );
+});
+
+test("strict UIXT history persistence resolves only after the snapshot is saved", async () => {
+  let saved;
+  const result = await persistUixtRunHistory(async snapshot => { saved = snapshot; }, [{ id: "operation-2" }]);
+  assert.deepEqual(saved, [{ id: "operation-2" }]);
+  assert.deepEqual(result, { persisted: true });
 });
