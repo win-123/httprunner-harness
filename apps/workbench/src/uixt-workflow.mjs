@@ -114,6 +114,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           step.finishedAt = new Date().toISOString();
           step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
           workflow.status = verificationRequired ? "verification_required" : "failed";
+          workflow.finishedAt = step.finishedAt;
           workflow.error = step.error;
           workflow.currentStepId = step.id;
           await save(workflow);
