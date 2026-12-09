@@ -11,6 +11,7 @@ import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
+import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
@@ -31,6 +32,7 @@ let mcpService;
 let applicationServiceLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
 let selectedDevice = null;
+const runDeviceOperation = createDeviceOperationQueue();
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
