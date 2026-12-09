@@ -317,3 +317,72 @@ test("ignores late events from an exited MCP child after restart", async () => {
   assert.equal(service.getStatus().error, null);
   await service.stop();
 });
+
+test("automatically restarts an unexpected MCP exit and rediscovers tools", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
+  });
+  await service.start();
+  children[0].emit("close", 1, null);
+  assert.equal(service.getStatus().state, "restarting");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(children.length, 2);
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(service.getStatus().toolCount, 1);
+  assert.equal(service.getStatus().serverInfo.name, "uixt");
+  await service.stop();
+});
+
+test("bounds MCP auto-restart attempts after repeated spawn failures", async () => {
+  let spawnCount = 0;
+  const firstChild = new EventEmitter();
+  firstChild.stdout = new PassThrough(); firstChild.stderr = new PassThrough(); firstChild.stdin = new PassThrough();
+  firstChild.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      const result = request.method === "initialize"
+        ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+        : { tools: [] };
+      firstChild.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+    }
+  });
+  const runtimeManager = { spawnHrp: async () => {
+    spawnCount++;
+    if (spawnCount === 1) return firstChild;
+    throw new Error("restart spawn failed");
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
+  });
+  await service.start();
+  firstChild.emit("close", 1, null);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(spawnCount, 3);
+  assert.equal(service.getStatus().state, "failed");
+  assert.match(service.getStatus().error, /restart spawn failed/);
+  assert.equal(service.restartTimer, null);
+  await service.stop();
+});
