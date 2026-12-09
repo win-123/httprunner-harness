@@ -20,7 +20,7 @@ import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
+import { createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome } from "./uixt-audit.mjs";
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
@@ -306,10 +306,14 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   } catch (error) {
     run.status = "failed";
     run.uixt.error = sanitizeUixtData(error.message);
-    if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, { outcome: "failed", connection: options.getAuditConnection?.() ?? null, finishedAt: new Date().toISOString() });
     run.uixt.failureCategory = classifyUixtFailure(error);
     run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
     run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
+    if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, {
+      outcome: getUixtAuditOutcome(run.uixt.outcomeAssessment),
+      connection: options.getAuditConnection?.() ?? null,
+      finishedAt: new Date().toISOString(),
+    });
     if (error && typeof error === "object") error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
     if (run.uixt.outcomeAssessment.requiresVerification) {
       run.uixt.verification = { status: "verification_required", requestedAt: run.finishedAt, note: "" };
