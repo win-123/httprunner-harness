@@ -58,3 +58,35 @@ test("exports quoted CSV and neutralizes spreadsheet formulas", () => {
   assert.ok(csv.includes('"\'+cmd"'));
   assert.ok(csv.endsWith("\r\n"));
 });
+
+
+test("validates ISO date input types and rejects impossible calendar dates", () => {
+  assert.throws(() => queryUixtAuditRecords(runs, { from: 123 }), /valid ISO date/);
+  assert.throws(() => queryUixtAuditRecords(runs, { from: "2026-02-30" }), /valid ISO date/);
+  assert.throws(() => queryUixtAuditRecords(runs, { to: "Dec 9, 2026" }), /valid ISO date/);
+  assert.equal(queryUixtAuditRecords(runs, { from: "2026-12-09" }).total, 2);
+  assert.equal(queryUixtAuditRecords(runs, { to: "2026-12-09T10:00:00.000Z" }).total, 1);
+});
+
+test("orders equal-timestamp audit records deterministically by operation ID", () => {
+  const sameTime = [
+    { id: "z", kind: "uixt", startedAt: "2026-12-09T10:00:00.000Z", uixt: { audit: { operationId: "op-z", requestedAt: "2026-12-09T10:00:00.000Z" } } },
+    { id: "a", kind: "uixt", startedAt: "2026-12-09T10:00:00.000Z", uixt: { audit: { operationId: "op-a", requestedAt: "2026-12-09T10:00:00.000Z" } } },
+  ];
+  assert.deepEqual(queryUixtAuditRecords(sameTime).records.map(item => item.operationId), ["op-a", "op-z"]);
+  assert.deepEqual(queryUixtAuditRecords([...sameTime].reverse()).records.map(item => item.operationId), ["op-a", "op-z"]);
+});
+
+test("keeps sparse audit records queryable with explicit stable fallback values", () => {
+  const result = queryUixtAuditRecords([
+    { id: "sparse-operation", kind: "uixt", uixt: { audit: {} } },
+    { id: "invalid-audit", kind: "uixt", uixt: { audit: "not-an-object" } },
+    { id: "other-kind", kind: "command", uixt: { audit: { operationId: "ignored" } } },
+  ]);
+  assert.equal(result.total, 1);
+  assert.equal(result.records[0].operationId, "sparse-operation");
+  assert.equal(result.records[0].action, null);
+  assert.equal(result.records[0].requestedAt, null);
+  assert.equal(result.records[0].finishedAt, null);
+  assert.equal(result.records[0].outcome, "running");
+});
