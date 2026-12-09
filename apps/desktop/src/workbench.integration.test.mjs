@@ -4,6 +4,8 @@ import { listen, shutdown } from "../../workbench/src/server.mjs";
 import { getListeningPort, waitForListening } from "./startup.mjs";
 
 test("desktop startup can serve the packaged workbench and engine capabilities over loopback", async t => {
+  const previousManifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
+  process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = "";
   const server = listen({ port: 0, host: "127.0.0.1" });
   t.after(async () => {
     if (server.listening) await new Promise((resolve, reject) => {
@@ -25,14 +27,12 @@ test("desktop startup can serve the packaged workbench and engine capabilities o
   assert.ok(Array.isArray(payload.commands));
   assert.ok(payload.commands.length > 0);
 
-  const previousManifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
-  process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL = "";
   try {
     const initialRuntimeResponse = await fetch(`${origin}/api/runtime/status`);
     assert.equal(initialRuntimeResponse.status, 200);
     const initialRuntime = await initialRuntimeResponse.json();
     assert.equal(initialRuntime.managed, true);
-    assert.ok(["checking", "manifest"].includes(initialRuntime.phase));
+    assert.ok(["checking", "manifest", "error"].includes(initialRuntime.phase));
 
     await new Promise(resolve => setImmediate(resolve));
     const failedRuntimeResponse = await fetch(`${origin}/api/runtime/status`);
