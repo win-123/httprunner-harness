@@ -75,6 +75,7 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  let toolListCalls = 0;
   const runtimeManager = { spawnHrp: async (args, options) => {
     assert.deepEqual(args, ["mcp-server"]);
     assert.deepEqual(options.stdio, ["pipe", "pipe", "pipe"]);
@@ -83,9 +84,10 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
+        if (request.method === "initialize") assert.equal(request.params.capabilities.tools.listChanged, true);
         const result = request.method === "initialize"
           ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
-          : { tools: [{ name: "tap_xy", description: "Tap coordinates", inputSchema: { type: "object", properties: { x: { type: "number" } } } }] };
+          : { tools: [{ name: ++toolListCalls === 1 ? "tap_xy" : "swipe", description: "Dynamic tool", inputSchema: { type: "object", properties: { x: { type: "number" } } } }] };
         child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
     });
@@ -99,8 +101,10 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   assert.equal(started.tools[0].name, "tap_xy");
   assert.equal(started.toolListRevision, 0);
   child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
-  await new Promise(resolve => setImmediate(resolve));
+  for (let attempt = 0; attempt < 20 && service.getStatus().toolListRevision === 0; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(service.getStatus().toolListRevision, 1);
+  assert.equal(service.getStatus().toolCount, 1);
+  assert.equal(service.tools[0].name, "swipe");
   await service.stop();
   assert.equal(service.getStatus().state, "stopped");
 });
