@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createUixtScreenshotStore } from "../src/uixt-screenshot-store.mjs";
@@ -160,5 +160,38 @@ test("rejects invalid capture timestamps and drops duplicate or malformed index 
     assert.equal(listed.total, 1);
     assert.equal(listed.items[0].id, saved.id);
     assert.equal(listed.items[0].operationId, "op-valid-index");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("preserves indexed screenshot bytes when the backup index cannot be committed", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const store = createUixtScreenshotStore({ root, maxRecords: 1 });
+    await store.initialize();
+    const first = await store.save({ data: png, mimeType: "image/png", operationId: "op-before-failure" });
+    const backupPath = path.join(root, "index.json.bak");
+    await rm(backupPath);
+    await mkdir(backupPath);
+    await assert.rejects(
+      store.save({ data: png, mimeType: "image/png", operationId: "op-after-failure" }),
+    );
+    assert.ok(await store.read(first.id));
+    assert.equal((await store.list()).total, 1);
+    assert.equal((await store.list()).items[0].id, first.id);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("does not remove screenshot bytes before a delete index update succeeds", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const store = createUixtScreenshotStore({ root });
+    await store.initialize();
+    const saved = await store.save({ data: png, mimeType: "image/png", operationId: "op-delete-atomic" });
+    const backupPath = path.join(root, "index.json.bak");
+    await rm(backupPath);
+    await mkdir(backupPath);
+    await assert.rejects(store.delete(saved.id));
+    assert.ok(await store.read(saved.id));
+    assert.equal((await store.list()).total, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

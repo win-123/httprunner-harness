@@ -137,13 +137,12 @@ export function createUixtScreenshotStore({
   async function saveIndex(items) {
     const serialized = JSON.stringify({ version: VERSION, items }, null, 2) + "\n";
     if (Buffer.byteLength(serialized, "utf8") > MAX_INDEX_BYTES) throw new Error("Screenshot index exceeds the storage limit.");
-    await writeIndexFile(indexPath, serialized);
     await writeIndexFile(backupIndexPath, serialized);
+    await writeIndexFile(indexPath, serialized);
   }
   async function removeItems(items, keep) {
     const removed = items.filter(item => !keep.has(item.id));
     for (const item of removed) await unlink(imagePath(item.id, item.mimeType)).catch(error => { if (error.code !== "ENOENT") throw error; });
-    return items.filter(item => keep.has(item.id));
   }
   async function prune(items, incomingBytes = 0) {
     const cutoff = Date.parse(now()) - retentionMs;
@@ -157,7 +156,7 @@ export function createUixtScreenshotStore({
       const item = kept.shift();
       totalBytes -= Number(item.bytes) || 0;
     }
-    return removeItems(items, new Set(kept.map(item => item.id)));
+    return kept;
   }
   return {
     initialize() {
@@ -197,6 +196,7 @@ export function createUixtScreenshotStore({
         const consistentItems = items.filter(item => !missingIds.has(item.id) && !invalidIds.has(item.id));
         const kept = await prune(consistentItems);
         await saveIndex(kept);
+        await removeItems(items, new Set(kept.map(item => item.id)));
         return {
           count: kept.length,
           diagnostics: {
@@ -228,9 +228,9 @@ export function createUixtScreenshotStore({
           await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
           await rename(temp, target);
           await saveIndex([...kept, record]);
+          await removeItems(items, new Set([...kept, record].map(item => item.id)));
         } catch (error) {
           await unlink(temp).catch(() => {});
-          await unlink(target).catch(() => {});
           throw error;
         }
         return { ...record, url: "/api/mcp/uixt/screenshots/" + id };
@@ -267,8 +267,8 @@ export function createUixtScreenshotStore({
         const items = await loadIndex();
         const item = items.find(record => record.id === id);
         if (!item) return false;
-        await unlink(imagePath(item.id, item.mimeType)).catch(error => { if (error.code !== "ENOENT") throw error; });
         await saveIndex(items.filter(record => record.id !== id));
+        await unlink(imagePath(item.id, item.mimeType)).catch(error => { if (error.code !== "ENOENT") throw error; });
         return true;
       });
     },
