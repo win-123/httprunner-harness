@@ -837,6 +837,45 @@ test("legacy migration is idempotent and writes a canonical versioned backup", a
   }
 });
 
+test("backup replacement failure preserves the existing backup and primary snapshot", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-backup-replace-failure-"));
+  const filePath = path.join(directory, "run-history.json");
+  const backupPath = filePath + ".bak";
+  try {
+    await saveRunHistory(filePath, [{
+      id: "stable-primary-before-backup-failure",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+    await mkdir(backupPath);
+    await writeFile(path.join(backupPath, "do-not-delete"), "preserve existing backup entry", "utf8");
+
+    await assert.rejects(saveRunHistory(filePath, [{
+      id: "must-not-be-committed",
+      status: "succeeded",
+      startedAt: "2026-12-09T11:00:00.000Z",
+      finishedAt: "2026-12-09T11:00:01.000Z",
+    }]));
+
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "stable-primary-before-backup-failure");
+    assert.equal(await readFile(path.join(backupPath, "do-not-delete"), "utf8"), "preserve existing backup entry");
+    assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+    assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
+
+    await rm(backupPath, { recursive: true, force: true });
+    await saveRunHistory(filePath, [{
+      id: "successful-retry-after-backup-failure",
+      status: "succeeded",
+      startedAt: "2026-12-09T12:00:00.000Z",
+      finishedAt: "2026-12-09T12:00:01.000Z",
+    }]);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "successful-retry-after-backup-failure");
+    assert.equal(JSON.parse(await readFile(backupPath, "utf8")).runs[0].id, "stable-primary-before-backup-failure");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("saving over an unreadable primary does not replace a valid backup", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-preserve-backup-"));
   const filePath = path.join(directory, "run-history.json");
