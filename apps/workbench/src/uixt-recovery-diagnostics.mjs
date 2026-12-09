@@ -6,12 +6,15 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
   const sessionById = new Map(sessions.map(session => [session.id, session]));
   const workflowById = new Map(workflows.map(workflow => [workflow.id, workflow]));
   const operationById = new Map();
+  const runById = new Map();
   for (const run of runs) {
+    if (run?.id) runById.set(run.id, run);
     if (run?.kind !== "uixt") continue;
     const operationId = run.operationId || run.id;
     if (operationById.has(operationId)) {
       issues.push({ code: "operation-id-duplicate", severity: "warning", operationId, runId: run.id, previousRunId: operationById.get(operationId).id });
     } else operationById.set(operationId, run);
+    if (!operationById.has(run.id)) operationById.set(run.id, run);
     const audit = run.uixt?.audit;
     if (audit?.operationId && audit.operationId !== operationId) {
       issues.push({ code: "audit-operation-id-mismatch", severity: "warning", operationId, auditOperationId: audit.operationId, runId: run.id });
@@ -25,8 +28,12 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
       issues.push({ code: "operation-audit-missing", severity: "warning", operationId, runId: run.id });
       continue;
     }
-    for (const sessionId of new Set([audit.before?.sessionId, audit.after?.sessionId, run.uixt?.sessionId].filter(Boolean))) {
+    const linkedSessionIds = [...new Set([audit.before?.sessionId, audit.after?.sessionId, run.uixt?.sessionId].filter(Boolean))];
+    for (const sessionId of linkedSessionIds) {
       if (!sessionById.has(sessionId)) issues.push({ code: "operation-session-missing", severity: "warning", operationId, runId: run.id, sessionId });
+    }
+    if (audit.before?.sessionId && audit.after?.sessionId && audit.before.sessionId !== audit.after.sessionId) {
+      issues.push({ code: "operation-session-transition-mismatch", severity: "verification_required", operationId, runId: run.id, beforeSessionId: audit.before.sessionId, afterSessionId: audit.after.sessionId });
     }
     for (const [workflowId, stepId] of [[audit.before?.workflowId, audit.before?.workflowStepId], [audit.after?.workflowId, audit.after?.workflowStepId]]) {
       if (workflowId && !workflowById.has(workflowId)) issues.push({ code: "operation-workflow-missing", severity: "warning", operationId, workflowId, workflowStepId: stepId ?? null });
@@ -65,8 +72,21 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
     }
     for (const step of workflow.steps || []) {
       const linkedOperationId = step.operationId || step.runId;
-      if (linkedOperationId && !operationById.has(linkedOperationId)) {
+      const linkedRun = linkedOperationId ? operationById.get(linkedOperationId) : null;
+      if (linkedOperationId && !linkedRun) {
         issues.push({ code: "workflow-step-operation-missing", severity: "warning", workflowId: workflow.id, workflowStepId: step.id, operationId: linkedOperationId });
+      } else if (linkedRun && ((step.status === "succeeded" && linkedRun.status !== "succeeded")
+        || (step.status === "failed" && linkedRun.status !== "failed"))) {
+        issues.push({
+          code: "workflow-step-operation-outcome-mismatch",
+          severity: "verification_required",
+          workflowId: workflow.id,
+          workflowStepId: step.id,
+          operationId: linkedRun.operationId || linkedRun.id,
+          runId: linkedRun.id,
+          stepStatus: step.status,
+          runStatus: linkedRun.status,
+        });
       }
       if (UNCERTAIN_STEP_STATUSES.has(step.status)) {
         issues.push({ code: "workflow-step-uncertain", severity: "verification_required", workflowId: workflow.id, workflowStepId: step.id, status: step.status });
@@ -74,11 +94,27 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
     }
   }
   for (const screenshot of screenshots) {
-    if (screenshot.operationId && !operationById.has(screenshot.operationId)) {
+    if (screenshot.runId && !runById.has(screenshot.runId)) {
+      issues.push({ code: "screenshot-run-missing", severity: "warning", screenshotId: screenshot.id, runId: screenshot.runId });
+    }
+    const screenshotOperation = screenshot.operationId ? operationById.get(screenshot.operationId) : null;
+    if (screenshot.operationId && !screenshotOperation) {
       issues.push({ code: "screenshot-operation-missing", severity: "warning", screenshotId: screenshot.id, operationId: screenshot.operationId });
+    }
+    if (screenshot.runId && runById.has(screenshot.runId) && screenshotOperation
+      && runById.get(screenshot.runId).id !== screenshotOperation.id) {
+      issues.push({ code: "screenshot-run-operation-mismatch", severity: "warning", screenshotId: screenshot.id, runId: screenshot.runId, operationId: screenshot.operationId });
     }
     if (screenshot.sessionId && !sessionById.has(screenshot.sessionId)) {
       issues.push({ code: "screenshot-session-missing", severity: "warning", screenshotId: screenshot.id, sessionId: screenshot.sessionId });
+    } else if (screenshot.sessionId && screenshot.device) {
+      const sessionDevice = sessionById.get(screenshot.sessionId)?.device;
+      if (sessionDevice && (sessionDevice.platform !== screenshot.device.platform || sessionDevice.serial !== screenshot.device.serial)) {
+        issues.push({ code: "screenshot-session-device-mismatch", severity: "warning", screenshotId: screenshot.id, sessionId: screenshot.sessionId });
+      }
+    }
+    if (screenshot.workflowStepId && !screenshot.workflowId) {
+      issues.push({ code: "screenshot-workflow-link-incomplete", severity: "warning", screenshotId: screenshot.id, workflowStepId: screenshot.workflowStepId });
     }
     if (screenshot.workflowId && !workflowById.has(screenshot.workflowId)) {
       issues.push({ code: "screenshot-workflow-missing", severity: "warning", screenshotId: screenshot.id, workflowId: screenshot.workflowId });
