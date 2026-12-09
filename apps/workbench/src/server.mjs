@@ -877,7 +877,8 @@ const server = http.createServer(async (req, res) => {
             }
           }
         }
-        return json(res, 200, { ...discoveredDevices, selectedDevice, selectionRestoreError, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, "ready", processGeneration) });
+        const finalStatus = service.getStatus();
+        return json(res, 200, { ...discoveredDevices, selectedDevice, selectionRestoreError, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, finalStatus.state, finalStatus.processGeneration) });
       });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
