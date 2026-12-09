@@ -27,3 +27,7 @@ export function createUixtAuditRecord({ operationId, toolName, riskLevel, device
 export function finalizeUixtAudit(record, { outcome, connection, finishedAt = new Date().toISOString() }) {
   return { ...record, outcome, finishedAt, after: connection };
 }
+
+export function requiresUixtRiskConfirmation(toolName, description = "", confirmed = false) {
+  return classifyUixtRisk(toolName, description) === "high" && confirmed !== true;
+}
