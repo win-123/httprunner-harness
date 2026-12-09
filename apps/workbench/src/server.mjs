@@ -159,10 +159,14 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
 
 async function executeUixtToolInternal(name, args, device = selectedDevice, options = {}) {
   const startedAt = new Date().toISOString();
+  const runId = crypto.randomUUID();
+  const auditRecord = options.auditRecord
+    ? { ...sanitizeUixtData(options.auditRecord), operationId: runId, requestId: options.requestId ?? null }
+    : null;
   const run = {
-    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", operationId: null, requestId: options.requestId ?? null, toolName: name,
+    id: runId, command: "uixt:" + name, kind: "uixt", operationId: null, requestId: options.requestId ?? null, toolName: name,
     device: device ? { platform: device.platform, serial: device.serial } : null,
-    uixt: { arguments: sanitizeUixtData(args), audit: options.auditRecord ? sanitizeUixtData(options.auditRecord) : null }, status: "running", args: [],
+    uixt: { arguments: sanitizeUixtData(args), audit: auditRecord }, status: "running", args: [],
     startedAt, events: [], clients: new Set(), controller: new AbortController(),
   };
   run.operationId = run.id;
