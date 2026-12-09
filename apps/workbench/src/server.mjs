@@ -14,6 +14,7 @@ import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
 import { getUixtToolFailure } from "./uixt-result.mjs";
+import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -147,13 +148,15 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
 async function executeUixtToolInternal(name, args, device = selectedDevice, options = {}) {
   const startedAt = new Date().toISOString();
   const run = {
-    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", toolName: name,
+    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", operationId: null, toolName: name,
     device: device ? { platform: device.platform, serial: device.serial } : null,
     uixt: { arguments: sanitizeUixtData(args) }, status: "running", args: [],
     startedAt, events: [], clients: new Set(), controller: new AbortController(),
   };
+  run.operationId = run.id;
+  run.uixt.operationId = run.id;
   runs.set(run.id, run);
-  publish(run, "status", { status: "running", toolName: name });
+  publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
   await persistRuns();
   try {
     const result = await getMcpService().callTool(name, args, options);
@@ -178,7 +181,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.finishedAt = new Date().toISOString();
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
     await persistRuns();
-    publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED" });
+    publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED", failureCategory: run.uixt.failureCategory, recoveryHint: run.uixt.recoveryHint });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
     run.clients.clear();
@@ -417,7 +420,7 @@ export function summarizeFailedSteps(details) {
 
 export function summarizeRun(run) {
   return {
-    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
+    id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,\n    ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
