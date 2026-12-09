@@ -33,3 +33,31 @@ test("does not flag consistent operation and artifact associations", () => {
   });
   assert.deepEqual(result.issues, []);
 });
+
+
+test("diagnoses duplicate operation IDs and audit/run outcome contradictions", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [
+      { id: "run-a", kind: "uixt", operationId: "op-duplicate", status: "succeeded", finishedAt: "2026-12-09T10:00:00Z",
+        uixt: { audit: { operationId: "different-op", outcome: "failed" } } },
+      { id: "run-b", kind: "uixt", operationId: "op-duplicate", status: "failed", finishedAt: "2026-12-09T10:01:00Z",
+        uixt: { audit: { operationId: "op-duplicate", outcome: "succeeded" } } },
+    ],
+  });
+  const codes = result.issues.map(issue => issue.code);
+  assert.ok(codes.includes("operation-id-duplicate"));
+  assert.ok(codes.includes("audit-operation-id-mismatch"));
+  assert.equal(codes.filter(code => code === "audit-run-outcome-mismatch").length, 2);
+});
+
+test("diagnoses workflow steps linked to operations that are absent from history", () => {
+  const result = diagnoseUixtAssociations({
+    workflows: [{ id: "wf-linked", status: "interrupted", steps: [
+      { id: "step-linked", status: "pending", operationId: "missing-op" },
+    ] }],
+  });
+  assert.ok(result.issues.some(issue => issue.code === "workflow-step-operation-missing"
+    && issue.workflowStepId === "step-linked" && issue.operationId === "missing-op"));
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReplay, false);
+});
