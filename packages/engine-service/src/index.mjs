@@ -112,6 +112,7 @@ export class HttpRunnerMcpService {
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
     if (this.child || this.state === "starting" || this.state === "stopping" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.stopRequested = false;
+    this.toolRefreshPromise = null;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;
