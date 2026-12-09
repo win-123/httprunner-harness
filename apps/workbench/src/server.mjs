@@ -975,7 +975,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/issues") {
       return json(res, 200, { issues: await uixtIssueStore.list() });
     }
-    const uixtIssueMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/issues\\/([A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,64})$/);
+    const uixtIssueMatch = url.pathname.match(/^\/api\/mcp\/uixt\/issues\/([A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,64})$/);
     if (uixtIssueMatch && req.method === "POST") {
       const body = await readJson(req, 4096);
       try {
