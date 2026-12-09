@@ -1,5 +1,5 @@
 const DEFAULT_LIMIT = 100;
-const MAX_LIMIT = 1000;
+const MAX_LIMIT = 5000;
 const MAX_EXPORT = 5000;
 
 function safeCell(value) {
