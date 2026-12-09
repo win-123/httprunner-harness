@@ -543,7 +543,7 @@ async function refreshDevices(){
     }
     if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
     const connection=data.connection?.state||"unknown";
-    const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",no_selection:"未选择设备"}[connection]||connection;
+    const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",refresh_required:"服务已重连，设备列表待重新扫描",no_selection:"未选择设备"}[connection]||connection;
     if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent=statusLabel+"："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")+" · 检查时间："+(data.connection?.checkedAt||"未知")}
     else $("deviceInfo").textContent=statusLabel+" · 发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。";
     $("deviceChoose").disabled=!select.value;$("deviceClear").disabled=!data.selectedDevice;
