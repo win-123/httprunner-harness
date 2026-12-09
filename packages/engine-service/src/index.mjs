@@ -89,6 +89,7 @@ export class HttpRunnerMcpService {
     this.restartBackoffFactor = restartBackoffFactor;
     this.restartStableMs = restartStableMs;
     this.restartAttempts = 0;
+    this.processGeneration = 0;
     this.restartTimer = null;
     this.stabilityTimer = null;
     this.child = null;
@@ -108,7 +109,7 @@ export class HttpRunnerMcpService {
     this.toolRefreshRequested = false;
     this.stderrTail = "";
   }
-  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, toolListStale: this.toolListStale, toolListError: this.toolListError, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
+  getStatus() { return { state: this.state, running: Boolean(this.child), processGeneration: this.processGeneration, serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, toolListStale: this.toolListStale, toolListError: this.toolListError, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
   async start() {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
@@ -119,6 +120,7 @@ export class HttpRunnerMcpService {
     this.toolRefreshRequested = false;
     this.toolListStale = false;
     this.toolListError = null;
+    this.processGeneration += 1;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;
