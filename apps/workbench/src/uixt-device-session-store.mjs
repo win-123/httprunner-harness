@@ -110,6 +110,20 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
       await schedulePersist();
       return snapshot(session);
     },
+    async closeGeneration(mcpProcessGeneration, { reason = "mcp-reconnected", details = {}, at = new Date().toISOString() } = {}) {
+      if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      const targets = sessions.filter(item => item.status === "active" && item.mcpProcessGeneration === mcpProcessGeneration);
+      const closed = [];
+      for (const session of targets) {
+        session.status = "closed";
+        session.closedAt = at;
+        session.closeReason = reason;
+        appendEvent(session, "session-closed", { reason, ...details }, at);
+        closed.push(snapshot(session));
+      }
+      if (closed.length) await schedulePersist();
+      return closed;
+    },
     async closeActive({ device, reason = "device-session-closed", details = {} } = {}) {
       const normalized = device ? normalizeDevice(device) : null;
       const targets = sessions.filter(item => item.status === "active"
