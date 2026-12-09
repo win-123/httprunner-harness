@@ -969,10 +969,17 @@ const server = http.createServer(async (req, res) => {
         }
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+          if (body.name === "list_available_devices") discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: "MCP restarted during device discovery." };
           return json(res, 409, { error: "MCP restarted during the tool call. Refresh device and tool state before retrying." });
         }
         if (body.name === "list_available_devices") {
-          discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
+          let normalized;
+          try { normalized = normalizeMcpDeviceList(readMcpTextPayload(result)); }
+          catch (error) {
+            discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: error.message };
+            throw error;
+          }
+          discoveredDevices = { ...normalized, refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
           const reconciled = await reconcileSelectedDevice({
             devices: discoveredDevices,
             selectedDevice,
