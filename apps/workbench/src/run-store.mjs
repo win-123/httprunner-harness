@@ -170,11 +170,39 @@ async function cleanupStaleHistoryTemps(filePath) {
   }
 }
 
+async function cleanupAbandonedHistoryClaims(lockPath) {
+  const directory = path.dirname(lockPath);
+  const prefix = path.basename(lockPath) + ".claim-";
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    await Promise.all(entries.filter(entry => entry.isFile()
+      && entry.name.startsWith(prefix)
+      && /^[0-9a-f-]{36}$/i.test(entry.name.slice(prefix.length)))
+      .map(async entry => {
+        const candidatePath = path.join(directory, entry.name);
+        try {
+          const owner = JSON.parse(await readFile(candidatePath, "utf8"));
+          if (!Number.isInteger(owner?.pid) || owner.pid <= 0) return;
+          try {
+            process.kill(owner.pid, 0);
+          } catch (error) {
+            if (error.code === "ESRCH") await unlink(candidatePath).catch(() => {});
+          }
+        } catch {
+          // An incomplete claim has no verifiable owner; preserve it conservatively.
+        }
+      }));
+  } catch {
+    // Best-effort cleanup must not block history access.
+  }
+}
+
 async function withHistoryFileLock(filePath, task) {
   const lockPath = path.resolve(filePath) + ".lock";
   const token = crypto.randomUUID();
   const deadline = Date.now() + 15000;
   await mkdir(path.dirname(lockPath), { recursive: true });
+  await cleanupAbandonedHistoryClaims(lockPath);
 
   while (true) {
     const candidatePath = lockPath + ".claim-" + token;

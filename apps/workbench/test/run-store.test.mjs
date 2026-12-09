@@ -483,6 +483,35 @@ test("run history writer atomically reclaims a lock owned by a dead process", as
   }
 });
 
+test("history lock cleanup removes only claims with verifiably dead owners", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-claim-cleanup-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  const deadClaim = lockPath + ".claim-11111111-1111-4111-8111-111111111111";
+  const liveClaim = lockPath + ".claim-22222222-2222-4222-8222-222222222222";
+  const malformedClaim = lockPath + ".claim-33333333-3333-4333-8333-333333333333";
+  try {
+    await writeFile(deadClaim, JSON.stringify({ pid: 2147483647, token: "dead", createdAt: Date.now() }), "utf8");
+    await writeFile(liveClaim, JSON.stringify({ pid: process.pid, token: "live", createdAt: Date.now() }), "utf8");
+    await writeFile(malformedClaim, "{ incomplete owner", "utf8");
+
+    await saveRunHistory(filePath, [{
+      id: "claim-cleanup",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+
+    const remaining = await readdir(directory);
+    assert.equal(remaining.includes(path.basename(deadClaim)), false);
+    assert.equal(remaining.includes(path.basename(liveClaim)), true);
+    assert.equal(remaining.includes(path.basename(malformedClaim)), true);
+    assert.equal(remaining.includes(path.basename(lockPath)), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("new history locks publish complete owner metadata as an atomic file", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-atomic-lock-publish-"));
   const filePath = path.join(directory, "run-history.json");
