@@ -215,7 +215,7 @@ export class HttpRunnerMcpService {
       }
       const child = this.child;
       if (!child) {
-        if (this.state !== "failed") this.state = "stopped";
+        this.state = "stopped";
         return this.getStatus();
       }
       this.state = "stopping";
@@ -371,12 +371,12 @@ export class HttpRunnerMcpService {
     // process can become ready and accept device discovery or operations.
     if (!startupInProgress) {
       exitHandling.finally(() => {
-        if (this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
+        if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
       });
     }
   }
   #scheduleRestart() {
-    if (!this.autoRestart || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
+    if (!this.autoRestart || this.stopRequested || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
     if (this.restartAttempts >= this.maxRestartAttempts) return;
     const attempt = ++this.restartAttempts;
     const delay = Math.min(30000, this.restartDelayMs * this.restartBackoffFactor ** (attempt - 1));
