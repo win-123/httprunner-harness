@@ -910,7 +910,11 @@ const server = http.createServer(async (req, res) => {
         const result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
         if (body.name === "list_available_devices") {
           discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString() };
-          return json(res, 200, { result, devices: discoveredDevices });
+          if (selectedDevice) {
+            const available = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
+            if (!available.includes(selectedDevice.serial)) selectedDevice = null;
+          }
+          return json(res, 200, { result, devices: discoveredDevices, selectedDevice });
         }
         return json(res, 200, result);
       });
