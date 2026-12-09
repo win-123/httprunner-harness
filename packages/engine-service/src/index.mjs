@@ -103,6 +103,7 @@ export class HttpRunnerMcpService {
     this.tools = [];
     this.toolListRevision = 0;
     this.toolRefreshPromise = null;
+    this.toolRefreshRequested = false;
     this.stderrTail = "";
   }
   getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
@@ -113,6 +114,7 @@ export class HttpRunnerMcpService {
     if (this.child || this.state === "starting" || this.state === "stopping" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.stopRequested = false;
     this.toolRefreshPromise = null;
+    this.toolRefreshRequested = false;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;
@@ -243,19 +245,30 @@ export class HttpRunnerMcpService {
   }
   async #refreshTools(child) {
     if (!child || this.child !== child || this.state !== "ready") return this.tools;
-    if (this.toolRefreshPromise) return this.toolRefreshPromise;
+    if (this.toolRefreshPromise) {
+      this.toolRefreshRequested = true;
+      return this.toolRefreshPromise;
+    }
     const operation = (async () => {
-      const listed = await this.#request("tools/list", {}, child);
-      if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
-      if (this.child !== child || this.state !== "ready") return this.tools;
-      this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
-      this.toolListRevision += 1;
-      this.error = null;
+      do {
+        this.toolRefreshRequested = false;
+        const listed = await this.#request("tools/list", {}, child);
+        if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
+        if (this.child !== child || this.state !== "ready") return this.tools;
+        this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
+        this.toolListRevision += 1;
+        this.error = null;
+      } while (this.toolRefreshRequested && this.child === child && this.state === "ready");
       return this.tools;
     })();
     this.toolRefreshPromise = operation;
     try { return await operation; }
-    finally { if (this.toolRefreshPromise === operation) this.toolRefreshPromise = null; }
+    finally {
+      if (this.toolRefreshPromise === operation) {
+        this.toolRefreshPromise = null;
+        this.toolRefreshRequested = false;
+      }
+    }
   }
   #request(method, params, child = this.child) {
     if (!child?.stdin?.writable || this.child !== child) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
