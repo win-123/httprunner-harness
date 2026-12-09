@@ -146,7 +146,7 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
   return String(value);
 }
 
-async function executeUixtToolInternal(name, args, device = selectedDevice) {
+async function executeUixtToolInternal(name, args, device = selectedDevice, options = {}) {
   const startedAt = new Date().toISOString();
   const run = {
     id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", toolName: name,
@@ -158,7 +158,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice) {
   publish(run, "status", { status: "running", toolName: name });
   await persistRuns();
   try {
-    const result = await getMcpService().callTool(name, args);
+    const result = await getMcpService().callTool(name, args, options);
     run.uixt.result = sanitizeUixtData(result);
     run.status = result?.isError ? "failed" : "succeeded";
     run.exitCode = result?.isError ? 1 : 0;
@@ -187,8 +187,8 @@ async function executeUixtToolInternal(name, args, device = selectedDevice) {
 }
 
 
-function executeUixtTool(name, args, device = selectedDevice) {
-  const operation = executeUixtToolInternal(name, args, device);
+function executeUixtTool(name, args, device = selectedDevice, options = {}) {
+  const operation = executeUixtToolInternal(name, args, device, options);
   activeUixtOperations.add(operation);
   operation.finally(() => activeUixtOperations.delete(operation)).catch(() => {});
   return operation;
@@ -869,12 +869,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
       const status = getMcpService().getStatus();
       if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP server is not ready.", status });
-      return json(res, 200, { tools: getMcpService().tools });
+      return json(res, 200, { tools: getMcpService().tools, toolListRevision: status.toolListRevision });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
       const body = await readJson(req);
-      const tool = getMcpService().tools.find(item => item.name === body.name);
-      if (!tool) throw new Error("Unknown HttpRunner UIXT MCP tool.");
+      const service = getMcpService();
+      const status = service.getStatus();
+      if (!Number.isInteger(body.toolListRevision) || body.toolListRevision !== status.toolListRevision) {
+        return json(res, 409, { error: "UIXT 工具定义已更新，请刷新工具列表并检查新的参数后重试。", toolListRevision: status.toolListRevision });
+      }
+      const tool = service.tools.find(item => item.name === body.name);
+      if (!tool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。", toolListRevision: status.toolListRevision });
       const args = { ...(body.arguments ?? {}) };
       const properties = tool.inputSchema?.properties ?? {};
       if (!["list_available_devices", "select_device"].includes(body.name)
@@ -883,7 +888,7 @@ const server = http.createServer(async (req, res) => {
         if (Object.hasOwn(properties, "platform")) args.platform = selectedDevice.platform;
         if (Object.hasOwn(properties, "serial")) args.serial = selectedDevice.serial;
       }
-      const result = await executeUixtTool(body.name, args);
+      const result = await executeUixtTool(body.name, args, selectedDevice, { expectedToolListRevision: body.toolListRevision });
       if (body.name === "list_available_devices") {
         discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString() };
         return json(res, 200, { result, devices: discoveredDevices });
@@ -1034,7 +1039,7 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: "Not found." });
   } catch (error) {
-    return json(res, 400, { error: error.message || "Request failed." });
+    return json(res, error.statusCode || 400, { error: error.message || "Request failed." });
   }
 });
 
