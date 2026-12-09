@@ -247,6 +247,7 @@ export class HttpRunnerMcpService {
   }
   #closed(code, signal, child = this.child) {
     if (!child || this.child !== child || this.state === "stopping" || this.state === "stopped") return;
+    const startupInProgress = this.state === "starting";
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
     this.tools = [];
@@ -254,7 +255,7 @@ export class HttpRunnerMcpService {
     this.buffer = "";
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
     this.pending.clear();
-    this.#scheduleRestart();
+    if (!startupInProgress) this.#scheduleRestart();
   }
   #scheduleRestart() {
     if (!this.autoRestart || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
