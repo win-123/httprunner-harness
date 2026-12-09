@@ -247,6 +247,7 @@ test("workflow and manual calls share the same per-device lock", async () => {
     }, current.device),
   });
   const first = await manager.start({ steps: [step("workflow-A", "A")] });
+  await tick();
   const manual = scheduler(async () => { started.push("manual-A"); }, { platform: "android", serial: "A" });
   const second = await manager.start({ steps: [step("workflow-B", "B")] });
   await tick();
