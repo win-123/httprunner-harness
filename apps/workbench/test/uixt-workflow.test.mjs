@@ -309,3 +309,57 @@ test("cancellation does not hide an uncertain in-flight device outcome or replay
   assert.equal(await manager.resume(created.id), null);
   assert.equal(attempts, 1);
 });
+
+test("MCP timeout keeps the same-device queue locked until process exit and requires workflow verification", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { HttpRunnerMcpService } = await import("../../../packages/engine-service/src/index.mjs");
+  const { classifyUixtFailure } = await import("../src/uixt-operation.mjs");
+  const { getUixtOutcomeAssessment } = await import("../src/uixt-recovery.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.exitCode = null;
+  let callCount = 0;
+  child.kill = signal => {
+    assert.equal(signal, "SIGTERM");
+    setTimeout(() => { child.exitCode = 1; child.emit("close", null, signal); }, 35);
+    return true;
+  };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+      } else if (request.method === "tools/list") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
+      } else if (request.method === "tools/call") {
+        callCount += 1;
+      }
+    }
+  });
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, toolCallTimeoutMs: 5, shutdownTimeoutMs: 100 });
+  await service.start();
+  const scheduler = createDeviceOperationQueue({ maxConcurrentDevices: 1 });
+  let queuedManualStarted = false;
+  const manager = createUixtWorkflowManager({ executeStep: current => scheduler(async () => {
+    try { return await service.callTool("tap_xy", {}); }
+    catch (error) { error.uixtOutcomeAssessment = getUixtOutcomeAssessment(classifyUixtFailure(error)); throw error; }
+  }, current.device) });
+  const workflow = await manager.start({ steps: [step("timeout-step", "shared-device")] });
+  for (let attempt = 0; attempt < 50 && callCount === 0; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(callCount, 1);
+  const manual = scheduler(async () => { queuedManualStarted = true; }, { platform: "android", serial: "shared-device" });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(queuedManualStarted, false, "queued same-device work must wait for the timed-out MCP process to exit");
+  const result = await manager.wait(workflow.id);
+  await manual;
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(callCount, 1, "uncertain device action must not be replayed");
+  assert.equal(queuedManualStarted, true);
+  assert.equal(service.getStatus().state, "stopped");
+});
