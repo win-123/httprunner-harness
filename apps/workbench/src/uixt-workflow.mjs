@@ -143,7 +143,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
 
   function launch(workflow) {
     if (promises.has(workflow.id)) return promises.get(workflow.id);
-    const promise = run(workflow).finally(() => { promises.delete(workflow.id); });
+    const promise = run(workflow).catch(error => {
+      handleRunFailure(workflow, error);
+      return structuredClone(workflow);
+    }).finally(() => { promises.delete(workflow.id); });
     promises.set(workflow.id, promise);
     return promise;
   }
