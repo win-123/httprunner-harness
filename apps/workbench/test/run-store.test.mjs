@@ -164,6 +164,7 @@ test("corrupt history quarantine never overwrites an existing same-timestamp arc
   const originalPrimary = "{ broken primary";
   const originalBackup = "{ broken backup";
   const timestamp = Date.now();
+  const originalDateNow = Date.now;
   const existingArchive = filePath + ".corrupt-" + timestamp;
   const sentinel = "preserve previously quarantined evidence";
   try {
@@ -171,7 +172,13 @@ test("corrupt history quarantine never overwrites an existing same-timestamp arc
     await writeFile(backupPath, originalBackup, "utf8");
     await writeFile(existingArchive, sentinel, "utf8");
 
-    const result = await loadRunHistoryWithDiagnostics(filePath);
+    let result;
+    Date.now = () => timestamp;
+    try {
+      result = await loadRunHistoryWithDiagnostics(filePath);
+    } finally {
+      Date.now = originalDateNow;
+    }
 
     assert.equal(result.recovery.status, "unrecoverable");
     assert.equal(await readFile(existingArchive, "utf8"), sentinel);
@@ -180,6 +187,8 @@ test("corrupt history quarantine never overwrites an existing same-timestamp arc
     const backupArchives = files.filter(name => name.startsWith("run-history.json.bak.corrupt-"));
     assert.equal(primaryArchives.length, 1);
     assert.equal(backupArchives.length, 1);
+    assert.match(primaryArchives[0], new RegExp("^run-history\\.json\\.corrupt-" + timestamp + "-[0-9a-f-]{36}$"));
+    assert.match(backupArchives[0], /^run-history\.json\.bak\.corrupt-[0-9]+-[0-9a-f-]{36}$/);
     assert.equal(await readFile(path.join(directory, primaryArchives[0]), "utf8"), originalPrimary);
     assert.equal(await readFile(path.join(directory, backupArchives[0]), "utf8"), originalBackup);
   } finally {
@@ -297,8 +306,7 @@ test("history recovery reads the committed primary only after an active writer r
       finishedAt: "2026-12-09T10:00:01.000Z",
     }] };
     await writeFile(filePath, JSON.stringify(committed), "utf8");
-    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
-      id: "previous-primary",
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{      id: "previous-primary",
       status: "succeeded",
       startedAt: "2026-12-09T08:00:00.000Z",
       finishedAt: "2026-12-09T08:00:01.000Z",
@@ -597,8 +605,7 @@ test("backup recovery restores the primary file and is stable on the next startu
     assert.equal(second.recovery.status, "primary");
     assert.equal(second.runs[0].status, "interrupted");
     assert.equal(second.runs[0].uixt.audit.outcome, "verification_required");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
+  } finally {    await rm(directory, { recursive: true, force: true });
   }
 });
 
