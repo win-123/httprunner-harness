@@ -147,6 +147,23 @@ function renderQuality(quality){
   const line=document.createElement("div");
   line.textContent="最近 "+quality.window+" 次执行 · 成功率 "+(quality.successRate===null?"—":quality.successRate+"%")+" · 成功 "+quality.successful+" · 失败 "+quality.failed+" · 中断 "+quality.interrupted;
   root.append(line);
+  const uixt=quality.uixt;
+  if(uixt){
+    const uixtLine=document.createElement("div");uixtLine.style.marginTop="8px";
+    uixtLine.textContent="UIXT 操作 "+uixt.total+" 次 · 成功率 "+(uixt.successRate===null?"—":uixt.successRate+"%")+" · 成功 "+uixt.successful+" · 失败 "+uixt.failed+" · 平均耗时 "+(uixt.averageDurationMs===null?"—":uixt.averageDurationMs+" ms");
+    root.append(uixtLine);
+    const categories=Object.entries(uixt.failureCategories||{}).filter(([,count])=>count>0);
+    if(categories.length){
+      const failures=document.createElement("div");failures.className="run-meta";
+      failures.textContent="UIXT 失败分类："+categories.map(([category,count])=>({device_disconnected:"设备断开",timeout:"操作超时",user_cancelled:"用户取消",mcp_error:"MCP 错误",unknown:"原因未知"}[category]||category)+" "+count).join(" · ");
+      root.append(failures);
+    }
+    if(uixt.devices?.length){
+      const details=document.createElement("details"),summary=document.createElement("summary");summary.textContent="设备维度统计（"+uixt.devices.length+"）";details.append(summary);
+      for(const device of uixt.devices){const row=document.createElement("div");row.className="run-meta";row.textContent=device.platform+" · "+device.serial+" · "+device.total+" 次 · 成功 "+device.successful+" · 失败 "+device.failed;details.append(row);}
+      root.append(details);
+    }
+  }
   const totals=document.createElement("div");totals.style.marginTop="6px";
   totals.textContent="新回归 "+quality.regressions.length+" · 连续失败 "+quality.recurringFailures.length+" · 波动用例 "+quality.flakyCases.length;root.append(totals);
   for(const [label,items] of [["新回归",quality.regressions],["连续失败",quality.recurringFailures],["结果波动",quality.flakyCases]]){
