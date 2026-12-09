@@ -1,0 +1,365 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createUixtWorkflowManager, validateUixtWorkflow } from "../src/uixt-workflow.mjs";
+import { createDeviceOperationQueue } from "../src/device-operation-queue.mjs";
+
+const step = (id, serial = "device-1") => ({ id, toolName: "tap", arguments: { x: 1 }, device: { platform: "android", serial } });
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test("validates bounded workflow definitions and unique step IDs", () => {
+  assert.equal(validateUixtWorkflow({ steps: [step("a")] }).valid, true);
+  assert.equal(validateUixtWorkflow({ steps: [] }).valid, false);
+  assert.equal(validateUixtWorkflow({ steps: [step("a"), step("a")] }).valid, false);
+  assert.equal(validateUixtWorkflow({ steps: [step("a", "")] }).valid, false);
+  assert.equal(validateUixtWorkflow({ steps: [{ ...step("a"), id: "step 1" }] }).valid, false);
+  assert.equal(validateUixtWorkflow({ steps: Array.from({ length: 101 }, (_, i) => step(String(i))) }).valid, false);
+});
+
+test("executes steps sequentially and stops after first failure", async () => {
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    calls.push(current.id);
+    if (current.id === "b") throw new Error("device rejected action");
+    return { ok: true };
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b"), step("c")] });
+  const result = await manager.wait(created.id);
+  assert.deepEqual(calls, ["a", "b"]);
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(item => item.status), ["succeeded", "failed", "pending"]);
+});
+
+test("resume retries only the failed step and continues remaining steps", async () => {
+  let fail = true;
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    calls.push(current.id);
+    if (current.id === "b" && fail) { fail = false; throw new Error("temporary failure"); }
+    return { ok: true };
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b"), step("c")] });
+  await manager.wait(created.id);
+  await manager.resume(created.id);
+  const result = await manager.wait(created.id);
+  assert.deepEqual(calls, ["a", "b", "b", "c"]);
+  assert.equal(result.status, "succeeded");
+});
+
+test("pause prevents subsequent steps until resume", async () => {
+  let releaseFirst;
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    calls.push(current.id);
+    if (current.id === "a") await new Promise(resolve => { releaseFirst = resolve; });
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await tick();
+  await manager.pause(created.id);
+  releaseFirst();
+  await tick();
+  assert.deepEqual(calls, ["a"]);
+  assert.equal(manager.get(created.id).status, "paused");
+  await manager.resume(created.id);
+  const result = await manager.wait(created.id);
+  assert.deepEqual(calls, ["a", "b"]);
+  assert.equal(result.status, "succeeded");
+});
+
+test("cancel during a running step waits for it and prevents later steps", async () => {
+  let releaseFirst;
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    calls.push(current.id);
+    if (current.id === "a") await new Promise(resolve => { releaseFirst = resolve; });
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await tick();
+  await manager.cancel(created.id);
+  releaseFirst();
+  const result = await manager.wait(created.id);
+  assert.deepEqual(calls, ["a"]);
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.steps[0].status, "succeeded");
+  assert.equal(result.steps[1].status, "pending");
+});
+
+test("different devices run concurrently within the global cap and same device is isolated", async () => {
+  let active = 0, peak = 0;
+  const gates = [];
+  const manager = createUixtWorkflowManager({ maxConcurrentDevices: 2, executeStep: async current => {
+    active += 1; peak = Math.max(peak, active);
+    await new Promise(resolve => gates.push(resolve));
+    active -= 1;
+    return { serial: current.device.serial };
+  } });
+  const first = await manager.start({ steps: [step("a", "same")] });
+  const second = await manager.start({ steps: [step("b", "same")] });
+  const third = await manager.start({ steps: [step("c", "other")] });
+  await tick();
+  assert.equal(peak, 2);
+  assert.equal(gates.length, 2);
+  gates.splice(0).forEach(resolve => resolve());
+  await tick();
+  while (gates.length) gates.splice(0).forEach(resolve => resolve());
+  await Promise.all([manager.wait(first.id), manager.wait(second.id), manager.wait(third.id)]);
+  assert.equal(peak, 2);
+});
+
+test("persists state transitions and exposes capacity", async () => {
+  const snapshots = [];
+  const manager = createUixtWorkflowManager({ executeStep: async () => "ok", persist: async value => snapshots.push(value.status) });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.ok(snapshots.includes("running"));
+  assert.equal(result.steps[0].status, "succeeded");
+  assert.deepEqual(manager.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 2, queuedDeviceOperations: 0 });
+});
+
+test("uncertain device outcomes require explicit verification before retry", async () => {
+  let attempts = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async () => {
+    attempts += 1;
+    const error = new Error("connection lost during action");
+    error.uixtOutcomeAssessment = { requiresVerification: true, outcomeStatus: "verification_required" };
+    throw error;
+  } });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(await manager.resume(created.id), null);
+  assert.equal(attempts, 1);
+  const verified = await manager.verifyStep(created.id, "a", "confirmed_not_applied", "Device checked; action did not happen.");
+  assert.equal(verified.status, "running");
+  const retried = await manager.wait(created.id);
+  assert.equal(attempts, 2);
+  assert.equal(retried.status, "verification_required");
+});
+
+test("confirmed successful uncertain step is not replayed", async () => {
+  let calls = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async () => {
+    calls += 1;
+    const error = new Error("transport ended before result");
+    error.uixtOutcomeAssessment = { requiresVerification: true };
+    throw error;
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await manager.wait(created.id);
+  const updated = await manager.verifyStep(created.id, "a", "confirmed_succeeded");
+  assert.equal(updated.steps[0].status, "succeeded");
+  const result = await manager.wait(created.id);
+  assert.equal(calls, 2);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "succeeded");
+  assert.equal(result.steps[1].status, "verification_required");
+});
+
+test("persistence errors cannot downgrade an uncertain step into a retryable failure", async () => {
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {
+      const error = new Error("device connection dropped");
+      error.uixtOutcomeAssessment = { requiresVerification: true };
+      throw error;
+    },
+    persist: async workflow => {
+      if (workflow.status === "verification_required") throw new Error("disk unavailable");
+    },
+  });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(await manager.resume(created.id), null);
+});
+
+test("redacts secrets from workflow history and API snapshots but passes original args to executor", async () => {
+  let executed;
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { executed = current.arguments; return { ok: true }; },
+    persist: async snapshot => persisted.push(snapshot),
+  });
+  const created = await manager.start({ steps: [{ ...step("a"), arguments: { password: "do-not-store", query: "safe", nested: { accessToken: "also-secret" } } }] });
+  assert.equal(created.steps[0].arguments.password, "[REDACTED]");
+  await manager.wait(created.id);
+  assert.equal(executed.password, "do-not-store");
+  assert.equal(executed.nested.accessToken, "also-secret");
+  assert.equal(manager.get(created.id).steps[0].arguments.password, "[REDACTED]");
+  assert.ok(persisted.every(item => item.steps[0].arguments.password === "[REDACTED]"));
+});
+
+test("global workflow steps exclude all device-specific operations", async () => {
+  const started = [];
+  const releases = new Map();
+  const manager = createUixtWorkflowManager({ maxConcurrentDevices: 3, executeStep: async current => {
+    started.push(current.id);
+    await new Promise(resolve => releases.set(current.id, resolve));
+  } });
+  const a = await manager.start({ steps: [step("device-a", "A")] });
+  const global = await manager.start({ steps: [{ id: "global", toolName: "read_status", arguments: {} }] });
+  const b = await manager.start({ steps: [step("device-b", "B")] });
+  await tick();
+  assert.deepEqual(started, ["device-a"]);
+  releases.get("device-a")();
+  await tick();
+  assert.deepEqual(started, ["device-a", "global"]);
+  releases.get("global")();
+  await tick();
+  assert.deepEqual(started, ["device-a", "global", "device-b"]);
+  releases.get("device-b")();
+  await Promise.all([manager.wait(a.id), manager.wait(global.id), manager.wait(b.id)]);
+});
+
+test("global lock waits behind earlier device tasks and prevents later tasks bypassing it", async () => {
+  const started = [];
+  const releases = new Map();
+  const manager = createUixtWorkflowManager({ maxConcurrentDevices: 3, executeStep: async current => {
+    started.push(current.id);
+    await new Promise(resolve => releases.set(current.id, resolve));
+  } });
+  const a = await manager.start({ steps: [step("a", "A")] });
+  const b = await manager.start({ steps: [step("b", "B")] });
+  const global = await manager.start({ steps: [{ id: "global", toolName: "read_status", arguments: {} }] });
+  const c = await manager.start({ steps: [step("c", "C")] });
+  await tick();
+  assert.deepEqual(started, ["a", "b"]);
+  releases.get("a")();
+  releases.get("b")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "global"]);
+  releases.get("global")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "global", "c"]);
+  releases.get("c")();
+  await Promise.all([manager.wait(a.id), manager.wait(b.id), manager.wait(global.id), manager.wait(c.id)]);
+});
+
+test("workflow and manual calls share the same per-device lock", async () => {
+  const scheduler = createDeviceOperationQueue({ maxConcurrentDevices: 2 });
+  const started = [];
+  const release = new Map();
+  const manager = createUixtWorkflowManager({
+    maxConcurrentDevices: 2,
+    executeStep: current => scheduler(async () => {
+      started.push(current.id);
+      await new Promise(resolve => release.set(current.id, resolve));
+    }, current.device),
+  });
+  const first = await manager.start({ steps: [step("workflow-A", "A")] });
+  await tick();
+  const manual = scheduler(async () => { started.push("manual-A"); }, { platform: "android", serial: "A" });
+  const second = await manager.start({ steps: [step("workflow-B", "B")] });
+  await tick();
+  assert.deepEqual(started, ["workflow-A", "workflow-B"]);
+  release.get("workflow-A")();
+  await tick();
+  assert.deepEqual(started, ["workflow-A", "workflow-B", "manual-A"]);
+  release.get("workflow-B")();
+  await Promise.all([manager.wait(first.id), manager.wait(second.id), manual]);
+});
+
+test("restores interrupted workflows only after uncertain steps are explicitly verified", async () => {
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => { calls.push(current.id); return { ok: true }; } });
+  const blocked = manager.restoreInterrupted({
+    id: "restore-blocked", status: "interrupted",
+    steps: [{ id: "uncertain", toolName: "tap", status: "verification_required" }],
+  });
+  assert.equal(blocked, null);
+  const restored = manager.restoreInterrupted({
+    id: "restore-safe", name: "Safe continuation", status: "interrupted", createdAt: new Date().toISOString(),
+    steps: [
+      { ...step("already-done"), status: "succeeded", result: { ok: true } },
+      { ...step("verified-not-applied"), status: "verified_not_applied", verification: { decision: "confirmed_not_applied" } },
+      { ...step("not-started"), status: "pending" },
+    ],
+  });
+  assert.equal(restored.status, "paused");
+  assert.equal(restored.steps[1].status, "pending");
+  await manager.resume("restore-safe");
+  const result = await manager.wait("restore-safe");
+  assert.deepEqual(calls, ["verified-not-applied", "not-started"]);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.steps[0].status, "succeeded");
+});
+
+test("cancellation does not hide an uncertain in-flight device outcome or replay it", async () => {
+  let rejectFirst;
+  let attempts = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    attempts += 1;
+    if (current.id === "a") {
+      await new Promise((resolve, reject) => { rejectFirst = reject; });
+    }
+    return { ok: true };
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await tick();
+  await manager.cancel(created.id);
+  const uncertain = new Error("MCP transport closed while the device action was in flight");
+  uncertain.uixtOutcomeAssessment = { requiresVerification: true, outcomeStatus: "verification_required" };
+  rejectFirst(uncertain);
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(result.steps[1].status, "pending");
+  assert.equal(attempts, 1);
+  assert.deepEqual(manager.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 2, queuedDeviceOperations: 0 });
+  assert.equal(await manager.resume(created.id), null);
+  assert.equal(attempts, 1);
+});
+
+test("MCP timeout keeps the same-device queue locked until process exit and requires workflow verification", async () => {
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { HttpRunnerMcpService } = await import("../../../packages/engine-service/src/index.mjs");
+  const { classifyUixtFailure } = await import("../src/uixt-operation.mjs");
+  const { getUixtOutcomeAssessment } = await import("../src/uixt-recovery.mjs");
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.exitCode = null;
+  let callCount = 0;
+  child.kill = signal => {
+    assert.equal(signal, "SIGTERM");
+    setTimeout(() => { child.exitCode = 1; child.emit("close", null, signal); }, 35);
+    return true;
+  };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+      } else if (request.method === "tools/list") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
+      } else if (request.method === "tools/call") {
+        callCount += 1;
+      }
+    }
+  });
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, toolCallTimeoutMs: 5, shutdownTimeoutMs: 100 });
+  await service.start();
+  const scheduler = createDeviceOperationQueue({ maxConcurrentDevices: 1 });
+  let queuedManualStarted = false;
+  const manager = createUixtWorkflowManager({ executeStep: current => scheduler(async () => {
+    try { return await service.callTool("tap_xy", {}); }
+    catch (error) { error.uixtOutcomeAssessment = getUixtOutcomeAssessment(classifyUixtFailure(error)); throw error; }
+  }, current.device) });
+  const workflow = await manager.start({ steps: [step("timeout-step", "shared-device")] });
+  for (let attempt = 0; attempt < 50 && callCount === 0; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(callCount, 1);
+  const manual = scheduler(async () => { queuedManualStarted = true; }, { platform: "android", serial: "shared-device" });
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(queuedManualStarted, false, "queued same-device work must wait for the timed-out MCP process to exit");
+  const result = await manager.wait(workflow.id);
+  await manual;
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(callCount, 1, "uncertain device action must not be replayed");
+  assert.equal(queuedManualStarted, true);
+  assert.equal(service.getStatus().state, "stopped");
+});

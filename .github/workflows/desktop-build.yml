@@ -1,0 +1,103 @@
+name: Desktop installers
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+    paths:
+      - ".github/workflows/desktop-build.yml"
+      - "apps/desktop/**"
+      - "apps/workbench/**"
+      - "packages/**"
+      - "plugins/**"
+      - "package.json"
+      - "electron-builder.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/desktop-build.yml"
+      - "apps/desktop/**"
+      - "apps/workbench/**"
+      - "packages/**"
+      - "plugins/**"
+      - "package.json"
+      - "electron-builder.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate source before packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Check workspace
+        run: npm run check
+      - name: Run tests
+        run: npm test
+
+  runtime-signing-readiness:
+    name: Check production runtime signing configuration
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report deferred production packaging
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY == '' }}
+        run: |
+          echo "::notice::Production desktop installers are deferred until the Ed25519 runtime manifest public key is configured."
+          echo "Source validation and tests have completed. No unsigned or unverifiable production installer will be published."
+      - name: Confirm signing trust anchor is available
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        run: echo "Runtime signing public key is configured."
+
+  package:
+    name: Package ${{ matrix.platform }}
+    if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+    needs: [validate, runtime-signing-readiness]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            command: npm run desktop:dist -- --win nsis --x64
+            artifact: windows-x64-installer
+          - platform: windows-arm64
+            os: windows-latest
+            command: npm run desktop:dist -- --win nsis --arm64
+            artifact: windows-arm64-installer
+          - platform: macos-universal
+            os: macos-14
+            command: npm run desktop:dist -- --mac dmg zip --universal
+            artifact: macos-universal-installer
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Embed the signed-runtime trust anchor
+        env:
+          HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
+        run: node scripts/runtime/embed-public-key.mjs
+      - name: Build desktop installer
+        run: ${{ matrix.command }}
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14

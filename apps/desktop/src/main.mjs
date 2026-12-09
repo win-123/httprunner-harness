@@ -1,0 +1,167 @@
+import { app, BrowserWindow, dialog, shell } from "electron";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { getListeningPort, restoreWindow, waitForListening } from "./startup.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+let server;
+let mainWindow;
+let shutdownWorkbench;
+let quitting = false;
+
+async function showShutdownDialog(options) {
+  return mainWindow
+    ? dialog.showMessageBox(mainWindow, options)
+    : dialog.showMessageBox(options);
+}
+
+async function createWindow(port) {
+  if (quitting) return false;
+  const window = new BrowserWindow({
+    width: 1440,
+    height: 960,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    backgroundColor: "#0b1020",
+    title: "HttpRunner Harness",
+    webPreferences: {
+      preload: path.join(here, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+  mainWindow = window;
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    const allowed = `http://127.0.0.1:${port}/`;
+    if (url !== allowed && !url.startsWith(`${allowed}#`)) event.preventDefault();
+  });
+  window.once("ready-to-show", () => {
+    if (!window.isDestroyed()) window.show();
+  });
+  window.on("closed", () => {
+    if (mainWindow === window) mainWindow = null;
+  });
+  try {
+    await window.loadURL(`http://127.0.0.1:${port}/`);
+    if (quitting) {
+      if (!window.isDestroyed()) window.destroy();
+      if (mainWindow === window) mainWindow = null;
+      return false;
+    }
+    return true;
+  } catch (error) {
+    if (!window.isDestroyed()) window.destroy();
+    if (mainWindow === window) mainWindow = null;
+    throw error;
+  }
+}
+
+app.whenReady().then(async () => {
+  try {
+    app.setAppUserModelId("com.httprunner.harness");
+    process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
+    process.env.HTTPRUNNER_HARNESS_WORKSPACE =
+      process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
+    process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
+      process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
+      "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
+    const workbench = await import("../../workbench/src/server.mjs");
+    const { listen } = workbench;
+    shutdownWorkbench = workbench.shutdown;
+    server = listen({ port: 0, host: "127.0.0.1" });
+    await waitForListening(server);
+    await createWindow(getListeningPort(server));
+  } catch (error) {
+    console.error("[desktop] Startup failed:", error);
+    if (shutdownWorkbench) {
+      await shutdownWorkbench();
+    } else if (server?.listening) {
+      await new Promise(resolve => server.close(resolve));
+    }
+    await dialog.showMessageBox({
+      type: "error",
+      title: "HttpRunner Harness could not start",
+      message: "The local workbench could not be started.",
+      detail: error.message,
+    });
+    app.quit();
+  }
+});
+
+app.on("activate", () => {
+  if (quitting) return;
+  void restoreWindow({
+    canRestore: () => !quitting,
+    windowCount: BrowserWindow.getAllWindows().length,
+    server,
+    createWindow,
+    onError: async error => {
+      console.error("[desktop] Window restoration failed:", error);
+      await dialog.showMessageBox({
+        type: "error",
+        title: "HttpRunner Harness window could not be restored",
+        message: "The local workbench is still running, but its window could not be opened.",
+        detail: error.message,
+      });
+    },
+  });
+});
+
+app.on("before-quit", event => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  void (async () => {
+    try {
+      const result = shutdownWorkbench ? await shutdownWorkbench() : null;
+      if (result?.stopped === false) {
+        quitting = false;
+        await showShutdownDialog({
+          type: "warning",
+          title: "HttpRunner Harness is still shutting down",
+          message: "A managed MCP process has not confirmed that it exited.",
+          detail: "The workbench remains available so you can retry shutdown after checking the managed process.",
+          buttons: ["Retry shutdown", "Keep app open"],
+          defaultId: 0,
+          cancelId: 1,
+        }).then(({ response }) => {
+          if (response === 0) app.quit();
+        });
+        if (!quitting && !mainWindow && server?.listening) {
+          await createWindow(getListeningPort(server));
+        }
+        return;
+      }
+      if (!shutdownWorkbench && server?.listening) {
+        await new Promise((resolve, reject) => {
+          server.close(error => error ? reject(error) : resolve());
+          server.closeIdleConnections?.();
+          server.closeAllConnections?.();
+        });
+      }
+      app.quit();
+    } catch (error) {
+      console.error("[desktop] Shutdown failed:", error);
+      quitting = false;
+      await showShutdownDialog({
+        type: "error",
+        title: "Shutdown could not be completed",
+        message: "HttpRunner Harness is still running.",
+        detail: error.message,
+        buttons: ["Keep app open"],
+      });
+      if (!mainWindow && server?.listening) await createWindow(getListeningPort(server));
+    }
+  })();
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});

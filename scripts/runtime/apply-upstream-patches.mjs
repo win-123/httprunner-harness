@@ -1,0 +1,67 @@
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const EXPECTED_MODULE = "module github.com/httprunner/httprunner/v5";
+
+export async function applyUpstreamCompatibilityPatches(sourceRoot) {
+  const root = path.resolve(sourceRoot);
+  const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
+  if (!moduleFile.split(/\r?\n/).some(line => line.trim() === EXPECTED_MODULE)) {
+    throw new Error("Refusing to patch an unexpected HttpRunner source tree.");
+  }
+
+  const runnerPath = path.join(root, "runner.go");
+  let runner = (await readFile(runnerPath, "utf8")).replace(/\r\n/g, "\n");
+  const uninitializedTestingT = "\tif t == nil {\n\t\tt = &testing.T{}\n\t}\n";
+  const runnerMarker = "// CLI mode keeps a nil testing reporter";
+  if (runner.includes(uninitializedTestingT)) {
+    runner = runner.replace(uninitializedTestingT, "\t" + runnerMarker + "; assertion errors are returned by the runner.\n");
+    await writeFile(runnerPath, runner, "utf8");
+  } else if (!runner.includes(runnerMarker)) {
+    throw new Error("Pinned HttpRunner NewRunner implementation changed; refusing an unreviewed patch.");
+  }
+
+  const loggerPath = path.join(root, "logger.go");
+  let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
+  const tzdataMarker = '_ "time/tzdata"';
+  if (!logger.includes(tzdataMarker)) {
+    const timeImport = logger.match(/(^|\n)([ \t]*)"time"([ \t]*)(\r?\n)/);
+    if (!timeImport || !logger.includes("time.LoadLocation(")) {
+      throw new Error("Pinned HttpRunner logger timezone initialization changed; refusing an unreviewed patch.");
+    }
+    const replacement = `${timeImport[1]}${timeImport[2]}"time"${timeImport[3]}${timeImport[4]}${timeImport[2]}_ "time/tzdata"${timeImport[4]}`;
+    logger = logger.replace(timeImport[0], replacement);
+    await writeFile(loggerPath, logger, "utf8");
+  }
+
+  const responsePath = path.join(root, "step_request_response.go");
+  let response = (await readFile(responsePath, "utf8")).replace(/\r\n/g, "\n");
+  const structMarker = "type validationReporter struct{}";
+  if (!response.includes(structMarker)) {
+    const responseStruct = "type responseObject struct {";
+    if (!response.includes(responseStruct)) throw new Error("Pinned HttpRunner responseObject implementation changed.");
+    response = response.replace(responseStruct,
+      "type validationReporter struct{}\n\nfunc (validationReporter) Errorf(string, ...interface{}) {}\n\n" + responseStruct);
+  }
+  const oldAssertion = "result := assertFunc(v.t, checkValue, expectValue)";
+  const newAssertion = "var reporter interface{ Errorf(string, ...interface{}) } = validationReporter{}\n" +
+    "\t\tif v.t != nil {\n\t\t\treporter = v.t\n\t\t}\n\t\tresult := assertFunc(reporter, checkValue, expectValue)";
+  if (response.includes(oldAssertion)) {
+    response = response.replace(oldAssertion, newAssertion);
+  } else if (!response.includes("result := assertFunc(reporter, checkValue, expectValue)")) {
+    throw new Error("Pinned HttpRunner validation assertion implementation changed.");
+  }
+  if (response.includes("v.t.Fail()")) {
+    response = response.replace("v.t.Fail()", "if v.t != nil { v.t.Fail() }");
+  }
+  await writeFile(responsePath, response, "utf8");
+  return { runnerPatched: true, responsePatched: true };
+}
+
+const scriptPath = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+  const sourceRoot = process.env.HTTPRUNNER_SOURCE_DIR || "upstream/httprunner";
+  await applyUpstreamCompatibilityPatches(sourceRoot);
+  process.stdout.write("Applied HttpRunner CLI assertion reporter compatibility patch.\n");
+}

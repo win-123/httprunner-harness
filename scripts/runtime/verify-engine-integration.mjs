@@ -1,0 +1,319 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile, access, readdir, stat } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
+import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
+import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
+import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
+import { parseHttpRunnerSummary } from "@httprunner-harness/results";
+
+const binaryPath = process.env.HTTPRUNNER_HRP_BINARY;
+const version = process.env.HTTPRUNNER_RUNTIME_VERSION;
+const sourceCommit = process.env.HTTPRUNNER_SOURCE_COMMIT || "47996ed22fb19dd911e382002cceb898a2897f06";
+const runtimePlatform = process.env.HTTPRUNNER_TEST_PLATFORM || "darwin";
+const runtimeArch = process.env.HTTPRUNNER_TEST_ARCH || "x64";
+const runtimeTarget = `${runtimePlatform}-${runtimeArch}`;
+const runtimeFileName = runtimePlatform === "win32" ? "hrp.exe" : "hrp";
+if (!binaryPath || !version) throw new Error("HTTPRUNNER_HRP_BINARY and HTTPRUNNER_RUNTIME_VERSION are required.");
+const binary = await readFile(binaryPath);
+const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+const manifest = {
+  schemaVersion: 1,
+  product: "httprunner-harness",
+  engine: "HttpRunner",
+  version,
+  sourceCommit,
+  artifacts: {
+    [runtimeTarget]: {
+      url: "https://runtime-test.invalid/hrp",
+      sha256: crypto.createHash("sha256").update(binary).digest("hex"),
+      size: binary.length,
+      fileName: runtimeFileName,
+    },
+  },
+};
+const payload = Buffer.from(JSON.stringify(manifest));
+const envelope = {
+  payload: payload.toString("base64"),
+  signature: crypto.sign(null, payload, privateKey).toString("base64"),
+};
+const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
+const fetchImpl = async url => {
+  if (url.includes("manifest")) return { ok: true, url, status: 200, json: async () => envelope };
+  return {
+    ok: true, url, status: 200,
+    headers: { get: name => name.toLowerCase() === "content-length" ? String(binary.length) : null },
+    body: Readable.toWeb(Readable.from([binary])),
+  };
+};
+
+const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"));
+const appDataDir = path.join(workspace, "app-data");
+const receivedTokens = [];
+const server = http.createServer((req, res) => {
+  const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
+  const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
+  if (pathname === "/protected") receivedTokens.push(token);
+  if (pathname === "/slow") {
+    const timer = setTimeout(() => {
+      if (res.destroyed) return;
+      const body = JSON.stringify({ token: req.headers["x-workflow-token"] || null });
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    }, 2500);
+    res.once("close", () => clearTimeout(timer));
+    return;
+  }
+  const body = JSON.stringify({ token });
+  res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  res.end(body);
+});
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", resolve);
+});
+const address = server.address();
+const baseUrl = `http://127.0.0.1:${address.port}`;
+const runtimeManager = new HttpRunnerRuntimeManager({
+  appDataDir,
+  manifestUrl: "https://runtime-test.invalid/manifest",
+  publicKeyPem,
+  fetchImpl,
+  spawnImpl: spawn,
+  platform: runtimePlatform,
+  arch: runtimeArch,
+});
+const engine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 120000 });
+
+async function findSummaryFiles(directory, found = []) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory() && !entry.isSymbolicLink()) await findSummaryFiles(absolute, found);
+    else if (entry.isFile() && entry.name === "hrp_summary.json") found.push(absolute);
+  }
+  return found;
+}
+
+async function executeOverlay(testcasePath, variables, expectedSuccess) {
+  const original = await readFile(testcasePath, "utf8");
+  const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
+  assert.ok(overlay, "workflow variables must produce an overlay");
+  let output = "";
+  try {
+    // Each invocation gets an isolated summary selection; stale reports from
+    // earlier testcase runs must never determine this testcase's outcome.
+    for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+    const result = await engine.executeCommand("run", [overlay.relative, "--log-json", "--save-tests"], {
+      cwd: workspace, timeoutMs: 120000,
+      onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
+    });
+    assert.equal(result.status, expectedSuccess ? "succeeded" : "failed",
+      `Unexpected HttpRunner process status for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
+    const summaries = await findSummaryFiles(workspace);
+    assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
+    const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
+    const summaryPath = newest.sort((left, right) => right.modified - left.modified)[0].file;
+    assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
+    const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
+    assert.equal(summary.totals.testcases.total, 1, `HttpRunner must execute exactly one testcase for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
+    assert.equal(summary.success, expectedSuccess,
+      `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}`);
+    if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
+    await rm(summaryPath, { force: true });
+  } finally {
+    await overlay.cleanup();
+  }
+  assert.equal(await readFile(testcasePath, "utf8"), original, "the source testcase must remain unchanged");
+  await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
+}
+
+try {
+  const runtime = await runtimeManager.initialize();
+  assert.equal(runtime.version, version);
+  assert.equal(runtimeManager.getSnapshot().phase, "ready");
+  const jsonPath = path.join(workspace, "injection.json");
+  const yamlPath = path.join(workspace, "injection.yaml");
+  const failurePath = path.join(workspace, "failure.yaml");
+  const jsonTestcase = {
+    config: { name: "real HttpRunner JSON variable injection", base_url: baseUrl, variables: { workflow_token: "original-json" } },
+    teststeps: [{
+      name: "assert injected request header",
+      request: { method: "GET", url: "/echo", headers: { "X-Workflow-Token": "$workflow_token" } },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.token", assert: "equals", expect: "injected-json" },
+      ],
+    }],
+  };
+  await writeFile(jsonPath, JSON.stringify(jsonTestcase, null, 2));
+  const yaml = token => `config:
+  name: real HttpRunner YAML variable injection
+  base_url: ${baseUrl}
+  variables:
+    workflow_token: original-yaml
+teststeps:
+  - name: assert injected request header
+    request:
+      method: GET
+      url: /echo
+      headers:
+        X-Workflow-Token: "$workflow_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: ${token}
+`;
+  await writeFile(yamlPath, yaml("injected-yaml"));
+  await writeFile(failurePath, yaml("injected-yaml").replace("expect: 200", "expect: 201"));
+
+  await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
+  await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
+  await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
+
+  const loginPath = path.join(workspace, "workflow-login.json");
+  const protectedPath = path.join(workspace, "workflow-protected.yaml");
+  const loginTestcase = {
+    config: { name: "real workflow login and token extraction", base_url: baseUrl },
+    teststeps: [{
+      name: "login and export access token",
+      request: { method: "GET", url: "/login" },
+      extract: { access_token: "body.token" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  };
+  await writeFile(loginPath, JSON.stringify(loginTestcase, null, 2));
+  await writeFile(protectedPath, `config:
+  name: real workflow protected request
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: use token from previous request
+    request:
+      method: GET
+      url: /protected
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: real-login-token
+`);
+  const workflowEvents = [];
+  const workflowResult = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+      { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+        { name: "access_token", fromNodeId: "login", path: "access_token" },
+      ] } },
+      { nodeId: "protected", type: "request", title: "Protected request", args: ["run", "workflow-protected.yaml", "--log-json"] },
+    ] },
+    engineService: engine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => workflowEvents.push(event),
+  });
+  if (workflowResult.status !== "succeeded") {
+    console.error(JSON.stringify({
+      steps: workflowResult.steps,
+      receivedTokens,
+      engineLogs: workflowEvents.filter(event => event.type === "log").map(event => ({ nodeId: event.nodeId, stream: event.stream, text: event.text })),
+    }, null, 2));
+  }
+  assert.equal(workflowResult.status, "succeeded", JSON.stringify(workflowResult.steps));
+  assert.deepEqual(receivedTokens, ["real-login-token"]);
+  assert.deepEqual(workflowResult.contextNames, ["access_token"]);
+  assert.deepEqual(workflowResult.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal((await readFile(protectedPath, "utf8")).includes("original-token"), true);
+
+  const slowPath = path.join(workspace, "workflow-slow.yaml");
+  await writeFile(slowPath, `config:
+  name: real workflow cancellation and timeout cleanup
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: slow request
+    request:
+      method: GET
+      url: /slow
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const sequencePreflight = () => ({ runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+    { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+      { name: "access_token", fromNodeId: "login", path: "access_token" },
+    ] } },
+    { nodeId: "slow", type: "request", title: "Slow request", args: ["run", "workflow-slow.yaml", "--log-json"] },
+  ] });
+  const cancelController = new AbortController();
+  let cancelTimer;
+  const cancelled = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: engine,
+    cwd: workspace,
+    signal: cancelController.signal,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => {
+      if (event.type === "step-start" && event.nodeId === "slow") {
+        cancelTimer = setTimeout(() => cancelController.abort(), 150);
+      }
+    },
+  });
+  if (cancelTimer) clearTimeout(cancelTimer);
+  assert.equal(cancelled.status, "cancelled", JSON.stringify(cancelled.steps));
+  assert.equal(cancelled.steps.at(-1).status, "cancelled");
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-")), []);
+
+  const timeoutEngine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 700 });
+  const timedOut = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: timeoutEngine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+  });
+  assert.equal(timedOut.status, "failed", JSON.stringify(timedOut.steps));
+  assert.equal(timedOut.steps.at(-1).status, "timed_out", JSON.stringify(timedOut.steps));
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-")), []);
+
+  const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-"));
+  assert.deepEqual(leftovers, []);
+
+  console.log(JSON.stringify({
+    status: "passed",
+    runtimeVersion: runtime.version,
+    sourceCommit: runtime.sourceCommit,
+    checks: [
+      "signed manifest verification and managed runtime installation",
+      "real hrp -v health check",
+      "real hrp run with JSON testcase variable injection",
+      "real hrp run with YAML testcase variable injection",
+      "failed real hrp run still cleans temporary overlay",
+      "real workflow extraction reads hrp_summary.json",
+      "login token is injected into the next YAML testcase",
+      "workflow temporary overlays are cleaned",
+      "workflow overlays are cleaned after real process cancellation",
+      "workflow overlays are cleaned after real process timeout",
+      "source testcase files remain unchanged",
+    ],
+  }, null, 2));
+} finally {
+  await new Promise(resolve => server.close(resolve));
+  await rm(workspace, { recursive: true, force: true });
+}

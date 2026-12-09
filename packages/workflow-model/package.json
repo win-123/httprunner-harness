@@ -1,0 +1,11 @@
+{
+  "name": "@httprunner-harness/workflow-model",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./editor": "./src/editor.mjs",
+    "./execution": "./src/execution.mjs"
+  }
+}

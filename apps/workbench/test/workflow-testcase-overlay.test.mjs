@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { parse } from "yaml";
+import { createWorkflowTestcaseOverlay } from "../src/workflow-testcase-overlay.mjs";
+
+async function fixture(extension, source) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-test-"));
+  const testcase = path.join(root, "case" + extension);
+  await (await import("node:fs/promises")).writeFile(testcase, source, "utf8");
+  return { root, testcase, cleanup: () => rm(root, { recursive: true, force: true }) };
+}
+
+test("injects JSON workflow variables without modifying the source testcase", async () => {
+  const f = await fixture(".json", JSON.stringify({ config: { name: "case", variables: { existing: 1, token: "old" } }, teststeps: [] }, null, 2));
+  try {
+    const original = await readFile(f.testcase, "utf8");
+    const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "secret", userId: 42 } });
+    assert.ok(overlay);
+    assert.match(path.basename(overlay.absolute), /^harness-workflow-/ , "HttpRunner overlays must not use hidden dot-prefixed filenames");
+    const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
+    assert.deepEqual(data.config.variables, { existing: 1, token: "secret", userId: 42 });
+    assert.equal(await readFile(f.testcase, "utf8"), original);
+    assert.equal((await stat(overlay.absolute)).mode & 0o777, 0o600);
+    await overlay.cleanup();
+    await assert.rejects(() => stat(overlay.absolute), { code: "ENOENT" });
+  } finally { await f.cleanup(); }
+});
+
+test("injects YAML workflow variables and preserves unrelated testcase data", async () => {
+  const f = await fixture(".yaml", "config:\n  name: sample\n  variables:\n    region: us\nteststeps:\n  - name: ping\n    request:\n      url: https://example.com\n");
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { accessToken: "secret", count: 2 } });
+    assert.match(path.basename(overlay.absolute), /^harness-workflow-/ , "HttpRunner overlays must not use hidden dot-prefixed filenames");
+    const data = parse(await readFile(overlay.absolute, "utf8"));
+    assert.deepEqual(data.config.variables, { region: "us", accessToken: "secret", count: 2 });
+    assert.equal(data.teststeps[0].name, "ping");
+    await overlay.cleanup();
+  } finally { await f.cleanup(); }
+});
+
+test("does not create an overlay when there is no workflow context", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    assert.equal(await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: {} }), null);
+  } finally { await f.cleanup(); }
+});
+
+test("rejects testcase paths outside the workspace", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  const outside = await mkdtemp(path.join(os.tmpdir(), "harness-outside-"));
+  try {
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: outside, variables: { token: "x" } }), /outside the workspace/);
+  } finally { await f.cleanup(); await rm(outside, { recursive: true, force: true }); }
+});
+
+test("rejects malformed YAML and non-object config variables", async () => {
+  const malformed = await fixture(".yaml", "config: [unterminated");
+  const invalid = await fixture(".json", '{"config":{"variables":"not-an-object"}}');
+  try {
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: malformed.testcase, workspaceRoot: malformed.root, variables: { token: "x" } }), /cannot be safely parsed/);
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: invalid.testcase, workspaceRoot: invalid.root, variables: { token: "x" } }), /config.variables must be a plain object/);
+  } finally { await malformed.cleanup(); await invalid.cleanup(); }
+});
+
+test("rejects unsafe variable names and excessive context", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const unsafe = Object.create(null); unsafe.__proto__ = "x";
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: unsafe }), /invalid variable name/);
+    const values = Object.fromEntries(Array.from({ length: 101 }, (_, i) => ["v" + i, i]));
+    await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: values }), /100-variable limit/);
+  } finally { await f.cleanup(); }
+});

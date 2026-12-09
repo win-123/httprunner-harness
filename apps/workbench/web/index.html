@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HttpRunner Harness Workbench</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e8edf5;background:#0b1020;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}button,select{font:inherit}
+.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+aside{background:#10182b;border-right:1px solid #24304a;padding:24px 16px}
+.brand{font-size:22px;font-weight:750;letter-spacing:.08em}.sub{color:#8fa1bd;font-size:12px;margin-top:6px}
+.nav{margin-top:38px;color:#8fa1bd;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
+.navitem{margin-top:12px;padding:11px 12px;border-radius:9px;background:#1a2943;color:#fff}
+main{padding:30px;max-width:1500px;width:100%;margin:auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:26px}
+h1{font-size:25px;margin:0 0 7px}.muted{color:#94a4bd;font-size:13px}
+.pill{border:1px solid #344765;padding:8px 12px;border-radius:99px;font-size:12px;color:#b9c9df}
+.grid{display:grid;grid-template-columns:minmax(300px, .9fr) minmax(420px,1.3fr);gap:18px}
+.card{background:#111a2d;border:1px solid #263651;border-radius:15px;padding:19px;min-width:0}
+.card h2{font-size:15px;margin:0 0 15px}
+label{display:block;color:#9fb0c8;font-size:12px;margin:13px 0 7px}
+select,input{width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:11px}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:14px 0}
+.check{font-size:12px;color:#b6c4d8;display:flex;gap:8px;align-items:center}.check input{width:auto}
+button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:650}
+.primary{background:#83a9ff;color:#091326}.secondary{background:#263754;color:#dce7f8}.danger{background:#5a2935;color:#ffdce2}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+.status{font-size:12px;color:#a9bad2;margin:14px 0 0;line-height:1.6}
+.runtime-progress{margin:12px 0;padding:12px;border:1px solid #344967;border-radius:10px;background:#101a2b}.runtime-track{height:7px;border-radius:9px;background:#263651;overflow:hidden;margin:8px 0}.runtime-fill{height:100%;width:0;background:#64b5f6;transition:width .2s}.runtime-meta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#a9bad2}
+.history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-tools{display:flex;gap:8px;align-items:center}.run-delete{padding:4px 8px;font-size:11px;background:#472b38;color:#ffdce2}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
+.logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
+.empty{color:#61738f}.mcp-card{margin-top:18px}.mcp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mcp-tools,.mcp-args{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mcp-output{background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}
+footer{margin-top:18px;color:#647895;font-size:11px}
+@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside><div class="brand">HttpRunner Harness</div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
+<main>
+<div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+<div class="grid">
+<section class="card">
+<h2>运行 HttpRunner 用例</h2>
+<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>
+<div class="checks">
+<label class="check"><input id="report" type="checkbox" checked> 生成 HTML 报告</label>
+<label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
+<label class="check"><input id="continue" type="checkbox"> 失败后继续</label>
+<label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
+</div>
+<div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
+<div class="status" id="hint">正在连接本地工作台…</div><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">首次启动会自动下载并验证应用内运行时。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
+</section>
+<section class="card">
+<h2>实时执行日志</h2>
+<div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
+</section>
+</div>
+<section class="card workflow-card">
+<h2>可视化工作流编辑器</h2>
+<div class="muted">创建、编辑并执行工作流。当前仅支持通过内置运行时顺序执行已通过检查的线性 HTTP 请求节点；其他节点类型仍会被拦截。</div>
+<div class="actions">
+<button class="primary" id="workflowNew">新建工作流</button>
+<select id="workflowSaved" style="max-width:280px"><option value="">选择已保存工作流</option></select>
+<button class="secondary" id="workflowLoad">加载</button>
+<button class="primary" id="workflowSave">保存</button>
+<button class="danger" id="workflowDelete">删除</button><button class="secondary" id="workflowPreflight">执行能力检查</button><button class="primary" id="workflowRun">执行工作流</button>
+</div>
+<div class="mcp-tools" style="margin-top:12px">
+<div><label for="workflowName">工作流名称</label><input id="workflowName" value="新工作流"></div>
+<div><label for="workflowId">工作流 ID</label><input id="workflowId" value="workflow-1"></div>
+</div>
+<div class="mcp-tools" style="margin-top:10px">
+<div><label for="workflowNodeType">添加节点类型</label><select id="workflowNodeType"><option value="request">HTTP 请求</option><option value="browser">Browser</option><option value="mobile">Mobile</option><option value="wait">等待</option><option value="assert">断言</option><option value="extract">提取</option><option value="reusable">可复用流程</option></select><button class="secondary" id="workflowAddNode" style="margin-top:8px">添加节点</button></div>
+<div><label for="workflowNodeSelect">当前节点</label><select id="workflowNodeSelect"><option value="">无节点</option></select><div class="actions"><button class="secondary" id="workflowMoveUp">上移</button><button class="secondary" id="workflowMoveDown">下移</button><button class="danger" id="workflowRemoveNode">删除节点</button></div></div>
+</div>
+<div class="mcp-tools" style="margin-top:10px">
+<div><label for="workflowEdgeSource">连线起点</label><select id="workflowEdgeSource"></select></div>
+<div><label for="workflowEdgeTarget">连线终点</label><select id="workflowEdgeTarget"></select></div>
+</div>
+<div class="actions"><button class="secondary" id="workflowConnect">连接节点</button><button class="secondary" id="workflowDisconnect">断开选中连线</button><select id="workflowEdgeSelect" style="max-width:280px"><option value="">选择连线</option></select></div>
+<div class="mcp-tools" style="margin-top:12px">
+<div><h3 style="font-size:14px;margin:0 0 8px">节点参数</h3><label for="workflowNodeTitle">节点名称</label><input id="workflowNodeTitle" placeholder="选择节点后编辑名称"><label for="workflowNodeConfig" style="margin-top:8px">节点配置 JSON</label><textarea id="workflowNodeConfig" rows="8" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea><button class="secondary" id="workflowApplyNode" style="margin-top:8px">应用节点参数</button></div>
+<div><h3 style="font-size:14px;margin:0 0 8px">连线条件</h3><label for="workflowEdgeCondition">选中连线的条件（可留空）</label><textarea id="workflowEdgeCondition" rows="8" maxlength="500" placeholder="例如：status == 200"></textarea><button class="secondary" id="workflowApplyEdge" style="margin-top:8px">应用连线条件</button><div class="muted" style="margin-top:8px">条件为流程图元数据；当前不会被执行引擎解释。</div></div>
+</div>
+<h3 style="font-size:14px;margin:16px 0 8px">流程画布</h3>
+<div id="workflowCanvas" class="run-list" style="min-height:72px;padding:12px;border:1px dashed #344765;border-radius:10px"></div>
+<div class="actions" style="margin-top:10px"><button class="secondary" id="workflowExport">导出 JSON</button><button class="secondary" id="workflowImportButton">导入 JSON</button><input id="workflowImportFile" type="file" accept="application/json,.json" hidden></div>
+<label for="workflowJson">工作流 JSON（可直接编辑）</label>
+<textarea id="workflowJson" rows="15" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace"></textarea>
+<div class="status" id="workflowStatus">尚未创建工作流。</div>
+<pre class="mcp-output" id="workflowPreflightResult" style="white-space:pre-wrap;margin-top:10px">尚未进行执行能力检查。</pre>
+</section>
+<section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div><div class="actions" style="margin:8px 0"><a class="secondary" href="/api/mcp/uixt/device-report" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">查看批量设备验证报告（JSON）</a></div><div class="status" id="deviceLab" style="margin:8px 0;padding:10px;border:1px solid #263651;border-radius:8px">设备实验室：等待首次设备扫描。这里显示发现状态和历史操作质量，不会主动执行设备操作。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
+<section class="card mcp-card"><h2>UIXT 多步骤操作编排</h2>
+<p class="muted">按顺序执行 UIXT 工具步骤。每步独立留痕；失败停止后续步骤；暂停/取消仅在当前设备调用结束后生效。高风险步骤必须逐步确认。</p>
+<label for="uixtWorkflowJson">工作流定义 JSON</label>
+<textarea id="uixtWorkflowJson" rows="9" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace">{
+  "name": "UIXT 操作流程",
+  "steps": [
+    {
+      "id": "step-1",
+      "toolName": "tap",
+      "arguments": {}
+    }
+  ]
+}</textarea>
+<div class="actions" style="margin:10px 0"><button class="primary" id="uixtWorkflowStart">启动工作流</button><button class="secondary" id="uixtWorkflowRefresh">刷新工作流历史</button></div>
+<div class="status" id="uixtWorkflowStatus">尚未启动 UIXT 工作流。</div>
+<div class="run-list" id="uixtWorkflowList"><span class="empty">正在读取 UIXT 工作流历史…</span></div>
+</section>
+<section class="card mcp-card">
+<h2>UIXT 设备会话</h2>
+<p class="muted">会话表示 Workbench 在某个 MCP 进程代次中选定设备的操作上下文，不等同于设备硬件连接状态。重启、切换设备或应用关闭会写入时间线。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtSessionRefresh">刷新会话</button><span class="muted" id="uixtSessionStatus">正在读取设备会话…</span></div>
+<div id="uixtSessionList" class="run-list"><span class="empty">正在读取设备会话…</span></div>
+</section>
+<section class="card mcp-card">
+<h2>UIXT 截图历史</h2>
+<p class="muted">截图从 MCP 图像结果自动提取并保存在本机应用数据目录。记录关联设备、操作、工作流步骤及 MCP 会话代次；默认保留 30 天，最多 500 张。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtScreenshotRefresh">刷新截图</button><span class="muted" id="uixtScreenshotStatus">正在读取截图历史…</span></div>
+<div id="uixtScreenshotList" class="run-list"><span class="empty">正在读取截图历史…</span></div>
+</section>
+<section class="card mcp-card">
+<h2>UIXT 恢复与关联诊断</h2>
+<p class="muted">只读检查运行记录、审计、设备会话、工作流和截图之间的关联。不会执行设备操作或自动重放。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtRecoveryRefresh">刷新诊断</button><span class="muted" id="uixtRecoveryStatus">正在检查历史恢复状态…</span></div>
+<div id="uixtRecoverySummary" class="status" style="padding:10px;border:1px solid #263651;border-radius:8px">正在读取诊断…</div>
+<div id="uixtRecoveryIssues" class="run-list" style="margin-top:10px"></div>
+</section>
+<section class="card mcp-card">
+<h2>UIXT 审计记录导出</h2>
+<p class="muted">按时间、工具、风险等级、执行结果和设备序列号筛选审计记录。导出为 CSV；内容遵循审计记录字段与 CSV 公式防护规则。</p>
+<div class="actions" style="margin:8px 0;gap:8px;flex-wrap:wrap">
+<label>开始时间 <input id="uixtAuditFrom" type="datetime-local"></label>
+<label>结束时间 <input id="uixtAuditTo" type="datetime-local"></label>
+<input id="uixtAuditTool" type="search" placeholder="工具名称" style="max-width:150px">
+<select id="uixtAuditRisk" style="max-width:140px"><option value="">全部风险</option><option value="normal">normal</option><option value="high">high</option><option value="critical">critical</option></select>
+<select id="uixtAuditOutcome" style="max-width:150px"><option value="">全部结果</option><option value="succeeded">成功</option><option value="failed">失败</option><option value="verification_required">待核实</option><option value="running">运行中</option></select>
+<input id="uixtAuditSerial" type="search" placeholder="设备序列号" style="max-width:180px">
+<a id="uixtAuditExport" class="secondary" href="/api/mcp/uixt/audit.csv" style="display:inline-block;text-decoration:none">导出筛选结果 CSV</a>
+</div>
+<div id="uixtAuditStatus" class="run-meta">导出将使用当前筛选条件；默认最多导出 5000 条。</div>
+</section>
+<section class="card history">
+<h2>执行历史与关联报告</h2>
+<div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
+    <a class="secondary" href="/api/quality/report" style="display:inline-block;margin:0 0 12px;text-decoration:none">导出质量报告 HTML</a>
+    <a class="secondary" href="/api/quality/report.csv" style="display:inline-block;margin:0 0 12px 8px;text-decoration:none">导出质量数据 CSV</a>
+<div class="actions" style="margin:8px 0;gap:8px;flex-wrap:wrap"><button class="secondary" id="failedOnly">只看失败执行</button><input id="historySearch" type="search" placeholder="搜索工具、设备、错误或记录 ID" style="max-width:280px"><select id="historyFailureCategory" style="max-width:220px"><option value="all">全部失败类型</option><option value="device_disconnected">设备断开</option><option value="timeout">操作超时</option><option value="mcp_error">MCP 错误</option><option value="user_cancelled">用户取消</option><option value="unknown">原因未知</option></select></div>
+<div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
+</section>
+<footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
+</main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
+function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
+const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",downloading:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
+function renderRuntime(state){
+  const panel=$("runtimeProgress");
+  if(!state||state.phase==="idle"||state.phase==="ready"){panel.hidden=true;$("runtimeRetry").hidden=true;return;}
+  panel.hidden=false;
+  $("runtimePhase").textContent=runtimePhaseNames[state.phase]||"准备 HttpRunner";
+  const percent=Number.isFinite(state.progress?.percent)?state.progress.percent:0;
+  $("runtimePercent").textContent=percent+"%";
+  $("runtimeFill").style.width=Math.max(0,Math.min(100,percent))+"%";
+  $("runtimeMessage").textContent=state.message||(state.phase==="error"?"检查网络、运行时发布配置后重试。":"首次启动正在自动准备运行环境，请稍候。");
+  $("runtimeRetry").hidden=state.phase!=="error";
+  $("runtimeRetry").disabled=false;
+}
+$("runtimeRetry").addEventListener("click",async()=>{
+  $("runtimeRetry").disabled=true;
+  try{const response=await fetch("/api/services/retry",{method:"POST"});const result=await response.json();if(result.status)renderRuntime(result.status.runtime||result.status);if(!response.ok||result.accepted===false)throw new Error(result.error||"运行时与 MCP 服务重试请求失败");await refresh();await refreshMcp();}
+  catch(e){$("runtimeMessage").textContent=e.message;$("runtimeRetry").disabled=false;}
+});
+async function refresh(){
+  $("hint").textContent="正在读取本地工作区与 hrp 状态…";
+  try{
+    const r=await fetch("/api/status"); const data=await r.json();
+    renderRuntime(data.hrp);
+    $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 正在准备 · ${data.hrp.message}`;
+    const select=$("case"), old=select.value; select.replaceChildren();
+    for(const file of data.files){const o=document.createElement("option");o.value=file;o.textContent=file;select.append(o)}
+    if(old && data.files.includes(old)) select.value=old;
+    if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
+    $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "首次启动正在自动准备应用内 HttpRunner 运行时，请稍候；如失败可查看上方错误并重试。"}`
+  }catch(e){$("hint").textContent="无法连接 HttpRunner Harness 本地服务："+e.message}
+}
+function renderQuality(quality){
+  const root=$("quality");
+  if(!quality||!quality.window){root.textContent="暂无足够的已完成执行记录用于趋势统计。";return;}
+  root.replaceChildren();
+  const line=document.createElement("div");
+  line.textContent="最近 "+quality.window+" 次执行 · 成功率 "+(quality.successRate===null?"—":quality.successRate+"%")+" · 成功 "+quality.successful+" · 失败 "+quality.failed+" · 中断 "+quality.interrupted;
+  root.append(line);
+  const uixt=quality.uixt;
+  if(uixt){
+    const uixtLine=document.createElement("div");uixtLine.style.marginTop="8px";
+    uixtLine.textContent="UIXT 操作 "+uixt.total+" 次 · 成功率 "+(uixt.successRate===null?"—":uixt.successRate+"%")+" · 成功 "+uixt.successful+" · 失败 "+uixt.failed+" · 待核实 "+(uixt.verificationRequired||0)+" · 已核实成功 "+(uixt.verifiedSucceeded||0)+" · 已核实未执行 "+(uixt.verifiedNotApplied||0)+" · 平均耗时 "+(uixt.averageDurationMs===null?"—":uixt.averageDurationMs+" ms");
+    root.append(uixtLine);
+    const categories=Object.entries(uixt.failureCategories||{}).filter(([,count])=>count>0);
+    if(categories.length){
+      const failures=document.createElement("div");failures.className="run-meta";
+      failures.textContent="UIXT 失败分类："+categories.map(([category,count])=>({device_disconnected:"设备断开",timeout:"操作超时",user_cancelled:"用户取消",mcp_error:"MCP 错误",unknown:"原因未知"}[category]||category)+" "+count).join(" · ");
+      root.append(failures);
+    }
+    if(uixt.devices?.length){
+      const details=document.createElement("details"),summary=document.createElement("summary");summary.textContent="设备维度统计（"+uixt.devices.length+"）";details.append(summary);
+      for(const device of uixt.devices){const row=document.createElement("div");row.className="run-meta";row.textContent=device.platform+" · "+device.serial+" · "+device.total+" 次 · 成功 "+device.successful+" · 失败 "+device.failed;details.append(row);}
+      root.append(details);
+    }
+  }
+  const totals=document.createElement("div");totals.style.marginTop="6px";
+  totals.textContent="新回归 "+quality.regressions.length+" · 连续失败 "+quality.recurringFailures.length+" · 波动用例 "+quality.flakyCases.length;root.append(totals);
+  for(const [label,items] of [["新回归",quality.regressions],["连续失败",quality.recurringFailures],["结果波动",quality.flakyCases]]){
+    if(!items.length)continue;
+    const details=document.createElement("details"),summary=document.createElement("summary");summary.textContent=label+"（"+items.length+"）";details.append(summary);
+    for(const entry of items){const row=document.createElement("div");row.className="run-meta";row.textContent=entry.name+(entry.consecutiveFailures?" · 连续失败 "+entry.consecutiveFailures+" 次":entry.failedCount?" · 失败 "+entry.failedCount+" 次":"");details.append(row);}
+    root.append(details);
+  }
+}
+async function startWorkflowRerun(run,mode,startNodeId=null){
+  if(!confirm("将使用当前已保存的工作流版本执行"+(mode==="full"?"完整重跑":"从选定失败节点重跑")+"。为恢复变量上下文，目标节点之前的请求和提取步骤会重新执行，可能产生重复请求或副作用。编辑器中尚未保存的内容不会参与本次执行。确定继续？"))return;
+  const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry-workflow",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({mode,...(startNodeId?{startNodeId}:{})})
+  });
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流重跑失败");
+  $("logs").replaceChildren();
+  line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重跑（前序步骤用于恢复上下文）："+startNodeId,"info");
+  active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("stop").disabled=false;watch(active);
+}
+function renderHistory(runs){
+  if(failedOnly) runs=runs.filter(run=>run.status==="failed"||run.status==="error"||(run.resultDetails?.cases||[]).some(item=>item.status==="failed"));
+  const root=$("history");root.replaceChildren();
+  if(!runs.length){root.textContent="暂无执行记录。";return}
+  for(const run of runs){
+    const item=document.createElement("div");item.className="run-item";item.id="run-"+run.id;
+    const head=document.createElement("div");head.className="run-head";
+    const name=document.createElement("strong");name.textContent=run.workflow?"工作流 · "+(run.workflow.name||run.workflow.id):run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
+    const tools=document.createElement("div");tools.className="run-tools";
+    const status=document.createElement("span");status.textContent=run.status;tools.append(status);
+    if(run.workflow&&run.finishedAt){
+      const rerun=document.createElement("button");rerun.className="secondary";rerun.textContent="重跑整个工作流";
+      rerun.title="使用当前已保存版本，不包含未保存的编辑器内容";
+      rerun.onclick=async()=>{rerun.disabled=true;try{await startWorkflowRerun(run,"full")}catch(error){alert(error.message);rerun.disabled=false}};
+      tools.append(rerun);
+    }
+    const remove=document.createElement("button");remove.className="run-delete";remove.textContent="删除记录";
+    remove.disabled=run.status==="running"||run.status==="starting"||run.status==="cancelling";
+    remove.onclick=async()=>{if(!confirm("仅删除这条执行历史，不会删除报告文件。确定继续？"))return;
+      try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id),{method:"DELETE"});const result=await response.json();if(!response.ok)throw new Error(result.error||"删除失败");refreshHistory()}
+      catch(error){alert(error.message)}
+    };
+    tools.append(remove);
+    if(run.finishedAt && ["failed","error"].includes(run.status) && run.kind!=="uixt" && (run.retryAttempt||0)<3){
+      const retry=document.createElement("button");retry.className="secondary";retry.textContent="重跑整个用例";retry.onclick=async()=>{
+        retry.disabled=true;
+        try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry",{method:"POST"});const result=await response.json();if(!response.ok)throw new Error(result.error||"重新执行失败");
+          $("logs").replaceChildren();line("从失败记录重新执行整个测试用例："+run.args[1]+"（第 "+(result.retryOf?((run.retryAttempt||0)+1):1)+" 次重试）","info");active=result.id;$("run").disabled=true;$("stop").disabled=false;watch(active);
+        }catch(error){alert(error.message);retry.disabled=false}
+      };tools.append(retry);
+    }
+    head.append(name,tools);item.append(head);
+    if(run.parentRunId){
+      const relation=document.createElement("div");relation.className="run-meta";
+      relation.textContent="关联原始执行："+run.parentRunId+" · "+(run.rerunMode==="from-node"?"从节点 "+(run.startNodeId||"")+" 继续":"完整重跑")+" · ";
+      const parentLink=document.createElement("a");parentLink.href="#run-"+run.parentRunId;parentLink.textContent="定位原始记录";
+      relation.append(parentLink);item.append(relation);
+    }
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.comparison){
+      const comparison=run.comparison,box=document.createElement("div");box.className="run-meta";
+      const delta=comparison.durationDeltaMs;
+      box.textContent="与上次同参数执行对比："+(comparison.statusChanged?(comparison.previousStatus+" → "+comparison.currentStatus):"状态未变化")+(delta!==null?" · 总耗时 "+(delta>0?"+":"")+delta+" ms":"")+" · 变化用例 "+comparison.cases.length;
+      item.append(box);
+      if(comparison.cases.length){
+        const details=document.createElement("details"),summary=document.createElement("summary");
+        summary.textContent="查看用例变化";details.append(summary);
+        for(const change of comparison.cases){const row=document.createElement("div");row.className="run-meta";
+          const deltaText=Number.isFinite(change.durationDeltaMs)?" · 耗时 "+(change.durationDeltaMs>0?"+":"")+change.durationDeltaMs+" ms":"";
+          row.textContent=(change.name||"用例")+" · "+({added:"新增",removed:"已移除",status_changed:"状态变化",duration_changed:"耗时变化"}[change.change]||change.change)+(change.previousStatus?" · "+change.previousStatus+" → "+(change.status||"移除"):"")+deltaText;
+          details.append(row);
+        }item.append(details);
+      }
+    }
+    if((run.failedSteps||[]).length){
+      const failed=document.createElement("details"),title=document.createElement("summary");
+      title.textContent="失败步骤定位（"+run.failedSteps.length+"）";failed.append(title);
+      const note=document.createElement("div");note.className="run-meta";note.textContent="以下定位来自 HttpRunner summary.json；当前重跑操作仍执行整个测试用例。";failed.append(note);
+      for(const entry of run.failedSteps){
+        const row=document.createElement("div");row.className="run-meta";
+        row.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"步骤")+" · "+(entry.stepId||"");
+        failed.append(row);
+        for(const validation of entry.validations||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="断言失败："+(validation.check||"")+" "+(validation.assertion||"")+" · 期望 "+JSON.stringify(validation.expected)+" · 实际 "+JSON.stringify(validation.checkValue)+(validation.message?" · "+validation.message:"");failed.append(detail);}
+        for(const action of entry.actionErrors||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="动作错误："+(action.name||"")+" · "+action.error;failed.append(detail);}
+      }
+      item.append(failed);
+    }
+    if(run.workflow){
+      const section=document.createElement("details"),heading=document.createElement("summary");
+      const steps=run.workflowResults||[];
+      const passed=steps.filter(step=>step.status==="succeeded").length;
+      const failed=steps.filter(step=>step.status==="failed"||step.status==="timed_out").length;
+      const skipped=steps.filter(step=>step.status==="skipped").length;
+      heading.textContent="工作流节点结果（"+steps.length+"） · 成功 "+passed+" · 失败 "+failed+" · 跳过 "+skipped;
+      section.append(heading);
+      for(const step of steps){
+        const row=document.createElement("div");row.className="run-meta";
+        const icon=step.status==="succeeded"?"✓ ":step.status==="failed"||step.status==="timed_out"?"❌ ":step.status==="cancelled"?"■ ":"• ";
+        row.textContent=icon+(step.title||step.nodeId||"工作流节点")+" · "+step.status+
+          (step.durationMs!==null&&step.durationMs!==undefined?" · "+step.durationMs+" ms":"")+
+          (step.exitCode!==null&&step.exitCode!==undefined?" · exit "+step.exitCode:"")+
+          (step.contextRebuilt?" · 上下文重建（前序步骤重放）":"")+
+          (step.testcase?" · "+step.testcase:"")+
+          (Array.isArray(step.extractedNames)&&step.extractedNames.length?" · 提取变量："+step.extractedNames.join(", "):"")+
+          (step.assertion?" · 断言 "+step.assertion.variable+" "+step.assertion.operator+"："+(step.assertion.passed?"通过":"未通过"):"");
+        section.append(row);
+        if(run.finishedAt&&step.nodeType==="request"&&["failed","timed_out"].includes(step.status)){
+          const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
+          retryNode.style.margin="4px 0 8px";retryNode.onclick=async()=>{retryNode.disabled=true;try{await startWorkflowRerun(run,"from-node",step.nodeId)}catch(error){alert(error.message);retryNode.disabled=false}};
+          section.append(retryNode);
+        }
+        if(step.error){const error=document.createElement("div");error.className="run-meta";error.style.color="#ff9da8";error.textContent="失败原因："+step.error;section.append(error);}
+      }
+      item.append(section);
+    }
+    if(run.resultDetails){
+      const detail=run.resultDetails;
+      const section=document.createElement("details"),heading=document.createElement("summary");
+      heading.textContent="HttpRunner 用例详情（"+(detail.cases||[]).length+"）";section.append(heading);
+      for(const testcase of (detail.cases||[])){
+        const caseBlock=document.createElement("details"),caseHeading=document.createElement("summary");
+        caseHeading.textContent=(testcase.status==="failed"?"❌ ":testcase.status==="passed"?"✓ ":"• ")+(testcase.name||"测试用例")+" · "+(testcase.durationMs??0)+" ms";
+        caseBlock.append(caseHeading);
+        for(const step of (testcase.steps||[])){
+          const row=document.createElement("div");row.className="run-meta";
+          row.textContent=(step.status==="failed"?"❌ ":step.status==="passed"?"✓ ":"• ")+(step.name||step.type)+" · "+(step.durationMs??0)+" ms"+(step.request?.method?" · "+step.request.method+" "+(step.request.url||""):"")+(step.response?.statusCode?" · HTTP "+step.response.statusCode:"");
+          caseBlock.append(row);
+          for(const validation of (step.validations||[])){const v=document.createElement("div");v.className="run-meta";v.textContent="断言 "+(validation.check||"")+" "+(validation.assertion||"")+" · "+validation.status+(validation.message?" · "+validation.message:"");caseBlock.append(v);}
+          for(const action of (step.actions||[])){const a=document.createElement("div");a.className="run-meta";a.textContent="动作 "+(action.name||"")+" · "+(action.durationMs??0)+" ms"+(action.error?" · "+action.error:"");caseBlock.append(a);}
+        }
+        section.append(caseBlock);
+      }
+      item.append(section);
+    }
+    if(run.resultSummary){
+      const result=run.resultSummary;
+      const stats=document.createElement("div");stats.className="run-meta";
+      stats.textContent=`结构化结果：${result.status} · 记录 ${result.totals?.records??0} · 成功 ${result.totals?.passed??0} · 失败 ${result.totals?.failed??0} · 断言 ${result.totals?.assertions??0}`;
+      item.append(stats);
+      for(const failure of (result.failures||[]).slice(0,10)){
+        const detail=document.createElement("div");detail.className="run-meta";detail.style.color="#ff9da8";
+        detail.textContent="失败："+(failure.name||failure.kind||"执行记录")+(failure.message?" · "+failure.message:"");
+        item.append(detail);
+      }
+      if((result.diagnostics||[]).length){
+        const diagnostics=document.createElement("details"),summary=document.createElement("summary"),body=document.createElement("pre");
+        summary.textContent="解析诊断（"+result.diagnostics.length+"）";body.className="mcp-output";
+        body.textContent=result.diagnostics.map(entry=>"第 "+entry.line+" 行："+entry.message).join("\\n");
+        diagnostics.append(summary,body);item.append(diagnostics);
+      }
+    }
+    if(run.kind==="uixt"&&run.uixt){
+      if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}
+      if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}
+      if(run.outcomeAssessment?.requiresVerification){
+        const verification=run.verification||{status:"verification_required"};
+        const state=document.createElement("div");state.className="run-meta";
+        state.style.color=verification.status==="confirmed_succeeded"?"#86d6a3":verification.status==="confirmed_not_applied"?"#9fc5ff":"#ffbd80";
+        state.textContent="设备端结果："+({verification_required:"待人工核实",confirmed_succeeded:"已核实：操作成功",confirmed_not_applied:"已核实：操作未执行",unresolved:"仍无法确认"}[verification.status]||verification.status);
+        if(verification.verifiedAt)state.textContent+=" · 核实时间："+verification.verifiedAt;
+        if(verification.note)state.textContent+=" · 备注："+verification.note;
+        item.append(state);
+        if(verification.status==="verification_required"||verification.status==="unresolved"){
+          const actions=document.createElement("div");actions.className="run-tools";
+          for(const [status,label,warning] of [["confirmed_succeeded","确认操作已成功","请确认已在设备端看到操作结果。"],["confirmed_not_applied","确认操作未执行","请确认设备端没有发生该操作。"]]){
+            const button=document.createElement("button");button.className="secondary";button.textContent=label;
+            button.onclick=async()=>{if(!confirm(warning+" 此确认只记录核实结果，不会重放操作。继续？"))return;button.disabled=true;
+              try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status})});const result=await response.json();if(!response.ok)throw new Error(result.error||"保存核实结果失败");refreshHistory();}
+              catch(error){alert(error.message);button.disabled=false}
+            };actions.append(button);
+          }
+          item.append(actions);
+        }
+      }
+      if(run.uixt.audit){
+        const audit=run.uixt.audit;const auditDetails=document.createElement("details");
+        const auditSummary=document.createElement("summary");auditSummary.textContent="操作审计 · "+({read_only:"只读",normal:"普通操作",high:"高风险"}[audit.riskLevel]||audit.riskLevel||"未分类");auditDetails.append(auditSummary);
+        const auditBody=document.createElement("div");auditBody.className="run-meta";
+        const before=audit.before||{},after=audit.after||{};
+        auditBody.textContent="操作："+audit.action+" · 设备："+(audit.device?(audit.device.platform+" / "+audit.device.serial):"未绑定")+" · 执行前 MCP："+(before.mcpState||"未知")+" · 执行后 MCP："+(after.mcpState||"未知")+" · 设备列表："+(before.deviceListStale?"过期":"已确认")+" → "+(after.deviceListStale?"过期":"已确认")+" · 结果："+(audit.outcome||"未知");
+        auditDetails.append(auditBody);item.append(auditDetails);
+      }
+      const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)
+    }
+    item.append(meta);
+    if(run.error){const failure=document.createElement("div");failure.className="run-meta";failure.style.color="#ff9da8";failure.textContent="错误："+run.error;item.append(failure)}
+    if(run.hasOutput){const outputButton=document.createElement("button");outputButton.className="secondary";outputButton.textContent="查看执行输出";
+      outputButton.onclick=async()=>{outputButton.disabled=true;try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id));const detail=await response.json();if(!response.ok)throw new Error(detail.error||"读取执行输出失败");
+        const output=document.createElement("pre");output.className="mcp-output";output.textContent=detail.output||"没有保留输出";item.append(output);outputButton.remove();
+      }catch(error){outputButton.textContent=error.message;outputButton.disabled=false}}
+      item.append(outputButton)}
+    const reports=document.createElement("div");reports.className="report-list";
+    if(run.reportDiscovery==="scanning")reports.textContent="正在关联本次运行报告…";
+    else if(run.reportDiscovery==="failed")reports.textContent="报告扫描失败，请检查本地 reports 目录。";
+    else if(run.reports?.length){
+      for(const report of run.reports){
+        const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
+        link.href="/api/reports/view?path="+encodeURIComponent(report.path);
+        link.textContent=`查看报告：${report.path} · ${report.size} bytes`;
+        reports.append(link);
+      }
+    }else reports.textContent="本次运行未发现新建或更新的报告。";
+    item.append(reports);root.append(item);
+  }
+}
+$("uixtRecoveryRefresh").onclick=()=>refreshRecoveryDiagnostics();
+refreshRecoveryDiagnostics();
+$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
+$("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
+function updateUixtAuditExport(){
+  const params=new URLSearchParams();
+  const fields={from:"uixtAuditFrom",to:"uixtAuditTo",tool:"uixtAuditTool",risk:"uixtAuditRisk",outcome:"uixtAuditOutcome",serial:"uixtAuditSerial"};
+  for(const [key,id] of Object.entries(fields)){
+    const value=$(id).value;
+    if(value)params.set(key,(key==="from"||key==="to")?new Date(value).toISOString():value);
+  }
+  params.set("limit","5000");
+  $("uixtAuditExport").href="/api/mcp/uixt/audit.csv?"+params.toString();
+  $("uixtAuditStatus").textContent="当前筛选条件："+(params.size>1?params.toString():"全部审计记录")+" · CSV 导出上限 5000 条";
+}
+for(const id of ["uixtAuditFrom","uixtAuditTo","uixtAuditTool","uixtAuditRisk","uixtAuditOutcome","uixtAuditSerial"]){
+  $(id).addEventListener("change",updateUixtAuditExport);
+  $(id).addEventListener("input",updateUixtAuditExport);
+}
+updateUixtAuditExport();
+async function refreshRecoveryDiagnostics(){
+  const status=$("uixtRecoveryStatus"),summary=$("uixtRecoverySummary"),issuesRoot=$("uixtRecoveryIssues");
+  try{
+    const [historyResponse,diagnosticsResponse]=await Promise.all([
+      fetch("/api/history/recovery"),fetch("/api/mcp/uixt/recovery-diagnostics")
+    ]);
+    const history=await historyResponse.json(),diagnostics=await diagnosticsResponse.json();
+    if(!historyResponse.ok)throw new Error(history.error||"读取历史恢复状态失败");
+    if(!diagnosticsResponse.ok)throw new Error(diagnostics.error||"读取 UIXT 关联诊断失败");
+    status.textContent="最近检查："+new Date(diagnostics.generatedAt).toLocaleString();
+    summary.replaceChildren();
+    const recovery=document.createElement("div");
+    const recoveryLabels={primary:"主历史文件正常",missing:"尚无历史记录",recovered_from_backup:"已从备份恢复",unrecoverable:"历史文件与备份均无法恢复"};
+    recovery.textContent="历史状态："+(recoveryLabels[history.status]||history.status)
+      +(history.dataLoss?" · 存在历史数据丢失风险":"")
+      +(history.reconciledOperations?" · 已将 "+history.reconciledOperations+" 条审计冲突标记为待核实":"");
+    recovery.style.color=history.dataLoss?"#ff9da8":"#b9c9df";summary.append(recovery);
+    const counts=document.createElement("div");counts.style.marginTop="7px";
+    counts.textContent="UIXT 资源："+diagnostics.summary.operations+" 条操作 · "+diagnostics.summary.workflows+" 个工作流 · "+diagnostics.summary.sessions+" 个设备会话 · "+diagnostics.summary.screenshots+" 张截图 · "+diagnostics.summary.issues+" 项关联问题 · "+diagnostics.summary.verificationRequired+" 项待核实";
+    summary.append(counts);
+    const safety=document.createElement("div");safety.style.marginTop="7px";safety.textContent="诊断模式："+(diagnostics.readOnly?"只读":"未知")+" · 自动重放："+(diagnostics.automaticReplay?"启用":"禁用");summary.append(safety);
+    issuesRoot.replaceChildren();
+    if(!diagnostics.issues.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="未发现跨资源关联问题。";issuesRoot.append(empty)}
+    for(const issue of diagnostics.issues.slice(0,30)){
+      const row=document.createElement("div");row.className="run-item";
+      const heading=document.createElement("strong");heading.textContent=issue.code+" · "+issue.severity;
+      const detail=document.createElement("div");detail.className="run-meta";
+      detail.textContent=Object.entries(issue).filter(([key])=>!["code","severity"].includes(key)).map(([key,value])=>key+": "+(typeof value==="string"?value:JSON.stringify(value))).join(" · ");
+      row.append(heading,detail);issuesRoot.append(row);
+    }
+    if(diagnostics.issues.length>30){const more=document.createElement("div");more.className="muted";more.textContent="另有 "+(diagnostics.issues.length-30)+" 项问题未在此处展开。";issuesRoot.append(more)}
+    if(diagnostics.screenshotStorage&&Object.values(diagnostics.screenshotStorage).some(items=>Array.isArray(items)&&items.length)){
+      const evidence=document.createElement("div");evidence.className="run-meta";evidence.textContent="截图存储完整性异常："+Object.entries(diagnostics.screenshotStorage).filter(([,items])=>Array.isArray(items)&&items.length).map(([key,items])=>key+" "+items.length).join(" · ");issuesRoot.prepend(evidence);
+    }
+  }catch(error){status.textContent="诊断读取失败："+error.message}
+}
+async function refreshHistory(){
+  try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[]);refreshRecoveryDiagnostics()}
+  catch(e){$("history").textContent="无法读取执行历史："+e.message}
+}
+function watch(id){
+  source?.close(); source=new EventSource(`/api/runs/${id}/events`);
+  source.onmessage=event=>{
+    const item=JSON.parse(event.data);
+    if(item.type==="log") line((item.nodeId?`[${item.nodeId}] `:"")+item.text, item.stream==="stderr"?"err":"");
+    else if(item.type==="step-start") line(`[节点开始] ${item.title||item.nodeId} (${item.index+1}/${item.total})`,"info");
+    else if(item.type==="step-complete") line(`[节点完成] ${item.title||item.nodeId} · ${item.status}${item.durationMs!==undefined?" · "+item.durationMs+" ms":""}`,item.status==="succeeded"?"info":"err");
+    else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
+    else if(item.type==="error") line(`[错误] ${item.message}`,"err");
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("workflowRun").disabled=false;$("stop").disabled=true;refreshHistory();}
+  };
+  source.onerror=()=>{};
+}
+$("run").onclick=async()=>{
+  const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
+  $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
+  try{
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
+    active=data.id;$("stop").disabled=false;watch(active);
+  }catch(e){line(e.message,"err");$("run").disabled=false}
+};
+$("stop").onclick=async()=>{
+  if(!active)return;
+  try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
+};
+
+
+const workflowTypes=["request","browser","mobile","wait","assert","extract","reusable"];
+let workflowCurrent=null;
+function workflowId(){return "workflow-"+Date.now().toString(36)}
+function workflowReadEditor(){const value=JSON.parse($("workflowJson").value);if(!value||typeof value!=="object")throw new Error("工作流 JSON 必须是对象");return value}
+function workflowWriteEditor(value){workflowCurrent=value;$("workflowJson").value=JSON.stringify(value,null,2);$("workflowName").value=value.name||"";$("workflowId").value=value.id||"";workflowRenderSelectors()}
+function workflowRenderSelectors(){
+  const nodes=workflowCurrent?.nodes||[];
+  for(const id of ["workflowNodeSelect","workflowEdgeSource","workflowEdgeTarget"]){
+    const select=$(id),previous=select.value;select.replaceChildren();
+    if(id==="workflowNodeSelect"){const empty=document.createElement("option");empty.value="";empty.textContent="选择节点";select.append(empty)}
+    for(const node of nodes){const option=document.createElement("option");option.value=node.id;option.textContent=(node.title||node.type)+" · "+node.id;select.append(option)}
+    if(previous&&nodes.some(node=>node.id===previous))select.value=previous;
+  }
+  const edges=workflowCurrent?.edges||[],edgeSelect=$("workflowEdgeSelect"),previousEdge=edgeSelect.value;edgeSelect.replaceChildren();
+  const empty=document.createElement("option");empty.value="";empty.textContent="选择连线";edgeSelect.append(empty);
+  for(const edge of edges){const option=document.createElement("option");option.value=edge.id;option.textContent=edge.source+" → "+edge.target+(edge.condition?" · "+edge.condition:"");edgeSelect.append(option)}
+  if(edges.some(edge=>edge.id===previousEdge))edgeSelect.value=previousEdge;
+  workflowRenderCanvas();
+  workflowLoadSelectedEditors();
+}
+function workflowRenderCanvas(){
+  const root=$("workflowCanvas");root.replaceChildren();
+  const nodes=workflowCurrent?.nodes||[],edges=workflowCurrent?.edges||[];
+  if(!nodes.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="画布为空。添加节点后将在此显示流程结构。";root.append(empty);return}
+  const incoming=new Map(nodes.map(node=>[node.id,[]])),outgoing=new Map(nodes.map(node=>[node.id,[]]));
+  for(const edge of edges){if(incoming.has(edge.target))incoming.get(edge.target).push(edge);if(outgoing.has(edge.source))outgoing.get(edge.source).push(edge)}
+  for(const node of nodes){
+    const card=document.createElement("button");card.type="button";card.className="secondary";card.style.cssText="display:block;width:100%;text-align:left;margin:6px 0;padding:12px;border:1px solid #344765;border-radius:8px;background:#101a2b;color:inherit";
+    card.dataset.nodeId=node.id;
+    const title=document.createElement("strong");title.textContent=(node.title||node.type)+" · "+node.type;
+    const meta=document.createElement("div");meta.className="muted";meta.style.marginTop="4px";meta.textContent="ID: "+node.id+" · 入边 "+incoming.get(node.id).length+" · 出边 "+outgoing.get(node.id).length;
+    const links=document.createElement("div");links.className="muted";links.style.marginTop="4px";links.textContent="前置："+(incoming.get(node.id).map(edge=>edge.source+(edge.condition?" ["+edge.condition+"]":"")).join("、")||"无")+"；后续："+(outgoing.get(node.id).map(edge=>edge.target).join("、")||"无");
+    card.append(title,meta,links);card.addEventListener("click",()=>{$("workflowNodeSelect").value=node.id;workflowLoadSelectedEditors()});root.append(card);
+  }
+}
+function workflowLoadSelectedEditors(){
+  const node=workflowCurrent?.nodes?.find(item=>item.id===$("workflowNodeSelect").value);
+  $("workflowNodeTitle").value=node?.title||"";
+  $("workflowNodeConfig").value=node?JSON.stringify(node.config||{},null,2):"";
+  const edge=workflowCurrent?.edges?.find(item=>item.id===$("workflowEdgeSelect").value);
+  $("workflowEdgeCondition").value=edge?.condition||"";
+}
+function workflowMutate(action){
+  try{const value=workflowReadEditor();action(value);workflowWriteEditor(value);$("workflowStatus").textContent="编辑已更新；保存后写入本地工作流库。"}
+  catch(error){$("workflowStatus").textContent="编辑失败："+error.message}
+}
+async function workflowRefreshList(selectId=""){
+  const response=await fetch("/api/workflows"),data=await response.json();if(!response.ok)throw new Error(data.error||"读取工作流失败");
+  const select=$("workflowSaved");select.replaceChildren();const empty=document.createElement("option");empty.value="";empty.textContent="选择已保存工作流";select.append(empty);
+  for(const item of data.workflows||[]){const option=document.createElement("option");option.value=item.id;option.textContent=item.name+" · "+item.nodeCount+" 节点";select.append(option)}
+  if(selectId)select.value=selectId;
+}
+$("workflowNew").onclick=()=>{
+ const id=workflowId();workflowWriteEditor({schemaVersion:1,id,name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
+ $("workflowStatus").textContent="已创建空白工作流；可添加节点、连接节点并保存。";
+};
+$("workflowAddNode").onclick=()=>workflowMutate(value=>{
+ const type=$("workflowNodeType").value,id="node-"+Date.now().toString(36);
+ value.nodes.push({id,type,title:type+" 节点",config:{}});
+});
+$("workflowRemoveNode").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value;if(!id)throw new Error("请先选择节点");
+ value.nodes=value.nodes.filter(node=>node.id!==id);value.edges=value.edges.filter(edge=>edge.source!==id&&edge.target!==id);
+});
+$("workflowMoveUp").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,index=value.nodes.findIndex(node=>node.id===id);if(index<=0)return;
+ [value.nodes[index-1],value.nodes[index]]=[value.nodes[index],value.nodes[index-1]];
+});
+$("workflowMoveDown").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,index=value.nodes.findIndex(node=>node.id===id);if(index<0||index>=value.nodes.length-1)return;
+ [value.nodes[index+1],value.nodes[index]]=[value.nodes[index],value.nodes[index+1]];
+});
+$("workflowConnect").onclick=()=>workflowMutate(value=>{
+ const source=$("workflowEdgeSource").value,target=$("workflowEdgeTarget").value;
+ if(!source||!target)throw new Error("请选择连线起点和终点");
+ value.edges.push({id:"edge-"+Date.now().toString(36),source,target});
+});
+$("workflowDisconnect").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowEdgeSelect").value;if(!id)throw new Error("请先选择连线");
+ value.edges=value.edges.filter(edge=>edge.id!==id);
+});
+$("workflowNodeSelect").addEventListener("change",workflowLoadSelectedEditors);
+$("workflowEdgeSelect").addEventListener("change",workflowLoadSelectedEditors);
+$("workflowApplyNode").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowNodeSelect").value,node=value.nodes.find(item=>item.id===id);if(!node)throw new Error("请先选择节点");
+ const config=JSON.parse($("workflowNodeConfig").value||"{}");if(!config||typeof config!=="object"||Array.isArray(config))throw new Error("节点配置必须是 JSON 对象");
+ node.title=$("workflowNodeTitle").value.trim()||node.type;node.config=config;
+});
+$("workflowApplyEdge").onclick=()=>workflowMutate(value=>{
+ const id=$("workflowEdgeSelect").value,edge=value.edges.find(item=>item.id===id);if(!edge)throw new Error("请先选择连线");
+ const condition=$("workflowEdgeCondition").value;if(condition.length>500)throw new Error("连线条件最多 500 个字符");
+ if(condition)edge.condition=condition;else delete edge.condition;
+});
+$("workflowExport").onclick=()=>{
+ try{const value=workflowReadEditor(),blob=new Blob([JSON.stringify(value,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download=(value.id||"workflow")+".json";document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+ $("workflowStatus").textContent="工作流 JSON 已导出。";
+ }catch(error){$("workflowStatus").textContent="导出失败："+error.message}
+};
+$("workflowImportButton").onclick=()=>$("workflowImportFile").click();
+$("workflowImportFile").addEventListener("change",async event=>{
+ const file=event.target.files?.[0];if(!file)return;
+ try{if(file.size>1024*1024)throw new Error("导入文件不能超过 1 MiB");
+ const value=JSON.parse(await file.text());if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("导入内容必须是工作流 JSON 对象");
+ workflowWriteEditor(value);$("workflowStatus").textContent="已导入文件；保存前仍需通过服务端完整结构校验。";
+ }catch(error){$("workflowStatus").textContent="导入失败："+error.message}
+ finally{event.target.value=""}
+});
+$("workflowJson").addEventListener("input",()=>{
+ try{workflowCurrent=workflowReadEditor();$("workflowStatus").textContent="JSON 可解析；服务端保存时还会执行完整结构校验。";workflowRenderSelectors()}
+ catch(error){$("workflowStatus").textContent="JSON 解析错误："+error.message}
+});
+$("workflowPreflight").onclick=async()=>{
+ try{
+  const workflow=workflowReadEditor();
+  const response=await fetch("/api/workflows/preflight",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"执行能力检查失败");
+  const result=data.preflight;
+  $("workflowPreflightResult").textContent=JSON.stringify(result,null,2);
+  $("workflowStatus").textContent=result.runnable?"能力检查通过：当前工作流符合已接入执行适配器的范围；尚未启动执行。":"当前工作流不可执行，请查看能力检查结果。";
+ }catch(error){$("workflowPreflightResult").textContent=error.message;$("workflowStatus").textContent="执行能力检查失败："+error.message}
+};
+$("workflowRun").onclick=async()=>{
+ try{
+  const workflow=workflowReadEditor();workflow.id=$("workflowId").value;workflow.name=$("workflowName").value;
+  $("logs").replaceChildren();line("正在进行服务端执行能力复核…","info");
+  $("run").disabled=true;$("workflowRun").disabled=true;
+  const response=await fetch("/api/workflows/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流启动失败");
+  active=data.id;line("工作流已启动："+data.workflow.name+" · "+data.totalSteps+" 个请求节点","info");
+  $("stop").disabled=false;watch(active);
+ }catch(error){line(error.message,"err");$("run").disabled=false;$("workflowRun").disabled=false}
+};
+$("workflowSave").onclick=async()=>{
+ try{
+  const value=workflowReadEditor();value.name=$("workflowName").value;value.id=$("workflowId").value;
+  const exists=[...$("workflowSaved").options].some(option=>option.value===value.id);
+  const response=await fetch("/api/workflows"+(exists?"/"+encodeURIComponent(value.id):""),{method:exists?"PUT":"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow:value})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"保存失败");
+  workflowWriteEditor(data.workflow);await workflowRefreshList(value.id);$("workflowStatus").textContent="已保存："+data.workflow.name+"（"+data.workflow.nodes.length+" 个节点）";
+ }catch(error){$("workflowStatus").textContent="保存失败："+error.message}
+};
+$("workflowLoad").onclick=async()=>{
+ try{const id=$("workflowSaved").value;if(!id)throw new Error("请选择已保存工作流");
+  const response=await fetch("/api/workflows/"+encodeURIComponent(id)),data=await response.json();if(!response.ok)throw new Error(data.error||"加载失败");
+  workflowWriteEditor(data.workflow);$("workflowStatus").textContent="已加载："+data.workflow.name;
+ }catch(error){$("workflowStatus").textContent="加载失败："+error.message}
+};
+$("workflowDelete").onclick=async()=>{
+ try{const id=$("workflowSaved").value;if(!id)throw new Error("请选择要删除的工作流");
+  if(!confirm("确定删除本地工作流 "+id+"？"))return;
+  const response=await fetch("/api/workflows/"+encodeURIComponent(id),{method:"DELETE"}),data=await response.json();if(!response.ok)throw new Error(data.error||"删除失败");
+  await workflowRefreshList();$("workflowStatus").textContent="工作流已删除："+id;
+ }catch(error){$("workflowStatus").textContent="删除失败："+error.message}
+};
+workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
+workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
+
+let mcpTools=[];
+let mcpPolicy=null;
+let mcpToolsRevision=null;
+let mcpToolsRefreshKey=null;
+let mcpToolsStale=false;
+let deviceStateReady=false;
+let lastDeviceMcpGeneration=null;
+function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
+function updateMcpCallAvailability(){
+  const tool=mcpSchema(),properties=tool?.inputSchema?.properties||{};
+  const needsDevice=Boolean(tool&&!["list_available_devices","select_device"].includes(tool.name)&&(Object.hasOwn(properties,"platform")||Object.hasOwn(properties,"serial")));
+  const policyTool=mcpPolicy?.tools?.find(item=>item.name===tool?.name);
+  $("mcpCall").disabled=mcpToolsStale||!tool||Boolean(policyTool?.blocked)||(needsDevice&&!deviceStateReady);
+}
+function renderMcpArgs(){
+  const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
+  $("mcpDescription").textContent=tool?.description||"—";
+  if(!tool){updateMcpCallAvailability();return}
+  const schema=tool.inputSchema||{}, props=schema.properties||{}, required=new Set(schema.required||[]);
+  for(const [key,rule] of Object.entries(props)){
+    const wrap=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input");
+    label.textContent=key+(required.has(key)?" *":"")+(rule.description?" · "+rule.description:"");
+    input.dataset.argument=key;input.dataset.type=rule.type||"string";input.placeholder=rule.enum?rule.enum.join(" / "):rule.description||key;
+    if(rule.enum){const dl=document.createElement("datalist");dl.id="mcp-enum-"+key;for(const value of rule.enum){const option=document.createElement("option");option.value=String(value);dl.append(option)}input.setAttribute("list",dl.id);wrap.append(dl)}
+    if(rule.type==="boolean"){input.type="checkbox";input.style.width="auto"}
+    else if(rule.type==="number"||rule.type==="integer"){input.type="number";if(rule.minimum!==undefined)input.min=rule.minimum;if(rule.maximum!==undefined)input.max=rule.maximum;if(rule.type==="integer")input.step="1"}
+    else input.type="text";
+    wrap.append(label,input);root.append(wrap);
+  }
+  updateMcpCallAvailability();
+}
+async function refreshDevices(){
+  try{
+    const response=await fetch("/api/mcp/uixt/devices"),data=await response.json();
+    if(!response.ok)throw new Error(data.error||"读取设备状态失败");
+    const select=$("deviceSelect"),previous=select.value;select.replaceChildren();
+    for(const [platform,items] of [["android",data.androidDevices||[]],["ios",data.iosDevices||[]]]){
+      for(const serial of items){const option=document.createElement("option");option.value=platform+"|"+serial;option.textContent=platform.toUpperCase()+" · "+serial;select.append(option)}
+    }
+    if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
+    const connection=data.connection?.state||"unknown";
+    deviceStateReady=!data.deviceListStale&&connection==="connected";
+    const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",refresh_required:"设备状态待确认，请重新扫描",no_selection:"未选择设备"}[connection]||connection;
+    if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent=statusLabel+"："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")+" · 检查时间："+(data.connection?.checkedAt||"未知")}
+    else if(data.deviceSelectionPending&&data.desiredDeviceSelection) $("deviceInfo").textContent="等待设备重新连接："+data.desiredDeviceSelection.platform+" · "+data.desiredDeviceSelection.serial+"。检测到设备后将自动恢复选择。";
+    else $("deviceInfo").textContent=statusLabel+" · 发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。";
+    if(data.deviceListError) $("deviceInfo").textContent+=" · 扫描错误："+data.deviceListError;
+    if(data.selectionRestoreError) $("deviceInfo").textContent+=" · 自动恢复设备选择失败："+data.selectionRestoreError;
+    try{
+      const labResponse=await fetch("/api/mcp/uixt/lab"),lab=await labResponse.json();
+      if(!labResponse.ok)throw new Error(lab.error||"读取设备实验室失败");
+      const labels={ready:"设备发现正常",stale:"设备状态过期",mcp_unavailable:"MCP 不可用",no_devices:"未发现设备",selected_offline:"所选设备已离线"};
+      const rows=(lab.devices||[]).map(item=>item.platform+" · "+item.serial+" · "+({online:"在线",offline:"离线",stale:"待刷新",mcp_unavailable:"MCP 不可用"}[item.state]||item.state)+" · 操作 "+item.operations+" 次 · 成功 "+(item.successRate===null?"—":item.successRate+"%")+(item.averageDurationMs===null?"":" · 平均 "+item.averageDurationMs+" ms"));
+      $("deviceLab").textContent="设备实验室："+(labels[lab.state]||lab.state)+" · 在线 "+lab.summary.online+"/"+lab.summary.total+" · 选中 "+lab.summary.selected+" · 扫描 "+(lab.checkedAt||"未扫描")+" · MCP 进程代次 "+(lab.processGeneration??"—")+(rows.length?"\n"+rows.join("\n"):"")+(lab.stale?"\n注意：当前状态只代表最近一次设备发现结果，不是持续探测或真实硬件健康诊断。":"");
+    }catch(error){$("deviceLab").textContent="设备实验室暂不可用："+error.message}
+    $("deviceChoose").disabled=!select.value;
+    updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice&&!data.deviceSelectionPending;
+  }catch(error){deviceStateReady=false;updateMcpCallAvailability();$("deviceInfo").textContent=error.message}
+}
+async function refreshMcp(forceTools=false){
+  try{
+    const response=await fetch("/api/services/status"),services=await response.json(),status=services.mcp,runtime=services.runtime;
+    const stateNames={stopped:"未启动",starting:"正在启动",ready:"运行正常",stopping:"正在停止",restarting:"异常退出 · 自动恢复中",failed:"启动/运行失败"};
+    const runtimeReady=runtime.phase==="ready";
+    $("mcpState").textContent=(!runtimeReady&&status.state==="stopped"?"正在准备运行时":(stateNames[status.state]||status.state))+(status.toolCount?" · "+status.toolCount+" 个工具":"");
+    mcpToolsStale=Boolean(status.toolListStale);
+    if(mcpToolsStale) updateMcpCallAvailability();
+    $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
+    $("mcpStart").disabled=!runtimeReady||["ready","starting","restarting"].includes(status.state);
+    $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
+    if(status.state==="ready"){
+      if(lastDeviceMcpGeneration!==status.processGeneration){
+        deviceStateReady=false;
+        updateMcpCallAvailability();
+        lastDeviceMcpGeneration=status.processGeneration;
+        try{
+          const deviceResponse=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"});
+          const deviceData=await deviceResponse.json();
+          if(!deviceResponse.ok)throw new Error(deviceData.error||"设备重新扫描失败");
+          await refreshDevices();
+        }catch(error){lastDeviceMcpGeneration=null;$("deviceInfo").textContent="MCP 已恢复，但设备重新扫描失败："+error.message}
+      }
+      const toolsKey=[status.toolListRevision||0,status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");
+      if(forceTools||(!mcpToolsStale&&toolsKey!==mcpToolsRefreshKey)){
+        const r=await fetch(forceTools?"/api/mcp/uixt/tools/refresh":"/api/mcp/uixt/tools",forceTools?{method:"POST"}:{}),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
+        mcpToolsStale=Boolean(data.status?.toolListStale);mcpTools=data.tools||[];mcpToolsRevision=data.toolListRevision;
+        const policyResponse=await fetch("/api/mcp/uixt/policy"),policyData=await policyResponse.json();if(!policyResponse.ok)throw new Error(policyData.error||"读取安全策略失败");mcpPolicy=policyData;
+        mcpToolsRefreshKey=[mcpToolsRevision||0,status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");const select=$("mcpTool"),old=select.value;select.replaceChildren();
+        const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
+        for(const tool of mcpTools){const option=document.createElement("option"),policyTool=mcpPolicy.tools?.find(item=>item.name===tool.name);option.value=tool.name;option.textContent=tool.name+" · "+(riskNames[policyTool?.riskLevel]||"高风险")+(policyTool?.blocked?" · 已禁用":"");option.disabled=Boolean(policyTool?.blocked);select.append(option)}
+        if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
+        select.disabled=!mcpTools.length;renderMcpArgs();
+      }
+    }else{lastDeviceMcpGeneration=null;mcpTools=[];mcpToolsRevision=null;mcpToolsRefreshKey=null;mcpToolsStale=false;$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
+  }catch(error){$("mcpInfo").textContent=error.message}
+}
+$("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
+$("mcpStop").onclick=async()=>{try{const r=await fetch("/api/mcp/uixt/stop",{method:"POST"}),data=await r.json();$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
+$("mcpRefresh").onclick=async()=>{try{await refreshMcp(true)}catch(error){$("mcpInfo").textContent="工具刷新失败："+error.message}};$("mcpTool").onchange=renderMcpArgs;
+$("deviceRefresh").onclick=async()=>{
+  try{const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"}),data=await response.json();if(!response.ok)throw new Error(data.error||"扫描设备失败");await refreshDevices()}
+  catch(error){deviceStateReady=false;updateMcpCallAvailability();$("deviceInfo").textContent=error.message}
+};
+$("deviceSelect").onchange=()=>{$("deviceChoose").disabled=!$("deviceSelect").value};
+$("deviceChoose").onclick=async()=>{
+  const [platform,serial]= $("deviceSelect").value.split("|");if(!platform||!serial)return;
+  $("deviceChoose").disabled=true;
+  try{const response=await fetch("/api/mcp/uixt/devices/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({platform,serial})});const data=await response.json();if(!response.ok)throw new Error(data.error||"选择设备失败");$("deviceInfo").textContent="已选择："+platform+" · "+serial+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"");$("deviceClear").disabled=false;await refreshDevices()}
+  catch(error){$("deviceInfo").textContent=error.message}
+  finally{$("deviceChoose").disabled=!$("deviceSelect").value}
+};
+$("deviceClear").onclick=async()=>{try{await fetch("/api/mcp/uixt/devices/clear",{method:"POST"});await refreshDevices()}catch(error){$("deviceInfo").textContent=error.message}};
+$("mcpCall").onclick=async()=>{
+  const tool=mcpSchema();if(!tool)return;const args={};
+  const toolProperties=tool.inputSchema?.properties||{};
+  const deviceScopedTool=tool.name==="select_device"||Object.hasOwn(toolProperties,"platform")||Object.hasOwn(toolProperties,"serial");
+  for(const input of $("mcpArgs").querySelectorAll("[data-argument]")){
+    const key=input.dataset.argument,type=input.dataset.type;
+    if(type==="boolean"){if(input.checked)args[key]=true;else if((tool.inputSchema.properties[key]||{}).default!==undefined)args[key]=false}
+    else if(input.value!==""){args[key]=type==="number"?Number(input.value):type==="integer"?Number.parseInt(input.value,10):input.value}
+  }
+  $("mcpCall").disabled=true;
+  if(!pendingUixtRequestId)pendingUixtRequestId=crypto.randomUUID();
+  try{
+    let response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});
+    let result=await response.json();
+    if(response.status===428&&result.code==="UIXT_HIGH_RISK_CONFIRMATION_REQUIRED"){
+      const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
+      const approved=confirm("操作确认\n\n工具："+tool.name+"\n风险等级："+(riskNames[result.riskLevel]||"高风险")+"\n设备："+$("deviceInfo").textContent+"\n\n此操作需要明确授权。确认继续执行？");
+      if(!approved){pendingUixtRequestId=null;throw new Error("已取消操作，未执行。")}
+      response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision,confirmHighRisk:true})});
+      result=await response.json();
+    }
+    pendingUixtRequestId=null;$("mcpOutput").textContent=JSON.stringify(result,null,2);
+    if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}
+    if(!response.ok)throw new Error(result.error||"工具调用失败");
+    if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()
+  }
+  catch(error){
+    $("mcpOutput").textContent=error.message;
+    if(deviceScopedTool){deviceStateReady=false;updateMcpCallAvailability();await refreshDevices()}
+  }
+  finally{updateMcpCallAvailability()}
+};
+
+async function pollRuntime(){
+  try{const response=await fetch("/api/runtime/status");if(response.ok)renderRuntime(await response.json());}
+  catch(error){$("runtimeMessage").textContent="无法读取运行时状态："+error.message;}
+}
+$("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp();refreshDevices()};refresh();refreshHistory();refreshMcp();refreshDevices();
+setInterval(pollRuntime,1200);
+setInterval(()=>{refreshMcp()},2000);
+let deviceRefreshInFlight=false;
+setInterval(async()=>{
+  if(deviceRefreshInFlight)return;
+  deviceRefreshInFlight=true;
+  try{
+    const status=await fetch("/api/mcp/uixt/status").then(response=>response.json());
+    if(status.state==="ready"){
+      const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"设备扫描失败");
+    }
+    await refreshDevices();
+  }catch(error){
+    deviceStateReady=false;updateMcpCallAvailability();
+    $("deviceInfo").textContent="设备连接检查失败，已暂停设备工具："+error.message;
+    await refreshDevices();
+  }
+  finally{deviceRefreshInFlight=false}
+},15000);
+
+async function refreshUixtSessions(){
+  const response=await fetch("/api/mcp/uixt/sessions?limit=100");
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取设备会话失败");
+  const root=$("uixtSessionList");root.replaceChildren();
+  if(!data.sessions?.length)root.textContent="暂无设备会话。扫描并选择设备后会创建会话记录。";
+  for(const session of data.sessions||[]){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");
+    heading.textContent=(session.device?.platform||"device")+" · "+(session.device?.serial||"unknown")+" · "+(session.status==="active"?"活动":"已关闭");
+    card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent="会话 "+session.id+" · MCP 代次 "+(session.mcpProcessGeneration??"未知")+" · 开始 "+session.openedAt+(session.closedAt?" · 结束 "+session.closedAt:"");
+    card.append(meta);
+    const actions=document.createElement("div");actions.className="actions";
+    const timelineButton=document.createElement("button");timelineButton.className="secondary";timelineButton.textContent="查看时间线";
+    timelineButton.onclick=async()=>{
+      try{
+        const result=await fetch("/api/mcp/uixt/sessions/"+encodeURIComponent(session.id)+"/timeline");
+        const body=await result.json();if(!result.ok)throw new Error(body.error||"读取会话时间线失败");
+        let timeline=card.querySelector(".uixt-session-timeline");
+        if(timeline){timeline.remove();timelineButton.textContent="查看时间线";return}
+        timeline=document.createElement("div");timeline.className="uixt-session-timeline run-meta";
+        for(const event of body.events||[]){
+          const row=document.createElement("div");
+          const detail=event.details?.action||event.details?.reason||(event.details?.screenshotId?"截图 "+event.details.screenshotId:"");
+          row.textContent=event.at+" · "+event.type+(detail?" · "+detail:"")+(event.details?.outcome?" · "+event.details.outcome:"");
+          if(event.details?.url){const link=document.createElement("a");link.href=event.details.url;link.target="_blank";link.rel="noopener";link.textContent="打开截图";link.style.marginLeft="8px";row.append(link)}
+          timeline.append(row);
+        }
+        card.append(timeline);timelineButton.textContent="收起时间线";
+      }catch(error){$("uixtSessionStatus").textContent=error.message}
+    };
+    actions.append(timelineButton);card.append(actions);root.append(card);
+  }
+  $("uixtSessionStatus").textContent="共 "+data.total+" 个会话（当前显示 "+(data.sessions||[]).length+" 个）。";
+}
+$("uixtSessionRefresh").addEventListener("click",()=>refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message));
+refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message);
+setInterval(()=>refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message),15000);
+
+async function refreshUixtScreenshots(){
+  const response=await fetch("/api/mcp/uixt/screenshots?limit=100");
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取截图历史失败");
+  const root=$("uixtScreenshotList");root.replaceChildren();
+  if(!data.items?.length){root.textContent="暂无截图记录。执行能够返回图像内容的 UIXT 工具后，截图会自动保存到本机。";}
+  for(const item of data.items||[]){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");heading.textContent=(item.toolName||"UIXT 截图")+" · "+(item.device?.serial||"未关联设备");card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent=new Date(item.capturedAt).toLocaleString()+" · "+item.mimeType+" · "+Math.ceil(item.bytes/1024)+" KB"+(item.workflowId?" · 工作流 "+item.workflowId:"")+(item.workflowStepId?" / "+item.workflowStepId:"");card.append(meta);
+    const image=document.createElement("img");image.src=item.url;image.alt="UIXT 操作截图";image.loading="lazy";
+    image.style.cssText="display:block;max-width:100%;max-height:360px;object-fit:contain;margin:10px 0;border:1px solid #344765;border-radius:8px;background:#080d18";card.append(image);
+    const actions=document.createElement("div");actions.className="actions";
+    const open=document.createElement("a");open.href=item.url;open.target="_blank";open.rel="noopener";open.textContent="打开原图";open.className="secondary";open.style.cssText="display:inline-block;text-decoration:none";actions.append(open);
+    const remove=document.createElement("button");remove.className="danger";remove.textContent="删除截图";
+    remove.onclick=async()=>{if(!confirm("确定从本机删除这张截图？"))return;try{const result=await fetch(item.url,{method:"DELETE"});const body=await result.json();if(!result.ok)throw new Error(body.error||"删除失败");await refreshUixtScreenshots()}catch(error){$("uixtScreenshotStatus").textContent=error.message}};
+    actions.append(remove);card.append(actions);root.append(card);
+  }
+  $("uixtScreenshotStatus").textContent="共 "+data.total+" 张截图（当前显示 "+(data.items||[]).length+" 张）。";
+}
+$("uixtScreenshotRefresh").addEventListener("click",()=>refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message));
+refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message);
+setInterval(()=>refreshUixtScreenshots().catch(error=>$("uixtScreenshotStatus").textContent=error.message),15000);
+
+// UIXT multi-step workflow controls. The server remains authoritative for every safety check.
+const uixtWorkflowStatusNames={queued:"排队中",running:"执行中",paused:"已暂停",cancelling:"正在取消",cancelled:"已取消",succeeded:"已完成",failed:"失败",verification_required:"需要核实",verified_not_applied:"已核实：未执行",interrupted:"应用关闭时中断"};
+async function uixtWorkflowAction(id, action){
+  const response=await fetch("/api/mcp/uixt/workflows/"+encodeURIComponent(id)+(action?"/"+action:""),{method:action?"POST":"GET"});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流操作失败");return data;
+}
+async function refreshUixtWorkflows(){
+  const response=await fetch("/api/mcp/uixt/workflows"),data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取 UIXT 工作流历史失败");
+  const reportResponse=await fetch("/api/mcp/uixt/device-report"),report=await reportResponse.json();
+  if(!reportResponse.ok)throw new Error(report.error||"读取设备问题报告失败");
+  const issueById=new Map((report.issues||[]).map(issue=>[issue.id,issue]));
+  const root=$("uixtWorkflowList");root.replaceChildren();
+  if(!data.workflows?.length){root.textContent="暂无 UIXT 工作流记录。";return}
+  for(const workflow of data.workflows){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");heading.textContent=(workflow.name||"UIXT 工作流")+" · "+(uixtWorkflowStatusNames[workflow.status]||workflow.status);card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";meta.textContent="ID："+workflow.id+" · 步骤："+(workflow.steps||[]).filter(x=>x.status==="succeeded").length+"/"+(workflow.steps||[]).length;card.append(meta);
+    for(const step of workflow.steps||[]){
+      const line=document.createElement("div");line.className="run-meta";line.textContent=step.id+" · "+step.toolName+" · "+({pending:"等待",running:"执行中",succeeded:"成功",failed:"失败",verification_required:"待核实"}[step.status]||step.status)+(step.error?" · "+step.error:"");card.append(line);
+      if(["failed","error","verification_required","interrupted"].includes(step.status)){
+        const issueId=workflow.id+":"+step.id,issue=issueById.get(issueId),lifecycle=issue?.lifecycleStatus||"open";
+        const stateLine=document.createElement("div");stateLine.className="run-meta";
+        stateLine.textContent="问题跟踪："+({open:"待处理",in_progress:"处理中",resolved:"已解决",false_positive:"误报"}[lifecycle]||lifecycle)+(issue?.lifecycleNote?" · "+issue.lifecycleNote:"");
+        card.append(stateLine);
+        const issueActions=document.createElement("div");issueActions.className="actions";
+        const transitions=[["in_progress","标记处理中"],["resolved","关闭问题"],["false_positive","标记误报"],["open","重新打开"]];
+        for(const [nextStatus,label] of transitions){
+          if(nextStatus===lifecycle)continue;
+          const button=document.createElement("button");button.className="secondary";button.textContent=label;
+          button.onclick=async()=>{try{
+            const note=prompt("问题处理备注（可留空）：")||"";
+            const response=await fetch("/api/mcp/uixt/issues/"+encodeURIComponent(issueId),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status:nextStatus,note,expectedUpdatedAt:issue?.lifecycleUpdatedAt??null})});
+            const result=await response.json();if(!response.ok)throw new Error(result.error||"更新问题状态失败");
+            await refreshUixtWorkflows();
+          }catch(error){$("uixtWorkflowStatus").textContent=error.message}};
+          issueActions.append(button);
+        }
+        card.append(issueActions);
+      }
+      if(step.status==="verification_required"){
+        for(const [decision,label] of [["confirmed_succeeded","已核实：操作成功"],["confirmed_not_applied","已核实：操作未执行"],["unresolved","仍无法确认"]]){
+          const button=document.createElement("button");button.className="secondary";button.textContent=label;button.style.margin="4px";
+          button.onclick=async()=>{try{if(decision!=="unresolved"&&!confirm("请确认已检查设备实际状态。此操作不会自动重放，只有选择“操作未执行”才会重新执行该步骤。"))return;
+            const response=await fetch("/api/mcp/uixt/workflows/"+encodeURIComponent(workflow.id)+"/steps/"+encodeURIComponent(step.id)+"/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision})});
+            const result=await response.json();if(!response.ok)throw new Error(result.error||"核实失败");await refreshUixtWorkflows();
+          }catch(error){$("uixtWorkflowStatus").textContent=error.message}};
+          card.append(button);
+        }
+      }
+    }
+    const actions=document.createElement("div");actions.className="actions";
+    const recoverable=workflow.status==="interrupted"&&(workflow.steps||[]).every(step=>["pending","succeeded","verified_not_applied"].includes(step.status));
+    for(const [action,label,allowed] of [["pause","暂停",["running","queued"].includes(workflow.status)],["resume","继续/重试",["paused","failed"].includes(workflow.status)],["recover","安全恢复",recoverable],["cancel","取消",["running","queued","paused","cancelling"].includes(workflow.status)]]){
+      if(!allowed)continue;const button=document.createElement("button");button.className="secondary";button.textContent=label;
+      button.onclick=async()=>{try{await uixtWorkflowAction(workflow.id,action);await refreshUixtWorkflows()}catch(error){$("uixtWorkflowStatus").textContent=error.message}};actions.append(button);
+    }
+    card.append(actions);root.append(card);
+  }
+  $("uixtWorkflowStatus").textContent="并发设备操作："+data.capacity.activeDeviceOperations+"/"+data.capacity.maxConcurrentDevices+" · 排队："+data.capacity.queuedDeviceOperations;
+}
+$("uixtWorkflowStart").addEventListener("click",async()=>{
+  const button=$("uixtWorkflowStart");button.disabled=true;
+  try{
+    const definition=JSON.parse($("uixtWorkflowJson").value);
+    if(!Array.isArray(definition.steps)||!definition.steps.length)throw new Error("请至少配置一个步骤。");
+    const [policyResponse,deviceResponse]=await Promise.all([fetch("/api/mcp/uixt/policy"),fetch("/api/mcp/uixt/devices")]);
+    const policy=await policyResponse.json(),deviceData=await deviceResponse.json();
+    if(!policyResponse.ok)throw new Error(policy.error||"读取风险策略失败");
+    if(!deviceResponse.ok)throw new Error(deviceData.error||"读取设备状态失败");
+    if(deviceData.deviceListStale)throw new Error("设备列表已过期，请先重新扫描设备。");
+    const selected=deviceData.selectedDevice;
+    const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
+    for(const step of definition.steps){
+      const tool=policy.tools?.find(item=>item.name===step.toolName);
+      if(!tool)throw new Error("工具不存在或尚未发现："+step.toolName);
+      if(tool.blocked)throw new Error("工具被安全策略禁止："+step.toolName);
+    }
+    for(const step of definition.steps){
+      const tool=policy.tools.find(item=>item.name===step.toolName);
+      const target=step.device||selected;
+      if(target){
+        const available=target.platform==="android"?deviceData.androidDevices:target.platform==="ios"?deviceData.iosDevices:[];
+        if(!Array.isArray(available)||!available.includes(target.serial))throw new Error("目标设备不在最近一次扫描结果中："+target.platform+" / "+target.serial);
+      }
+      if(policy.confirmationRequired.includes(tool.riskLevel)){
+        if(!confirm("工作流步骤授权\n\n步骤："+(step.id||step.toolName)+"\n工具："+step.toolName+"\n风险："+(riskNames[tool.riskLevel]||tool.riskLevel)+"\n设备："+(step.device?.serial||selected?.serial||"未指定")+"\n\n确认执行此步骤？"))return;
+        step.confirmHighRisk=true;
+      }
+      if(!step.device&&selected)step.device={platform:selected.platform,serial:selected.serial};
+    }
+    definition.requestId=crypto.randomUUID();
+    const response=await fetch("/api/mcp/uixt/workflows",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(definition)});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"启动工作流失败");
+    $("uixtWorkflowStatus").textContent="工作流已提交："+result.id;
+    await refreshUixtWorkflows();
+  }catch(error){$("uixtWorkflowStatus").textContent="启动失败："+error.message}
+  finally{button.disabled=false}
+});
+$("uixtWorkflowRefresh").addEventListener("click",()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message));
+refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent="读取工作流历史失败："+error.message);
+setInterval(()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message),2000);
+
+</script>
+</body></html>

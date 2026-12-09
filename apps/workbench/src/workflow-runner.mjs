@@ -1,0 +1,264 @@
+import { readFile, realpath, rm, rmdir, stat } from "node:fs/promises";
+import path from "node:path";
+import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
+import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
+
+function readSafePath(value, dottedPath) {
+  const parts = dottedPath.split(".");
+  let current = value;
+  for (const part of parts) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, part)) return { found: false };
+    current = current[part];
+  }
+  return { found: true, value: current };
+}
+
+function sameValue(left, right) {
+  if (Object.is(left, right)) return true;
+  if (left && right && typeof left === "object" && typeof right === "object") {
+    try { return JSON.stringify(left) === JSON.stringify(right); } catch { return false; }
+  }
+  return false;
+}
+
+function evaluateWorkflowAssertion(config, context) {
+  const exists = Object.hasOwn(context, config.variable);
+  const actual = context[config.variable];
+  switch (config.operator) {
+    case "exists": return exists;
+    case "truthy": return Boolean(actual);
+    case "equals": return exists && sameValue(actual, config.expected);
+    case "notEquals": return exists && !sameValue(actual, config.expected);
+    case "contains":
+      return exists && (typeof actual === "string" ? actual.includes(String(config.expected))
+        : Array.isArray(actual) ? actual.some(item => sameValue(item, config.expected))
+        : actual && typeof actual === "object" && Object.hasOwn(actual, String(config.expected)));
+    default: return false;
+  }
+}
+
+function collectExtractedValues(output) {
+  if (!output) return {};
+  const parsed = parseHttpRunnerOutput(output);
+  const extracted = {};
+  for (const record of parsed.records) {
+    if (record.extracted && typeof record.extracted === "object" && !Array.isArray(record.extracted)) {
+      Object.assign(extracted, record.extracted);
+    }
+  }
+  return extracted;
+}
+
+function findSummaryPath(output) {
+  for (const line of String(output || "").split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record.message === "summary saved successfully" && typeof record.path === "string") return record.path;
+    } catch {}
+  }
+  return null;
+}
+
+async function collectExtractedValuesFromSummary(output, workspaceRoot) {
+  const summaryPath = findSummaryPath(output);
+  if (!summaryPath) return null;
+  const rootReal = await realpath(workspaceRoot);
+  const candidate = path.resolve(workspaceRoot, summaryPath);
+  const fileReal = await realpath(candidate);
+  if (!fileReal.startsWith(rootReal + path.sep) || path.basename(fileReal) !== "hrp_summary.json") {
+    throw new Error("HttpRunner summary path is outside the workspace or has an unexpected filename.");
+  }
+  const info = await stat(fileReal);
+  if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
+  try {
+    const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
+    const extracted = {};
+    for (const testcase of parsed.cases) {
+      for (const step of testcase.steps) {
+        if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
+          Object.assign(extracted, step.extracted);
+        }
+      }
+      if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
+        Object.assign(extracted, testcase.exportVars);
+      }
+    }
+    return extracted;
+  } finally {
+    await rm(fileReal, { force: true });
+    await rmdir(path.dirname(fileReal)).catch(() => {});
+  }
+}
+
+export async function executeWorkflowSequence({
+  preflight,
+  engineService,
+  resolveTestcase,
+  cwd,
+  signal,
+  onEvent = () => {},
+  startNodeId = null,
+}) {
+  if (!preflight || preflight.runnable !== true || !Array.isArray(preflight.steps) || !preflight.steps.length) {
+    throw new Error("A successful workflow execution preflight is required.");
+  }
+  if (!engineService || typeof engineService.executeCommand !== "function") {
+    throw new TypeError("A managed HttpRunner engine service is required.");
+  }
+  if (typeof resolveTestcase !== "function") throw new TypeError("A workspace testcase resolver is required.");
+
+  const startIndex = startNodeId === null ? 0 : preflight.steps.findIndex(step => step.nodeId === startNodeId);
+  if (startIndex < 0) throw new Error("The requested start node is not part of this executable workflow.");
+  // Replaying the prefix rebuilds in-memory variables without persisting secret values.
+  const results = [];
+  const requestOutputs = new Map();
+  const truncatedOutputs = new Set();
+  const context = Object.create(null);
+  let exitCode = 0;
+  let childSignal = null;
+  let status = "succeeded";
+
+  for (const [absoluteIndex, step] of preflight.steps.entries()) {
+    if (signal?.aborted) {
+      status = "cancelled";
+      for (const pending of preflight.steps.slice(absoluteIndex)) {
+        results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
+      }
+      break;
+    }
+
+    const startedAt = new Date().toISOString();
+    const contextRebuilt = startIndex > 0 && absoluteIndex < startIndex;
+    onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt, ...(contextRebuilt ? { contextRebuilt: true } : {}) });
+    if (step.type === "extract") {
+      const missing = [];
+      const incompleteSources = new Set();
+      for (const mapping of step.config?.mappings || []) {
+        if (truncatedOutputs.has(mapping.fromNodeId)) incompleteSources.add(mapping.fromNodeId);
+        const source = requestOutputs.get(mapping.fromNodeId);
+        const found = readSafePath(source, mapping.path);
+        if (!found.found) missing.push(mapping.fromNodeId + "." + mapping.path);
+        else context[mapping.name] = found.value;
+      }
+      const finishedAt = new Date().toISOString();
+      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: missing.length ? "failed" : "succeeded", ...(contextRebuilt ? { contextRebuilt: true } : {}),
+        exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
+        ...(incompleteSources.size ? { error: "HttpRunner output exceeded the 1 MiB capture limit; extraction may be incomplete for: " + [...incompleteSources].join(", ") }
+          : missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
+      results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
+      if (missing.length) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
+      continue;
+    }
+    if (step.type === "assert") {
+      const passed = evaluateWorkflowAssertion(step.config || {}, context);
+      const finishedAt = new Date().toISOString();
+      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: passed ? "succeeded" : "failed", ...(contextRebuilt ? { contextRebuilt: true } : {}),
+        exitCode: passed ? 0 : 1, signal: null, assertion: { variable: step.config.variable, operator: step.config.operator, passed },
+        ...(!passed ? { error: "Workflow assertion failed for variable: " + step.config.variable } : {}),
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
+      results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
+      if (!passed) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
+      continue;
+    }
+    let resolved;
+    try {
+      resolved = await resolveTestcase(step.args?.[1]);
+      if (!resolved || typeof resolved.relative !== "string" || !resolved.relative) {
+        throw new Error("Workspace testcase resolver returned an invalid relative path.");
+      }
+      const overlay = Object.keys(context).length
+        ? await createWorkflowTestcaseOverlay({ testcasePath: resolved.absolute, workspaceRoot: cwd, variables: context })
+        : null;
+      const testcaseArgument = overlay?.relative || resolved.relative;
+      const args = [testcaseArgument, ...(step.args || []).slice(2)];
+      if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
+      let stdoutOutput = "";
+      let stderrOutput = "";
+      let stdoutTruncated = false;
+      let stderrTruncated = false;
+      let execution;
+      try {
+        execution = await engineService.executeCommand("run", args, {
+          cwd,
+          signal,
+          onOutput: output => {
+            if (output.stream === "stdout" && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - stdoutOutput.length;
+              if (output.text.length > remaining) stdoutTruncated = true;
+              if (remaining > 0) stdoutOutput += output.text.slice(0, remaining);
+            } else if (output.stream === "stderr" && typeof output.text === "string") {
+              const remaining = 1024 * 1024 - stderrOutput.length;
+              if (output.text.length > remaining) stderrTruncated = true;
+              if (remaining > 0) stderrOutput += output.text.slice(0, remaining);
+            }
+            onEvent({ type: "log", nodeId: step.nodeId, ...output });
+          },
+          onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
+        });
+      } finally {
+        await overlay?.cleanup();
+      }
+      let extracted = {};
+      let summaryAvailable = false;
+      try {
+        const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd);
+        if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
+        else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
+      } catch (error) {
+        throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
+      }
+      requestOutputs.set(step.nodeId, extracted);
+      const outputTruncated = stdoutTruncated || stderrTruncated;
+      if (outputTruncated && !summaryAvailable) truncatedOutputs.add(step.nodeId);
+      for (const [name, value] of Object.entries(extracted)) context[name] = value;
+      const finishedAt = new Date().toISOString();
+      const stepResult = {
+        nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, testcase: resolved.relative,
+        ...(contextRebuilt ? { contextRebuilt: true } : {}),
+        status: execution.status, exitCode: execution.exitCode, signal: execution.signal,
+        extractedNames: Object.keys(extracted), outputTruncated,
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+      };
+      results.push(stepResult);
+      onEvent({ type: "step-complete", ...stepResult });
+      if (execution.status === "cancelled" || signal?.aborted) {
+        status = "cancelled";
+        exitCode = execution.exitCode;
+        childSignal = execution.signal;
+        for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
+          results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
+        }
+        break;
+      }
+      if (execution.status !== "succeeded") {
+        status = "failed";
+        exitCode = execution.exitCode ?? 1;
+        childSignal = execution.signal;
+        for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
+          results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
+        }
+        break;
+      }
+    } catch (error) {
+      const finishedAt = new Date().toISOString();
+      const stepResult = {
+        nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, status: signal?.aborted ? "cancelled" : "failed",
+        ...(contextRebuilt ? { contextRebuilt: true } : {}),
+        exitCode: null, signal: null, error: error.message,
+        startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+      };
+      results.push(stepResult);
+      onEvent({ type: "step-complete", ...stepResult });
+      status = signal?.aborted ? "cancelled" : "failed";
+      exitCode = status === "failed" ? 1 : null;
+      for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
+        results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
+      }
+      break;
+    }
+  }
+
+  return { status, exitCode: status === "succeeded" ? 0 : exitCode, signal: childSignal, steps: results, contextNames: Object.keys(context) };
+}
