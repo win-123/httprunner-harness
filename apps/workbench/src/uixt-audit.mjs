@@ -31,3 +31,7 @@ export function finalizeUixtAudit(record, { outcome, connection, finishedAt = ne
 export function requiresUixtRiskConfirmation(toolName, description = "", confirmed = false) {
   return classifyUixtRisk(toolName, description) === "high" && confirmed !== true;
 }
+
+export function getUixtAuditOutcome(assessment) {
+  return assessment?.requiresVerification === true ? "verification_required" : "failed";
+}
