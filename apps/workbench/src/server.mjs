@@ -866,9 +866,16 @@ const server = http.createServer(async (req, res) => {
       selectedDevice = null;
       return json(res, 200, { selectedDevice: null });
     }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/tools/refresh") {
+      const service = getMcpService();
+      const tools = await service.refreshTools();
+      const status = service.getStatus();
+      return json(res, 200, { tools, toolListRevision: status.toolListRevision, status });
+    }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
       const status = getMcpService().getStatus();
       if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP server is not ready.", status });
+      if (status.toolListStale) return json(res, 409, { error: "UIXT tool definitions are stale. Refresh the tool list before calling tools.", status });
       return json(res, 200, { tools: getMcpService().tools, toolListRevision: status.toolListRevision });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
