@@ -1137,7 +1137,7 @@ const server = http.createServer(async (req, res) => {
       }
       return workflow ? json(res, 200, { workflow }) : json(res, 409, { error: "该步骤当前不需要核实，或核实决定无效。" });
     }
-    const uixtWorkflowAction = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)(?:\/(pause|resume|cancel))?$/i);
+    const uixtWorkflowAction = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)(?:\/(pause|resume|cancel|recover))?$/i);
     if (uixtWorkflowAction && req.method === "GET") {
       const workflow = uixtWorkflowManager.get(uixtWorkflowAction[1]) || uixtWorkflowHistory.find(item => item.id === uixtWorkflowAction[1]);
       return workflow ? json(res, 200, { workflow }) : json(res, 404, { error: "UIXT workflow not found." });
