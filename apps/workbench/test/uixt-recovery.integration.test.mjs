@@ -30,9 +30,11 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
             device: { platform: "android", serial: "emulator-recovery-01" },
             requestedAt: "2026-12-08T10:01:00.000Z",
             finishedAt: "2026-12-08T10:01:01.000Z",
+            arguments: { accessToken: "legacy-audit-access-token", label: "preserved" },
             before: { sessionId, workflowId: null, workflowStepId: null },
-            after: { sessionId },
+            after: { sessionId, authorization: "Bearer legacy-audit-authorization" },
           },
+          result: { nested: { refreshToken: "legacy-result-refresh-token", state: "ready" } },
         },
       }],
     }), { mode: 0o600 });
@@ -162,6 +164,20 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         assert.equal(auditPayload.records[0].action, "tap");
         assert.equal(auditPayload.records[0].riskLevel, "normal");
         assert.equal(auditPayload.records[0].device.serial, "emulator-recovery-01");
+        assert.equal(auditPayload.records[0].arguments.accessToken, "[REDACTED]");
+        assert.equal(auditPayload.records[0].arguments.label, "preserved");
+        assert.equal(auditPayload.records[0].after.authorization, "[REDACTED]");
+        const recoveredRunResponse = await fetch(origin + "/api/runs/d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62");
+        assert.equal(recoveredRunResponse.status, 200);
+        const recoveredRun = await recoveredRunResponse.json();
+        assert.equal(recoveredRun.uixt.result.nested.refreshToken, "[REDACTED]");
+        assert.equal(recoveredRun.uixt.result.nested.state, "ready");
+        const persistedHistory = JSON.parse(await readFile(path.join(dataDir, "run-history.json"), "utf8"));
+        const persistedAudit = persistedHistory.runs[0].uixt.audit;
+        assert.equal(persistedAudit.arguments.accessToken, "[REDACTED]");
+        assert.equal(persistedAudit.after.authorization, "[REDACTED]");
+        assert.equal(JSON.stringify(persistedHistory).includes("legacy-audit-access-token"), false);
+        assert.equal(JSON.stringify(persistedHistory).includes("legacy-result-refresh-token"), false);
         const filteredAuditResponse = await fetch(origin + "/api/mcp/uixt/audit?risk=normal&outcome=succeeded&serial=recovery-01");
         assert.equal(filteredAuditResponse.status, 200);
         const filteredAudit = await filteredAuditResponse.json();

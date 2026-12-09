@@ -106,18 +106,24 @@ function getApplicationServiceLifecycle() {
 }
 const runHistoryLoad = await loadRunHistoryWithDiagnostics(RUN_HISTORY_FILE);
 const loadedRuns = runHistoryLoad.runs;
+const sanitizedLoadedRuns = loadedRuns.map(run => run?.kind === "uixt" && run.uixt
+  ? { ...run, uixt: sanitizeUixtData(run.uixt) }
+  : run);
+const sanitizedUixtHistoryChanged = loadedRuns.some((run, index) => run?.kind === "uixt"
+  && JSON.stringify(run.uixt) !== JSON.stringify(sanitizedLoadedRuns[index].uixt));
 const runHistoryRecovery = {
   ...runHistoryLoad.recovery,
-  reconciledOperations: loadedRuns.filter(run => run.uixt?.audit?.reconciliation?.status === "verification_required").length,
+  reconciledOperations: sanitizedLoadedRuns.filter(run => run.uixt?.audit?.reconciliation?.status === "verification_required").length,
 };
-const runs = new Map(loadedRuns.map(run => [run.id, {
+const runs = new Map(sanitizedLoadedRuns.map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
 if (runHistoryRecovery.status === "unrecoverable") {
   console.error("[HttpRunner Harness] Run history could not be recovered; the primary and backup files were quarantined.");
-} else if (runHistoryRecovery.recovered || loadedRuns.some(run => run.recoveredFromInterruption)
+} else if (runHistoryRecovery.recovered || sanitizedUixtHistoryChanged
+  || sanitizedLoadedRuns.some(run => run.recoveredFromInterruption)
   || runHistoryRecovery.reconciledOperations > 0) {
-  // Restore the recovered backup and persist conservative interruption/reconciliation decisions before accepting operations.
+  // Persist recovered, sanitized history and conservative interruption decisions before accepting operations.
   await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
 }
 let activeRunId = null;
