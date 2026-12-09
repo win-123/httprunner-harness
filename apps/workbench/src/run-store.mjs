@@ -209,7 +209,16 @@ async function withHistoryFileLock(filePath, task) {
         }
       }
       if (stale) {
-        await rm(lockPath, { recursive: true, force: true }).catch(() => {});
+        const abandonedPath = lockPath + ".stale-" + crypto.randomUUID();
+        try {
+          // Rename claims the stale lock atomically; only one waiter can reclaim it.
+          await rename(lockPath, abandonedPath);
+          await rm(abandonedPath, { recursive: true, force: true }).catch(() => {});
+        } catch (reclaimError) {
+          if (reclaimError.code !== "ENOENT") {
+            // Another waiter may already have claimed the stale directory.
+          }
+        }
         continue;
       }
       if (Date.now() >= deadline) {

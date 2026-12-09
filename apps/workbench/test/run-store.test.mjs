@@ -198,6 +198,31 @@ test("missing primary with a valid backup restores the backup history", async ()
 });
 
 
+test("run history writer atomically reclaims a lock owned by a dead process", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-lock-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+      pid: 2147483647,
+      token: "abandoned-owner",
+      createdAt: Date.now() - 60000,
+    }), "utf8");
+    await saveRunHistory(filePath, [{
+      id: "after-stale-lock",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "after-stale-lock");
+    assert.equal(await readFile(lockPath).then(() => true, () => false), false);
+    assert.equal((await readdir(directory)).some(name => name.includes(".stale-")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("independent run store instances coordinate writes through a filesystem lock", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-cross-instance-"));
   const filePath = path.join(directory, "run-history.json");
