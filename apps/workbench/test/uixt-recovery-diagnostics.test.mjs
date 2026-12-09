@@ -86,3 +86,63 @@ test("reports screenshot evidence capture failures and dangling audit screenshot
   assert.equal(result.readOnly, true);
   assert.equal(result.automaticReplay, false);
 });
+
+
+test("detects screenshot run, operation, session-device and incomplete workflow links", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [
+      { id: "run-1", kind: "uixt", operationId: "op-1", status: "succeeded", finishedAt: "2026-12-09T10:00:00Z",
+        uixt: { audit: { outcome: "succeeded" } } },
+      { id: "run-2", kind: "uixt", operationId: "op-2", status: "succeeded", finishedAt: "2026-12-09T10:01:00Z",
+        uixt: { audit: { outcome: "succeeded" } } },
+    ],
+    sessions: [{ id: "session-1", device: { platform: "android", serial: "device-a" }, status: "closed" }],
+    workflows: [],
+    screenshots: [
+      { id: "shot-missing-run", runId: "unknown-run" },
+      { id: "shot-mismatch", runId: "run-1", operationId: "op-2" },
+      { id: "shot-device-mismatch", sessionId: "session-1", device: { platform: "ios", serial: "device-b" } },
+      { id: "shot-incomplete-workflow", workflowStepId: "step-without-workflow" },
+    ],
+  });
+  const codes = result.issues.map(issue => issue.code);
+  assert.ok(codes.includes("screenshot-run-missing"));
+  assert.ok(codes.includes("screenshot-run-operation-mismatch"));
+  assert.ok(codes.includes("screenshot-session-device-mismatch"));
+  assert.ok(codes.includes("screenshot-workflow-link-incomplete"));
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReplay, false);
+});
+
+test("matches workflow step runId against run identity and diagnoses outcome contradictions", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{ id: "run-identity", kind: "uixt", operationId: "operation-identity",
+      status: "failed", finishedAt: "2026-12-09T10:00:00Z",
+      uixt: { audit: { outcome: "failed" } } }],
+    workflows: [{ id: "workflow-identity", status: "failed", steps: [
+      { id: "step-identity", status: "succeeded", runId: "run-identity" },
+    ] }],
+  });
+  const mismatch = result.issues.find(issue => issue.code === "workflow-step-operation-outcome-mismatch");
+  assert.equal(mismatch.workflowStepId, "step-identity");
+  assert.equal(mismatch.runId, "run-identity");
+  assert.equal(mismatch.stepStatus, "succeeded");
+  assert.equal(mismatch.runStatus, "failed");
+  assert.equal(result.automaticReplay, false);
+});
+
+test("flags session changes across one operation as requiring verification", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{ id: "run-session-change", kind: "uixt", operationId: "op-session-change",
+      status: "succeeded", finishedAt: "2026-12-09T10:00:00Z",
+      uixt: { audit: { outcome: "succeeded", before: { sessionId: "session-before" }, after: { sessionId: "session-after" } } } }],
+    sessions: [
+      { id: "session-before", device: { platform: "android", serial: "device-a" } },
+      { id: "session-after", device: { platform: "android", serial: "device-a" } },
+    ],
+  });
+  const issue = result.issues.find(item => item.code === "operation-session-transition-mismatch");
+  assert.equal(issue.beforeSessionId, "session-before");
+  assert.equal(issue.afterSessionId, "session-after");
+  assert.equal(issue.severity, "verification_required");
+});
