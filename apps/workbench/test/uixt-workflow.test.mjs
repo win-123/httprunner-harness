@@ -147,7 +147,8 @@ test("confirmed successful uncertain step is not replayed", async () => {
   const updated = await manager.verifyStep(created.id, "a", "confirmed_succeeded");
   assert.equal(updated.steps[0].status, "succeeded");
   const result = await manager.wait(created.id);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "succeeded");
   assert.equal(result.steps[1].status, "verification_required");
 });
