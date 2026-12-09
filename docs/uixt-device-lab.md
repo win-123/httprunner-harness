@@ -23,3 +23,11 @@ No automatic tap, swipe, install, reset, or other potentially destructive action
 The automated suite stress-simulates five device identities with repeated operations. It asserts that the configured concurrency ceiling is respected and that no two operations for the same device overlap. Existing scheduler tests cover global exclusive barriers, queued operations, and same-device serialization. Device-lab tests cover stale discovery, MCP generation changes, unavailable MCP, empty discovery, and a selected device disappearing from the latest scan.
 
 These are deterministic mocked/simulated tests. They do not replace validation with physical Android or iOS devices connected to a workstation.
+
+## Batch verification report and issue tracking
+
+The read-only `GET /api/mcp/uixt/device-report` endpoint returns a versioned JSON report built from persisted workflow history. Each workflow is represented as a batch; the report includes batch step counts, per-device success/failure/pending/verification counts, success rate, average step duration, and stable issue IDs in the form `workflowId:stepId`.
+
+Failed, interrupted, and uncertain-outcome steps appear as issue records with their device, tool, status, category, timestamps, and any human verification decision. Once an uncertain step is explicitly verified and its workflow state is updated, the report reflects the new state on the next read. The endpoint does not mutate workflow state, retry steps, or run device commands.
+
+Issue descriptions and verification notes are bounded and redact common credential-like key/value patterns. Treat exported reports as operational records nonetheless; do not add secrets to free-form notes.
