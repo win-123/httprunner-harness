@@ -4,8 +4,9 @@ function safeText(value, limit = 1000) {
   return String(value ?? "").replace(/(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)(\s*[:=]\s*)[^\s,;]+/ig, "$1$2[REDACTED]").slice(0, limit);
 }
 
-export function summarizeUixtDeviceReport({ workflows = [], generatedAt = new Date().toISOString() } = {}) {
+export function summarizeUixtDeviceReport({ workflows = [], issueStates = [], generatedAt = new Date().toISOString() } = {}) {
   const devices = new Map();
+  const issueStateById = new Map(issueStates.map(item => [item.id, item]));
   const issues = [];
   const batches = workflows.map(workflow => {
     const steps = Array.isArray(workflow.steps) ? workflow.steps : [];
@@ -29,8 +30,10 @@ export function summarizeUixtDeviceReport({ workflows = [], generatedAt = new Da
         if (Number.isFinite(step.durationMs) && step.durationMs >= 0) item.durations.push(step.durationMs);
       }
       if (ISSUE_STATUSES.has(status)) {
+        const issueId = String(workflow.id) + ":" + String(step.id);
+        const lifecycle = issueStateById.get(issueId);
         issues.push({
-          id: String(workflow.id) + ":" + String(step.id),
+          id: issueId,
           workflowId: String(workflow.id),
           workflowName: safeText(workflow.name, 120),
           stepId: String(step.id),
@@ -47,6 +50,11 @@ export function summarizeUixtDeviceReport({ workflows = [], generatedAt = new Da
           } : null,
           createdAt: step.startedAt || workflow.createdAt || null,
           updatedAt: step.finishedAt || workflow.finishedAt || null,
+          lifecycleStatus: lifecycle?.status || "open",
+          lifecycleNote: lifecycle?.note || "",
+          lifecycleUpdatedAt: lifecycle?.updatedAt || null,
+          resolvedAt: lifecycle?.resolvedAt || null,
+          issueAudit: lifecycle?.audit || [],
         });
       }
     }
@@ -58,7 +66,7 @@ export function summarizeUixtDeviceReport({ workflows = [], generatedAt = new Da
       startedAt: workflow.startedAt || null,
       finishedAt: workflow.finishedAt || null,
       counts,
-      unresolvedIssues: issues.filter(issue => issue.workflowId === String(workflow.id)).length,
+      unresolvedIssues: issues.filter(issue => issue.workflowId === String(workflow.id) && !["resolved", "false_positive"].includes(issue.lifecycleStatus)).length,
     };
   });
   const deviceRows = [...devices.values()].map(item => ({
@@ -82,7 +90,7 @@ export function summarizeUixtDeviceReport({ workflows = [], generatedAt = new Da
       failed: batches.reduce((sum, item) => sum + item.counts.failed, 0),
       pending: batches.reduce((sum, item) => sum + item.counts.pending, 0),
       verificationRequired: batches.reduce((sum, item) => sum + item.counts.verificationRequired, 0),
-      openIssues: issues.length,
+      openIssues: issues.filter(issue => !["resolved", "false_positive"].includes(issue.lifecycleStatus)).length,
     },
     devices: deviceRows,
     batches,
