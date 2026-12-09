@@ -17,7 +17,7 @@ export function summarizeUixtQuality(history) {
     }
     if (!run.device || typeof run.device.platform !== "string" || typeof run.device.serial !== "string") continue;
     const key = run.device.platform + ":" + run.device.serial;
-    if (!devices.has(key)) devices.set(key, { platform: run.device.platform, serial: run.device.serial, total: 0, successful: 0, failed: 0 });
+    if (!devices.has(key)) devices.set(key, { platform: run.device.platform, serial: run.device.serial, total: 0, successful: 0, failed: 0, durations: [] });
     const device = devices.get(key);
     device.total++;
     if (run.status === "succeeded") device.successful++;
