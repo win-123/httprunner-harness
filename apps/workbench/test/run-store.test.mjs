@@ -198,6 +198,38 @@ test("missing primary with a valid backup restores the backup history", async ()
 });
 
 
+test("independent run store instances coordinate writes through a filesystem lock", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-cross-instance-"));
+  const filePath = path.join(directory, "run-history.json");
+  const isolatedStore = await import("../src/run-store.mjs?independent-writer");
+  const makeRun = id => ({
+    id,
+    kind: "httprunner",
+    status: "succeeded",
+    startedAt: "2026-12-09T10:00:00.000Z",
+    finishedAt: "2026-12-09T10:00:01.000Z",
+  });
+  try {
+    await saveRunHistory(filePath, [makeRun("initial")]);
+    await Promise.all([
+      saveRunHistory(filePath, [makeRun("writer-one")]),
+      isolatedStore.saveRunHistory(filePath, [makeRun("writer-two")]),
+    ]);
+
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    const primaryId = primary.runs[0].id;
+    const backupId = backup.runs[0].id;
+    assert.ok(["writer-one", "writer-two"].includes(primaryId));
+    assert.ok(["writer-one", "writer-two"].includes(backupId));
+    assert.notEqual(primaryId, backupId);
+    assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
+    assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("concurrent run history saves are serialized and retain the previous valid snapshot", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-concurrent-"));
   const filePath = path.join(directory, "run-history.json");

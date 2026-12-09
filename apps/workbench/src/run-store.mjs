@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -170,6 +170,71 @@ async function cleanupStaleHistoryTemps(filePath) {
   }
 }
 
+async function withHistoryFileLock(filePath, task) {
+  const lockPath = path.resolve(filePath) + ".lock";
+  const token = crypto.randomUUID();
+  const deadline = Date.now() + 15000;
+  await mkdir(path.dirname(lockPath), { recursive: true });
+
+  while (true) {
+    try {
+      await mkdir(lockPath);
+      await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+        pid: process.pid,
+        token,
+        createdAt: Date.now(),
+      }), { encoding: "utf8", mode: 0o600 });
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      let owner = null;
+      try {
+        owner = JSON.parse(await readFile(path.join(lockPath, "owner.json"), "utf8"));
+      } catch {
+        // The owner may be between mkdir and writing its metadata.
+      }
+      let stale = false;
+      if (Number.isInteger(owner?.pid) && owner.pid > 0) {
+        try {
+          process.kill(owner.pid, 0);
+        } catch (probeError) {
+          stale = probeError.code === "ESRCH";
+        }
+      } else {
+        try {
+          const info = await stat(lockPath);
+          stale = Date.now() - info.mtimeMs > 5000;
+        } catch {
+          // Another writer may have released the lock.
+        }
+      }
+      if (stale) {
+        await rm(lockPath, { recursive: true, force: true }).catch(() => {});
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        const timeout = new Error("Timed out waiting for the run history file lock.");
+        timeout.code = "ERR_RUN_HISTORY_LOCK_TIMEOUT";
+        throw timeout;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+
+  try {
+    return await task();
+  } finally {
+    try {
+      const owner = JSON.parse(await readFile(path.join(lockPath, "owner.json"), "utf8"));
+      if (owner.token === token && owner.pid === process.pid) {
+        await rm(lockPath, { recursive: true, force: true });
+      }
+    } catch {
+      // Do not remove a lock that may have been replaced by another writer.
+    }
+  }
+}
+
 async function writeRunHistorySnapshot(filePath, payload) {
   await mkdir(path.dirname(filePath), { recursive: true });
   const temporary = filePath + "." + crypto.randomUUID() + ".tmp";
@@ -206,7 +271,7 @@ export function saveRunHistory(filePath, runs) {
     return Promise.reject(error);
   }
   const previous = writeQueues.get(filePath) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(() => writeRunHistorySnapshot(filePath, payload));
+  const next = previous.catch(() => {}).then(() => withHistoryFileLock(filePath, () => writeRunHistorySnapshot(filePath, payload)));
   writeQueues.set(filePath, next);
   return next.finally(() => {
     if (writeQueues.get(filePath) === next) writeQueues.delete(filePath);
