@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import os from "node:os";
-import { loadRunHistory, saveRunHistory } from "./run-store.mjs";
+import { loadRunHistoryWithDiagnostics, saveRunHistory } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
@@ -104,12 +104,16 @@ function getApplicationServiceLifecycle() {
   });
   return applicationServiceLifecycle;
 }
-const loadedRuns = await loadRunHistory(RUN_HISTORY_FILE);
+const runHistoryLoad = await loadRunHistoryWithDiagnostics(RUN_HISTORY_FILE);
+const loadedRuns = runHistoryLoad.runs;
+const runHistoryRecovery = runHistoryLoad.recovery;
 const runs = new Map(loadedRuns.map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
-if (loadedRuns.some(run => run.recoveredFromInterruption)) {
-  // Persist the conservative recovery decision before the workbench accepts new operations.
+if (runHistoryRecovery.status === "unrecoverable") {
+  console.error("[HttpRunner Harness] Run history could not be recovered; the primary and backup files were quarantined.");
+} else if (runHistoryRecovery.recovered || loadedRuns.some(run => run.recoveredFromInterruption)) {
+  // Restore the recovered backup and persist conservative interruption/reconciliation decisions before accepting operations.
   await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
 }
 let activeRunId = null;
@@ -1693,6 +1697,9 @@ const server = http.createServer(async (req, res) => {
         "x-content-type-options": "nosniff"
       });
       return res.end(csv);
+    }
+    if (req.method === "GET" && url.pathname === "/api/history/recovery") {
+      return json(res, 200, { ...runHistoryRecovery });
     }
     if (req.method === "GET" && url.pathname === "/api/runs") {
       const allItems = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
