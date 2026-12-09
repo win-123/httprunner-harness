@@ -97,3 +97,13 @@ test("does not invoke device selection when there is no prior selection", async 
   assert.deepEqual(result, { selectedDevice: null, selectionRestoreError: null });
   assert.equal(selectionCalls, 0);
 });
+
+test("never reports a selected device connected when the latest discovery failed", () => {
+  const stale = { ...devices, deviceListStale: true, deviceListError: "USB transport timed out" };
+  assert.equal(summarizeDeviceConnection(stale, selected, "ready", 4).state, "refresh_required");
+});
+
+test("reports a device disconnected after a successful scan no longer contains it", () => {
+  const current = { ...devices, androidDevices: [], deviceListStale: false };
+  assert.equal(summarizeDeviceConnection(current, selected, "ready", 4).state, "disconnected");
+});
