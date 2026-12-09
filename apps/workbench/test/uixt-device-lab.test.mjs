@@ -42,7 +42,7 @@ test("distinguishes unavailable MCP, offline selection and empty discovery", () 
   assert.equal(unavailable.state, "mcp_unavailable");
   const offline = summarizeUixtDeviceLab({ devices: { ...devices, androidDevices: [] }, mcpStatus, selectedDevice: { platform: "android", serial: "gone" }, now: "2026-12-09T10:00:01.000Z" });
   assert.equal(offline.state, "selected_offline");
-  assert.equal(offline.devices[0].state, "offline");
+  assert.equal(offline.devices.find(item => item.serial === "gone").state, "offline");
   const empty = summarizeUixtDeviceLab({ devices: { ...devices, androidDevices: [], iosDevices: [] }, mcpStatus, now: "2026-12-09T10:00:01.000Z" });
   assert.equal(empty.state, "no_devices");
 });
