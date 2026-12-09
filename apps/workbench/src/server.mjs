@@ -977,7 +977,9 @@ const server = http.createServer(async (req, res) => {
         }
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
-          if (body.name === "list_available_devices") discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: "MCP restarted during device discovery." };
+          if (body.name === "list_available_devices" || body.name === "select_device" || requiresDevice) {
+            discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during the device operation.");
+          }
           return json(res, 409, { error: "MCP restarted during the tool call. Refresh device and tool state before retrying." });
         }
         if (body.name === "list_available_devices") {
