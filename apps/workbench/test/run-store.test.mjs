@@ -176,8 +176,8 @@ test("corrupt history quarantine never overwrites an existing same-timestamp arc
     assert.equal(result.recovery.status, "unrecoverable");
     assert.equal(await readFile(existingArchive, "utf8"), sentinel);
     const files = await readdir(directory);
-    const primaryArchives = files.filter(name => name.startsWith("run-history.json.corrupt-" + timestamp + "-"));
-    const backupArchives = files.filter(name => name.startsWith("run-history.json.bak.corrupt-" + timestamp + "-"));
+    const primaryArchives = files.filter(name => name.startsWith("run-history.json.corrupt-") && name !== path.basename(existingArchive));
+    const backupArchives = files.filter(name => name.startsWith("run-history.json.bak.corrupt-"));
     assert.equal(primaryArchives.length, 1);
     assert.equal(backupArchives.length, 1);
     assert.equal(await readFile(path.join(directory, primaryArchives[0]), "utf8"), originalPrimary);
