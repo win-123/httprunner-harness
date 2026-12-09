@@ -123,6 +123,13 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="actions" style="margin:8px 0"><button class="secondary" id="uixtScreenshotRefresh">刷新截图</button><span class="muted" id="uixtScreenshotStatus">正在读取截图历史…</span></div>
 <div id="uixtScreenshotList" class="run-list"><span class="empty">正在读取截图历史…</span></div>
 </section>
+<section class="card mcp-card">
+<h2>UIXT 恢复与关联诊断</h2>
+<p class="muted">只读检查运行记录、审计、设备会话、工作流和截图之间的关联。不会执行设备操作或自动重放。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtRecoveryRefresh">刷新诊断</button><span class="muted" id="uixtRecoveryStatus">正在检查历史恢复状态…</span></div>
+<div id="uixtRecoverySummary" class="status" style="padding:10px;border:1px solid #263651;border-radius:8px">正在读取诊断…</div>
+<div id="uixtRecoveryIssues" class="run-list" style="margin-top:10px"></div>
+</section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
@@ -399,10 +406,46 @@ function renderHistory(runs){
     item.append(reports);root.append(item);
   }
 }
-$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
+$("uixtRecoveryRefresh").onclick=()=>refreshRecoveryDiagnostics();\nrefreshRecoveryDiagnostics();\n$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
 $("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
+async function refreshRecoveryDiagnostics(){
+  const status=$("uixtRecoveryStatus"),summary=$("uixtRecoverySummary"),issuesRoot=$("uixtRecoveryIssues");
+  try{
+    const [historyResponse,diagnosticsResponse]=await Promise.all([
+      fetch("/api/history/recovery"),fetch("/api/mcp/uixt/recovery-diagnostics")
+    ]);
+    const history=await historyResponse.json(),diagnostics=await diagnosticsResponse.json();
+    if(!historyResponse.ok)throw new Error(history.error||"读取历史恢复状态失败");
+    if(!diagnosticsResponse.ok)throw new Error(diagnostics.error||"读取 UIXT 关联诊断失败");
+    status.textContent="最近检查："+new Date(diagnostics.generatedAt).toLocaleString();
+    summary.replaceChildren();
+    const recovery=document.createElement("div");
+    const recoveryLabels={primary:"主历史文件正常",missing:"尚无历史记录",recovered_from_backup:"已从备份恢复",unrecoverable:"历史文件与备份均无法恢复"};
+    recovery.textContent="历史状态："+(recoveryLabels[history.status]||history.status)
+      +(history.dataLoss?" · 存在历史数据丢失风险":"")
+      +(history.reconciledOperations?" · 已将 "+history.reconciledOperations+" 条审计冲突标记为待核实":"");
+    recovery.style.color=history.dataLoss?"#ff9da8":"#b9c9df";summary.append(recovery);
+    const counts=document.createElement("div");counts.style.marginTop="7px";
+    counts.textContent="UIXT 资源："+diagnostics.summary.operations+" 条操作 · "+diagnostics.summary.workflows+" 个工作流 · "+diagnostics.summary.sessions+" 个设备会话 · "+diagnostics.summary.screenshots+" 张截图 · "+diagnostics.summary.issues+" 项关联问题 · "+diagnostics.summary.verificationRequired+" 项待核实";
+    summary.append(counts);
+    const safety=document.createElement("div");safety.style.marginTop="7px";safety.textContent="诊断模式："+(diagnostics.readOnly?"只读":"未知")+" · 自动重放："+(diagnostics.automaticReplay?"启用":"禁用");summary.append(safety);
+    issuesRoot.replaceChildren();
+    if(!diagnostics.issues.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="未发现跨资源关联问题。";issuesRoot.append(empty)}
+    for(const issue of diagnostics.issues.slice(0,30)){
+      const row=document.createElement("div");row.className="run-item";
+      const heading=document.createElement("strong");heading.textContent=issue.code+" · "+issue.severity;
+      const detail=document.createElement("div");detail.className="run-meta";
+      detail.textContent=Object.entries(issue).filter(([key])=>!["code","severity"].includes(key)).map(([key,value])=>key+": "+(typeof value==="string"?value:JSON.stringify(value))).join(" · ");
+      row.append(heading,detail);issuesRoot.append(row);
+    }
+    if(diagnostics.issues.length>30){const more=document.createElement("div");more.className="muted";more.textContent="另有 "+(diagnostics.issues.length-30)+" 项问题未在此处展开。";issuesRoot.append(more)}
+    if(diagnostics.screenshotStorage&&Object.values(diagnostics.screenshotStorage).some(items=>Array.isArray(items)&&items.length)){
+      const evidence=document.createElement("div");evidence.className="run-meta";evidence.textContent="截图存储完整性异常："+Object.entries(diagnostics.screenshotStorage).filter(([,items])=>Array.isArray(items)&&items.length).map(([key,items])=>key+" "+items.length).join(" · ");issuesRoot.prepend(evidence);
+    }
+  }catch(error){status.textContent="诊断读取失败："+error.message}
+}
 async function refreshHistory(){
-  try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[])}
+  try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[]);refreshRecoveryDiagnostics()}
   catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
 function watch(id){
