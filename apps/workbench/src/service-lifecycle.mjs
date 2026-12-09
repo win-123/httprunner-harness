@@ -15,6 +15,7 @@ export function createApplicationServiceLifecycle({
   let startupError = null;
   let stopRequested = false;
   let startupGeneration = 0;
+  let mcpStopPromise = null;
 
   function getStatus() {
     const runtime = runtimeController.getSnapshot();
@@ -33,6 +34,7 @@ export function createApplicationServiceLifecycle({
   }
 
   function start() {
+    if (mcpStopPromise) return mcpStopPromise.then(() => start());
     if (startupPromise) return startupPromise;
     if (stopRequested) return Promise.resolve(getStatus());
     startupError = null;
@@ -61,6 +63,7 @@ export function createApplicationServiceLifecycle({
   }
 
   async function retry() {
+    if (mcpStopPromise) return { accepted: false, status: getStatus(), error: "MCP is stopping; retry after it has stopped." };
     if (startupPromise) return { accepted: false, status: getStatus(), error: "Application services are already initializing." };
     if (stopRequested) return { accepted: false, status: getStatus(), error: "Application services are shutting down." };
     startupError = null;
@@ -75,16 +78,25 @@ export function createApplicationServiceLifecycle({
     return { accepted: status.state === "ready", status, ...(status.error ? { error: status.error } : {}) };
   }
 
-  async function stopMcp() {
+  function stopMcp() {
     startupGeneration += 1;
-    if (startupPromise) await startupPromise;
-    return mcpService.stop();
+    if (mcpStopPromise) return mcpStopPromise;
+    const operation = (async () => {
+      if (startupPromise) await startupPromise;
+      return mcpService.stop();
+    })();
+    mcpStopPromise = operation.finally(() => {
+      if (mcpStopPromise === tracked) mcpStopPromise = null;
+    });
+    const tracked = mcpStopPromise;
+    return tracked;
   }
 
   async function stop() {
     stopRequested = true;
     startupGeneration += 1;
     if (startupPromise) await startupPromise;
+    if (mcpStopPromise) return mcpStopPromise;
     return mcpService.stop();
   }
 
