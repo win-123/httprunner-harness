@@ -206,3 +206,36 @@ test("diagnoses missing persisted audit screenshots, invalid audit timestamps an
   assert.ok(codes.includes("audit-device-serial-mismatch"));
   assert.equal(result.automaticReplay, false);
 });
+
+
+test("diagnoses malformed audit timestamps and screenshot session or device identity mismatches", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{
+      id: "run-invalid-metadata", kind: "uixt", operationId: "op-invalid-metadata",
+      status: "succeeded", startedAt: "not-a-timestamp", finishedAt: "2026-12-09T10:01:00Z",
+      uixt: {
+        sessionId: "session-current",
+        device: { platform: "android", serial: "device-current" },
+        audit: {
+          operationId: "op-invalid-metadata", outcome: "succeeded",
+          requestedAt: "not-a-timestamp",
+          device: { platform: "android", serial: "device-current" },
+        },
+      },
+    }],
+    sessions: [{ id: "session-current", device: { platform: "android", serial: "device-current" } }],
+    screenshots: [{
+      id: "shot-cross-session-device",
+      operationId: "op-invalid-metadata",
+      runId: "run-invalid-metadata",
+      sessionId: "session-other",
+      device: { platform: "ios", serial: "device-other" },
+    }],
+  });
+  const invalidTimestamps = result.issues.filter(issue => issue.code === "audit-timestamp-invalid");
+  assert.deepEqual(invalidTimestamps.map(issue => issue.field).sort(), ["audit.requestedAt", "run.startedAt"]);
+  const mismatch = result.issues.find(issue => issue.code === "audit-screenshot-metadata-mismatch");
+  assert.deepEqual(mismatch.fields, ["sessionId", "device"]);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReplay, false);
+});
