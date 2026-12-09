@@ -233,6 +233,37 @@ test("history recovery waits for an active writer lock before reading primary an
   }
 });
 
+test("concurrent history readers reclaim a stale lock with malformed owner metadata once", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-malformed-lock-readers-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await writeFile(filePath, JSON.stringify({ version: 1, runs: [{
+      id: "read-after-malformed-lock",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] }), "utf8");
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), "{ malformed owner", "utf8");
+    const staleTime = new Date(Date.now() - 6000);
+    await utimes(lockPath, staleTime, staleTime);
+
+    const readers = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const store = await import(`../src/run-store.mjs?malformed-lock-reader=${index}`);
+      return store.loadRunHistoryWithDiagnostics(filePath);
+    }));
+
+    for (const result of readers) {
+      assert.equal(result.runs[0].id, "read-after-malformed-lock");
+      assert.equal(result.recovery.status, "primary");
+    }
+    assert.equal((await readdir(directory)).includes(path.basename(lockPath)), false);
+    assert.equal((await readdir(directory)).some(name => name.includes(".stale-")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("history reader reclaims an abandoned lock directory created before owner metadata", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-incomplete-lock-"));
   const filePath = path.join(directory, "run-history.json");

@@ -179,11 +179,17 @@ async function withHistoryFileLock(filePath, task) {
   while (true) {
     try {
       await mkdir(lockPath);
-      await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
-        pid: process.pid,
-        token,
-        createdAt: Date.now(),
-      }), { encoding: "utf8", mode: 0o600 });
+      try {
+        await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+          pid: process.pid,
+          token,
+          createdAt: Date.now(),
+        }), { encoding: "utf8", mode: 0o600 });
+      } catch (error) {
+        // We created this directory, so do not leave an ownerless lock on metadata failure.
+        await rm(lockPath, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
       break;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
