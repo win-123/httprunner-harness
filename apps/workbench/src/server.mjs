@@ -18,6 +18,7 @@ import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -156,7 +157,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   const run = {
     id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", operationId: null, requestId: options.requestId ?? null, toolName: name,
     device: device ? { platform: device.platform, serial: device.serial } : null,
-    uixt: { arguments: sanitizeUixtData(args) }, status: "running", args: [],
+    uixt: { arguments: sanitizeUixtData(args), audit: options.auditRecord ? sanitizeUixtData(options.auditRecord) : null }, status: "running", args: [],
     startedAt, events: [], clients: new Set(), controller: new AbortController(),
   };
   run.operationId = run.id;
@@ -170,6 +171,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     const toolFailure = getUixtToolFailure(result);
     if (toolFailure) throw new Error(toolFailure);
     run.status = "succeeded";
+    if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, { outcome: "succeeded", connection: options.getAuditConnection?.() ?? null, finishedAt: new Date().toISOString() });
     run.exitCode = 0;
     run.signal = null;
     run.finishedAt = new Date().toISOString();
@@ -182,6 +184,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   } catch (error) {
     run.status = "failed";
     run.uixt.error = sanitizeUixtData(error.message);
+    if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, { outcome: "failed", connection: options.getAuditConnection?.() ?? null, finishedAt: new Date().toISOString() });
     run.uixt.failureCategory = classifyUixtFailure(error);
     run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
     run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
@@ -952,6 +955,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
       const body = await readJson(req);
       const requestId = body.requestId || crypto.randomUUID();
+      const preflightService = getMcpService();
+      const preflightTool = preflightService.tools.find(item => item.name === body.name);
+      if (!preflightTool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。" });
+      const riskLevel = classifyUixtRisk(body.name, preflightTool.description || "");
+      if (riskLevel === "high" && body.confirmHighRisk !== true) {
+        return json(res, 428, { code: "UIXT_HIGH_RISK_CONFIRMATION_REQUIRED", riskLevel, toolName: body.name, error: "该工具属于高风险操作，需要明确确认后才能执行。" });
+      }
       try {
         if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
       } catch (error) {
@@ -994,7 +1004,23 @@ const server = http.createServer(async (req, res) => {
         const processGeneration = status.processGeneration;
         let result;
         try {
-          result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision, requestId });
+          const auditConnection = () => {
+            const current = service.getStatus();
+            return {
+              mcpState: current.state,
+              mcpProcessGeneration: current.processGeneration,
+              deviceListStale: Boolean(discoveredDevices.deviceListStale),
+              deviceListRefreshedAt: discoveredDevices.refreshedAt,
+              selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
+            };
+          };
+          const auditRecord = createUixtAuditRecord({
+            operationId: requestId, toolName: body.name, riskLevel,
+            device, arguments: sanitizeUixtData(args), connection: auditConnection(),
+          });
+          result = await executeUixtTool(body.name, args, device, {
+            expectedToolListRevision: body.toolListRevision, requestId, auditRecord, getAuditConnection: auditConnection,
+          });
         } catch (error) {
           if (body.name === "list_available_devices" || body.name === "select_device" || requiresDevice) {
             // Keep the previous selection as a recovery hint, but fail closed
