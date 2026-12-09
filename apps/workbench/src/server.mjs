@@ -1078,12 +1078,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: error.message });
       }
     }
-    const uixtSessionTimelineMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/sessions\\/([0-9a-f-]{36})\\/timeline$/i);
+    const uixtSessionTimelineMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})\\/timeline$/i);
     if (uixtSessionTimelineMatch && req.method === "GET") {
       const timeline = uixtDeviceSessionStore.timeline(uixtSessionTimelineMatch[1]);
       return timeline ? json(res, 200, timeline) : json(res, 404, { error: "Device session not found." });
     }
-    const uixtSessionMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/sessions\\/([0-9a-f-]{36})$/i);
+    const uixtSessionMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})$/i);
     if (uixtSessionMatch && req.method === "GET") {
       const session = uixtDeviceSessionStore.get(uixtSessionMatch[1]);
       return session ? json(res, 200, { session }) : json(res, 404, { error: "Device session not found." });
@@ -1472,7 +1472,11 @@ const server = http.createServer(async (req, res) => {
               return readMcpTextPayload(restored);
             },
           });
+          const previousSelection = selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null;
           selectedDevice = reconciled.selectedDevice;
+          if (previousSelection && (!selectedDevice || previousSelection.platform !== selectedDevice.platform || previousSelection.serial !== selectedDevice.serial)) {
+            await uixtDeviceSessionStore.closeActive({ device: previousSelection, reason: "device-no-longer-selected" });
+          }
           if (selectedDevice) await openUixtDeviceSession(selectedDevice, processGeneration, "device-list-refreshed");
           discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
           return json(res, 200, { result, devices: discoveredDevices, selectedDevice, deviceSelectionPending: Boolean(desiredDeviceSelection && !selectedDevice), selectionRestoreError: reconciled.selectionRestoreError });
