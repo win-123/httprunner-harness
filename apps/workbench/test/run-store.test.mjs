@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
@@ -192,6 +192,35 @@ test("missing primary with a valid backup restores the backup history", async ()
     assert.equal(result.runs[0].id, "backup-only-operation");
     assert.equal(result.recovery.status, "recovered_from_backup");
     assert.equal(result.recovery.dataLoss, false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("concurrent run history saves are serialized and retain the previous valid snapshot", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-concurrent-"));
+  const filePath = path.join(directory, "run-history.json");
+  const makeRun = id => ({
+    id,
+    kind: "httprunner",
+    status: "succeeded",
+    startedAt: "2026-12-09T10:00:00.000Z",
+    finishedAt: "2026-12-09T10:00:01.000Z",
+  });
+  try {
+    await saveRunHistory(filePath, [makeRun("initial")]);
+    await Promise.all([
+      saveRunHistory(filePath, [makeRun("second")]),
+      saveRunHistory(filePath, [makeRun("third")]),
+    ]);
+
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    assert.equal(primary.runs[0].id, "third");
+    assert.equal(backup.runs[0].id, "second");
+    const files = await readdir(directory);
+    assert.equal(files.some(name => name.endsWith(".tmp")), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
