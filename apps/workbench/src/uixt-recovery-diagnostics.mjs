@@ -9,8 +9,18 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
   for (const run of runs) {
     if (run?.kind !== "uixt") continue;
     const operationId = run.operationId || run.id;
-    operationById.set(operationId, run);
+    if (operationById.has(operationId)) {
+      issues.push({ code: "operation-id-duplicate", severity: "warning", operationId, runId: run.id, previousRunId: operationById.get(operationId).id });
+    } else operationById.set(operationId, run);
     const audit = run.uixt?.audit;
+    if (audit?.operationId && audit.operationId !== operationId) {
+      issues.push({ code: "audit-operation-id-mismatch", severity: "warning", operationId, auditOperationId: audit.operationId, runId: run.id });
+    }
+    if (run.status === "succeeded" && audit && audit.outcome !== "succeeded") {
+      issues.push({ code: "audit-run-outcome-mismatch", severity: "warning", operationId, runId: run.id, runStatus: run.status, auditOutcome: audit.outcome ?? null });
+    } else if (run.status === "failed" && audit?.outcome === "succeeded") {
+      issues.push({ code: "audit-run-outcome-mismatch", severity: "warning", operationId, runId: run.id, runStatus: run.status, auditOutcome: audit.outcome });
+    }
     if (!audit) {
       issues.push({ code: "operation-audit-missing", severity: "warning", operationId, runId: run.id });
       continue;
@@ -36,6 +46,10 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
       issues.push({ code: "workflow-status-active-at-diagnosis", severity: "verification_required", workflowId: workflow.id, status: workflow.status });
     }
     for (const step of workflow.steps || []) {
+      const linkedOperationId = step.operationId || step.runId;
+      if (linkedOperationId && !operationById.has(linkedOperationId)) {
+        issues.push({ code: "workflow-step-operation-missing", severity: "warning", workflowId: workflow.id, workflowStepId: step.id, operationId: linkedOperationId });
+      }
       if (UNCERTAIN_STEP_STATUSES.has(step.status)) {
         issues.push({ code: "workflow-step-uncertain", severity: "verification_required", workflowId: workflow.id, workflowStepId: step.id, status: step.status });
       }
