@@ -18,7 +18,7 @@ import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, requiresUixtRiskConfirmation } from "./uixt-audit.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -959,7 +959,7 @@ const server = http.createServer(async (req, res) => {
       const preflightTool = preflightService.tools.find(item => item.name === body.name);
       if (!preflightTool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。" });
       const riskLevel = classifyUixtRisk(body.name, preflightTool.description || "");
-      if (riskLevel === "high" && body.confirmHighRisk !== true) {
+      if (requiresUixtRiskConfirmation(body.name, preflightTool.description || "", body.confirmHighRisk)) {
         return json(res, 428, { code: "UIXT_HIGH_RISK_CONFIRMATION_REQUIRED", riskLevel, toolName: body.name, error: "该工具属于高风险操作，需要明确确认后才能执行。" });
       }
       try {
