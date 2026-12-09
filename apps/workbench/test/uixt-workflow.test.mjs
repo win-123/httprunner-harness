@@ -128,7 +128,7 @@ test("uncertain device outcomes require explicit verification before retry", asy
   assert.equal(await manager.resume(created.id), null);
   assert.equal(attempts, 1);
   const verified = await manager.verifyStep(created.id, "a", "confirmed_not_applied", "Device checked; action did not happen.");
-  assert.equal(verified.status, "queued");
+  assert.equal(verified.status, "running");
   const retried = await manager.wait(created.id);
   assert.equal(attempts, 2);
   assert.equal(retried.status, "verification_required");
