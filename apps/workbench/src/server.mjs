@@ -83,7 +83,7 @@ function getMcpService() {
     runtimeManager: getRuntimeManager(),
     onProcessExit: ({ processGeneration }) => {
       discoveredDevices = markDeviceListStale(discoveredDevices, "UIXT MCP process exited; reconnect and scan devices before further operations.");
-      void closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, processGeneration + 1)
+      void closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, processGeneration + 1, { reason: "mcp-process-exited" })
         .catch(error => console.error("[HttpRunner Harness] Could not close UIXT sessions after MCP exit:", error.message));
     },
   });
