@@ -553,7 +553,7 @@ async function refreshMcp(forceTools=false){
     const stateNames={stopped:"未启动",starting:"正在启动",ready:"运行正常",stopping:"正在停止",restarting:"异常退出 · 自动恢复中",failed:"启动/运行失败"};
     const runtimeReady=runtime.phase==="ready";
     $("mcpState").textContent=(!runtimeReady&&status.state==="stopped"?"正在准备运行时":(stateNames[status.state]||status.state))+(status.toolCount?" · "+status.toolCount+" 个工具":"");
-    mcpToolsStale=Boolean(status.toolListStale);\n    $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
+    mcpToolsStale=Boolean(status.toolListStale);\n    if(mcpToolsStale) $("mcpCall").disabled=true;\n    $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
     $("mcpStart").disabled=!runtimeReady||["ready","starting","restarting"].includes(status.state);
     $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
     if(status.state==="ready"){
