@@ -263,7 +263,7 @@ test("clears discovered MCP capabilities after an unexpected child exit", async 
     return child;
   } };
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
-  const service = new HttpRunnerMcpService({ runtimeManager });
+  const service = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
   await service.start();
   assert.equal(service.getStatus().toolCount, 1);
   child.emit("close", 1, null);
@@ -296,7 +296,7 @@ test("ignores late events from an exited MCP child after restart", async () => {
     return child;
   } };
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
-  const service = new HttpRunnerMcpService({ runtimeManager });
+  const service = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
   await service.start();
   const oldChild = children[0];
   oldChild.emit("close", 1, null);
