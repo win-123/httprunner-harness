@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
+import { createApplicationServiceLifecycle } from "../src/service-lifecycle.mjs";
 
 function fixtures({ runtimePhase = "ready", mcpStart = async () => ({ state: "ready" }) } = {}) {
   let runtimeStarts = 0;
