@@ -11,8 +11,20 @@ function safeCell(value) {
 
 function timestamp(value, name) {
   if (value == null || value === "") return null;
+  if (typeof value !== "string"
+    || !/^\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})?)?$/.test(value)) {
+    throw new Error(name + " must be a valid ISO date.");
+  }
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) throw new Error(name + " must be a valid ISO date.");
+  const datePart = value.slice(0, 10);
+  const [year, month, day] = datePart.split("-").map(Number);
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (calendarDate.getUTCFullYear() !== year
+    || calendarDate.getUTCMonth() !== month - 1
+    || calendarDate.getUTCDate() !== day) {
+    throw new Error(name + " must be a valid ISO date.");
+  }
   return parsed;
 }
 
@@ -50,7 +62,10 @@ export function queryUixtAuditRecords(runs, params = {}) {
       finishedAt: audit.finishedAt || run.finishedAt || null,
     });
   }
-  records.sort((a, b) => String(b.requestedAt || "").localeCompare(String(a.requestedAt || "")));
+  records.sort((a, b) => {
+    const byDate = String(b.requestedAt || "").localeCompare(String(a.requestedAt || ""));
+    return byDate || String(a.operationId || "").localeCompare(String(b.operationId || ""));
+  });
   const total = records.length;
   const limit = Math.min(limitValue, MAX_LIMIT);
   return { total, limit, offset: offsetValue, records: records.slice(offsetValue, offsetValue + limit) };
