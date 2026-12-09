@@ -17,6 +17,7 @@ import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
+import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -183,6 +184,10 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.uixt.error = sanitizeUixtData(error.message);
     run.uixt.failureCategory = classifyUixtFailure(error);
     run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
+    run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
+    if (run.uixt.outcomeAssessment.requiresVerification) {
+      run.uixt.verification = { status: "verification_required", requestedAt: run.finishedAt, note: "" };
+    }
     run.exitCode = 1;
     run.signal = null;
     run.finishedAt = new Date().toISOString();
@@ -428,7 +433,7 @@ export function summarizeFailedSteps(details) {
 export function summarizeRun(run) {
   return {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
-    ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null } : {}),
+    ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null, outcomeAssessment: run.uixt?.outcomeAssessment ?? null, verification: run.uixt?.verification ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
@@ -1141,6 +1146,17 @@ const server = http.createServer(async (req, res) => {
         return { ...summarizeRun(run), comparison: previous ? compareRunHistory(run, previous) : null };
       });
       return json(res, 200, { runs: summaries, activeRunId, quality: summarizeHistoryQuality(allItems), retryOutcomes: summarizeRetryOutcomes(allItems) });
+    }
+    const verificationMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/verification$/i);
+    if (req.method === "POST" && verificationMatch) {
+      const run = runs.get(verificationMatch[1]);
+      if (!run || run.kind !== "uixt") return json(res, 404, { error: "UIXT operation not found." });
+      if (!run.finishedAt || !run.uixt?.outcomeAssessment?.requiresVerification) return json(res, 409, { error: "This UIXT operation does not require outcome verification." });
+      const body = await readJson(req);
+      const decision = validateUixtVerification(body);
+      run.uixt.verification = { ...decision, verifiedAt: new Date().toISOString() };
+      await persistRuns();
+      return json(res, 200, { id: run.id, verification: run.uixt.verification });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
