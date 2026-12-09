@@ -13,21 +13,20 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     queue = next.catch(() => {});
     return next;
   };
+  async function readCurrent() {
+    let raw;
+    try { raw = await readFileImpl(filePath, "utf8"); }
+    catch (error) { if (error.code === "ENOENT") return []; throw error; }
+    if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
+    const parsed = JSON.parse(raw);
+    if (parsed?.version !== VERSION || !Array.isArray(parsed.workflows)) throw new Error("Unsupported UIXT workflow history format.");
+    return parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)).slice(-200);
+  }
   return {
-    async load() {
-      return serialize(async () => {
-        let raw;
-        try { raw = await readFileImpl(filePath, "utf8"); }
-        catch (error) { if (error.code === "ENOENT") return []; throw error; }
-        if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
-        const parsed = JSON.parse(raw);
-        if (parsed?.version !== VERSION || !Array.isArray(parsed.workflows)) throw new Error("Unsupported UIXT workflow history format.");
-        return parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)).slice(-200);
-      });
-    },
+    load() { return serialize(readCurrent); },
     save(workflow) {
       return serialize(async () => {
-        const current = await this.load();
+        const current = await readCurrent();
         const next = [...current.filter(item => item.id !== workflow.id), structuredClone(workflow)].slice(-200);
         const serialized = JSON.stringify({ version: VERSION, workflows: next }, null, 2) + "\n";
         if (Buffer.byteLength(serialized, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
