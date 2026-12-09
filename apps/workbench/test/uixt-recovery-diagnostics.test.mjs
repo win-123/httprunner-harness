@@ -61,3 +61,28 @@ test("diagnoses workflow steps linked to operations that are absent from history
   assert.equal(result.readOnly, true);
   assert.equal(result.automaticReplay, false);
 });
+
+
+test("reports screenshot evidence capture failures and dangling audit screenshot links", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{
+      id: "run-evidence", kind: "uixt", operationId: "op-evidence",
+      status: "succeeded", finishedAt: "2026-12-09T10:02:00Z",
+      uixt: {
+        screenshots: [],
+        screenshotCaptureErrors: ["disk unavailable", "index write failed"],
+        audit: {
+          operationId: "op-evidence",
+          outcome: "succeeded",
+          screenshots: [{ id: "shot-not-in-run" }],
+        },
+      },
+    }],
+  });
+  const capture = result.issues.find(issue => issue.code === "screenshot-capture-failed");
+  assert.equal(capture.failedCaptures, 2);
+  assert.ok(result.issues.some(issue => issue.code === "audit-screenshot-link-missing"
+    && issue.screenshotId === "shot-not-in-run"));
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReplay, false);
+});
