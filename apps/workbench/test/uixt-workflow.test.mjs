@@ -153,3 +153,21 @@ test("confirmed successful uncertain step is not replayed", async () => {
   assert.equal(result.steps[0].status, "succeeded");
   assert.equal(result.steps[1].status, "verification_required");
 });
+
+test("persistence errors cannot downgrade an uncertain step into a retryable failure", async () => {
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {
+      const error = new Error("device connection dropped");
+      error.uixtOutcomeAssessment = { requiresVerification: true };
+      throw error;
+    },
+    persist: async workflow => {
+      if (workflow.status === "verification_required") throw new Error("disk unavailable");
+    },
+  });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(await manager.resume(created.id), null);
+});
