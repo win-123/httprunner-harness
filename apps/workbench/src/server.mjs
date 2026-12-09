@@ -1078,7 +1078,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: error.message });
       }
     }
-    const uixtSessionTimelineMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})\\/timeline$/i);
+    const uixtSessionTimelineMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})\/timeline$/i);
     if (uixtSessionTimelineMatch && req.method === "GET") {
       const timeline = uixtDeviceSessionStore.timeline(uixtSessionTimelineMatch[1]);
       return timeline ? json(res, 200, timeline) : json(res, 404, { error: "Device session not found." });
@@ -1679,6 +1679,7 @@ export function shutdown() {
         mcpShutdown = { state: "failed", running: true, error: error.message };
       }
     }
+    if (mcpShutdown && !mcpShutdown.running) await uixtDeviceSessionStore.closeActive({ reason: "application-shutdown" });
     if (activeUixtOperations.size) await Promise.allSettled([...activeUixtOperations]);
     if (mcpShutdown?.running) {
       shuttingDown = false;
