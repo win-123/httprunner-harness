@@ -40,11 +40,11 @@ test("captures stdout and stderr as structured output events", async () => {
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
   const promise = engine.execute(["run"], { onOutput: event => output.push(event), onState: state => states.push(state) });
   await new Promise(resolve => setImmediate(resolve));
-  child.stdout.write("case started\\n");
-  child.stderr.write("warning\\n");
+  child.stdout.write("case started\n");
+  child.stderr.write("warning\n");
   child.emit("close", 0, null);
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
-  assert.deepEqual(output, [{ stream: "stdout", text: "case started\\n" }, { stream: "stderr", text: "warning\\n" }]);
+  assert.deepEqual(output, [{ stream: "stdout", text: "case started\n" }, { stream: "stderr", text: "warning\n" }]);
   assert.equal(states[0].status, "running");
 });
 test("marks a process as timed out and terminates it", async () => {
@@ -116,15 +116,15 @@ test("repeats tools/list when another change notification arrives during refresh
   let listCalls = 0;
   const pendingLists = [];
   child.stdin.on("data", data => {
-    for (const line of data.toString().trim().split("\\n")) {
+    for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (!request.id) continue;
       if (request.method === "initialize") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
       } else if (request.method === "tools/list") {
         listCalls++;
-        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
         else pendingLists.push(request.id);
       }
     }
@@ -132,14 +132,14 @@ test("repeats tools/list when another change notification arrives during refresh
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
   await service.start();
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
   for (let attempt = 0; attempt < 50 && listCalls < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(listCalls, 2);
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "intermediate", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "intermediate", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
   for (let attempt = 0; attempt < 50 && listCalls < 3; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(listCalls, 3, "a second notification must trigger another tools/list request");
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "latest", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "latest", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
   for (let attempt = 0; attempt < 50 && service.getStatus().toolListRevision < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(service.getStatus().toolListRevision, 2);
   assert.equal(service.tools[0].name, "latest");
