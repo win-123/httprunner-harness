@@ -386,3 +386,37 @@ test("bounds MCP auto-restart attempts after repeated spawn failures", async () 
   assert.equal(service.restartTimer, null);
   await service.stop();
 });
+
+test("retries MCP startup after an invalid initialization handshake", async () => {
+  let spawnCount = 0;
+  const createChild = valid => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? (valid
+            ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+            : { protocolVersion: request.params.protocolVersion, capabilities: {} })
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    return child;
+  };
+  const runtimeManager = { spawnHrp: async () => createChild(++spawnCount > 1) };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
+  });
+  await assert.rejects(service.start(), /invalid initialize response/);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(spawnCount, 2);
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(service.getStatus().toolCount, 1);
+  await service.stop();
+});
