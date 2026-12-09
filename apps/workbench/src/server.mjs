@@ -18,7 +18,8 @@ import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, requiresUixtRiskConfirmation } from "./uixt-audit.mjs";
+import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
+import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -35,6 +36,10 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
+const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
+  ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
+  : {};
+const uixtPolicy = createUixtPolicy(UIXT_POLICY_CONFIG);
 let runtimeManager;
 let engineService;
 let mcpService;
@@ -946,6 +951,16 @@ const server = http.createServer(async (req, res) => {
       const status = service.getStatus();
       return json(res, 200, { tools, toolListRevision: status.toolListRevision, status });
     }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/policy") {
+      const service = getMcpService();
+      return json(res, 200, {
+        confirmationRequired: ["high", ...[...uixtPolicy.confirmationRequired].filter(value => value !== "high")],
+        blockedTools: [...uixtPolicy.blockedTools],
+        maxArgumentBytes: uixtPolicy.maxArgumentBytes,
+        requireFreshDeviceState: uixtPolicy.requireFreshDeviceState,
+        tools: service.tools.map(tool => ({ name: tool.name, riskLevel: uixtPolicy.resolveRisk(tool.name, tool.description || ""), blocked: uixtPolicy.isBlocked(tool.name) })),
+      });
+    }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/tools") {
       const status = getMcpService().getStatus();
       if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP server is not ready.", status });
@@ -958,9 +973,16 @@ const server = http.createServer(async (req, res) => {
       const preflightService = getMcpService();
       const preflightTool = preflightService.tools.find(item => item.name === body.name);
       if (!preflightTool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。" });
-      const riskLevel = classifyUixtRisk(body.name, preflightTool.description || "");
-      if (requiresUixtRiskConfirmation(body.name, preflightTool.description || "", body.confirmHighRisk)) {
-        return json(res, 428, { code: "UIXT_HIGH_RISK_CONFIRMATION_REQUIRED", riskLevel, toolName: body.name, error: "该工具属于高风险操作，需要明确确认后才能执行。" });
+      const riskLevel = uixtPolicy.resolveRisk(body.name, preflightTool.description || "");
+      if (uixtPolicy.isBlocked(body.name)) {
+        return json(res, 403, { code: "UIXT_TOOL_BLOCKED_BY_POLICY", toolName: body.name, error: "该工具已被本地 UIXT 安全策略禁止执行。" });
+      }
+      const argumentValidation = validateUixtArgumentSize(body.arguments ?? {}, uixtPolicy.maxArgumentBytes);
+      if (!argumentValidation.valid) {
+        return json(res, 413, { code: "UIXT_ARGUMENT_LIMIT_EXCEEDED", maxBytes: uixtPolicy.maxArgumentBytes, sizeBytes: argumentValidation.sizeBytes, error: "工具参数超过本地安全策略限制。" });
+      }
+      if (uixtPolicy.requiresConfirmation(riskLevel) && body.confirmHighRisk !== true) {
+        return json(res, 428, { code: "UIXT_HIGH_RISK_CONFIRMATION_REQUIRED", riskLevel, toolName: body.name, error: "该工具属于需要确认的操作，必须明确确认后才能执行。" });
       }
       try {
         if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
@@ -990,14 +1012,15 @@ const server = http.createServer(async (req, res) => {
           args.platform = requestedSelection.platform;
           args.serial = requestedSelection.serial;
         }
+        const preconditions = evaluateUixtPreconditions({
+          tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy,
+        });
+        if (!preconditions.allowed) {
+          return json(res, 409, { code: "UIXT_PRECONDITION_FAILED", issues: preconditions.issues, error: preconditions.issues.map(issue => issue.message).join(" ") });
+        }
+        const requiresDevice = preconditions.requiresDevice;
         const properties = tool.inputSchema?.properties ?? {};
-        const requiresDevice = Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial");
-        if (!["list_available_devices", "select_device"].includes(body.name)
-          && requiresDevice) {
-          if (discoveredDevices.deviceListStale || discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
-            return json(res, 409, { error: "Device state is not current. Refresh devices before calling this UIXT tool." });
-          }
-          if (!device) return json(res, 409, { error: "Select a device before calling this UIXT tool." });
+        if (requiresDevice) {
           if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
           if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
         }
