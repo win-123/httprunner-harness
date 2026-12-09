@@ -4,8 +4,8 @@ const INTERACTION = /(?:click|tap|press|type|input|swipe|scroll|drag|long_press|
 
 export function classifyUixtRisk(toolName, description = "") {
   const name = String(toolName || "");
-  if (READ_ONLY.test(name)) return "read_only";
   if (HIGH_RISK.test(name) || /irreversible|destructive|payment|purchase|credential|permission/i.test(description)) return "high";
+  if (READ_ONLY.test(name)) return "read_only";
   if (INTERACTION.test(name)) return "normal";
   return "high";
 }
