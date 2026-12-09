@@ -11,7 +11,19 @@ export function sanitizeRunOutput(value) {
 }
 
 export function serializeRunHistory(runs) {
-  return runs.map(run => ({
+  if (!Array.isArray(runs)) return [];
+  const seenIds = new Set();
+  const validRuns = runs
+    .filter(run => run && typeof run === "object" && !Array.isArray(run)
+      && typeof run.id === "string" && run.id.trim()
+      && typeof run.startedAt === "string" && Number.isFinite(Date.parse(run.startedAt)))
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    .filter(run => {
+      if (seenIds.has(run.id)) return false;
+      seenIds.add(run.id);
+      return true;
+    });
+  return validRuns.map(run => ({
     id: run.id,
     command: run.command || "run",
     status: run.finishedAt ? run.status : "interrupted",
@@ -33,7 +45,7 @@ export function serializeRunHistory(runs) {
         id: sanitizeRunOutput(run.workflow.id).slice(0, 64),
         name: sanitizeRunOutput(run.workflow.name).slice(0, 160),
       },
-      workflowResults: Array.isArray(run.workflowResults) ? run.workflowResults.slice(0, 200).map(step => ({
+      workflowResults: Array.isArray(run.workflowResults) ? run.workflowResults.slice(0, 200).filter(step => step && typeof step === "object" && !Array.isArray(step)).map(step => ({
         nodeId: sanitizeRunOutput(step.nodeId).slice(0, 64),
         nodeType: ["request", "extract", "assert"].includes(step.nodeType) ? step.nodeType : null,
         title: sanitizeRunOutput(step.title).slice(0, 160),
@@ -63,18 +75,18 @@ export function serializeRunHistory(runs) {
       status: ["passed", "failed", "unknown"].includes(run.resultDetails.status) ? run.resultDetails.status : "unknown",
       durationMs: Number.isFinite(run.resultDetails.durationMs) ? run.resultDetails.durationMs : null,
       totals: run.resultDetails.totals && typeof run.resultDetails.totals === "object" ? run.resultDetails.totals : {},
-      cases: Array.isArray(run.resultDetails.cases) ? run.resultDetails.cases.slice(0, 100).map(item => ({
+      cases: Array.isArray(run.resultDetails.cases) ? run.resultDetails.cases.slice(0, 100).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(item => ({
         id: String(item.id ?? ""), name: sanitizeRunOutput(item.name).slice(0, 240),
         status: ["passed", "failed", "unknown"].includes(item.status) ? item.status : "unknown",
         durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
-        steps: Array.isArray(item.steps) ? item.steps.slice(0, 200).map(step => ({
+        steps: Array.isArray(item.steps) ? item.steps.slice(0, 200).filter(step => step && typeof step === "object" && !Array.isArray(step)).map(step => ({
           id: String(step.id ?? ""), name: sanitizeRunOutput(step.name).slice(0, 240),
           type: sanitizeRunOutput(step.type).slice(0, 40), status: ["passed", "failed", "unknown"].includes(step.status) ? step.status : "unknown",
           durationMs: Number.isFinite(step.durationMs) ? step.durationMs : null,
           request: step.request ? { method: sanitizeRunOutput(step.request.method).slice(0, 20), url: sanitizeRunOutput(step.request.url).slice(0, 500) } : null,
           response: step.response ? { statusCode: step.response.statusCode ?? null } : null,
-          validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: v.expected ?? null, checkValue: v.checkValue ?? null, message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
-          actions: Array.isArray(step.actions) ? step.actions.slice(0, 50).map(a => ({ name: sanitizeRunOutput(a.name).slice(0, 80), durationMs: Number.isFinite(a.durationMs) ? a.durationMs : null, error: sanitizeRunOutput(a.error).slice(0, 300) })) : [],
+          validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).filter(v => v && typeof v === "object" && !Array.isArray(v)).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: v.expected ?? null, checkValue: v.checkValue ?? null, message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
+          actions: Array.isArray(step.actions) ? step.actions.slice(0, 50).filter(a => a && typeof a === "object" && !Array.isArray(a)).map(a => ({ name: sanitizeRunOutput(a.name).slice(0, 80), durationMs: Number.isFinite(a.durationMs) ? a.durationMs : null, error: sanitizeRunOutput(a.error).slice(0, 300) })) : [],
         })) : [],
       })) : [],
     } : null,
@@ -86,25 +98,24 @@ export function serializeRunHistory(runs) {
         failed: Number.isFinite(run.resultSummary.totals.failed) ? run.resultSummary.totals.failed : 0,
         assertions: Number.isFinite(run.resultSummary.totals.assertions) ? run.resultSummary.totals.assertions : 0,
       } : { records: 0, passed: 0, failed: 0, assertions: 0 },
-      records: Array.isArray(run.resultSummary.records) ? run.resultSummary.records.slice(-200).map(item => ({
+      records: Array.isArray(run.resultSummary.records) ? run.resultSummary.records.slice(-200).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(item => ({
         id: String(item.id ?? ""), kind: String(item.kind ?? "event"), status: String(item.status ?? "unknown"),
         name: typeof item.name === "string" ? sanitizeRunOutput(item.name).slice(0, 240) : null,
         message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : null,
         durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
       })) : [],
-      failures: Array.isArray(run.resultSummary.failures) ? run.resultSummary.failures.slice(-100).map(item => ({
+      failures: Array.isArray(run.resultSummary.failures) ? run.resultSummary.failures.slice(-100).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(item => ({
         id: String(item.id ?? ""), kind: String(item.kind ?? "event"), status: "failed",
         name: typeof item.name === "string" ? sanitizeRunOutput(item.name).slice(0, 240) : null,
         message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : null,
         durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
       })) : [],
-      diagnostics: Array.isArray(run.resultSummary.diagnostics) ? run.resultSummary.diagnostics.slice(-30).map(item => ({
+      diagnostics: Array.isArray(run.resultSummary.diagnostics) ? run.resultSummary.diagnostics.slice(-30).filter(item => item && typeof item === "object" && !Array.isArray(item)).map(item => ({
         line: Number.isInteger(item.line) ? item.line : null,
         message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : "",
       })) : [],
     } : null,
-  })).filter(run => typeof run.id === "string" && typeof run.startedAt === "string")
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
+  })).slice(0, 100);
 }
 
 async function writeRunHistorySnapshot(filePath, payload) {

@@ -225,3 +225,36 @@ test("concurrent run history saves are serialized and retain the previous valid 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("history recovery skips malformed records and keeps the newest duplicate ID", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-malformed-records-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [
+      null,
+      "not-a-record",
+      { id: "", startedAt: "2026-12-09T10:00:00.000Z" },
+      { id: "invalid-time", startedAt: "not-a-date" },
+      { id: "duplicate-operation", status: "succeeded", startedAt: "2026-12-09T10:00:00.000Z", finishedAt: "2026-12-09T10:00:01.000Z" },
+      { id: "duplicate-operation", status: "failed", startedAt: "2026-12-09T11:00:00.000Z", finishedAt: "2026-12-09T11:00:01.000Z" },
+      { id: "valid-operation", status: "succeeded", startedAt: "2026-12-09T09:00:00.000Z", finishedAt: "2026-12-09T09:00:01.000Z" },
+    ]);
+    const runs = await loadRunHistory(filePath);
+    assert.deepEqual(runs.map(run => run.id), ["duplicate-operation", "valid-operation"]);
+    assert.equal(runs[0].status, "failed");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("non-array run history input safely serializes to an empty history", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-invalid-container-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, null);
+    assert.deepEqual(await loadRunHistory(filePath), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
