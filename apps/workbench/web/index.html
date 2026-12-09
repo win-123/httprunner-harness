@@ -150,7 +150,7 @@ function renderQuality(quality){
   const uixt=quality.uixt;
   if(uixt){
     const uixtLine=document.createElement("div");uixtLine.style.marginTop="8px";
-    uixtLine.textContent="UIXT 操作 "+uixt.total+" 次 · 成功率 "+(uixt.successRate===null?"—":uixt.successRate+"%")+" · 成功 "+uixt.successful+" · 失败 "+uixt.failed+" · 平均耗时 "+(uixt.averageDurationMs===null?"—":uixt.averageDurationMs+" ms");
+    uixtLine.textContent="UIXT 操作 "+uixt.total+" 次 · 成功率 "+(uixt.successRate===null?"—":uixt.successRate+"%")+" · 成功 "+uixt.successful+" · 失败 "+uixt.failed+" · 待核实 "+(uixt.verificationRequired||0)+" · 已核实成功 "+(uixt.verifiedSucceeded||0)+" · 已核实未执行 "+(uixt.verifiedNotApplied||0)+" · 平均耗时 "+(uixt.averageDurationMs===null?"—":uixt.averageDurationMs+" ms");
     root.append(uixtLine);
     const categories=Object.entries(uixt.failureCategories||{}).filter(([,count])=>count>0);
     if(categories.length){
