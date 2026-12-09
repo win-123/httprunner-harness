@@ -192,6 +192,30 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
     },
+    restoreInterrupted(snapshot) {
+      if (!snapshot || typeof snapshot.id !== "string" || snapshot.status !== "interrupted"
+        || !Array.isArray(snapshot.steps) || workflows.has(snapshot.id)) return null;
+      if (snapshot.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
+      const workflow = structuredClone(snapshot);
+      for (const step of workflow.steps) {
+        if (step.status === "verified_not_applied") {
+          step.status = "pending";
+          step.startedAt = null;
+          step.finishedAt = null;
+          step.durationMs = null;
+          step.result = null;
+          step.error = null;
+        }
+      }
+      workflow.status = "paused";
+      workflow.pauseRequested = false;
+      workflow.cancelRequested = false;
+      workflow.currentStepId = null;
+      workflow.finishedAt = null;
+      workflow.error = null;
+      workflows.set(workflow.id, workflow);
+      return snapshot(workflow);
+    },
     get(id) {
       const workflow = workflows.get(id);
       return workflow ? snapshot(workflow) : null;
