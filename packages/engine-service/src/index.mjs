@@ -19,7 +19,7 @@ export class HttpRunnerEngineService {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
-    this.onProcessExit = onProcessExit; this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
+    this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
     if (!ONE_SHOT_COMMANDS.has(command)) {
@@ -83,6 +83,7 @@ export class HttpRunnerMcpService {
     if (!Number.isFinite(restartBackoffFactor) || restartBackoffFactor < 1 || restartBackoffFactor > 10) throw new RangeError("restartBackoffFactor must be between 1 and 10.");
     if (!Number.isFinite(restartStableMs) || restartStableMs < 1) throw new RangeError("restartStableMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
+    this.onProcessExit = onProcessExit;
     this.requestTimeoutMs = requestTimeoutMs;
     this.toolCallTimeoutMs = toolCallTimeoutMs;
     this.shutdownTimeoutMs = shutdownTimeoutMs;
