@@ -10,6 +10,22 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
   try {
     const sessionId = "a7b3b17a-8d37-4f80-8c8d-4c3b9e4a5f60";
     await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, "uixt-workflow-history.json"), JSON.stringify({
+      version: 1,
+      workflows: [{
+        id: "c8d4b17a-8d37-4f80-8c8d-4c3b9e4a5f61",
+        name: "restart-recovery",
+        status: "running",
+        createdAt: "2026-12-08T10:00:00.000Z",
+        steps: [{
+          id: "step-1",
+          toolName: "tap",
+          status: "running",
+          device: { platform: "android", serial: "emulator-recovery-01" },
+          arguments: { x: 10, y: 20 },
+        }],
+      }],
+    }), { mode: 0o600 });
     await writeFile(path.join(dataDir, "uixt-device-sessions.json"), JSON.stringify({
       version: 1,
       sessions: [{
@@ -57,6 +73,14 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         const timeline = await timelineResponse.json();
         assert.deepEqual(timeline.events.map(event => event.type), ["session-opened", "application-restarted"]);
         assert.equal(timeline.events.at(-1).details.reason, "application-restarted");
+
+        const workflowResponse = await fetch(origin + "/api/mcp/uixt/workflows");
+        assert.equal(workflowResponse.status, 200);
+        const workflowPayload = await workflowResponse.json();
+        const recoveredWorkflow = workflowPayload.workflows.find(item => item.id === "c8d4b17a-8d37-4f80-8c8d-4c3b9e4a5f61");
+        assert.equal(recoveredWorkflow.status, "interrupted");
+        assert.equal(recoveredWorkflow.steps[0].status, "verification_required");
+        assert.match(recoveredWorkflow.error, /核实正在执行步骤/);
 
         const missingResponse = await fetch(origin + "/api/mcp/uixt/sessions/00000000-0000-4000-8000-000000000000");
         assert.equal(missingResponse.status, 404);
