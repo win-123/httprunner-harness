@@ -218,7 +218,7 @@ export function validateDeviceSelection(devices, platform, serial) {
 }
 
 
-const SENSITIVE_FIELD = /(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)/i;
+const SENSITIVE_FIELD = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
 export function sanitizeUixtData(value, key = "", depth = 0) {
   if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
   if (depth > 6) return "[TRUNCATED]";
