@@ -14,6 +14,7 @@ export function createApplicationServiceLifecycle({
   let startupPromise = null;
   let startupError = null;
   let stopRequested = false;
+  let startupGeneration = 0;
 
   function getStatus() {
     const runtime = runtimeController.getSnapshot();
@@ -35,10 +36,11 @@ export function createApplicationServiceLifecycle({
     if (startupPromise) return startupPromise;
     if (stopRequested) return Promise.resolve(getStatus());
     startupError = null;
+    const generation = startupGeneration;
     runtimeController.start();
     const runtimePromise = runtimeController.promise || Promise.resolve();
     const operation = Promise.resolve(runtimePromise).then(async () => {
-      if (stopRequested) return getStatus();
+      if (stopRequested || generation !== startupGeneration) return getStatus();
       const runtime = runtimeController.getSnapshot();
       if (runtime.phase !== "ready") {
         throw new Error(runtime.message || runtime.error || "HttpRunner runtime is not ready; MCP startup was skipped.");
@@ -73,11 +75,18 @@ export function createApplicationServiceLifecycle({
     return { accepted: status.state === "ready", status, ...(status.error ? { error: status.error } : {}) };
   }
 
-  async function stop() {
-    stopRequested = true;
+  async function stopMcp() {
+    startupGeneration += 1;
     if (startupPromise) await startupPromise;
     return mcpService.stop();
   }
 
-  return { start, retry, stop, getStatus, get promise() { return startupPromise; } };
+  async function stop() {
+    stopRequested = true;
+    startupGeneration += 1;
+    if (startupPromise) await startupPromise;
+    return mcpService.stop();
+  }
+
+  return { start, retry, stopMcp, stop, getStatus, get promise() { return startupPromise; } };
 }
