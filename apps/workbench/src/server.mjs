@@ -28,6 +28,7 @@ import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
+import { linkUixtOperationArtifacts } from "./uixt-operation-links.mjs";
 import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
 import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "./uixt-shutdown.mjs";
 import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from "./uixt-device-session-lifecycle.mjs";
@@ -231,6 +232,7 @@ async function captureUixtScreenshots(result, run) {
   const sessionId = before.sessionId ?? getUixtDeviceSession(device, before.mcpProcessGeneration)?.id ?? null;
   run.uixt.sessionId = sessionId;
   const saved = [];
+  run.uixt.screenshotCaptureErrors = [];
   for (const image of images.slice(0, 10)) {
     try {
       const record = await uixtScreenshotStore.save({
@@ -247,9 +249,20 @@ async function captureUixtScreenshots(result, run) {
       });
       saved.push(record);
     } catch (error) {
-      run.uixt.screenshotCaptureError = String(error?.message || error).slice(0, 300);
+      const message = String(error?.message || error).slice(0, 300);
+      run.uixt.screenshotCaptureError = message;
+      run.uixt.screenshotCaptureErrors.push(message);
     }
   }
+  const linked = linkUixtOperationArtifacts({
+    audit: run.uixt.audit,
+    operationId: run.operationId,
+    sessionId,
+    screenshots: saved,
+    screenshotCaptureErrors: run.uixt.screenshotCaptureErrors,
+  });
+  run.uixt.sessionId = linked.sessionId;
+  if (linked.audit) run.uixt.audit = linked.audit;
   return saved;
 }
 
@@ -289,7 +302,6 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   try {
     const result = await getMcpService().callTool(name, args, options);
     run.uixt.screenshots = await captureUixtScreenshots(result, run);
-    if (run.uixt.audit && run.uixt.screenshots.length) run.uixt.audit.screenshots = run.uixt.screenshots.map(({ id, mimeType, bytes, capturedAt, url }) => ({ id, mimeType, bytes, capturedAt, url }));
     run.uixt.result = sanitizeUixtToolResult(result, run.uixt.screenshots);
     const toolFailure = getUixtToolFailure(result);
     if (toolFailure) throw new Error(toolFailure);
