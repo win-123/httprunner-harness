@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 const VERSION = 1;
 const MAX_BYTES = 4 * 1024 * 1024;
 const STATUSES = new Set(["open", "in_progress", "resolved", "false_positive"]);
-const SENSITIVE = /(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)(\\s*[:=]\\s*)[^\\s,;]+/ig;
+const SENSITIVE = /(password|passwd|token|secret|authorization|cookie|api[-_]?key|credential)(\s*[:=]\s*)[^\s,;]+/ig;
 
 function safeText(value, limit = 500) {
   return String(value ?? "").replace(SENSITIVE, "$1$2[REDACTED]").slice(0, limit);
