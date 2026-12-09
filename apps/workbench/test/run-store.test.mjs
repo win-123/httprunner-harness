@@ -483,6 +483,47 @@ test("run history writer atomically reclaims a lock owned by a dead process", as
   }
 });
 
+test("new history locks publish complete owner metadata as an atomic file", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-atomic-lock-publish-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  let finished = false;
+  let observations = 0;
+  try {
+    const writers = Array.from({ length: 24 }, async (_, index) => {
+      const store = await import(`../src/run-store.mjs?atomic-lock-publish=${index}`);
+      await store.saveRunHistory(filePath, [{
+        id: `atomic-publish-${index}`,
+        status: "succeeded",
+        startedAt: "2026-12-09T10:00:00.000Z",
+        finishedAt: "2026-12-09T10:00:01.000Z",
+      }]);
+    });
+    const allWriters = Promise.all(writers).finally(() => { finished = true; });
+
+    while (!finished) {
+      try {
+        const info = await stat(lockPath);
+        assert.equal(info.isFile(), true, "published lock must be a file, not an ownerless directory");
+        const owner = JSON.parse(await readFile(lockPath, "utf8"));
+        assert.equal(owner.pid > 0, true);
+        assert.match(owner.token, /^[0-9a-f-]{36}$/);
+        assert.equal(Number.isFinite(owner.createdAt), true);
+        observations += 1;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    await allWriters;
+    assert.ok(observations > 0, "the test should observe at least one published lock");
+    assert.equal(await readFile(lockPath).then(() => true, () => false), false);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).version, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("independent run store instances coordinate writes through a filesystem lock", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-cross-instance-"));
   const filePath = path.join(directory, "run-history.json");
