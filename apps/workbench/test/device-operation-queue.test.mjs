@@ -66,3 +66,41 @@ test("device calls keep their selected-device snapshot while a switch waits", as
   assert.equal(calledDevice, "android-A");
   assert.equal(selectedDevice, "ios-B");
 });
+
+test("runs distinct devices concurrently while serializing the same device", async () => {
+  const run = createDeviceOperationQueue({ maxConcurrentDevices: 2 });
+  const started = [];
+  const release = new Map();
+  const a1 = run(async () => { started.push("A1"); await new Promise(resolve => release.set("A1", resolve)); }, { platform: "android", serial: "A" });
+  const a2 = run(async () => { started.push("A2"); }, { platform: "android", serial: "A" });
+  const b1 = run(async () => { started.push("B1"); await new Promise(resolve => release.set("B1", resolve)); }, { platform: "ios", serial: "B" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ["A1", "B1"]);
+  release.get("A1")();
+  release.get("B1")();
+  await Promise.all([a1, a2, b1]);
+  assert.deepEqual(started, ["A1", "B1", "A2"]);
+});
+
+test("global operations are exclusive and form a scheduling barrier", async () => {
+  const run = createDeviceOperationQueue({ maxConcurrentDevices: 2 });
+  const started = [];
+  const release = new Map();
+  const a = run(async () => { started.push("device-A"); await new Promise(resolve => release.set("device-A", resolve)); }, { platform: "android", serial: "A" });
+  const global = run(async () => { started.push("global"); await new Promise(resolve => release.set("global", resolve)); });
+  const b = run(async () => { started.push("device-B"); }, { platform: "ios", serial: "B" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ["device-A"]);
+  release.get("device-A")();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ["device-A", "global"]);
+  release.get("global")();
+  await Promise.all([a, global, b]);
+  assert.deepEqual(started, ["device-A", "global", "device-B"]);
+});
+
+test("reports bounded scheduler capacity and rejects invalid concurrency", async () => {
+  assert.throws(() => createDeviceOperationQueue({ maxConcurrentDevices: 9 }), /between 1 and 8/);
+  const run = createDeviceOperationQueue({ maxConcurrentDevices: 3 });
+  assert.deepEqual(run.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 3, queuedDeviceOperations: 0 });
+});
