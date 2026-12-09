@@ -13,6 +13,49 @@ async function fixture(options = {}) {
   return { root, filePath, store };
 }
 
+test("sanitizes duplicate session IDs, invalid timestamps, and malformed event records during recovery", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-device-sessions-"));
+  const filePath = path.join(root, "sessions.json");
+  const at = "2026-12-09T10:00:00.000Z";
+  const valid = {
+    id: "session-valid", device: { platform: "android", serial: "device-valid" },
+    status: "active", mcpProcessGeneration: 4, openedAt: at, closedAt: null, closeReason: null,
+    events: [
+      { id: "event-valid", type: "session-opened", at, details: { reason: "test" } },
+      { id: "event-invalid", type: "session-closed", at: "not-a-date", details: {} },
+    ],
+  };
+  try {
+    await writeFile(filePath, JSON.stringify({ version: 1, sessions: [
+      valid,
+      { ...valid, device: { platform: "ios", serial: "duplicate-id-device" } },
+      { ...valid, id: "session-invalid-time", openedAt: "2026-02-30T10:00:00.000Z" },
+      { ...valid, id: "session-invalid-event", events: [{ id: "bad", type: "broken", at: "invalid", details: {} }] },
+      { ...valid, id: "session-invalid-generation", mcpProcessGeneration: -1 },
+    ] }), "utf8");
+    const recovered = createUixtDeviceSessionStore({ filePath });
+    await recovered.initialize();
+    assert.equal(recovered.list().total, 1);
+    assert.equal(recovered.get("session-valid").status, "closed");
+    assert.equal(recovered.get("session-valid").events.length, 2);
+    assert.equal(recovered.get("session-valid").events[0].id, "event-valid");
+    assert.equal(recovered.get("session-invalid-time"), null);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects invalid session timestamps, reasons, and process generations on write", async () => {
+  const { root, store } = await fixture();
+  try {
+    const device = { platform: "android", serial: "timestamp-device" };
+    await assert.rejects(store.open({ device, at: "not-a-timestamp" }), /valid ISO timestamp/);
+    await assert.rejects(store.open({ device, mcpProcessGeneration: -1 }), /mcpProcessGeneration/);
+    await assert.rejects(store.open({ device, reason: "" }), /session reason/);
+    const session = await store.open({ device, mcpProcessGeneration: 1 });
+    await assert.rejects(store.close(session.id, { at: "invalid" }), /valid ISO timestamp/);
+    assert.equal(store.get(session.id).status, "active");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("opens stable sessions for the same MCP generation and closes them on reconnect", async () => {
   const { root, store } = await fixture();
   try {

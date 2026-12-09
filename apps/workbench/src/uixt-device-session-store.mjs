@@ -14,6 +14,43 @@ function normalizeDevice(device) {
   return { platform: device.platform, serial: device.serial };
 }
 
+function validTimestamp(value) {
+  return typeof value === "string" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+function normalizeSessionHistory(raw, maxSessions) {
+  const parsed = JSON.parse(raw);
+  if (parsed?.version !== 1 || !Array.isArray(parsed.sessions)) {
+    throw new Error("Unsupported UIXT device session history format.");
+  }
+  const seen = new Set();
+  const recovered = [];
+  for (const item of parsed.sessions) {
+    if (!item || typeof item.id !== "string" || !item.id.trim() || item.id.length > 128 || seen.has(item.id)
+      || !item.device || !["android", "ios"].includes(item.device.platform)
+      || typeof item.device.serial !== "string" || !item.device.serial.trim() || item.device.serial.length > 512
+      || !["active", "closed"].includes(item.status) || !validTimestamp(item.openedAt)
+      || !(item.mcpProcessGeneration == null || (Number.isSafeInteger(item.mcpProcessGeneration) && item.mcpProcessGeneration >= 0))
+      || !Array.isArray(item.events)) continue;
+    if (item.status === "closed" && (!validTimestamp(item.closedAt) || typeof item.closeReason !== "string" || !item.closeReason.trim())) continue;
+    if (item.status === "active" && (item.closedAt != null || item.closeReason != null)) continue;
+    seen.add(item.id);
+    const events = item.events.filter(event => event && typeof event.id === "string" && event.id.trim()
+      && typeof event.type === "string" && event.type.trim() && validTimestamp(event.at)
+      && event.details && typeof event.details === "object" && !Array.isArray(event.details))
+      .slice(-MAX_EVENTS_PER_SESSION)
+      .map(event => ({ id: event.id.slice(0, 128), type: event.type.slice(0, 100), at: event.at, details: structuredClone(event.details) }));
+    if (!events.length) continue;
+    recovered.push({
+      id: item.id, device: { platform: item.device.platform, serial: item.device.serial },
+      status: item.status, mcpProcessGeneration: item.mcpProcessGeneration ?? null,
+      openedAt: item.openedAt, closedAt: item.closedAt ?? null, closeReason: item.closeReason ?? null, events,
+    });
+  }
+  return recovered.slice(-maxSessions);
+}
+
 export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSIONS } = {}) {
   if (typeof filePath !== "string" || !filePath.trim()) throw new TypeError("filePath is required.");
   if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 20_000) throw new RangeError("maxSessions must be between 1 and 20000.");
@@ -65,18 +102,11 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
       if (initialized) return;
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await chmod(directory, 0o700);
-      const parseSessions = raw => {
-        const parsed = JSON.parse(raw);
-        if (parsed?.version !== 1 || !Array.isArray(parsed.sessions)) throw new Error("Unsupported UIXT device session history format.");
-        return parsed.sessions.filter(item => item && typeof item.id === "string"
-          && item.device && ["android", "ios"].includes(item.device.platform)
-          && typeof item.device.serial === "string" && Array.isArray(item.events)).slice(-maxSessions);
-      };
       try {
-        sessions = parseSessions(await readFile(filePath, "utf8"));
+        sessions = normalizeSessionHistory(await readFile(filePath, "utf8"), maxSessions);
       } catch (primaryError) {
         try {
-          sessions = parseSessions(await readFile(backupPath, "utf8"));
+          sessions = normalizeSessionHistory(await readFile(backupPath, "utf8"), maxSessions);
         } catch (backupError) {
           if (primaryError.code === "ENOENT" && backupError.code === "ENOENT") sessions = [];
           else throw new Error("Could not load UIXT device session history or recover its backup: " + backupError.message, { cause: primaryError });
@@ -97,6 +127,11 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
     async open({ device, mcpProcessGeneration = null, reason = "device-selected", at = new Date().toISOString() } = {}) {
       if (!initialized) throw new Error("UIXT device session store is not initialized.");
       const normalized = normalizeDevice(device);
+      if (!(mcpProcessGeneration == null || (Number.isSafeInteger(mcpProcessGeneration) && mcpProcessGeneration >= 0))) {
+        throw new TypeError("mcpProcessGeneration must be a non-negative safe integer or null.");
+      }
+      if (!validTimestamp(at)) throw new TypeError("A valid ISO timestamp is required.");
+      if (typeof reason !== "string" || !reason.trim() || reason.length > 160) throw new TypeError("A valid session reason is required.");
       const key = DEVICE_KEY(normalized);
       for (const session of sessions) {
         if (session.status === "active" && DEVICE_KEY(session.device) === key) {
@@ -120,6 +155,8 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
     },
     async close(id, { reason = "device-session-closed", details = {}, at = new Date().toISOString() } = {}) {
       if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      if (!validTimestamp(at)) throw new TypeError("A valid ISO timestamp is required.");
+      if (typeof reason !== "string" || !reason.trim() || reason.length > 160) throw new TypeError("A valid session reason is required.");
       const session = sessions.find(item => item.id === id);
       if (!session || session.status !== "active") return null;
       session.status = "closed";
@@ -144,6 +181,8 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
       return closed;
     },
     async closeActive({ device, reason = "device-session-closed", details = {} } = {}) {
+      if (!initialized) throw new Error("UIXT device session store is not initialized.");
+      if (typeof reason !== "string" || !reason.trim() || reason.length > 160) throw new TypeError("A valid session reason is required.");
       const normalized = device ? normalizeDevice(device) : null;
       const targets = sessions.filter(item => item.status === "active"
         && (!normalized || DEVICE_KEY(item.device) === DEVICE_KEY(normalized)));
