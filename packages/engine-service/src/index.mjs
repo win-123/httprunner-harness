@@ -252,7 +252,16 @@ export class HttpRunnerMcpService {
     const operation = (async () => {
       do {
         this.toolRefreshRequested = false;
-        const listed = await this.#request("tools/list", {}, child);
+        let listed;
+        try {
+          listed = await this.#request("tools/list", {}, child);
+        } catch (error) {
+          // A notification received during a failed refresh still represents a
+          // newer tool-list state; consume it with another request instead of
+          // clearing the pending refresh in finally.
+          if (this.toolRefreshRequested && this.child === child && this.state === "ready") continue;
+          throw error;
+        }
         if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
         if (this.child !== child || this.state !== "ready") return this.tools;
         this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
