@@ -16,13 +16,18 @@ export function createApplicationServiceLifecycle({
   let stopRequested = false;
 
   function getStatus() {
+    const runtime = runtimeController.getSnapshot();
+    const mcp = mcpService.getStatus();
+    const state = stopRequested ? "stopping"
+      : mcp.state === "ready" ? "ready"
+        : mcp.state === "restarting" ? "restarting"
+          : mcp.state === "starting" || startupPromise ? "starting"
+            : startupError || mcp.state === "failed" ? "failed" : "idle";
     return {
-      state: stopRequested ? "stopping" : startupError ? "failed"
-        : mcpService.getStatus().state === "ready" ? "ready"
-          : startupPromise ? "starting" : "idle",
-      runtime: runtimeController.getSnapshot(),
-      mcp: mcpService.getStatus(),
-      error: startupError,
+      state,
+      runtime,
+      mcp,
+      error: mcp.state === "ready" ? null : startupError || mcp.error || null,
     };
   }
 
@@ -39,7 +44,10 @@ export function createApplicationServiceLifecycle({
         throw new Error(runtime.message || runtime.error || "HttpRunner runtime is not ready; MCP startup was skipped.");
       }
       return mcpService.start();
-    }).then(() => getStatus()).catch(error => {
+    }).then(() => {
+      startupError = null;
+      return getStatus();
+    }).catch(error => {
       startupError = error?.message || String(error);
       onError(error);
       return getStatus();
