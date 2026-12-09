@@ -21,6 +21,13 @@ test("desktop startup can serve the packaged workbench and engine capabilities o
   assert.match(page.headers.get("content-type") || "", /text\/html/);
   assert.match(await page.text(), /HttpRunner Harness/);
 
+  const servicesResponse = await fetch(`${origin}/api/services/status`);
+  assert.equal(servicesResponse.status, 200);
+  const services = await servicesResponse.json();
+  assert.equal(typeof services.state, "string");
+  assert.ok(services.runtime && typeof services.runtime.phase === "string");
+  assert.ok(services.mcp && typeof services.mcp.state === "string");
+
   const capabilities = await fetch(`${origin}/api/capabilities`);
   assert.equal(capabilities.status, 200);
   const payload = await capabilities.json();
