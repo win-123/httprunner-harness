@@ -94,6 +94,7 @@ export class HttpRunnerMcpService {
     this.child = null;
     this.spawnPromise = null;
     this.stopPromise = null;
+    this.stopRequested = false;
     this.buffer = "";
     this.nextId = 1;
     this.pending = new Map();
@@ -107,7 +108,8 @@ export class HttpRunnerMcpService {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
-    if (this.child || this.state === "starting" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
+    if (this.child || this.state === "starting" || this.state === "stopping" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
+    this.stopRequested = false;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;
@@ -134,8 +136,9 @@ export class HttpRunnerMcpService {
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.error = error.message;
       if (this.state !== "stopping") this.state = "failed";
+      const shouldRecover = !this.stopRequested;
       await this.stop();
-      if (this.state !== "stopped") this.state = "failed";
+      if (shouldRecover) this.state = "failed";
       this.#scheduleRestart();
       throw error;
     }
@@ -147,6 +150,7 @@ export class HttpRunnerMcpService {
     return this.#request("tools/call", { name, arguments: argumentsValue });
   }
   async stop() {
+    this.stopRequested = true;
     if (this.stopPromise) return this.stopPromise;
     const operation = (async () => {
       if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
