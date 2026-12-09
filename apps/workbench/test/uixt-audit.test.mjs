@@ -14,6 +14,7 @@ test("requires confirmation for destructive, sensitive and unknown tools", () =>
     assert.equal(classifyUixtRisk(name), "high");
   }
   assert.equal(classifyUixtRisk("execute", "This action is irreversible"), "high");
+  assert.equal(classifyUixtRisk("list_records", "This action is destructive"), "high");
 });
 
 test("records immutable operation identity and before/after connection context", () => {
