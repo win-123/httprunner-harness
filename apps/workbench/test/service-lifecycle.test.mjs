@@ -57,12 +57,18 @@ test("prepares the runtime then starts MCP exactly once during application start
 
 test("does not start MCP when runtime initialization fails", async () => {
   const errors = [];
+  let lifecycle;
+  let observedFailureState;
   const f = fixtures({ runtimePhase: "checking" });
-  const lifecycle = createApplicationServiceLifecycle({ ...f, onError: error => errors.push(error.message) });
+  lifecycle = createApplicationServiceLifecycle({ ...f, onError: error => {
+    errors.push(error.message);
+    observedFailureState = lifecycle.getStatus().state;
+  } });
   const pending = lifecycle.start();
   f.runtimeController.complete("failed");
   const status = await pending;
   assert.equal(status.state, "failed");
+  assert.equal(observedFailureState, "failed");
   assert.equal(f.counts().mcpStarts, 0);
   assert.match(errors[0], /runtime is not ready/i);
 });
@@ -86,4 +92,21 @@ test("repeated start calls share the same in-flight initialization", async () =>
   f.runtimeController.complete();
   await Promise.all(calls);
   assert.equal(f.counts().mcpStarts, 1);
+});
+
+test("waits for an in-flight MCP start before stopping the child service", async () => {
+  let resolveMcpStart;
+  const f = fixtures({ mcpStart: () => new Promise(resolve => { resolveMcpStart = resolve; }) });
+  const lifecycle = createApplicationServiceLifecycle(f);
+  const starting = lifecycle.start();
+  f.runtimeController.complete();
+  await new Promise(resolve => setImmediate(resolve));
+  const stopping = lifecycle.stop();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.counts().mcpStops, 0);
+  resolveMcpStart({ state: "ready" });
+  await starting;
+  const result = await stopping;
+  assert.equal(result.state, "stopped");
+  assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 1, mcpStops: 1 });
 });
