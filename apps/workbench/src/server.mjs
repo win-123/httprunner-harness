@@ -1039,6 +1039,29 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/workflows") {
       const body = await readJson(req, 512 * 1024);
       const steps = Array.isArray(body.steps) ? body.steps.map(step => ({ ...step, device: step.device ?? body.device ?? null })) : body.steps;
+      if (!Array.isArray(steps) || steps.length < 1 || steps.length > 100) return json(res, 400, { error: "工作流必须包含 1-100 个步骤。" });
+      const workflowService = getMcpService();
+      const workflowStatus = workflowService.getStatus();
+      if (workflowStatus.state !== "ready" || workflowStatus.toolListStale) return json(res, 409, { error: "UIXT MCP 或工具定义尚未就绪，请刷新后再启动工作流。" });
+      for (const step of steps) {
+        if (!step || typeof step.toolName !== "string") return json(res, 400, { error: "工作流步骤缺少 toolName。" });
+        if (["list_available_devices", "select_device"].includes(step.toolName)) return json(res, 400, { error: "设备发现和设备选择必须在设备面板中完成，不能放入 UIXT 工作流。" });
+        const tool = workflowService.tools.find(item => item.name === step.toolName);
+        if (!tool) return json(res, 409, { error: "工作流工具不存在或已更新：" + step.toolName });
+        if (uixtPolicy.isBlocked(step.toolName)) return json(res, 403, { error: "工具被本地 UIXT 安全策略禁止：" + step.toolName });
+        const riskLevel = uixtPolicy.resolveRisk(step.toolName, tool.description || "");
+        if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) return json(res, 428, { code: "UIXT_WORKFLOW_CONFIRMATION_REQUIRED", stepId: step.id, toolName: step.toolName, riskLevel });
+        const size = validateUixtArgumentSize(step.arguments ?? {}, uixtPolicy.maxArgumentBytes);
+        if (!size.valid) return json(res, 413, { error: "工作流步骤参数超过安全策略限制：" + step.id });
+        const preconditions = evaluateUixtPreconditions({ tool, status: workflowStatus, devices: discoveredDevices, selectedDevice, policy: uixtPolicy });
+        if (!preconditions.allowed) return json(res, 409, { code: "UIXT_WORKFLOW_PRECONDITION_FAILED", stepId: step.id, issues: preconditions.issues });
+        if (preconditions.requiresDevice && (!step.device || !selectedDevice || step.device.platform !== selectedDevice.platform || step.device.serial !== selectedDevice.serial)) {
+          return json(res, 409, { error: "所有设备操作步骤必须绑定当前已选择的设备：" + step.id });
+        }
+        if (step.device && (!selectedDevice || step.device.platform !== selectedDevice.platform || step.device.serial !== selectedDevice.serial)) {
+          return json(res, 409, { error: "工作流步骤目标设备与当前选择不一致：" + step.id });
+        }
+      }
       const requestId = typeof body.requestId === "string" ? body.requestId : crypto.randomUUID();
       try {
         if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { code: "DUPLICATE_UIXT_WORKFLOW_REQUEST", error: "该工作流请求已提交过，请先检查工作流历史。" });
