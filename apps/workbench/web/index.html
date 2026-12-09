@@ -632,7 +632,7 @@ async function refreshDevices(){
       if(!labResponse.ok)throw new Error(lab.error||"读取设备实验室失败");
       const labels={ready:"设备发现正常",stale:"设备状态过期",mcp_unavailable:"MCP 不可用",no_devices:"未发现设备",selected_offline:"所选设备已离线"};
       const rows=(lab.devices||[]).map(item=>item.platform+" · "+item.serial+" · "+({online:"在线",offline:"离线",stale:"待刷新",mcp_unavailable:"MCP 不可用"}[item.state]||item.state)+" · 操作 "+item.operations+" 次 · 成功 "+(item.successRate===null?"—":item.successRate+"%")+(item.averageDurationMs===null?"":" · 平均 "+item.averageDurationMs+" ms"));
-      $("deviceLab").textContent="设备实验室："+(labels[lab.state]||lab.state)+" · 在线 "+lab.summary.online+"/"+lab.summary.total+" · 选中 "+lab.summary.selected+" · 扫描 "+(lab.checkedAt||"未扫描")+" · MCP 进程代次 "+(lab.processGeneration??"—")+(rows.length?"\\n"+rows.join("\\n"):"")+(lab.stale?"\\n注意：当前状态只代表最近一次设备发现结果，不是持续探测或真实硬件健康诊断。":"");
+      $("deviceLab").textContent="设备实验室："+(labels[lab.state]||lab.state)+" · 在线 "+lab.summary.online+"/"+lab.summary.total+" · 选中 "+lab.summary.selected+" · 扫描 "+(lab.checkedAt||"未扫描")+" · MCP 进程代次 "+(lab.processGeneration??"—")+(rows.length?"\n"+rows.join("\n"):"")+(lab.stale?"\n注意：当前状态只代表最近一次设备发现结果，不是持续探测或真实硬件健康诊断。":"");
     }catch(error){$("deviceLab").textContent="设备实验室暂不可用："+error.message}
     $("deviceChoose").disabled=!select.value;
     updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice&&!data.deviceSelectionPending;
