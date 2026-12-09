@@ -19,8 +19,10 @@ export function createUixtPolicy(config = {}) {
     ? Math.min(config.maxArgumentBytes, 256 * 1024) : 32 * 1024;
 
   return Object.freeze({
-    blockedTools,
-    confirmationRequired,
+    // Expose snapshots: Object.freeze() does not make Set contents immutable.
+    // Callers may inspect policy configuration but cannot mutate enforcement state.
+    get blockedTools() { return new Set(blockedTools); },
+    get confirmationRequired() { return new Set(confirmationRequired); },
     maxArgumentBytes,
     requireFreshDeviceState: true,
     resolveRisk(toolName, description = "") {
