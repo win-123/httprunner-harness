@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadRunHistory, saveRunHistory } from "../src/run-store.mjs";
+import { loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
 
 test("startup recovery marks unfinished UIXT operations as verification required", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-"));
@@ -101,6 +101,97 @@ test("missing run history starts empty without treating absence as corruption", 
   try {
     assert.deepEqual(await loadRunHistory(path.join(directory, "not-created.json")), []);
     assert.deepEqual(await readdir(directory), []);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("run and UIXT audit outcome conflicts require verification without inventing an outcome", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-audit-reconcile-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [{
+      id: "mismatch-operation",
+      operationId: "mismatch-operation",
+      kind: "uixt",
+      command: "uixt:tap",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      uixt: { audit: { operationId: "mismatch-operation", outcome: "failed" } },
+    }]);
+
+    const [run] = await loadRunHistory(filePath);
+    assert.equal(run.status, "succeeded");
+    assert.equal(run.uixt.audit.outcome, "verification_required");
+    assert.equal(run.uixt.audit.reconciliation.originalAuditOutcome, "failed");
+    assert.equal(run.uixt.audit.reconciliation.reason, "run-audit-outcome-mismatch");
+    assert.equal(run.uixt.outcomeAssessment.requiresVerification, true);
+    assert.equal(run.uixt.verification.status, "verification_required");
+    assert.equal(run.uixt.automaticReplay, undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("failed run with a succeeded UIXT audit is also marked for verification", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-audit-reconcile-failed-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [{
+      id: "failed-mismatch-operation",
+      kind: "uixt",
+      status: "failed",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      uixt: { audit: { outcome: "succeeded" } },
+    }]);
+    const [run] = await loadRunHistory(filePath);
+    assert.equal(run.status, "failed");
+    assert.equal(run.uixt.audit.outcome, "verification_required");
+    assert.equal(run.uixt.audit.reconciliation.originalAuditOutcome, "succeeded");
+    assert.equal(run.uixt.outcomeAssessment.requiresVerification, true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("invalid primary and backup history report unrecoverable data loss", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-unrecoverable-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath, "{ primary is broken", "utf8");
+    await writeFile(filePath + ".bak", "{ backup is broken", "utf8");
+
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.deepEqual(result.runs, []);
+    assert.equal(result.recovery.status, "unrecoverable");
+    assert.equal(result.recovery.dataLoss, true);
+    const files = await readdir(directory);
+    assert.ok(files.some(name => name.startsWith("run-history.json.corrupt-")));
+    assert.ok(files.some(name => name.startsWith("run-history.json.bak.corrupt-")));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("missing primary with a valid backup restores the backup history", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-backup-only-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
+      id: "backup-only-operation",
+      kind: "uixt",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      uixt: { audit: { outcome: "succeeded" } },
+    }] }), "utf8");
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.runs[0].id, "backup-only-operation");
+    assert.equal(result.recovery.status, "recovered_from_backup");
+    assert.equal(result.recovery.dataLoss, false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
