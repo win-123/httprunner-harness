@@ -445,7 +445,7 @@ async function loadRunHistoryWithDiagnosticsUnlocked(filePath) {
     if (!primaryError && backupError.code === "ENOENT") {
       return { runs: [], recovery: { status: "missing", source: null, recovered: false, dataLoss: false } };
     }
-    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+    if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now() + "-" + crypto.randomUUID()).catch(() => {});
     if (backupError.code !== "ENOENT") await rename(backupPath, backupPath + ".corrupt-" + Date.now() + "-" + crypto.randomUUID()).catch(() => {});
     return {
       runs: [],
