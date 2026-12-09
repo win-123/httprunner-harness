@@ -258,3 +258,28 @@ test("workflow and manual calls share the same per-device lock", async () => {
   release.get("workflow-B")();
   await Promise.all([manager.wait(first.id), manager.wait(second.id), manual]);
 });
+
+test("restores interrupted workflows only after uncertain steps are explicitly verified", async () => {
+  const calls = [];
+  const manager = createUixtWorkflowManager({ executeStep: async current => { calls.push(current.id); return { ok: true }; } });
+  const blocked = manager.restoreInterrupted({
+    id: "restore-blocked", status: "interrupted",
+    steps: [{ id: "uncertain", toolName: "tap", status: "verification_required" }],
+  });
+  assert.equal(blocked, null);
+  const restored = manager.restoreInterrupted({
+    id: "restore-safe", name: "Safe continuation", status: "interrupted", createdAt: new Date().toISOString(),
+    steps: [
+      { ...step("already-done"), status: "succeeded", result: { ok: true } },
+      { ...step("verified-not-applied"), status: "verified_not_applied", verification: { decision: "confirmed_not_applied" } },
+      { ...step("not-started"), status: "pending" },
+    ],
+  });
+  assert.equal(restored.status, "paused");
+  assert.equal(restored.steps[1].status, "pending");
+  await manager.resume("restore-safe");
+  const result = await manager.wait("restore-safe");
+  assert.deepEqual(calls, ["verified-not-applied", "not-started"]);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.steps[0].status, "succeeded");
+});
