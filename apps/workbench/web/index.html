@@ -406,7 +406,9 @@ function renderHistory(runs){
     item.append(reports);root.append(item);
   }
 }
-$("uixtRecoveryRefresh").onclick=()=>refreshRecoveryDiagnostics();\nrefreshRecoveryDiagnostics();\n$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
+$("uixtRecoveryRefresh").onclick=()=>refreshRecoveryDiagnostics();
+refreshRecoveryDiagnostics();
+$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
 $("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
 async function refreshRecoveryDiagnostics(){
   const status=$("uixtRecoveryStatus"),summary=$("uixtRecoverySummary"),issuesRoot=$("uixtRecoveryIssues");
