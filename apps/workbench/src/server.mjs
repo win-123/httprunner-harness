@@ -380,6 +380,7 @@ async function executeUixtWorkflowStep(step, workflow) {
   });
   const after = service.getStatus();
   if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+    if (after.processGeneration !== processGeneration) await closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, after.processGeneration);
     if (preconditions.requiresDevice) discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during a workflow step.");
     const error = new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
     error.uixtOutcomeAssessment = getUixtOutcomeAssessment("unknown");
@@ -1498,6 +1499,7 @@ const server = http.createServer(async (req, res) => {
         }
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+          if (after.processGeneration !== processGeneration) await closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, after.processGeneration);
           if (body.name === "list_available_devices" || body.name === "select_device" || requiresDevice) {
             discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during the device operation.");
           }
