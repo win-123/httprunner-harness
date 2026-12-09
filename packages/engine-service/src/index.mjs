@@ -71,9 +71,10 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
 export class HttpRunnerMcpService {
-  constructor({ runtimeManager, requestTimeoutMs = 15000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000 } = {}) {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, toolCallTimeoutMs = 120000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
+    if (!Number.isFinite(toolCallTimeoutMs) || toolCallTimeoutMs < 1) throw new RangeError("toolCallTimeoutMs must be a positive finite number.");
     if (typeof autoRestart !== "boolean") throw new TypeError("autoRestart must be a boolean.");
     if (!Number.isInteger(maxRestartAttempts) || maxRestartAttempts < 0 || maxRestartAttempts > 10) throw new RangeError("maxRestartAttempts must be an integer from 0 to 10.");
     if (!Number.isFinite(restartDelayMs) || restartDelayMs < 1) throw new RangeError("restartDelayMs must be a positive finite number.");
@@ -81,6 +82,7 @@ export class HttpRunnerMcpService {
     if (!Number.isFinite(restartStableMs) || restartStableMs < 1) throw new RangeError("restartStableMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
     this.requestTimeoutMs = requestTimeoutMs;
+    this.toolCallTimeoutMs = toolCallTimeoutMs;
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.spawnArgs = [...spawnArgs];
     this.autoRestart = autoRestart;
@@ -170,7 +172,19 @@ export class HttpRunnerMcpService {
     }
     if (typeof name !== "string" || !this.tools.some(tool => tool.name === name)) throw new Error("Unknown HttpRunner UIXT MCP tool.");
     validateMcpToolArguments(this.tools.find(tool => tool.name === name), argumentsValue);
-    return this.#request("tools/call", { name, arguments: argumentsValue });
+    try {
+      return await this.#request("tools/call", { name, arguments: argumentsValue }, this.child, this.toolCallTimeoutMs);
+    } catch (error) {
+      if (error.message.includes("timed out: tools/call")) {
+        error.statusCode = 504;
+        await this.stop();
+      } else if (this.state === "stopping" || this.stopPromise) {
+        // Keep the device-operation queue occupied until the canceled MCP process
+        // has actually exited; otherwise a following operation could overlap it.
+        await this.stop();
+      }
+      throw error;
+    }
   }
   async refreshTools() {
     if (this.state !== "ready" || !this.child) throw new Error("HttpRunner MCP server is not ready.");
@@ -315,11 +329,11 @@ export class HttpRunnerMcpService {
       }
     }
   }
-  #request(method, params, child = this.child) {
+  #request(method, params, child = this.child, timeoutMs = this.requestTimeoutMs) {
     if (!child?.stdin?.writable || this.child !== child) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, this.requestTimeoutMs);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", error => {
         if (error) { const pending = this.pending.get(id); if (pending) { this.pending.delete(id); clearTimeout(timer); reject(error); } }
