@@ -55,7 +55,7 @@ let applicationServiceLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
 let selectedDevice = null;
 let desiredDeviceSelection = null;
-const runDeviceOperation = createDeviceOperationQueue();
+const runDeviceOperation = createDeviceOperationQueue({ maxConcurrentDevices: UIXT_MAX_CONCURRENT_DEVICES });
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
@@ -246,6 +246,7 @@ function executeUixtTool(name, args, device = selectedDevice, options = {}) {
 }
 
 async function executeUixtWorkflowStep(step, workflow) {
+  return runDeviceOperation(async () => {
   const service = getMcpService();
   const status = service.getStatus();
   if (status.state !== "ready" || status.toolListStale) throw new Error("UIXT MCP 或工具定义尚未就绪，工作流步骤已阻止。");
@@ -305,6 +306,7 @@ async function executeUixtWorkflowStep(step, workflow) {
     throw error;
   }
   return sanitizeUixtData(result);
+  }, step.device ?? null);
 }
 
 function readMcpTextPayload(result) {
