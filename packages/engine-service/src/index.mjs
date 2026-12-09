@@ -71,13 +71,26 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
 export class HttpRunnerMcpService {
-  constructor({ runtimeManager, requestTimeoutMs = 15000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"] } = {}) {
+  constructor({ runtimeManager, requestTimeoutMs = 15000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
+    if (typeof autoRestart !== "boolean") throw new TypeError("autoRestart must be a boolean.");
+    if (!Number.isInteger(maxRestartAttempts) || maxRestartAttempts < 0 || maxRestartAttempts > 10) throw new RangeError("maxRestartAttempts must be an integer from 0 to 10.");
+    if (!Number.isFinite(restartDelayMs) || restartDelayMs < 1) throw new RangeError("restartDelayMs must be a positive finite number.");
+    if (!Number.isFinite(restartBackoffFactor) || restartBackoffFactor < 1 || restartBackoffFactor > 10) throw new RangeError("restartBackoffFactor must be between 1 and 10.");
+    if (!Number.isFinite(restartStableMs) || restartStableMs < 1) throw new RangeError("restartStableMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
     this.requestTimeoutMs = requestTimeoutMs;
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.spawnArgs = [...spawnArgs];
+    this.autoRestart = autoRestart;
+    this.maxRestartAttempts = maxRestartAttempts;
+    this.restartDelayMs = restartDelayMs;
+    this.restartBackoffFactor = restartBackoffFactor;
+    this.restartStableMs = restartStableMs;
+    this.restartAttempts = 0;
+    this.restartTimer = null;
+    this.stabilityTimer = null;
     this.child = null;
     this.spawnPromise = null;
     this.stopPromise = null;
@@ -91,6 +104,8 @@ export class HttpRunnerMcpService {
   }
   getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null }; }
   async start() {
+    if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+    if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
     if (this.child || this.state === "starting" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.state = "starting"; this.error = null;
@@ -112,6 +127,8 @@ export class HttpRunnerMcpService {
       if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
       this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
       this.state = "ready";
+      this.stabilityTimer = setTimeout(() => { this.restartAttempts = 0; this.stabilityTimer = null; }, this.restartStableMs);
+      this.stabilityTimer.unref?.();
       return { ...this.getStatus(), tools: this.tools };
     } catch (error) {
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
@@ -119,6 +136,7 @@ export class HttpRunnerMcpService {
       if (this.state !== "stopping") this.state = "failed";
       await this.stop();
       if (this.state !== "stopped") this.state = "failed";
+      this.#scheduleRestart();
       throw error;
     }
   }
@@ -131,6 +149,8 @@ export class HttpRunnerMcpService {
   async stop() {
     if (this.stopPromise) return this.stopPromise;
     const operation = (async () => {
+      if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+      if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
       if (!this.child && this.spawnPromise) {
         try { await this.spawnPromise; } catch {}
       }
@@ -230,6 +250,22 @@ export class HttpRunnerMcpService {
     this.buffer = "";
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
     this.pending.clear();
+    this.#scheduleRestart();
+  }
+  #scheduleRestart() {
+    if (!this.autoRestart || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
+    if (this.restartAttempts >= this.maxRestartAttempts) return;
+    const attempt = ++this.restartAttempts;
+    const delay = Math.min(30000, this.restartDelayMs * this.restartBackoffFactor ** (attempt - 1));
+    this.state = "restarting";
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      if (this.state !== "restarting" || this.child || this.stopPromise) return;
+      this.start().catch(() => {
+        if (this.state === "failed") this.#scheduleRestart();
+      });
+    }, delay);
+    this.restartTimer.unref?.();
   }
 }
 
