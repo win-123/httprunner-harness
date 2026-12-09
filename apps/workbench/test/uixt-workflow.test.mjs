@@ -10,6 +10,7 @@ test("validates bounded workflow definitions and unique step IDs", () => {
   assert.equal(validateUixtWorkflow({ steps: [] }).valid, false);
   assert.equal(validateUixtWorkflow({ steps: [step("a"), step("a")] }).valid, false);
   assert.equal(validateUixtWorkflow({ steps: [step("a", "")] }).valid, false);
+  assert.equal(validateUixtWorkflow({ steps: [{ ...step("a"), id: "step 1" }] }).valid, false);
   assert.equal(validateUixtWorkflow({ steps: Array.from({ length: 101 }, (_, i) => step(String(i))) }).valid, false);
 });
 
