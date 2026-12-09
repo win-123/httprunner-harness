@@ -48,3 +48,17 @@ test("device selection is a precondition for device tools, not the selection com
   assert.equal(result.allowed, true);
   assert.equal(result.requiresDevice, false);
 });
+
+test("device freshness cannot be disabled by local configuration", () => {
+  const policy = createUixtPolicy({ requireFreshDeviceState: false });
+  const result = evaluateUixtPreconditions({ tool: deviceTool, status: ready, devices: { ...devices, mcpProcessGeneration: 2 }, selectedDevice: { serial: "d1" }, policy });
+  assert.equal(policy.requireFreshDeviceState, true);
+  assert.deepEqual(result.issues.map(issue => issue.code), ["DEVICE_STATE_STALE"]);
+});
+
+test("preconditions reject unavailable MCP and stale tool definitions", () => {
+  const unavailable = evaluateUixtPreconditions({ tool: deviceTool, status: { ...ready, state: "restarting" }, devices, selectedDevice: { serial: "d1" }, policy: createUixtPolicy() });
+  assert.deepEqual(unavailable.issues.map(issue => issue.code), ["MCP_NOT_READY"]);
+  const staleTools = evaluateUixtPreconditions({ tool: deviceTool, status: { ...ready, toolListStale: true }, devices, selectedDevice: { serial: "d1" }, policy: createUixtPolicy() });
+  assert.deepEqual(staleTools.issues.map(issue => issue.code), ["TOOL_LIST_STALE"]);
+});
