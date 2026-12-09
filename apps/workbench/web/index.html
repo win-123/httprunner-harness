@@ -787,7 +787,11 @@ async function refreshUixtSessions(){
         if(timeline){timeline.remove();timelineButton.textContent="查看时间线";return}
         timeline=document.createElement("div");timeline.className="uixt-session-timeline run-meta";
         for(const event of body.events||[]){
-          const row=document.createElement("div");row.textContent=event.at+" · "+event.type+(event.details?.reason?" · "+event.details.reason:"");timeline.append(row);
+          const row=document.createElement("div");
+          const detail=event.details?.action||event.details?.reason||(event.details?.screenshotId?"截图 "+event.details.screenshotId:"");
+          row.textContent=event.at+" · "+event.type+(detail?" · "+detail:"")+(event.details?.outcome?" · "+event.details.outcome:"");
+          if(event.details?.url){const link=document.createElement("a");link.href=event.details.url;link.target="_blank";link.rel="noopener";link.textContent="打开截图";link.style.marginLeft="8px";row.append(link)}
+          timeline.append(row);
         }
         card.append(timeline);timelineButton.textContent="收起时间线";
       }catch(error){$("uixtSessionStatus").textContent=error.message}
