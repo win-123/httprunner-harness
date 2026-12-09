@@ -20,6 +20,8 @@ import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
 import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
+import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
+import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -35,6 +37,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
+const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
   ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
@@ -81,6 +84,21 @@ let shuttingDown = false;
 const activeUixtOperations = new Set();
 const uixtRequestGuard = createPersistentUixtRequestGuard({ filePath: UIXT_REQUEST_GUARD_FILE, maxEntries: 2000 });
 await uixtRequestGuard.initialize();
+const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE });
+const uixtWorkflowHistory = await uixtWorkflowStore.load();
+for (const workflow of uixtWorkflowHistory) {
+  if (["running", "queued", "paused", "cancelling"].includes(workflow.status)) {
+    workflow.status = "interrupted";
+    workflow.error = "应用在工作流执行期间关闭。请先核实正在执行步骤的设备实际状态，再决定是否重新执行。";
+    for (const step of workflow.steps) if (step.status === "running") step.status = "verification_required";
+    await uixtWorkflowStore.save(workflow);
+  }
+}
+const uixtWorkflowManager = createUixtWorkflowManager({
+  executeStep: executeUixtWorkflowStep,
+  persist: workflow => uixtWorkflowStore.save(workflow),
+  maxConcurrentDevices: 1,
+});
 
 
 function trackActiveRunCompletion(run) {
@@ -219,6 +237,68 @@ function executeUixtTool(name, args, device = selectedDevice, options = {}) {
   activeUixtOperations.add(operation);
   operation.finally(() => activeUixtOperations.delete(operation)).catch(() => {});
   return operation;
+}
+
+async function executeUixtWorkflowStep(step, workflow) {
+  return runDeviceOperation(async () => {
+    const service = getMcpService();
+    const status = service.getStatus();
+    if (status.state !== "ready" || status.toolListStale) throw new Error("UIXT MCP 或工具定义尚未就绪，工作流步骤已阻止。");
+    const tool = service.tools.find(item => item.name === step.toolName);
+    if (!tool) throw new Error("工作流工具已不存在：" + step.toolName);
+    const riskLevel = uixtPolicy.resolveRisk(step.toolName, tool.description || "");
+    if (uixtPolicy.isBlocked(step.toolName)) throw new Error("工具被本地 UIXT 安全策略禁止：" + step.toolName);
+    if (uixtPolicy.requiresConfirmation(riskLevel) && step.confirmHighRisk !== true) {
+      throw new Error("工作流步骤缺少风险确认：" + step.id + "（" + riskLevel + "）");
+    }
+    const args = { ...(step.arguments ?? {}) };
+    const argumentValidation = validateUixtArgumentSize(args, uixtPolicy.maxArgumentBytes);
+    if (!argumentValidation.valid) throw new Error("工作流步骤参数超过安全策略限制：" + step.id);
+    const device = selectedDevice;
+    if (step.device && (!device || device.platform !== step.device.platform || device.serial !== step.device.serial)) {
+      throw new Error("工作流目标设备与当前已选设备不一致。请先在设备面板选择 " + step.device.platform + " / " + step.device.serial + "，再启动工作流。");
+    }
+    const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
+    if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
+    const properties = tool.inputSchema?.properties ?? {};
+    if (preconditions.requiresDevice) {
+      if (!step.device) throw new Error("设备操作步骤必须明确指定目标设备。");
+      if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
+      if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
+    }
+    const requestId = crypto.randomUUID();
+    try {
+      if (!await uixtRequestGuard.claim(requestId)) throw new Error("工作流步骤请求 ID 重复，已阻止执行。");
+    } catch (error) {
+      throw new Error("无法安全登记工作流步骤请求，已阻止执行：" + error.message);
+    }
+    const auditConnection = () => {
+      const current = service.getStatus();
+      return {
+        mcpState: current.state,
+        mcpProcessGeneration: current.processGeneration,
+        deviceListStale: Boolean(discoveredDevices.deviceListStale),
+        deviceListRefreshedAt: discoveredDevices.refreshedAt,
+        selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
+        workflowId: workflow.id,
+        workflowStepId: step.id,
+      };
+    };
+    const auditRecord = createUixtAuditRecord({
+      operationId: requestId, toolName: step.toolName, riskLevel, device,
+      arguments: sanitizeUixtData(args), connection: auditConnection(),
+    });
+    const processGeneration = status.processGeneration;
+    const result = await executeUixtTool(step.toolName, args, device, {
+      expectedToolListRevision: status.toolListRevision, requestId, auditRecord, getAuditConnection: auditConnection,
+    });
+    const after = service.getStatus();
+    if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+      if (preconditions.requiresDevice) discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during a workflow step.");
+      throw new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
+    }
+    return sanitizeUixtData(result);
+  });
 }
 
 function readMcpTextPayload(result) {
@@ -954,6 +1034,40 @@ const server = http.createServer(async (req, res) => {
       const tools = await service.refreshTools();
       const status = service.getStatus();
       return json(res, 200, { tools, toolListRevision: status.toolListRevision, status });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/workflows") {
+      const body = await readJson(req, 512 * 1024);
+      const steps = Array.isArray(body.steps) ? body.steps.map(step => ({ ...step, device: step.device ?? body.device ?? null })) : body.steps;
+      const requestId = typeof body.requestId === "string" ? body.requestId : crypto.randomUUID();
+      try {
+        if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { code: "DUPLICATE_UIXT_WORKFLOW_REQUEST", error: "该工作流请求已提交过，请先检查工作流历史。" });
+      } catch (error) {
+        return json(res, 503, { code: "UIXT_WORKFLOW_GUARD_UNAVAILABLE", error: "无法安全登记工作流请求，已阻止启动：" + error.message });
+      }
+      try {
+        const workflow = await uixtWorkflowManager.start({ name: body.name, steps });
+        return json(res, 202, { id: workflow.id, status: workflow.status, stepCount: workflow.steps.length });
+      } catch (error) {
+        return json(res, error.statusCode || 400, { error: error.message });
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/workflows") {
+      const current = uixtWorkflowManager.list();
+      const activeIds = new Set(current.map(item => item.id));
+      const history = uixtWorkflowHistory.filter(item => !activeIds.has(item.id));
+      return json(res, 200, { workflows: [...current, ...history].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), capacity: uixtWorkflowManager.getCapacity() });
+    }
+    const uixtWorkflowAction = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)(?:\/(pause|resume|cancel))?$/i);
+    if (uixtWorkflowAction && req.method === "GET") {
+      const workflow = uixtWorkflowManager.get(uixtWorkflowAction[1]) || uixtWorkflowHistory.find(item => item.id === uixtWorkflowAction[1]);
+      return workflow ? json(res, 200, { workflow }) : json(res, 404, { error: "UIXT workflow not found." });
+    }
+    if (uixtWorkflowAction && req.method === "POST" && uixtWorkflowAction[2]) {
+      const [, id, action] = uixtWorkflowAction;
+      const workflow = action === "pause" ? await uixtWorkflowManager.pause(id)
+        : action === "resume" ? await uixtWorkflowManager.resume(id)
+        : await uixtWorkflowManager.cancel(id);
+      return workflow ? json(res, 200, { workflow }) : json(res, 409, { error: "UIXT workflow cannot perform this action in its current state." });
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/policy") {
       const service = getMcpService();
