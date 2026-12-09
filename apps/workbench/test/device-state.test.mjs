@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeDeviceConnection } from "../src/device-state.mjs";
+import { summarizeDeviceConnection, reconcileSelectedDevice } from "../src/device-state.mjs";
 
 const devices = {
   androidDevices: ["emulator-5554"],
@@ -31,4 +31,69 @@ test("does not report cached devices connected while MCP is unavailable", () => 
 test("distinguishes unknown and no-selection states", () => {
   assert.equal(summarizeDeviceConnection({ androidDevices: [], iosDevices: [], refreshedAt: null }, null, "ready", 4).state, "unknown");
   assert.equal(summarizeDeviceConnection(devices, null, "ready", 4).state, "no_selection");
+});
+
+test("refreshes the selected device UUID on every successful device scan", async () => {
+  const selectedDevice = { platform: "android", serial: "emulator-5554", deviceUUID: "old-uuid", selectedAt: "old-time" };
+  const result = await reconcileSelectedDevice({
+    devices,
+    selectedDevice,
+    processGeneration: 4,
+    selectDevice: async target => {
+      assert.deepEqual(target, { platform: "android", serial: "emulator-5554" });
+      return { success: true, deviceUUID: "new-uuid" };
+    },
+    now: () => "2026-12-09T01:00:00.000Z",
+  });
+  assert.deepEqual(result, {
+    selectedDevice: { ...selectedDevice, deviceUUID: "new-uuid", selectedAt: "2026-12-09T01:00:00.000Z" },
+    selectionRestoreError: null,
+  });
+});
+
+test("clears selection when the selected device disappears from discovery", async () => {
+  let selectionCalls = 0;
+  const result = await reconcileSelectedDevice({
+    devices: { androidDevices: [], iosDevices: [], refreshedAt: "now" },
+    selectedDevice: selected,
+    processGeneration: 4,
+    selectDevice: async () => { selectionCalls += 1; return { success: true }; },
+  });
+  assert.equal(result.selectedDevice, null);
+  assert.equal(result.selectionRestoreError, null);
+  assert.equal(selectionCalls, 0);
+});
+
+test("clears selection and reports an error when device re-selection fails", async () => {
+  const result = await reconcileSelectedDevice({
+    devices,
+    selectedDevice: selected,
+    processGeneration: 4,
+    selectDevice: async () => { throw new Error("device disconnected during selection"); },
+  });
+  assert.equal(result.selectedDevice, null);
+  assert.match(result.selectionRestoreError, /device disconnected/);
+});
+
+test("treats an unsuccessful selection payload as a failed device rebind", async () => {
+  const result = await reconcileSelectedDevice({
+    devices,
+    selectedDevice: selected,
+    processGeneration: 4,
+    selectDevice: async () => ({ success: false, message: "device is offline" }),
+  });
+  assert.equal(result.selectedDevice, null);
+  assert.equal(result.selectionRestoreError, "device is offline");
+});
+
+test("does not invoke device selection when there is no prior selection", async () => {
+  let selectionCalls = 0;
+  const result = await reconcileSelectedDevice({
+    devices,
+    selectedDevice: null,
+    processGeneration: 4,
+    selectDevice: async () => { selectionCalls += 1; },
+  });
+  assert.deepEqual(result, { selectedDevice: null, selectionRestoreError: null });
+  assert.equal(selectionCalls, 0);
 });
