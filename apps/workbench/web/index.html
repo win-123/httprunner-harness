@@ -608,7 +608,7 @@ $("mcpCall").onclick=async()=>{
   $("mcpCall").disabled=true;
   try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败")}
   catch(error){$("mcpOutput").textContent=error.message}
-  finally{$("mcpCall").disabled=false}
+  finally{$("mcpCall").disabled=mcpToolsStale||!mcpSchema()}
 };
 
 async function pollRuntime(){
