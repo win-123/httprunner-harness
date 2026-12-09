@@ -32,6 +32,7 @@ test("startup recovery marks unfinished UIXT operations as verification required
 
     const [run] = await loadRunHistory(filePath);
     assert.equal(run.status, "interrupted");
+    assert.equal(run.recoveredFromInterruption, true);
     assert.ok(run.finishedAt);
     assert.equal(run.exitCode, null);
     assert.equal(run.uixt.audit.outcome, "verification_required");
