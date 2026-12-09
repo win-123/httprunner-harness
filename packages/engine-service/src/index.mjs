@@ -150,6 +150,11 @@ export class HttpRunnerMcpService {
   }
   async callTool(name, argumentsValue = {}, options = {}) {
     if (this.state !== "ready") throw new Error("HttpRunner MCP server is not ready.");
+    if (this.toolRefreshPromise) {
+      const error = new Error("UIXT tool definitions are being refreshed. Wait for the updated tool list before calling again.");
+      error.statusCode = 409;
+      throw error;
+    }
     if (options.expectedToolListRevision !== undefined && options.expectedToolListRevision !== this.toolListRevision) {
       const error = new Error("UIXT tool definitions changed. Refresh the tool list and review the updated arguments before calling again.");
       error.statusCode = 409;
