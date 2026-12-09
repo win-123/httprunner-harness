@@ -97,6 +97,7 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   const service = new HttpRunnerMcpService({ runtimeManager });
   const started = await service.start();
   assert.equal(started.state, "ready");
+  assert.equal(started.processGeneration, 1);
   assert.equal(started.serverInfo.name, "uixt");
   assert.equal(started.tools[0].name, "tap_xy");
   assert.equal(started.toolListRevision, 0);
@@ -438,10 +439,12 @@ test("automatically restarts an unexpected MCP exit and rediscovers tools", asyn
     runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
   });
   await service.start();
+  assert.equal(service.getStatus().processGeneration, 1);
   children[0].emit("close", 1, null);
   assert.equal(service.getStatus().state, "restarting");
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(children.length, 2);
+  assert.equal(service.getStatus().processGeneration, 2);
   assert.equal(service.getStatus().state, "ready");
   assert.equal(service.getStatus().toolCount, 1);
   assert.equal(service.getStatus().serverInfo.name, "uixt");
