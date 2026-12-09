@@ -129,3 +129,38 @@ test("recovers a corrupt device session history from its last valid backup", asy
     assert.doesNotThrow(() => JSON.parse(backup));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("rolls back in-memory session mutations when the backup snapshot cannot be committed", async () => {
+  const { root, filePath, store } = await fixture();
+  try {
+    const backupPath = filePath + ".bak";
+    await rm(backupPath);
+    await mkdir(backupPath);
+    const device = { platform: "android", serial: "rollback-device" };
+    await assert.rejects(store.open({ device, mcpProcessGeneration: 21 }));
+    assert.equal(store.getActive(device), null);
+    assert.equal(store.list().total, 0);
+    await rm(backupPath, { recursive: true, force: true });
+    const recovered = createUixtDeviceSessionStore({ filePath });
+    await recovered.initialize();
+    assert.equal(recovered.list().total, 0);
+    const retried = await store.open({ device, mcpProcessGeneration: 21 });
+    assert.equal(retried.status, "active");
+    assert.equal(store.list().total, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("serializes concurrent session opens without losing either device", async () => {
+  const { root, store } = await fixture();
+  try {
+    const [a, b] = await Promise.all([
+      store.open({ device: { platform: "android", serial: "parallel-a" }, mcpProcessGeneration: 1 }),
+      store.open({ device: { platform: "ios", serial: "parallel-b" }, mcpProcessGeneration: 2 }),
+    ]);
+    assert.notEqual(a.id, b.id);
+    assert.equal(store.list({ status: "active" }).total, 2);
+    const restarted = createUixtDeviceSessionStore({ filePath: path.join(root, "sessions.json") });
+    await restarted.initialize();
+    assert.equal(restarted.list().total, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

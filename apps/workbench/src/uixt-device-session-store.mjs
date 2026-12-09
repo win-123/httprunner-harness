@@ -66,7 +66,6 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
       await writeFile(temporary, snapshot, { mode: 0o600, flag: "wx" });
       await chmod(temporary, 0o600);
       await rename(temporary, target);
-      await chmod(target, 0o600);
     } catch (error) {
       const { unlink } = await import("node:fs/promises");
       await unlink(temporary).catch(() => {});
