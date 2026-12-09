@@ -25,7 +25,9 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
           audit: {
             operationId: "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62",
             action: "tap",
+            riskLevel: "normal",
             outcome: "succeeded",
+            device: { platform: "android", serial: "emulator-recovery-01" },
             requestedAt: "2026-12-08T10:01:00.000Z",
             finishedAt: "2026-12-08T10:01:01.000Z",
             before: { sessionId, workflowId: null, workflowStepId: null },
@@ -132,11 +134,28 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         const auditPayload = await auditResponse.json();
         assert.equal(auditPayload.total, 1);
         assert.equal(auditPayload.records[0].action, "tap");
+        assert.equal(auditPayload.records[0].riskLevel, "normal");
+        assert.equal(auditPayload.records[0].device.serial, "emulator-recovery-01");
+        const filteredAuditResponse = await fetch(origin + "/api/mcp/uixt/audit?risk=normal&outcome=succeeded&serial=recovery-01");
+        assert.equal(filteredAuditResponse.status, 200);
+        const filteredAudit = await filteredAuditResponse.json();
+        assert.equal(filteredAudit.total, 1);
+        assert.equal(filteredAudit.records[0].operationId, "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62");
+        const invalidAuditResponse = await fetch(origin + "/api/mcp/uixt/audit?from=not-a-date");
+        assert.equal(invalidAuditResponse.status, 400);
+        const invertedAuditResponse = await fetch(origin + "/api/mcp/uixt/audit?from=2026-12-10&to=2026-12-09");
+        assert.equal(invertedAuditResponse.status, 400);
+        const invalidLimitResponse = await fetch(origin + "/api/mcp/uixt/audit?limit=5001");
+        assert.equal(invalidLimitResponse.status, 400);
+
 
         const auditCsvResponse = await fetch(origin + "/api/mcp/uixt/audit.csv?tool=tap");
         assert.equal(auditCsvResponse.status, 200);
         assert.match(auditCsvResponse.headers.get("content-type"), /text\\/csv/);
         assert.match(auditCsvResponse.headers.get("content-disposition"), /httprunner-harness-uixt-audit\\.csv/);
+        assert.equal(auditCsvResponse.headers.get("cache-control"), "no-store");
+        assert.equal(auditCsvResponse.headers.get("x-content-type-options"), "nosniff");
+
         assert.match(await auditCsvResponse.text(), /"tap"/);
 
 
