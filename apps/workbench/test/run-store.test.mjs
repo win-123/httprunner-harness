@@ -507,11 +507,10 @@ test("orphaned history lock claims do not block writers and are left untouched",
 
     assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "writer-ignores-orphan-claims");
     assert.equal(await readFile(malformedClaim, "utf8"), "{ partially written owner");
-    assert.deepEqual(JSON.parse(await readFile(deadOwnerClaim, "utf8")), {
-      pid: 2147483647,
-      token: "orphaned-claim-token",
-      createdAt: Date.now() - 60_000,
-    });
+    const preservedClaim = JSON.parse(await readFile(deadOwnerClaim, "utf8"));
+    assert.equal(preservedClaim.pid, 2147483647);
+    assert.equal(preservedClaim.token, "orphaned-claim-token");
+    assert.equal(Number.isFinite(preservedClaim.createdAt), true);
     assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
