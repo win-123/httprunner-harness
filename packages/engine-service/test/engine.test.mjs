@@ -493,6 +493,50 @@ test("reports the exited MCP process generation before automatic restart", async
   await service.stop();
 });
 
+test("waits for process-exit reconciliation before starting a replacement MCP generation", async () => {
+  const children = [];
+  const exits = [];
+  let releaseExit;
+  const exitGate = new Promise(resolve => { releaseExit = resolve; });
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "generation-" + (children.length + 1) } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000,
+    onProcessExit: async event => { exits.push(event); await exitGate; },
+  });
+  await service.start();
+  children[0].emit("close", 1, "SIGTERM");
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(exits.length, 1);
+  assert.equal(children.length, 1, "replacement must not start before generation cleanup completes");
+  assert.equal(service.getStatus().state, "failed");
+  releaseExit();
+  for (let attempt = 0; attempt < 100 && service.getStatus().processGeneration < 2; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  assert.equal(children.length, 2);
+  assert.equal(service.getStatus().processGeneration, 2);
+  assert.equal(service.getStatus().state, "ready");
+  await service.stop();
+});
+
 test("bounds MCP auto-restart attempts after repeated spawn failures", async () => {
   let spawnCount = 0;
   const firstChild = new EventEmitter();
