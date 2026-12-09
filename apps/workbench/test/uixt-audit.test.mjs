@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit } from "../src/uixt-audit.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
 
 test("classifies read-only and ordinary interaction tools", () => {
   assert.equal(classifyUixtRisk("list_available_devices"), "read_only");
@@ -31,4 +31,12 @@ test("records immutable operation identity and before/after connection context",
   assert.equal(finished.before.mcpGeneration, 2);
   assert.equal(finished.after.mcpGeneration, 2);
   assert.equal(finished.outcome, "succeeded");
+});
+
+test("requires explicit confirmation for high-risk tools", () => {
+  assert.equal(requiresUixtRiskConfirmation("tap", "", false), false);
+  assert.equal(requiresUixtRiskConfirmation("list_available_devices", "", false), false);
+  assert.equal(requiresUixtRiskConfirmation("reset_device", "", false), true);
+  assert.equal(requiresUixtRiskConfirmation("reset_device", "", true), false);
+  assert.equal(requiresUixtRiskConfirmation("run_action", "irreversible action", false), true);
 });
