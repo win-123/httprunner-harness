@@ -117,3 +117,17 @@ test("marks the cached device snapshot stale after a device operation fails", as
   assert.equal(stale.refreshedAt, previous.refreshedAt);
   assert.equal(summarizeDeviceConnection(stale, selected, "ready", 4).state, "refresh_required");
 });
+
+test("restores a pending device selection when the device reappears in a fresh scan", async () => {
+  const intended = { platform: "android", serial: "emulator-5554" };
+  const result = await reconcileSelectedDevice({
+    devices: { ...devices, androidDevices: ["emulator-5554"] },
+    selectedDevice: intended,
+    processGeneration: 4,
+    selectDevice: async () => ({ success: true, deviceUUID: "reconnected-uuid" }),
+    now: () => "2026-12-09T02:00:00.000Z",
+  });
+  assert.equal(result.selectedDevice.serial, intended.serial);
+  assert.equal(result.selectedDevice.deviceUUID, "reconnected-uuid");
+  assert.equal(result.selectionRestoreError, null);
+});
