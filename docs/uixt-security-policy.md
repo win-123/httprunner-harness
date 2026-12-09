@@ -58,3 +58,18 @@ Local API endpoints (served only by the localhost Workbench server):
 - `DELETE /api/mcp/uixt/screenshots/{id}`: delete the image and its metadata.
 
 Storage is private to the local application data directory (directory mode 0700, files mode 0600), accepts only PNG/JPEG/WebP with matching file signatures, limits each image to 8 MiB and the collection to 250 MiB / 500 records, and prunes records older than 30 days. Screenshot capture is best-effort: a storage failure does not convert an otherwise successful device operation into a failed operation. The Workbench gallery previews, opens, and deletes saved images.
+
+
+## UIXT device session lifecycle
+
+Device sessions are persisted in `uixt-device-sessions.json` under the Workbench user-data directory. A session represents a Workbench-selected device bound to one MCP process generation; it is an application operation context and does **not** claim that the physical device is continuously connected. Selecting a device opens a session. Selecting another device, stopping MCP, an MCP generation change, or application restart closes the previous session with a reason event. A refreshed device list can re-establish the selected device in the new MCP generation.
+
+UIXT operation audit context and screenshot metadata use the persisted session UUID. Workflow steps resolve the same session for their target device and MCP generation.
+
+Local API endpoints:
+
+- `GET /api/mcp/uixt/sessions`: list sessions; optional filters: `serial`, `platform`, `status`, `limit`, `offset`.
+- `GET /api/mcp/uixt/sessions/{id}`: retrieve one session.
+- `GET /api/mcp/uixt/sessions/{id}/timeline`: retrieve the session and its ordered lifecycle events.
+
+The session directory and metadata file are restricted to the local application user (directory mode 0700, file mode 0600). Active sessions are closed as `application-restarted` when the application starts, preventing stale sessions from appearing active after a crash or restart.
