@@ -960,13 +960,19 @@ const server = http.createServer(async (req, res) => {
           if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
         }
         const processGeneration = status.processGeneration;
-        const result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
+        let result;
+        try {
+          result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
+        } catch (error) {
+          if (body.name === "list_available_devices") discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: error.message };
+          throw error;
+        }
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
           return json(res, 409, { error: "MCP restarted during the tool call. Refresh device and tool state before retrying." });
         }
         if (body.name === "list_available_devices") {
-          discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
+          discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
           const reconciled = await reconcileSelectedDevice({
             devices: discoveredDevices,
             selectedDevice,
@@ -981,6 +987,7 @@ const server = http.createServer(async (req, res) => {
             },
           });
           selectedDevice = reconciled.selectedDevice;
+          discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
           return json(res, 200, { result, devices: discoveredDevices, selectedDevice, selectionRestoreError: reconciled.selectionRestoreError });
         }
         if (body.name === "select_device") {
