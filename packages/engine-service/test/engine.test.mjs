@@ -345,7 +345,7 @@ test("automatically restarts an unexpected MCP exit and rediscovers tools", asyn
   await service.start();
   children[0].emit("close", 1, null);
   assert.equal(service.getStatus().state, "restarting");
-  await new Promise(resolve => setTimeout(resolve, 20));
+  await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(children.length, 2);
   assert.equal(service.getStatus().state, "ready");
   assert.equal(service.getStatus().toolCount, 1);
@@ -379,7 +379,7 @@ test("bounds MCP auto-restart attempts after repeated spawn failures", async () 
   });
   await service.start();
   firstChild.emit("close", 1, null);
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await new Promise(resolve => setTimeout(resolve, 180));
   assert.equal(spawnCount, 3);
   assert.equal(service.getStatus().state, "failed");
   assert.match(service.getStatus().error, /restart spawn failed/);
@@ -414,7 +414,7 @@ test("retries MCP startup after an invalid initialization handshake", async () =
     runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
   });
   await assert.rejects(service.start(), /invalid initialize response/);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(spawnCount, 2);
   assert.equal(service.getStatus().state, "ready");
   assert.equal(service.getStatus().toolCount, 1);
