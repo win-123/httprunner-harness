@@ -139,3 +139,45 @@ test("manual MCP stop waits for an in-flight MCP handshake before stopping", asy
   assert.equal(result.state, "stopped");
   assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 1, mcpStops: 1 });
 });
+
+test("a new MCP start waits until an in-progress manual stop has completed", async () => {
+  const f = fixtures();
+  const lifecycle = createApplicationServiceLifecycle(f);
+  f.runtimeController.complete();
+  await lifecycle.start();
+
+  let resolveStop;
+  const originalStop = f.mcpService.stop.bind(f.mcpService);
+  f.mcpService.stop = () => new Promise(resolve => {
+    resolveStop = async () => resolve(await originalStop());
+  });
+
+  const stopping = lifecycle.stopMcp();
+  const starting = lifecycle.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.counts().mcpStarts, 1);
+  assert.equal(f.counts().mcpStops, 0);
+
+  await resolveStop();
+  const stopped = await stopping;
+  assert.equal(stopped.state, "stopped");
+  const started = await starting;
+  assert.equal(started.state, "ready");
+  assert.deepEqual(f.counts(), { runtimeStarts: 2, mcpStarts: 2, mcpStops: 1 });
+});
+
+test("rejects runtime retry while a manual MCP stop is in progress", async () => {
+  const f = fixtures();
+  const lifecycle = createApplicationServiceLifecycle(f);
+  f.runtimeController.complete();
+  await lifecycle.start();
+
+  let resolveStop;
+  f.mcpService.stop = () => new Promise(resolve => { resolveStop = resolve; });
+  const stopping = lifecycle.stopMcp();
+  const result = await lifecycle.retry();
+  assert.equal(result.accepted, false);
+  assert.match(result.error, /MCP is stopping/i);
+  resolveStop({ state: "stopped", running: false });
+  await stopping;
+});
