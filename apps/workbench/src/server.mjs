@@ -847,6 +847,7 @@ const server = http.createServer(async (req, res) => {
         const status = service.getStatus();
         if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP is not ready; reconnect before scanning devices.", status });
         const processGeneration = status.processGeneration;
+        const previousGeneration = discoveredDevices.mcpProcessGeneration;
         const result = await service.callTool("list_available_devices", {});
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
@@ -854,11 +855,29 @@ const server = http.createServer(async (req, res) => {
         }
         const payload = readMcpTextPayload(result);
         discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
+        let selectionRestoreError = null;
         if (selectedDevice) {
-          const list = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
-          if (!list.includes(selectedDevice.serial)) selectedDevice = null;
+          const previousSelection = selectedDevice;
+          const list = previousSelection.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
+          if (!list.includes(previousSelection.serial)) {
+            selectedDevice = null;
+          } else if (previousGeneration !== processGeneration) {
+            try {
+              const restored = await service.callTool("select_device", { platform: previousSelection.platform, serial: previousSelection.serial });
+              const restoredStatus = service.getStatus();
+              if (restoredStatus.state !== "ready" || restoredStatus.processGeneration !== processGeneration) {
+                throw new Error("MCP restarted while restoring the selected device.");
+              }
+              const restoredPayload = readMcpTextPayload(restored);
+              if (restoredPayload.success === false) throw new Error(restoredPayload.message || "UIXT could not restore the selected device.");
+              selectedDevice = { ...previousSelection, deviceUUID: restoredPayload.deviceUUID || null, selectedAt: new Date().toISOString() };
+            } catch (error) {
+              selectedDevice = null;
+              selectionRestoreError = error.message;
+            }
+          }
         }
-        return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, "ready", processGeneration) });
+        return json(res, 200, { ...discoveredDevices, selectedDevice, selectionRestoreError, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, "ready", processGeneration) });
       });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/select") {
