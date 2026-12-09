@@ -147,7 +147,6 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
         throw error;
       }
     },
-    },
     async open({ device, mcpProcessGeneration = null, reason = "device-selected", at = new Date().toISOString() } = {}) {
       if (!initialized) throw new Error("UIXT device session store is not initialized.");
       const normalized = normalizeDevice(device);
