@@ -2,7 +2,7 @@ const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 5000;
 const MAX_EXPORT = 5000;
 const SENSITIVE_FIELD = /(?:password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
-const INLINE_SECRET = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\\s:=]+)([^,\\s"'&]+)/gi;
+const INLINE_SECRET = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\s:=]+)([^,\s"'&]+)/gi;
 
 function sanitizeAuditValue(value, key = "", depth = 0, seen = new WeakSet()) {
   if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
