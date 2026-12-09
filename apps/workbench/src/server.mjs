@@ -296,7 +296,9 @@ async function executeUixtWorkflowStep(step, workflow) {
     const after = service.getStatus();
     if (after.state !== "ready" || after.processGeneration !== processGeneration) {
       if (preconditions.requiresDevice) discoveredDevices = markDeviceListStale(discoveredDevices, "MCP restarted during a workflow step.");
-      throw new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
+      const error = new Error("MCP 在工作流步骤执行期间重启；请重新扫描设备并核实设备端结果。");
+      error.uixtOutcomeAssessment = getUixtOutcomeAssessment("unknown");
+      throw error;
     }
     return sanitizeUixtData(result);
   });
