@@ -598,29 +598,29 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
   let listCalls = 0, failedRefreshId, retryRefreshId;
   child.stdin.on("data", data => {
-    for (const line of data.toString().trim().split("\\n")) {
+    for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (!request.id) continue;
       if (request.method === "initialize") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
       } else if (request.method === "tools/list") {
         listCalls += 1;
-        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "old_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "old_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
         else if (listCalls === 2) failedRefreshId = request.id;
         else retryRefreshId = request.id;
       } else if (request.method === "tools/call") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: "ok" }] } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: "ok" }] } }) + "\n");
       }
     }
   });
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
   await service.start();
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
   for (let attempt = 0; attempt < 50 && failedRefreshId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.notEqual(failedRefreshId, undefined);
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: failedRefreshId, error: { code: -32603, message: "temporary tools/list failure" } }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: failedRefreshId, error: { code: -32603, message: "temporary tools/list failure" } }) + "\n");
   for (let attempt = 0; attempt < 50 && !service.getStatus().toolListStale; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(service.getStatus().toolListStale, true);
   assert.match(service.getStatus().toolListError, /temporary tools\/list failure/);
@@ -628,7 +628,7 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   const refreshing = service.refreshTools();
   for (let attempt = 0; attempt < 50 && retryRefreshId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.notEqual(retryRefreshId, undefined);
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: retryRefreshId, result: { tools: [{ name: "new_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: retryRefreshId, result: { tools: [{ name: "new_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
   await refreshing;
   assert.equal(service.getStatus().toolListStale, false);
   assert.equal(service.getStatus().toolListError, null);
