@@ -31,3 +31,21 @@ jobs:
           node-version: 22
       - name: Test runtime manager on native filesystem
         run: node --test packages/httprunner-runtime/test/runtime-manager.test.mjs
+
+  workbench-history-lock:
+    name: Workbench history lock tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test Workbench history locking on native filesystem
+        run: node --test apps/workbench/test/run-store.test.mjs
