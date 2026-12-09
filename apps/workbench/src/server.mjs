@@ -20,7 +20,7 @@ import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome } from "./uixt-audit.mjs";
+import { createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory } from "./uixt-audit.mjs";
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
@@ -147,13 +147,11 @@ function trackActiveRunCompletion(run) {
 
 async function persistRuns({ strict = false } = {}) {
   try {
-    await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
+    if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), [...runs.values()]);
+    else await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
-    if (strict) {
-      error.runHistoryPersistenceFailure = true;
-      throw error;
-    }
+    if (strict) throw error;
   }
 }
 
