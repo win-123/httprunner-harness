@@ -760,6 +760,9 @@ async function uixtWorkflowAction(id, action){
 async function refreshUixtWorkflows(){
   const response=await fetch("/api/mcp/uixt/workflows"),data=await response.json();
   if(!response.ok)throw new Error(data.error||"读取 UIXT 工作流历史失败");
+  const reportResponse=await fetch("/api/mcp/uixt/device-report"),report=await reportResponse.json();
+  if(!reportResponse.ok)throw new Error(report.error||"读取设备问题报告失败");
+  const issueById=new Map((report.issues||[]).map(issue=>[issue.id,issue]));
   const root=$("uixtWorkflowList");root.replaceChildren();
   if(!data.workflows?.length){root.textContent="暂无 UIXT 工作流记录。";return}
   for(const workflow of data.workflows){
@@ -768,6 +771,26 @@ async function refreshUixtWorkflows(){
     const meta=document.createElement("div");meta.className="run-meta";meta.textContent="ID："+workflow.id+" · 步骤："+(workflow.steps||[]).filter(x=>x.status==="succeeded").length+"/"+(workflow.steps||[]).length;card.append(meta);
     for(const step of workflow.steps||[]){
       const line=document.createElement("div");line.className="run-meta";line.textContent=step.id+" · "+step.toolName+" · "+({pending:"等待",running:"执行中",succeeded:"成功",failed:"失败",verification_required:"待核实"}[step.status]||step.status)+(step.error?" · "+step.error:"");card.append(line);
+      if(["failed","error","verification_required","interrupted"].includes(step.status)){
+        const issueId=workflow.id+":"+step.id,issue=issueById.get(issueId),lifecycle=issue?.lifecycleStatus||"open";
+        const stateLine=document.createElement("div");stateLine.className="run-meta";
+        stateLine.textContent="问题跟踪："+({open:"待处理",in_progress:"处理中",resolved:"已解决",false_positive:"误报"}[lifecycle]||lifecycle)+(issue?.lifecycleNote?" · "+issue.lifecycleNote:"");
+        card.append(stateLine);
+        const issueActions=document.createElement("div");issueActions.className="actions";
+        const transitions=[["in_progress","标记处理中"],["resolved","关闭问题"],["false_positive","标记误报"],["open","重新打开"]];
+        for(const [nextStatus,label] of transitions){
+          if(nextStatus===lifecycle)continue;
+          const button=document.createElement("button");button.className="secondary";button.textContent=label;
+          button.onclick=async()=>{try{
+            const note=prompt("问题处理备注（可留空）：")||"";
+            const response=await fetch("/api/mcp/uixt/issues/"+encodeURIComponent(issueId),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status:nextStatus,note,expectedUpdatedAt:issue?.lifecycleUpdatedAt??null})});
+            const result=await response.json();if(!response.ok)throw new Error(result.error||"更新问题状态失败");
+            await refreshUixtWorkflows();
+          }catch(error){$("uixtWorkflowStatus").textContent=error.message}};
+          issueActions.append(button);
+        }
+        card.append(issueActions);
+      }
       if(step.status==="verification_required"){
         for(const [decision,label] of [["confirmed_succeeded","已核实：操作成功"],["confirmed_not_applied","已核实：操作未执行"],["unresolved","仍无法确认"]]){
           const button=document.createElement("button");button.className="secondary";button.textContent=label;button.style.margin="4px";
