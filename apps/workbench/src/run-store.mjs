@@ -46,7 +46,7 @@ export function serializeRunHistory(runs) {
       seenIds.add(run.id);
       return true;
     });
-  const serializedRuns = validRuns.map(run => sanitizeHistoryValue({
+  const serializedRuns = validRuns.map(run => ({
     id: run.id,
     command: typeof run.command === "string" ? run.command.slice(0, 200) : "run",
     status: run.finishedAt ? run.status : "interrupted",
@@ -138,7 +138,7 @@ export function serializeRunHistory(runs) {
         message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : "",
       })) : [],
     } : null,
-  }, "", 0, { nodes: 0, characters: 0 })).slice(0, 100);
+  })).slice(0, 100);
   while (serializedRuns.length > 1
     && Buffer.byteLength(JSON.stringify({ version: 1, runs: serializedRuns }, null, 2), "utf8") > MAX_RUN_HISTORY_BYTES) {
     serializedRuns.pop();
@@ -193,8 +193,12 @@ async function readValidHistory(filePath) {
     throw error;
   }
   const parsed = JSON.parse(await readFile(filePath, "utf8"));
-  if (parsed?.version !== 1 || !Array.isArray(parsed.runs)) throw new Error("Unsupported run history format");
-  return serializeRunHistory(parsed.runs);
+  const legacyArray = Array.isArray(parsed);
+  const legacyUnversioned = parsed && typeof parsed === "object" && parsed.version == null && Array.isArray(parsed.runs);
+  if (!legacyArray && !legacyUnversioned && (parsed?.version !== 1 || !Array.isArray(parsed.runs))) {
+    throw new Error("Unsupported run history format");
+  }
+  return serializeRunHistory(legacyArray ? parsed : parsed.runs);
 }
 
 

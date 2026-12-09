@@ -460,3 +460,71 @@ test("failed history snapshot replacement preserves primary data and allows retr
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("legacy array history migrates to the current versioned format on startup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-legacy-array-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath, JSON.stringify([{
+      id: "legacy-array-run",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      output: "legacy output",
+    }]), "utf8");
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.runs[0].id, "legacy-array-run");
+    assert.equal(result.recovery.status, "primary");
+    const migrated = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(migrated.version, 1);
+    assert.equal(migrated.runs[0].id, "legacy-array-run");
+    assert.equal(migrated.runs[0].output, "legacy output");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("legacy unversioned history documents migrate without losing valid runs", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-legacy-document-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath, JSON.stringify({ runs: [{
+      id: "legacy-unversioned-run",
+      kind: "httprunner",
+      status: "failed",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+      error: "legacy failure",
+    }] }), "utf8");
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.runs[0].id, "legacy-unversioned-run");
+    assert.equal(result.runs[0].status, "failed");
+    const migrated = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(migrated.version, 1);
+    assert.equal(migrated.runs[0].error, "legacy failure");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("unknown future run history versions are rejected and valid backup remains recoverable", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-future-version-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    const backup = { version: 1, runs: [{
+      id: "stable-backup",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] };
+    await writeFile(filePath, JSON.stringify({ version: 99, runs: [] }), "utf8");
+    await writeFile(filePath + ".bak", JSON.stringify(backup), "utf8");
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.recovery.status, "recovered_from_backup");
+    assert.equal(result.runs[0].id, "stable-backup");
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).version, 1);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
