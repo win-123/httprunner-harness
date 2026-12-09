@@ -274,3 +274,46 @@ test("clears discovered MCP capabilities after an unexpected child exit", async 
   assert.equal(status.serverInfo, null);
   assert.match(status.error, /exited/);
 });
+
+test("ignores late events from an exited MCP child after restart", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager });
+  await service.start();
+  const oldChild = children[0];
+  oldChild.emit("close", 1, null);
+  assert.equal(service.getStatus().state, "failed");
+
+  await service.start();
+  const newChild = children[1];
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(service.getStatus().toolCount, 1);
+
+  oldChild.stdout.write("not-json\\n");
+  oldChild.emit("error", new Error("late old-process error"));
+  oldChild.emit("close", 2, null);
+
+  assert.equal(service.child, newChild);
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(service.getStatus().toolCount, 1);
+  assert.equal(service.getStatus().error, null);
+  await service.stop();
+});
