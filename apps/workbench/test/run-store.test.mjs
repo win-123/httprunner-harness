@@ -273,6 +273,33 @@ test("independent history readers and writers never observe or leave partial sna
     await rm(directory, { recursive: true, force: true });
   }
 });
+test("history lock timeout does not steal a lock held by a live process", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-lock-timeout-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  const owner = { pid: process.pid, token: "live-owner-token", createdAt: Date.now() };
+  try {
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), JSON.stringify(owner), "utf8");
+    await writeFile(filePath, JSON.stringify({ version: 1, runs: [{
+      id: "preserve-while-locked",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] }), "utf8");
+
+    await assert.rejects(loadRunHistoryWithDiagnostics(filePath), error => {
+      assert.equal(error.code, "ERR_RUN_HISTORY_LOCK_TIMEOUT");
+      return true;
+    });
+
+    assert.deepEqual(JSON.parse(await readFile(path.join(lockPath, "owner.json"), "utf8")), owner);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "preserve-while-locked");
+    assert.equal((await readdir(directory)).some(name => name.includes(".stale-")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("run history writer atomically reclaims a lock owned by a dead process", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-lock-"));
   const filePath = path.join(directory, "run-history.json");
