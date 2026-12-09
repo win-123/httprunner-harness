@@ -13,10 +13,10 @@ export async function reconcileUixtSessionSelection({
   return store.open({ device: nextDevice, mcpProcessGeneration: processGeneration, reason });
 }
 
-export async function closeUixtSessionsForMcpReconnect(store, previousGeneration, nextGeneration) {
+export async function closeUixtSessionsForMcpReconnect(store, previousGeneration, nextGeneration, { reason = "mcp-reconnected" } = {}) {
   if (previousGeneration == null || nextGeneration == null || previousGeneration === nextGeneration) return [];
   return store.closeGeneration(previousGeneration, {
-    reason: "mcp-reconnected",
+    reason,
     details: { previousGeneration, nextGeneration },
   });
 }
