@@ -848,7 +848,6 @@ const server = http.createServer(async (req, res) => {
         const status = service.getStatus();
         if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP is not ready; reconnect before scanning devices.", status });
         const processGeneration = status.processGeneration;
-        const previousGeneration = discoveredDevices.mcpProcessGeneration;
         const result = await service.callTool("list_available_devices", {});
         const after = service.getStatus();
         if (after.state !== "ready" || after.processGeneration !== processGeneration) {
@@ -925,6 +924,15 @@ const server = http.createServer(async (req, res) => {
         if (!tool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。", toolListRevision: status.toolListRevision });
         const args = { ...(body.arguments ?? {}) };
         const device = selectedDevice;
+        let requestedSelection = null;
+        if (body.name === "select_device") {
+          if (discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
+            return json(res, 409, { error: "MCP has reconnected. Refresh the device list before selecting a device." });
+          }
+          requestedSelection = validateDeviceSelection(discoveredDevices, args.platform, args.serial);
+          args.platform = requestedSelection.platform;
+          args.serial = requestedSelection.serial;
+        }
         const properties = tool.inputSchema?.properties ?? {};
         if (!["list_available_devices", "select_device"].includes(body.name)
           && (Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial"))) {
@@ -959,7 +967,7 @@ const server = http.createServer(async (req, res) => {
         if (body.name === "select_device") {
           const payload = readMcpTextPayload(result);
           if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
-          selectedDevice = { ...device, platform: args.platform, serial: args.serial, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+          selectedDevice = { ...requestedSelection, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
           return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
