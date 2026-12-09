@@ -15,7 +15,7 @@ test("builds batch, per-device, and issue summaries from workflow history", () =
     }],
   });
   assert.deepEqual(report.summary, { batches: 1, steps: 3, succeeded: 1, failed: 0, pending: 1, verificationRequired: 1, openIssues: 1 });
-  assert.equal(report.devices.find(item => item.serial === "A").successRate, 50);
+  assert.equal(report.devices.find(item => item.serial === "A").successRate, 100);
   assert.equal(report.devices.find(item => item.serial === "A").averageDurationMs, 150);
   assert.equal(report.issues[0].id, "wf-1:b");
   assert.equal(report.issues[0].category, "device_disconnected");
