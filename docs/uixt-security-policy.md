@@ -34,3 +34,14 @@ Invalid JSON prevents the server from starting rather than silently weakening th
 The server validates the tool definition, block list, risk level, argument size, confirmation, MCP readiness, tool-list freshness, and device state before claiming the idempotency key or invoking the tool. A failed precondition returns HTTP 409; a blocked tool returns 403; a missing confirmation returns 428; oversized arguments return 413.
 
 The policy snapshot is available at `GET /api/mcp/uixt/policy`. The audit record links the request ID, tool, risk level, redacted arguments, selected device, MCP process generation, and before/after connection state. A device-state snapshot describes only what the Workbench knows; it is not a screenshot or a verified snapshot of the device's internal state.
+
+
+## UIXT audit history
+
+The Workbench retains UIXT audit details alongside its local run history. Query the local audit API with optional filters:
+
+- `GET /api/mcp/uixt/audit`: paginated JSON records; default page size 100, maximum 5000.
+- `GET /api/mcp/uixt/audit.csv`: CSV export, capped at 5000 records.
+- Supported query parameters: `from`, `to` (ISO date/time), `tool` (substring), `risk`, `outcome`, `serial` (substring), and `limit` / `offset` for JSON pagination.
+
+Records are sourced from completed and in-progress UIXT run history and include operation/request identity, tool, risk, outcome, timestamps, selected device, sanitized arguments, and before/after connection context. CSV cells are quoted and spreadsheet formula prefixes are neutralized. The API is served by the localhost-only Workbench server and responses are marked no-store.
