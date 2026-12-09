@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 const VERSION = 1;
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 8 * 1024 * 1024;
 
 export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkdirImpl = mkdir, writeFileImpl = writeFile, renameImpl = rename, unlinkImpl = unlink } = {}) {
   if (typeof filePath !== "string" || !filePath) throw new TypeError("filePath is required.");
@@ -20,7 +20,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
     const parsed = JSON.parse(raw);
     if (parsed?.version !== VERSION || !Array.isArray(parsed.workflows)) throw new Error("Unsupported UIXT workflow history format.");
-    return parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)).slice(-200);
+    return parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)).slice(-12);
   }
   return {
     load() { return serialize(readCurrent); },
