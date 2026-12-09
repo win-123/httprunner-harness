@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createUixtWorkflowStore } from "../src/uixt-workflow-store.mjs";
@@ -32,8 +32,9 @@ test("rejects corrupt and unsupported workflow history", async () => {
   const filePath = path.join(root, "history.json");
   try {
     const store = createUixtWorkflowStore({ filePath });
-    await store.save({ id: "wf-1", steps: [] });
-    const content = await readFile(filePath, "utf8");
-    assert.match(content, /"version": 1/);
+    await writeFile(filePath, "{broken", "utf8");
+    await assert.rejects(store.load(), SyntaxError);
+    await writeFile(filePath, JSON.stringify({ version: 99, workflows: [] }), "utf8");
+    await assert.rejects(store.load(), /Unsupported UIXT workflow history format/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
