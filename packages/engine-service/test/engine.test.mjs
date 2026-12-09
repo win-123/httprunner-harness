@@ -681,3 +681,51 @@ test("times out a UIXT call by stopping MCP and waits for process exit before re
   assert.equal(service.getStatus().state, "stopped");
   assert.equal(service.pending.size, 0);
 });
+
+
+test("fences stale events across repeated MCP reconnect cycles", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "cycle-" + (children.length + 1) } }
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
+  await service.start();
+  assert.equal(service.getStatus().processGeneration, 1);
+
+  for (let cycle = 0; cycle < 12; cycle++) {
+    const previous = children.at(-1);
+    await service.stop();
+    await service.start();
+    const current = children.at(-1);
+    assert.notEqual(current, previous);
+    assert.equal(service.getStatus().processGeneration, cycle + 2);
+    assert.equal(service.getStatus().state, "ready");
+    assert.equal(service.getStatus().serverInfo.version, "cycle-" + (cycle + 2));
+
+    previous.stdout.write("not-json\\n");
+    previous.emit("error", new Error("late stale child event " + cycle));
+    previous.emit("close", 1, null);
+    assert.equal(service.child, current);
+    assert.equal(service.getStatus().state, "ready");
+    assert.equal(service.getStatus().processGeneration, cycle + 2);
+    assert.equal(service.getStatus().serverInfo.version, "cycle-" + (cycle + 2));
+    assert.equal(service.getStatus().error, null);
+  }
+  await service.stop();
+});
