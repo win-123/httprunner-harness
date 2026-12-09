@@ -511,9 +511,11 @@ $("workflowDelete").onclick=async()=>{
 };
 workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
 workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
-\nlet mcpTools=[];
+
+let mcpTools=[];
 let mcpToolsRevision=null;
-let mcpToolsRefreshKey=null;\nlet mcpToolsStale=false;
+let mcpToolsRefreshKey=null;
+let mcpToolsStale=false;
 function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
 function renderMcpArgs(){
   const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
@@ -553,14 +555,16 @@ async function refreshMcp(forceTools=false){
     const stateNames={stopped:"未启动",starting:"正在启动",ready:"运行正常",stopping:"正在停止",restarting:"异常退出 · 自动恢复中",failed:"启动/运行失败"};
     const runtimeReady=runtime.phase==="ready";
     $("mcpState").textContent=(!runtimeReady&&status.state==="stopped"?"正在准备运行时":(stateNames[status.state]||status.state))+(status.toolCount?" · "+status.toolCount+" 个工具":"");
-    mcpToolsStale=Boolean(status.toolListStale);\n    if(mcpToolsStale) $("mcpCall").disabled=true;\n    $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
+    mcpToolsStale=Boolean(status.toolListStale);
+    if(mcpToolsStale) $("mcpCall").disabled=true;
+    $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
     $("mcpStart").disabled=!runtimeReady||["ready","starting","restarting"].includes(status.state);
     $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
     if(status.state==="ready"){
       const toolsKey=[status.toolListRevision||0,status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");
-      if(forceTools||toolsKey!==mcpToolsRefreshKey){
-        const r=await fetch("/api/mcp/uixt/tools"),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
-        mcpTools=data.tools||[];mcpToolsRevision=data.toolListRevision;mcpToolsRefreshKey=toolsKey;const select=$("mcpTool"),old=select.value;select.replaceChildren();
+      if(forceTools||(!mcpToolsStale&&toolsKey!==mcpToolsRefreshKey)){
+        const r=await fetch(forceTools?"/api/mcp/uixt/tools/refresh":"/api/mcp/uixt/tools",forceTools?{method:"POST"}:{}),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
+        mcpToolsStale=Boolean(data.status?.toolListStale);mcpTools=data.tools||[];mcpToolsRevision=data.toolListRevision;mcpToolsRefreshKey=[mcpToolsRevision||0,status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");const select=$("mcpTool"),old=select.value;select.replaceChildren();
         for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
         if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
         select.disabled=!mcpTools.length;renderMcpArgs();
