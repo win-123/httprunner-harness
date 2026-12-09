@@ -77,7 +77,7 @@ test("redacts sensitive nested arguments and connection fields at the audit boun
   assert.equal(record.arguments.password, "[REDACTED]");
   assert.equal(record.arguments.nested[0].authorization, "[REDACTED]");
   assert.equal(record.arguments.nested[0].note, "token=[REDACTED]");
-  assert.equal(record.before.credentials.api_key, "[REDACTED]");
+  assert.equal(record.before.credentials, "[REDACTED]");
   const finalized = finalizeUixtAudit(record, {
     outcome: "succeeded",
     connection: { state: "ready", private_key: "private-value" },

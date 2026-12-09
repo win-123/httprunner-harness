@@ -1,9 +1,31 @@
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 5000;
 const MAX_EXPORT = 5000;
+const SENSITIVE_FIELD = /(?:password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
+const INLINE_SECRET = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\\s:=]+)([^,\\s"'&]+)/gi;
+
+function sanitizeAuditValue(value, key = "", depth = 0, seen = new WeakSet()) {
+  if (SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 6) return "[TRUNCATED]";
+  if (typeof value === "string") return value.slice(0, 4000).replace(INLINE_SECRET, "$1$2[REDACTED]");
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "bigint") return String(value);
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[CIRCULAR]";
+  seen.add(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeAuditValue(item, "", depth + 1, seen));
+  return Object.fromEntries(Object.entries(value).slice(0, 100)
+    .map(([name, item]) => [name, sanitizeAuditValue(item, name, depth + 1, seen)]));
+}
 
 function safeCell(value) {
-  let text = value == null ? "" : typeof value === "string" ? value : JSON.stringify(value);
+  let text;
+  try {
+    text = value == null ? "" : typeof value === "string" ? value : JSON.stringify(value);
+  } catch {
+    text = "[UNSERIALIZABLE]";
+  }
+  if (text === undefined) text = "";
   // Prevent spreadsheet formula execution when an exported CSV is opened.
   if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
@@ -41,9 +63,10 @@ export function queryUixtAuditRecords(runs, params = {}) {
   const outcome = typeof params.outcome === "string" ? params.outcome.trim().toLowerCase() : "";
   const serial = typeof params.serial === "string" ? params.serial.trim().toLowerCase() : "";
   const records = [];
-  for (const run of runs || []) {
+  for (const run of Array.isArray(runs) ? runs : []) {
     const audit = run?.kind === "uixt" ? run.uixt?.audit : null;
-    if (!audit || typeof audit !== "object") continue;
+    if (!audit || typeof audit !== "object" || Array.isArray(audit)) continue;
+    const safeAudit = sanitizeAuditValue(audit);
     const requestedAt = audit.requestedAt || run.startedAt || null;
     const at = requestedAt ? Date.parse(requestedAt) : NaN;
     if (from != null && (!Number.isFinite(at) || at < from)) continue;
@@ -53,7 +76,7 @@ export function queryUixtAuditRecords(runs, params = {}) {
     if (outcome && String(audit.outcome || run.status || "").toLowerCase() !== outcome) continue;
     if (serial && !String(audit.device?.serial || run.device?.serial || "").toLowerCase().includes(serial)) continue;
     records.push({
-      ...audit,
+      ...safeAudit,
       operationId: audit.operationId || run.id,
       requestId: audit.requestId || run.requestId || null,
       action: audit.action || run.toolName || null,
@@ -74,7 +97,8 @@ export function queryUixtAuditRecords(runs, params = {}) {
 export function renderUixtAuditCsv(records) {
   const columns = ["operationId", "requestId", "action", "riskLevel", "outcome", "requestedAt", "finishedAt", "platform", "serial", "arguments", "before", "after"];
   const rows = [columns.map(safeCell).join(",")];
-  for (const record of records || []) {
+  for (const input of Array.isArray(records) ? records : []) {
+    const record = sanitizeAuditValue(input);
     const values = [
       record.operationId, record.requestId, record.action, record.riskLevel, record.outcome,
       record.requestedAt, record.finishedAt, record.device?.platform, record.device?.serial,

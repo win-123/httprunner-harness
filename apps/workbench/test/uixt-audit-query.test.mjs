@@ -90,3 +90,35 @@ test("keeps sparse audit records queryable with explicit stable fallback values"
   assert.equal(result.records[0].finishedAt, null);
   assert.equal(result.records[0].outcome, "running");
 });
+
+test("redacts legacy audit payloads again at query and CSV export boundaries", () => {
+  const legacyRuns = [{
+    id: "legacy", kind: "uixt", status: "succeeded",
+    uixt: { audit: {
+      operationId: "legacy-op", action: "tap", outcome: "succeeded",
+      requestedAt: "2026-12-09T10:00:00.000Z",
+      arguments: { password: "old-password", nested: [{ note: "token=old-token" }] },
+      before: { credentials: { api_key: "old-key" } },
+    } },
+  }];
+  const result = queryUixtAuditRecords(legacyRuns);
+  assert.equal(result.records[0].arguments.password, "[REDACTED]");
+  assert.equal(result.records[0].arguments.nested[0].note, "token=[REDACTED]");
+  assert.equal(result.records[0].before.credentials, "[REDACTED]");
+  const csv = renderUixtAuditCsv([{
+    operationId: "legacy-csv",
+    arguments: { password: "csv-password", note: "secret=csv-secret" },
+  }]);
+  assert.ok(!csv.includes("csv-password"));
+  assert.ok(!csv.includes("csv-secret"));
+  assert.ok(csv.includes("[REDACTED]"));
+});
+
+test("ignores array-shaped malformed audit records and tolerates non-array run input", () => {
+  const result = queryUixtAuditRecords([
+    { id: "array-audit", kind: "uixt", uixt: { audit: [] } },
+    { id: "object-audit", kind: "uixt", uixt: { audit: {} } },
+  ]);
+  assert.equal(result.total, 1);
+  assert.equal(queryUixtAuditRecords({ malformed: true }).total, 0);
+});
