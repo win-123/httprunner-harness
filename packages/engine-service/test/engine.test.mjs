@@ -109,6 +109,43 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   assert.equal(service.getStatus().state, "stopped");
 });
 
+test("repeats tools/list when another change notification arrives during refresh", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  let listCalls = 0;
+  const pendingLists = [];
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+      } else if (request.method === "tools/list") {
+        listCalls++;
+        if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        else pendingLists.push(request.id);
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  for (let attempt = 0; attempt < 50 && listCalls < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(listCalls, 2);
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "intermediate", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  for (let attempt = 0; attempt < 50 && listCalls < 3; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(listCalls, 3, "a second notification must trigger another tools/list request");
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: pendingLists.shift(), result: { tools: [{ name: "latest", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  for (let attempt = 0; attempt < 50 && service.getStatus().toolListRevision < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(service.getStatus().toolListRevision, 2);
+  assert.equal(service.tools[0].name, "latest");
+  await service.stop();
+});
+
 test("rejects MCP tool calls before startup and unknown tool names", async () => {
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => fakeChild() } });
