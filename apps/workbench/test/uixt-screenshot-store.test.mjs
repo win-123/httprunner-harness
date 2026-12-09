@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createUixtScreenshotStore } from "../src/uixt-screenshot-store.mjs";
+
+const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from("test-image")]).toString("base64");
+
+async function fixture(options = {}) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  const store = createUixtScreenshotStore({ root, ...options });
+  await store.initialize();
+  return { root, store };
+}
+
+test("stores screenshot bytes privately and preserves workflow, operation, device and session links", async () => {
+  const { root, store } = await fixture();
+  try {
+    const item = await store.save({
+      data: png, mimeType: "image/png", runId: "run-1", operationId: "op-1",
+      requestId: "request-1", workflowId: "workflow-1", workflowStepId: "step-2",
+      sessionId: "android:device-1:generation-4", toolName: "screenshot",
+      device: { platform: "android", serial: "device-1", deviceUUID: "must-not-persist" },
+      capturedAt: "2026-12-09T10:00:00.000Z",
+    });
+    assert.equal(item.operationId, "op-1");
+    assert.equal(item.workflowStepId, "step-2");
+    assert.deepEqual(item.device, { platform: "android", serial: "device-1" });
+    assert.equal((await stat(path.join(root, "images", item.id + ".png"))).mode & 0o777, 0o600);
+    assert.deepEqual((await store.read(item.id)).bytes, Buffer.from(png, "base64"));
+    assert.equal((await store.list({ workflowId: "workflow-1" })).total, 1);
+    assert.equal((await store.list({ sessionId: "android:device-1:generation-4" })).total, 1);
+    const index = await readFile(path.join(root, "index.json"), "utf8");
+    assert.equal(index.includes("must-not-persist"), false);
+    assert.equal(index.includes(png), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects invalid media, mismatched image signatures and oversized payloads", async () => {
+  const { root, store } = await fixture({ maxImageBytes: 1024 });
+  try {
+    await assert.rejects(store.save({ data: "not-base64!", mimeType: "image/png" }), /base64/);
+    await assert.rejects(store.save({ data: png, mimeType: "image/jpeg" }), /media type/);
+    await assert.rejects(store.save({ data: Buffer.alloc(2048, 1).toString("base64"), mimeType: "image/png" }), /base64|size/);
+    await assert.rejects(store.save({ data: png, mimeType: "image/svg+xml" }), /PNG, JPEG and WebP/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("limits history and deletes image bytes and metadata", async () => {
+  const { root, store } = await fixture({ maxRecords: 2 });
+  try {
+    const first = await store.save({ data: png, mimeType: "image/png", runId: "r1" });
+    const second = await store.save({ data: png, mimeType: "image/png", runId: "r2" });
+    const third = await store.save({ data: png, mimeType: "image/png", runId: "r3" });
+    assert.equal((await store.list()).total, 2);
+    assert.equal(await store.read(first.id), null);
+    assert.ok(await store.read(second.id));
+    assert.ok(await store.read(third.id));
+    assert.equal(await store.delete(second.id), true);
+    assert.equal(await store.delete(second.id), false);
+    assert.equal((await store.list()).total, 1);
+    assert.equal(await store.read(second.id), null);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("validates ids and bounded pagination", async () => {
+  const { root, store } = await fixture();
+  try {
+    assert.equal(await store.read("../index.json"), null);
+    await assert.rejects(store.list({ limit: 501 }), /pagination/);
+    await assert.rejects(store.list({ offset: -1 }), /pagination/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
