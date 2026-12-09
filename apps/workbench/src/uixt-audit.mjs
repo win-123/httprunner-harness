@@ -35,3 +35,13 @@ export function requiresUixtRiskConfirmation(toolName, description = "", confirm
 export function getUixtAuditOutcome(assessment) {
   return assessment?.requiresVerification === true ? "verification_required" : "failed";
 }
+
+export async function persistUixtRunHistory(save, runs) {
+  try {
+    await save(runs);
+    return { persisted: true };
+  } catch (error) {
+    if (error && typeof error === "object") error.runHistoryPersistenceFailure = true;
+    throw error;
+  }
+}
