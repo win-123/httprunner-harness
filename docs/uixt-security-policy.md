@@ -45,3 +45,16 @@ The Workbench retains UIXT audit details alongside its local run history. Query 
 - Supported query parameters: `from`, `to` (ISO date/time), `tool` (substring), `risk`, `outcome`, `serial` (substring), and `limit` / `offset` for JSON pagination.
 
 Records are sourced from completed and in-progress UIXT run history and include operation/request identity, tool, risk, outcome, timestamps, selected device, sanitized arguments, and before/after connection context. CSV cells are quoted and spreadsheet formula prefixes are neutralized. The API is served by the localhost-only Workbench server and responses are marked no-store.
+
+
+## UIXT screenshot retention and access
+
+Image content blocks returned by UIXT MCP tools are extracted before run-history sanitization. PNG, JPEG and WebP images are stored under the Workbench user-data directory in `uixt-screenshots/images`; raw image bytes are not copied into the JSON run history. Each screenshot has a metadata record linking it to the run/operation/request, tool, selected device, MCP process generation (session), and, for workflow operations, workflow and step IDs.
+
+Local API endpoints (served only by the localhost Workbench server):
+
+- `GET /api/mcp/uixt/screenshots`: list metadata; optional filters: `runId`, `operationId`, `workflowId`, `workflowStepId`, `sessionId`, `limit`, `offset`.
+- `GET /api/mcp/uixt/screenshots/{id}`: retrieve image bytes with `nosniff` and `no-store` headers.
+- `DELETE /api/mcp/uixt/screenshots/{id}`: delete the image and its metadata.
+
+Storage is private to the local application data directory (directory mode 0700, files mode 0600), accepts only PNG/JPEG/WebP with matching file signatures, limits each image to 8 MiB and the collection to 250 MiB / 500 records, and prunes records older than 30 days. Screenshot capture is best-effort: a storage failure does not convert an otherwise successful device operation into a failed operation. The Workbench gallery previews, opens, and deletes saved images.
