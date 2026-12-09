@@ -640,3 +640,44 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   await service.callTool("new_tool", {}, { expectedToolListRevision: 1 });
   await service.stop();
 });
+
+test("times out a UIXT call by stopping MCP and waits for process exit before rejecting", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.exitCode = null;
+  let callRequestId = null;
+  child.kill = signal => {
+    child.killed = true;
+    assert.equal(signal, "SIGTERM");
+    setTimeout(() => { child.exitCode = 1; child.emit("close", null, "SIGTERM"); }, 20);
+    return true;
+  };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+      } else if (request.method === "tools/list") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+      } else if (request.method === "tools/call") {
+        callRequestId = request.id;
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    toolCallTimeoutMs: 5,
+    shutdownTimeoutMs: 100,
+  });
+  await service.start();
+  const startedAt = Date.now();
+  await assert.rejects(service.callTool("tap_xy", {}), error => error.statusCode === 504 && /timed out/.test(error.message));
+  assert.ok(callRequestId);
+  assert.ok(Date.now() - startedAt >= 15, "call promise must wait for the managed MCP process to exit");
+  assert.equal(child.killed, true);
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.pending.size, 0);
+});
