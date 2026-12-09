@@ -258,3 +258,60 @@ test("non-array run history input safely serializes to an empty history", async 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("backup recovery restores the primary file and is stable on the next startup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-repair-primary-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
+      id: "restored-operation",
+      kind: "uixt",
+      status: "running",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: null,
+      uixt: { audit: { outcome: "running" } },
+    }] }), "utf8");
+    await writeFile(filePath, "{ broken primary", "utf8");
+
+    const first = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(first.recovery.status, "recovered_from_backup");
+    assert.equal(first.runs[0].status, "interrupted");
+    assert.equal(first.runs[0].uixt.audit.outcome, "verification_required");
+
+    const repaired = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(repaired.version, 1);
+    assert.equal(repaired.runs[0].id, "restored-operation");
+    assert.equal(repaired.runs[0].status, "interrupted");
+    assert.equal(repaired.runs[0].uixt.audit.outcome, "verification_required");
+
+    const second = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(second.recovery.status, "primary");
+    assert.equal(second.runs[0].status, "interrupted");
+    assert.equal(second.runs[0].uixt.audit.outcome, "verification_required");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("primary recovery persists interrupted operation verification state", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-persist-recovery-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await writeFile(filePath, JSON.stringify({ version: 1, runs: [{
+      id: "interrupted-primary",
+      kind: "uixt",
+      status: "running",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: null,
+      uixt: { audit: { outcome: "running" } },
+    }] }), "utf8");
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    const persisted = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(result.runs[0].uixt.audit.outcome, "verification_required");
+    assert.equal(persisted.runs[0].status, "interrupted");
+    assert.equal(persisted.runs[0].uixt.audit.outcome, "verification_required");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

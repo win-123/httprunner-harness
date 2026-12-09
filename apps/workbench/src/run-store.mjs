@@ -248,25 +248,45 @@ export async function loadRunHistoryWithDiagnostics(filePath) {
   const backupPath = filePath + ".bak";
   let primaryError = null;
   try {
+    const runs = recoverHistoryRuns(await readValidHistory(filePath));
+    let persistenceWarning = null;
+    try {
+      await saveRunHistory(filePath, runs);
+    } catch (error) {
+      persistenceWarning = error.message;
+    }
     return {
-      runs: recoverHistoryRuns(await readValidHistory(filePath)),
-      recovery: { status: "primary", source: "primary", recovered: false, dataLoss: false },
+      runs,
+      recovery: {
+        status: "primary",
+        source: "primary",
+        recovered: false,
+        dataLoss: false,
+        ...(persistenceWarning ? { persistenceWarning } : {}),
+      },
     };
   } catch (error) {
     if (error.code !== "ENOENT") primaryError = error;
   }
 
   try {
-    const recovered = await readValidHistory(backupPath);
+    const recovered = recoverHistoryRuns(await readValidHistory(backupPath));
     if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
+    let persistenceWarning = null;
+    try {
+      await saveRunHistory(filePath, recovered);
+    } catch (error) {
+      persistenceWarning = error.message;
+    }
     return {
-      runs: recoverHistoryRuns(recovered),
+      runs: recovered,
       recovery: {
         status: "recovered_from_backup",
         source: "backup",
         recovered: true,
         dataLoss: false,
         primaryError: primaryError?.message ?? "Primary history file is missing.",
+        ...(persistenceWarning ? { persistenceWarning } : {}),
       },
     };
   } catch (backupError) {
