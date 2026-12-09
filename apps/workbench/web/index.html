@@ -299,7 +299,11 @@ function renderHistory(runs){
         diagnostics.append(summary,body);item.append(diagnostics);
       }
     }
-    if(run.kind==="uixt"&&run.uixt){\n      if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}\n      if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}\n      const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)\n    }
+    if(run.kind==="uixt"&&run.uixt){
+      if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}
+      if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}
+      const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)
+    }
     item.append(meta);
     if(run.error){const failure=document.createElement("div");failure.className="run-meta";failure.style.color="#ff9da8";failure.textContent="错误："+run.error;item.append(failure)}
     if(run.hasOutput){const outputButton=document.createElement("button");outputButton.className="secondary";outputButton.textContent="查看执行输出";
@@ -321,7 +325,8 @@ function renderHistory(runs){
     item.append(reports);root.append(item);
   }
 }
-$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};\n$("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
+$("failedOnly").onclick=()=>{failedOnly=!failedOnly;$("failedOnly").textContent=failedOnly?"显示全部执行":"只看失败执行";refreshHistory()};
+$("historySearch").oninput=()=>refreshHistory();$("historyFailureCategory").onchange=()=>refreshHistory();
 async function refreshHistory(){
   try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[])}
   catch(e){$("history").textContent="无法读取执行历史："+e.message}
@@ -622,7 +627,8 @@ $("mcpCall").onclick=async()=>{
     else if(input.value!==""){args[key]=type==="number"?Number(input.value):type==="integer"?Number.parseInt(input.value,10):input.value}
   }
   $("mcpCall").disabled=true;
-  if(!pendingUixtRequestId)pendingUixtRequestId=crypto.randomUUID();\n  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});pendingUixtRequestId=null;const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败");if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()}
+  if(!pendingUixtRequestId)pendingUixtRequestId=crypto.randomUUID();
+  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});pendingUixtRequestId=null;const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败");if(["select_device","list_available_devices"].includes(tool.name))await refreshDevices()}
   catch(error){
     $("mcpOutput").textContent=error.message;
     if(deviceScopedTool){deviceStateReady=false;updateMcpCallAvailability();await refreshDevices()}
