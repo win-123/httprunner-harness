@@ -146,3 +146,63 @@ test("flags session changes across one operation as requiring verification", () 
   assert.equal(issue.afterSessionId, "session-after");
   assert.equal(issue.severity, "verification_required");
 });
+
+test("diagnoses duplicate persisted screenshots and audit evidence metadata mismatches", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{
+      id: "run-evidence", kind: "uixt", operationId: "op-evidence",
+      status: "succeeded", startedAt: "2026-12-09T10:00:00Z", finishedAt: "2026-12-09T10:01:00Z",
+      uixt: {
+        device: { platform: "android", serial: "device-a" },
+        screenshots: [{ id: "shot-1" }],
+        audit: {
+          operationId: "op-evidence", outcome: "succeeded",
+          requestedAt: "2026-12-09T10:00:00Z", finishedAt: "2026-12-09T10:01:00Z",
+          device: { platform: "android", serial: "device-a" },
+          after: { sessionId: "session-a", workflowId: "wf-a", workflowStepId: "step-a" },
+          screenshots: [{ id: "shot-1" }],
+        },
+      },
+    }],
+    sessions: [{ id: "session-a" }],
+    workflows: [{ id: "wf-a", status: "succeeded", steps: [{ id: "step-a", status: "succeeded" }] }],
+    screenshots: [
+      { id: "shot-1", operationId: "op-other", runId: "run-other", sessionId: "session-other", workflowId: "wf-other", workflowStepId: "step-other" },
+      { id: "shot-1", operationId: "op-evidence", runId: "run-evidence" },
+    ],
+  });
+  const codes = result.issues.map(issue => issue.code);
+  assert.ok(codes.includes("screenshot-id-duplicate"));
+  assert.ok(codes.includes("audit-screenshot-metadata-mismatch"));
+  assert.ok(codes.includes("audit-screenshot-record-missing") === false);
+  const mismatch = result.issues.find(issue => issue.code === "audit-screenshot-metadata-mismatch");
+  assert.deepEqual(mismatch.fields, ["operationId", "runId", "sessionId", "workflowId", "workflowStepId"]);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.automaticReplay, false);
+});
+
+test("diagnoses missing persisted audit screenshots, invalid audit timestamps and device identity mismatches", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{
+      id: "run-audit-integrity", kind: "uixt", operationId: "op-audit-integrity",
+      status: "succeeded", startedAt: "2026-12-09T10:00:00Z", finishedAt: "2026-12-09T10:01:00Z",
+      uixt: {
+        device: { platform: "android", serial: "device-a" },
+        screenshots: [],
+        audit: {
+          operationId: "op-audit-integrity", outcome: "succeeded",
+          requestedAt: "2026-12-09T10:02:00Z", finishedAt: "2026-12-09T10:01:00Z",
+          device: { platform: "ios", serial: "device-b" },
+          screenshots: [{ id: "shot-missing" }],
+        },
+      },
+    }],
+  });
+  const codes = result.issues.map(issue => issue.code);
+  assert.ok(codes.includes("audit-screenshot-link-missing"));
+  assert.ok(codes.includes("audit-screenshot-record-missing"));
+  assert.ok(codes.includes("audit-timestamp-order-invalid"));
+  assert.ok(codes.includes("audit-device-platform-mismatch"));
+  assert.ok(codes.includes("audit-device-serial-mismatch"));
+  assert.equal(result.automaticReplay, false);
+});
