@@ -79,7 +79,14 @@ function getEngineService() {
   return engineService;
 }
 function getMcpService() {
-  if (!mcpService) mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
+  if (!mcpService) mcpService = new HttpRunnerMcpService({
+    runtimeManager: getRuntimeManager(),
+    onProcessExit: ({ processGeneration }) => {
+      discoveredDevices = markDeviceListStale(discoveredDevices, "UIXT MCP process exited; reconnect and scan devices before further operations.");
+      void closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, processGeneration + 1)
+        .catch(error => console.error("[HttpRunner Harness] Could not close UIXT sessions after MCP exit:", error.message));
+    },
+  });
   return mcpService;
 }
 function getApplicationServiceLifecycle() {
