@@ -104,3 +104,29 @@ test("reports bounded scheduler capacity and rejects invalid concurrency", async
   const run = createDeviceOperationQueue({ maxConcurrentDevices: 3 });
   assert.deepEqual(run.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 3, queuedDeviceOperations: 0 });
 });
+
+test("stress-simulates many devices without same-device overlap or capacity overflow", async () => {
+  const run = createDeviceOperationQueue({ maxConcurrentDevices: 3 });
+  const activeByDevice = new Map();
+  let activeTotal = 0;
+  let peakTotal = 0;
+  const tasks = [];
+  for (const serial of ["A", "B", "C", "D", "E"]) {
+    for (let index = 0; index < 8; index++) {
+      tasks.push(run(async () => {
+        const active = (activeByDevice.get(serial) || 0) + 1;
+        activeByDevice.set(serial, active);
+        assert.equal(active, 1, "same device must never overlap");
+        activeTotal++;
+        peakTotal = Math.max(peakTotal, activeTotal);
+        await new Promise(resolve => setImmediate(resolve));
+        activeTotal--;
+        activeByDevice.set(serial, activeByDevice.get(serial) - 1);
+      }, { platform: "android", serial }));
+    }
+  }
+  await Promise.all(tasks);
+  assert.ok(peakTotal <= 3);
+  assert.equal(peakTotal, 3);
+  assert.ok([...activeByDevice.values()].every(value => value === 0));
+});
