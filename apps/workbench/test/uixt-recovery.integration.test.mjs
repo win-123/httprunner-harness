@@ -166,7 +166,7 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         const emptyAuditCsvResponse = await fetch(origin + "/api/mcp/uixt/audit.csv?tool=does-not-exist");
         assert.equal(emptyAuditCsvResponse.status, 200);
         const emptyAuditCsv = await emptyAuditCsvResponse.text();
-        assert.equal(emptyAuditCsv.trim().split("\\r\\n").length, 1);
+        assert.equal(emptyAuditCsv.trim().split("\r\n").length, 1);
 
 
 
