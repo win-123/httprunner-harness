@@ -58,6 +58,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   const resumeWaiters = new Map();
   const queue = [];
   const lockedDevices = new Set();
+  let globalLocked = false;
   let active = 0;
 
   function snapshot(workflow) {
@@ -71,13 +72,22 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   function drain() {
     for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
       const task = queue[index];
-      if (lockedDevices.has(task.deviceKey)) { index += 1; continue; }
+      if (globalLocked) break;
+      if (task.deviceKey === "global") {
+        if (active > 0) break;
+      } else {
+        const globalBarrier = queue.findIndex(item => item.deviceKey === "global");
+        if (globalBarrier >= 0 && index > globalBarrier) break;
+        if (lockedDevices.has(task.deviceKey)) { index += 1; continue; }
+      }
       queue.splice(index, 1);
       active += 1;
-      lockedDevices.add(task.deviceKey);
+      if (task.deviceKey === "global") globalLocked = true;
+      else lockedDevices.add(task.deviceKey);
       task.resolve(() => {
         active -= 1;
-        lockedDevices.delete(task.deviceKey);
+        if (task.deviceKey === "global") globalLocked = false;
+        else lockedDevices.delete(task.deviceKey);
         drain();
       });
     }
