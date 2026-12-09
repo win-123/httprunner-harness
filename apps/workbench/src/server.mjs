@@ -834,12 +834,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/services/retry") return json(res, 200, await getApplicationServiceLifecycle().retry());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getApplicationServiceLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
-      return await runDeviceOperation(async () => {
-        const result = await getApplicationServiceLifecycle().stopMcp();
-        selectedDevice = null;
-        discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
-        return json(res, 200, result);
-      });
+      // Cancellation must bypass the device queue so it can terminate the
+      // currently running MCP request instead of waiting behind that request.
+      const result = await getApplicationServiceLifecycle().stopMcp();
+      selectedDevice = null;
+      discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
+      return json(res, 200, result);
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
       const status = getMcpService().getStatus();
