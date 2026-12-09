@@ -104,9 +104,14 @@ function getApplicationServiceLifecycle() {
   });
   return applicationServiceLifecycle;
 }
-const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id, {
+const loadedRuns = await loadRunHistory(RUN_HISTORY_FILE);
+const runs = new Map(loadedRuns.map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
+if (loadedRuns.some(run => run.recoveredFromInterruption)) {
+  // Persist the conservative recovery decision before the workbench accepts new operations.
+  await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
+}
 let activeRunId = null;
 let activeRunCompletion = null;
 let shutdownPromise = null;
