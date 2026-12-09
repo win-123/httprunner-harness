@@ -800,10 +800,12 @@ $("uixtWorkflowStart").addEventListener("click",async()=>{
       if(tool.blocked)throw new Error("工具被安全策略禁止："+step.toolName);
       if(policy.confirmationRequired.includes(tool.riskLevel))confirmations.push(step.toolName+"（"+(riskNames[tool.riskLevel]||tool.riskLevel)+"）");
     }
-    if(confirmations.length&&!confirm("工作流包含需要逐步授权的操作：\n\n"+confirmations.join("\n")+"\n\n确认授权这些步骤？"))return;
     for(const step of definition.steps){
       const tool=policy.tools.find(item=>item.name===step.toolName);
-      if(policy.confirmationRequired.includes(tool.riskLevel))step.confirmHighRisk=true;
+      if(policy.confirmationRequired.includes(tool.riskLevel)){
+        if(!confirm("工作流步骤授权\n\n步骤："+(step.id||step.toolName)+"\n工具："+step.toolName+"\n风险："+(riskNames[tool.riskLevel]||tool.riskLevel)+"\n设备："+(step.device?.serial||selected?.serial||"未指定")+"\n\n确认执行此步骤？"))return;
+        step.confirmHighRisk=true;
+      }
       if(!step.device&&selected)step.device={platform:selected.platform,serial:selected.serial};
     }
     definition.requestId=crypto.randomUUID();
