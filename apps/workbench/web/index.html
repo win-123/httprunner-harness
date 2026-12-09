@@ -512,6 +512,7 @@ $("workflowDelete").onclick=async()=>{
 workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
 workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
 \nlet mcpTools=[];
+let mcpToolsRefreshKey=null;
 function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
 function renderMcpArgs(){
   const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
@@ -545,7 +546,7 @@ async function refreshDevices(){
     $("deviceChoose").disabled=!select.value;$("deviceClear").disabled=!data.selectedDevice;
   }catch(error){$("deviceInfo").textContent=error.message}
 }
-async function refreshMcp(){
+async function refreshMcp(forceTools=false){
   try{
     const response=await fetch("/api/services/status"),services=await response.json(),status=services.mcp,runtime=services.runtime;
     const stateNames={stopped:"未启动",starting:"正在启动",ready:"运行正常",stopping:"正在停止",restarting:"异常退出 · 自动恢复中",failed:"启动/运行失败"};
@@ -555,17 +556,20 @@ async function refreshMcp(){
     $("mcpStart").disabled=!runtimeReady||["ready","starting","restarting"].includes(status.state);
     $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
     if(status.state==="ready"){
-      const r=await fetch("/api/mcp/uixt/tools"),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
-      mcpTools=data.tools||[];const select=$("mcpTool"),old=select.value;select.replaceChildren();
-      for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
-      if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
-      select.disabled=!mcpTools.length;renderMcpArgs();
-    }else{mcpTools=[];$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
+      const toolsKey=[status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");
+      if(forceTools||toolsKey!==mcpToolsRefreshKey){
+        const r=await fetch("/api/mcp/uixt/tools"),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
+        mcpTools=data.tools||[];mcpToolsRefreshKey=toolsKey;const select=$("mcpTool"),old=select.value;select.replaceChildren();
+        for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
+        if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
+        select.disabled=!mcpTools.length;renderMcpArgs();
+      }
+    }else{mcpTools=[];mcpToolsRefreshKey=null;$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
   }catch(error){$("mcpInfo").textContent=error.message}
 }
 $("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
 $("mcpStop").onclick=async()=>{try{const r=await fetch("/api/mcp/uixt/stop",{method:"POST"}),data=await r.json();$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
-$("mcpRefresh").onclick=refreshMcp;$("mcpTool").onchange=renderMcpArgs;
+$("mcpRefresh").onclick=()=>refreshMcp(true);$("mcpTool").onchange=renderMcpArgs;
 $("deviceRefresh").onclick=async()=>{
   try{const response=await fetch("/api/mcp/uixt/devices/refresh",{method:"POST"}),data=await response.json();if(!response.ok)throw new Error(data.error||"扫描设备失败");await refreshDevices()}
   catch(error){$("deviceInfo").textContent=error.message}
