@@ -10,6 +10,7 @@ import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
+import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
@@ -27,6 +28,7 @@ const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 let runtimeManager;
 let engineService;
 let mcpService;
+let applicationServiceLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
 let selectedDevice = null;
 function getRuntimeManager() {
@@ -44,6 +46,13 @@ function getEngineService() {
 function getMcpService() {
   if (!mcpService) mcpService = new HttpRunnerMcpService({ runtimeManager: getRuntimeManager() });
   return mcpService;
+}
+function getApplicationServiceLifecycle() {
+  if (!applicationServiceLifecycle) applicationServiceLifecycle = createApplicationServiceLifecycle({
+    runtimeController: getRuntimeInitializationController(),
+    mcpService: getMcpService(),
+  });
+  return applicationServiceLifecycle;
 }
 const runs = new Map((await loadRunHistory(RUN_HISTORY_FILE)).map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
@@ -822,6 +831,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
+    if (req.method === "GET" && url.pathname === "/api/services/status") return json(res, 200, getApplicationServiceLifecycle().getStatus());
+    if (req.method === "POST" && url.pathname === "/api/services/retry") return json(res, 200, await getApplicationServiceLifecycle().retry());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
       const result = await getMcpService().stop();
@@ -1041,9 +1052,11 @@ export function shutdown() {
     }
     if (completion) await completion;
     let mcpShutdown = null;
-    if (mcpService) {
+    if (applicationServiceLifecycle || mcpService) {
       try {
-        mcpShutdown = await mcpService.stop();
+        mcpShutdown = applicationServiceLifecycle
+          ? await applicationServiceLifecycle.stop()
+          : await mcpService.stop();
       } catch (error) {
         console.error("[HttpRunner MCP] shutdown failed:", error.message);
         mcpShutdown = { state: "failed", running: true, error: error.message };
@@ -1089,6 +1102,7 @@ export function listen({ port = PORT, host = HOST } = {}) {
     console.log(`HttpRunner Harness: http://${host}:${actualPort}`);
     console.log(`Workspace: ${WORKSPACE}`);
     console.log(`HttpRunner: application-managed runtime (no PATH fallback)`);
+    void getApplicationServiceLifecycle().start();
   });
   return server;
 }
