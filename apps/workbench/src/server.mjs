@@ -29,6 +29,7 @@ import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
 import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
+import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "./uixt-shutdown.mjs";
 import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from "./uixt-device-session-lifecycle.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -1738,6 +1739,9 @@ export function shutdown() {
       publish(activeRun, "status", { status: "cancelling", reason: "application-shutdown" });
     }
     if (completion) await completion;
+    // Stop queued workflow steps before tearing down MCP. In-flight steps are
+    // allowed to settle and retain verification_required when their outcome is uncertain.
+    const shutdownWorkflowIds = await cancelUixtWorkflowsForShutdown(uixtWorkflowManager);
     let mcpShutdown = null;
     if (applicationServiceLifecycle || mcpService) {
       try {
@@ -1749,8 +1753,13 @@ export function shutdown() {
         mcpShutdown = { state: "failed", running: true, error: error.message };
       }
     }
+    await Promise.all([
+      waitForUixtWorkflowsAfterShutdown(uixtWorkflowManager, shutdownWorkflowIds),
+      Promise.allSettled([...activeUixtOperations]),
+    ]);
+    // Close sessions only after operation audit and screenshot persistence has settled,
+    // so the final operation remains inside its originating session timeline.
     if (mcpShutdown && !mcpShutdown.running) await uixtDeviceSessionStore.closeActive({ reason: "application-shutdown" });
-    if (activeUixtOperations.size) await Promise.allSettled([...activeUixtOperations]);
     if (mcpShutdown?.running) {
       shuttingDown = false;
       await persistRuns();
