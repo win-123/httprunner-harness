@@ -143,8 +143,9 @@ test("manual MCP stop waits for an in-flight MCP handshake before stopping", asy
 test("a new MCP start waits until an in-progress manual stop has completed", async () => {
   const f = fixtures();
   const lifecycle = createApplicationServiceLifecycle(f);
+  const initialStart = lifecycle.start();
   f.runtimeController.complete();
-  await lifecycle.start();
+  await initialStart;
 
   let resolveStop;
   const originalStop = f.mcpService.stop.bind(f.mcpService);
