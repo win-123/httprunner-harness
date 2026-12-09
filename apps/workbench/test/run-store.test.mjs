@@ -550,7 +550,7 @@ test("new history locks publish complete owner metadata as an atomic file", asyn
     assert.equal(await readFile(lockPath).then(() => true, () => false), false);
     assert.equal(JSON.parse(await readFile(filePath, "utf8")).version, 1);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
