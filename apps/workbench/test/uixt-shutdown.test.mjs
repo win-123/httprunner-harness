@@ -31,7 +31,8 @@ test("shutdown waits for an in-flight workflow to settle without replaying its u
     await new Promise((resolve, reject) => { rejectStep = reject; });
   } });
   const workflow = await manager.start({ steps: [{ id: "tap", toolName: "tap", arguments: {}, device: { platform: "android", serial: "device-1" } }] });
-  await new Promise(resolve => setImmediate(resolve));
+  for (let attempt = 0; attempt < 50 && !rejectStep; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(typeof rejectStep, "function", "the workflow must enter its in-flight step before shutdown");
   const ids = await cancelUixtWorkflowsForShutdown(manager);
   assert.deepEqual(ids, [workflow.id]);
   const waiting = waitForUixtWorkflowsAfterShutdown(manager, ids);
