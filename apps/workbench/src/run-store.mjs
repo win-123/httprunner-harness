@@ -1,13 +1,14 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
 const writeQueues = new Map();
+export const MAX_RUN_HISTORY_BYTES = 5 * 1024 * 1024;
 const HISTORY_SENSITIVE_FIELD = /(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)/i;
 
 function sanitizeHistoryValue(value, key = "", depth = 0, state = { nodes: 0, characters: 0 }, seen = new WeakSet()) {
   if (HISTORY_SENSITIVE_FIELD.test(key)) return "[REDACTED]";
-  if (depth > 6 || state.nodes >= 1000) return "[TRUNCATED]";
+  if (depth > 6 || state.nodes >= 250) return "[TRUNCATED]";
   if (typeof value === "string") {
     const remaining = Math.max(0, 16000 - state.characters);
     const safe = value.slice(0, Math.min(2000, remaining));
@@ -24,7 +25,7 @@ function sanitizeHistoryValue(value, key = "", depth = 0, state = { nodes: 0, ch
     return value.slice(0, 25).map(item => sanitizeHistoryValue(item, "", depth + 1, state, seen));
   }
   return Object.fromEntries(Object.entries(value).slice(0, 50)
-    .map(([name, item]) => [name, sanitizeHistoryValue(item, name, depth + 1, state, seen)]));
+    .map(([name, item]) => [name.slice(0, 48), sanitizeHistoryValue(item, name, depth + 1, state, seen)]));
 }
 
 export function sanitizeRunOutput(value) {
@@ -45,7 +46,7 @@ export function serializeRunHistory(runs) {
       seenIds.add(run.id);
       return true;
     });
-  return validRuns.map(run => ({
+  const serializedRuns = validRuns.map(run => sanitizeHistoryValue({
     id: run.id,
     command: typeof run.command === "string" ? run.command.slice(0, 200) : "run",
     status: run.finishedAt ? run.status : "interrupted",
@@ -137,7 +138,12 @@ export function serializeRunHistory(runs) {
         message: typeof item.message === "string" ? sanitizeRunOutput(item.message).slice(0, 1000) : "",
       })) : [],
     } : null,
-  })).slice(0, 100);
+  }, "", 0, { nodes: 0, characters: 0 })).slice(0, 100);
+  while (serializedRuns.length > 1
+    && Buffer.byteLength(JSON.stringify({ version: 1, runs: serializedRuns }, null, 2), "utf8") > MAX_RUN_HISTORY_BYTES) {
+    serializedRuns.pop();
+  }
+  return serializedRuns;
 }
 
 async function writeRunHistorySnapshot(filePath, payload) {
@@ -166,6 +172,11 @@ async function writeRunHistorySnapshot(filePath, payload) {
 
 export function saveRunHistory(filePath, runs) {
   const payload = JSON.stringify({ version: 1, runs: serializeRunHistory(runs) }, null, 2);
+  if (Buffer.byteLength(payload, "utf8") > MAX_RUN_HISTORY_BYTES) {
+    const error = new Error(`Serialized run history exceeds the ${MAX_RUN_HISTORY_BYTES}-byte safety limit.`);
+    error.code = "ERR_RUN_HISTORY_TOO_LARGE";
+    return Promise.reject(error);
+  }
   const previous = writeQueues.get(filePath) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(() => writeRunHistorySnapshot(filePath, payload));
   writeQueues.set(filePath, next);
@@ -175,6 +186,12 @@ export function saveRunHistory(filePath, runs) {
 }
 
 async function readValidHistory(filePath) {
+  const info = await stat(filePath);
+  if (info.size > MAX_RUN_HISTORY_BYTES) {
+    const error = new Error(`Run history exceeds the ${MAX_RUN_HISTORY_BYTES}-byte safety limit.`);
+    error.code = "ERR_RUN_HISTORY_TOO_LARGE";
+    throw error;
+  }
   const parsed = JSON.parse(await readFile(filePath, "utf8"));
   if (parsed?.version !== 1 || !Array.isArray(parsed.runs)) throw new Error("Unsupported run history format");
   return serializeRunHistory(parsed.runs);

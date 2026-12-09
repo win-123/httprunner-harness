@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
+import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
 
 test("startup recovery marks unfinished UIXT operations as verification required", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-"));
@@ -363,6 +363,99 @@ test("history serialization bounds nested payloads and redacts sensitive fields"
     assert.equal(run.reports.length, 25);
     assert.equal(run.resultDetails.totals.api_key, "[REDACTED]");
     assert.equal(run.resultDetails.cases[0].steps[0].validations[0].expected.password, "[REDACTED]");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test("run history snapshots stay below the global byte limit while retaining newest runs", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-global-limit-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    const runs = Array.from({ length: 100 }, (_, index) => ({
+      id: "bounded-" + index,
+      kind: "uixt",
+      status: "succeeded",
+      startedAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+      finishedAt: new Date(Date.UTC(2026, 0, 1, 0, index, 1)).toISOString(),
+      uixt: {
+        payload: Array.from({ length: 500 }, (_, item) => ({
+          description: "d".repeat(2000),
+          item,
+          metadata: { note: "n".repeat(1000), private_key: "never-write-this" },
+        })),
+      },
+    }));
+    await saveRunHistory(filePath, runs);
+    const content = await readFile(filePath, "utf8");
+    assert.ok(Buffer.byteLength(content, "utf8") <= MAX_RUN_HISTORY_BYTES);
+    const saved = JSON.parse(content);
+    assert.ok(saved.runs.length > 0 && saved.runs.length <= 100);
+    assert.equal(saved.runs[0].id, "bounded-99");
+    assert.equal(content.includes("never-write-this"), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("oversized primary history recovers from valid backup without overwriting that backup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-oversized-primary-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    const backupPayload = JSON.stringify({ version: 1, runs: [{
+      id: "oversized-recovery",
+      kind: "httprunner",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] });
+    await writeFile(filePath + ".bak", backupPayload, "utf8");
+    await writeFile(filePath, "x".repeat(MAX_RUN_HISTORY_BYTES + 1), "utf8");
+
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.recovery.status, "recovered_from_backup");
+    assert.equal(result.recovery.dataLoss, false);
+    assert.equal(result.recovery.primaryError.includes("safety limit"), true);
+    assert.equal(result.runs[0].id, "oversized-recovery");
+    assert.equal(await readFile(filePath + ".bak", "utf8"), backupPayload);
+    const repaired = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(repaired.runs[0].id, "oversized-recovery");
+    const files = await readdir(directory);
+    assert.ok(files.some(name => name.startsWith("run-history.json.corrupt-")));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("failed history snapshot replacement preserves primary data and allows retry", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-write-retry-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [{
+      id: "before-failure",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }]);
+    await mkdir(filePath + ".bak");
+    await assert.rejects(saveRunHistory(filePath, [{
+      id: "after-failure",
+      status: "succeeded",
+      startedAt: "2026-12-09T11:00:00.000Z",
+      finishedAt: "2026-12-09T11:00:01.000Z",
+    }]));
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "before-failure");
+    assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+
+    await rm(filePath + ".bak", { recursive: true, force: true });
+    await saveRunHistory(filePath, [{
+      id: "after-retry",
+      status: "succeeded",
+      startedAt: "2026-12-09T12:00:00.000Z",
+      finishedAt: "2026-12-09T12:00:01.000Z",
+    }]);
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "after-retry");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
