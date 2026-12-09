@@ -344,10 +344,12 @@ test("history lock timeout does not steal a lock held by a live process", async 
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-lock-timeout-"));
   const filePath = path.join(directory, "run-history.json");
   const lockPath = filePath + ".lock";
-  const owner = { pid: process.pid, token: "live-owner-token", createdAt: Date.now() };
+  const owner = { pid: process.pid, token: "live-owner-token", createdAt: Date.now() - 24 * 60 * 60 * 1000 };
   try {
     await mkdir(lockPath);
     await writeFile(path.join(lockPath, "owner.json"), JSON.stringify(owner), "utf8");
+    const staleTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await utimes(lockPath, staleTime, staleTime);
     await writeFile(filePath, JSON.stringify({ version: 1, runs: [{
       id: "preserve-while-locked",
       status: "succeeded",
