@@ -1,5 +1,5 @@
 const READ_ONLY = /^(?:list|query|get|read|inspect|describe|find|search|check|dump)_/i;
-const HIGH_RISK = /(?:delete|remove|uninstall|reset|wipe|format|clear|factory|shutdown|reboot|restart|lock|unlock|install|launch|purchase|pay|send|submit|confirm|grant|revoke|permission|credential|account|transaction)/i;
+const HIGH_RISK = /(?:^|[^a-z])(?:delete|remove|uninstall|reset|wipe|format|clear|factory|shutdown|reboot|restart|lock|unlock|install|launch|purchase|pay|send|submit|confirm|grant|revoke|permission|credential|account|transaction)(?:$|[^a-z])/i;
 const INTERACTION = /(?:click|tap|press|type|input|swipe|scroll|drag|long_press|back|home|open|close|navigate|gesture|touch)/i;
 
 export function classifyUixtRisk(toolName, description = "") {
