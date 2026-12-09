@@ -45,3 +45,24 @@ test("rejects invalid queue operations without poisoning the queue", async () =>
   assert.throws(() => run(null), /must be a function/);
   assert.equal(await run(async () => 42), 42);
 });
+
+test("device calls keep their selected-device snapshot while a switch waits", async () => {
+  const run = createDeviceOperationQueue();
+  let selectedDevice = "android-A";
+  let releaseCall;
+  let calledDevice;
+  const call = run(async () => {
+    const snapshot = selectedDevice;
+    await new Promise(resolve => { releaseCall = resolve; });
+    calledDevice = snapshot;
+  });
+  const switchDevice = run(async () => {
+    selectedDevice = "ios-B";
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(selectedDevice, "android-A");
+  releaseCall();
+  await Promise.all([call, switchDevice]);
+  assert.equal(calledDevice, "android-A");
+  assert.equal(selectedDevice, "ios-B");
+});
