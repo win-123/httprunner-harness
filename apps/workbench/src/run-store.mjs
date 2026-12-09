@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -177,27 +177,39 @@ async function withHistoryFileLock(filePath, task) {
   await mkdir(path.dirname(lockPath), { recursive: true });
 
   while (true) {
+    const candidatePath = lockPath + ".claim-" + token;
+    const owner = { pid: process.pid, token, createdAt: Date.now() };
     try {
-      await mkdir(lockPath);
+      // Publish a fully written owner record atomically. The lock path is a hard
+      // link to this complete file, never a directory visible before owner.json.
+      await writeFile(candidatePath, JSON.stringify(owner), { encoding: "utf8", mode: 0o600, flag: "wx" });
       try {
-        await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
-          pid: process.pid,
-          token,
-          createdAt: Date.now(),
-        }), { encoding: "utf8", mode: 0o600 });
-      } catch (error) {
-        // We created this directory, so do not leave an ownerless lock on metadata failure.
-        await rm(lockPath, { recursive: true, force: true }).catch(() => {});
-        throw error;
+        await link(candidatePath, lockPath);
+        break;
+      } finally {
+        await unlink(candidatePath).catch(() => {});
       }
-      break;
     } catch (error) {
+      await unlink(candidatePath).catch(() => {});
       if (error.code !== "EEXIST") throw error;
+
+      let existingInfo = null;
+      let existingIsDirectory = false;
+      try {
+        existingInfo = await stat(lockPath);
+        existingIsDirectory = existingInfo.isDirectory();
+      } catch {
+        // Another writer may have released or reclaimed the lock.
+        continue;
+      }
       let owner = null;
       try {
-        owner = JSON.parse(await readFile(path.join(lockPath, "owner.json"), "utf8"));
+        const ownerText = existingIsDirectory
+          ? await readFile(path.join(lockPath, "owner.json"), "utf8")
+          : await readFile(lockPath, "utf8");
+        owner = JSON.parse(ownerText);
       } catch {
-        // The owner may be between mkdir and writing its metadata.
+        // Directory locks are accepted for compatibility with locks from older versions.
       }
       let stale = false;
       if (Number.isInteger(owner?.pid) && owner.pid > 0) {
@@ -207,12 +219,7 @@ async function withHistoryFileLock(filePath, task) {
           stale = probeError.code === "ESRCH";
         }
       } else {
-        try {
-          const info = await stat(lockPath);
-          stale = Date.now() - info.mtimeMs > 5000;
-        } catch {
-          // Another writer may have released the lock.
-        }
+        stale = Date.now() - existingInfo.mtimeMs > 5000;
       }
       if (stale) {
         const abandonedPath = lockPath + ".stale-" + crypto.randomUUID();
@@ -222,7 +229,7 @@ async function withHistoryFileLock(filePath, task) {
           await rm(abandonedPath, { recursive: true, force: true }).catch(() => {});
         } catch (reclaimError) {
           if (reclaimError.code !== "ENOENT") {
-            // Another waiter may already have claimed the stale directory.
+            // Another waiter may already have claimed the stale path.
           }
         }
         continue;
@@ -240,10 +247,8 @@ async function withHistoryFileLock(filePath, task) {
     return await task();
   } finally {
     try {
-      const owner = JSON.parse(await readFile(path.join(lockPath, "owner.json"), "utf8"));
-      if (owner.token === token && owner.pid === process.pid) {
-        await rm(lockPath, { recursive: true, force: true });
-      }
+      const owner = JSON.parse(await readFile(lockPath, "utf8"));
+      if (owner.token === token && owner.pid === process.pid) await unlink(lockPath);
     } catch {
       // Do not remove a lock that may have been replaced by another writer.
     }
