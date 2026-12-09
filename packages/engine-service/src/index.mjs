@@ -355,9 +355,13 @@ export class HttpRunnerMcpService {
     const startupInProgress = this.state === "starting";
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
-    const exitHandling = Promise.resolve()
-      .then(() => this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error }))
-      .catch(() => {});
+    let exitResult;
+    try {
+      // Invoke synchronously for existing observers, but await async cleanup
+      // before making a replacement process available.
+      exitResult = this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error });
+    } catch {}
+    const exitHandling = Promise.resolve(exitResult).catch(() => {});
     this.tools = [];
     this.serverInfo = null;
     this.buffer = "";
