@@ -35,6 +35,7 @@ let mcpService;
 let applicationServiceLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
 let selectedDevice = null;
+let desiredDeviceSelection = null;
 const runDeviceOperation = createDeviceOperationQueue();
 function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
@@ -843,7 +844,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
       const status = getMcpService().getStatus();
-      return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state, status.processGeneration) });
+      return json(res, 200, { ...discoveredDevices, selectedDevice, deviceSelectionPending: Boolean(desiredDeviceSelection && !selectedDevice), desiredDeviceSelection, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, status.state, status.processGeneration) });
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/refresh") {
       return await runDeviceOperation(async () => {
@@ -865,7 +866,7 @@ const server = http.createServer(async (req, res) => {
         discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
         const reconciled = await reconcileSelectedDevice({
           devices: discoveredDevices,
-          selectedDevice,
+          selectedDevice: selectedDevice ?? desiredDeviceSelection,
           processGeneration,
           selectDevice: async selection => {
             const restored = await service.callTool("select_device", selection);
@@ -906,6 +907,7 @@ const server = http.createServer(async (req, res) => {
         const payload = readMcpTextPayload(result);
         if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
         selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+        desiredDeviceSelection = { platform: device.platform, serial: device.serial };
         discoveredDevices = { ...discoveredDevices, selectionRestoreError: null };
         return json(res, 200, { selectedDevice, result: payload });
       });
@@ -913,6 +915,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/devices/clear") {
       return await runDeviceOperation(async () => {
         selectedDevice = null;
+        desiredDeviceSelection = null;
         return json(res, 200, { selectedDevice: null });
       });
     }
@@ -1005,12 +1008,13 @@ const server = http.createServer(async (req, res) => {
           });
           selectedDevice = reconciled.selectedDevice;
           discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
-          return json(res, 200, { result, devices: discoveredDevices, selectedDevice, selectionRestoreError: reconciled.selectionRestoreError });
+          return json(res, 200, { result, devices: discoveredDevices, selectedDevice, deviceSelectionPending: Boolean(desiredDeviceSelection && !selectedDevice), selectionRestoreError: reconciled.selectionRestoreError });
         }
         if (body.name === "select_device") {
           const payload = readMcpTextPayload(result);
           if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
           selectedDevice = { ...requestedSelection, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
+          desiredDeviceSelection = { platform: requestedSelection.platform, serial: requestedSelection.serial };
           return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
