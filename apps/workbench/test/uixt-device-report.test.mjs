@@ -45,3 +45,11 @@ test("redacts credential-like values in issue descriptions and verification note
   assert.equal(report.issues[0].summary, "token=[REDACTED]");
   assert.equal(report.issues[0].verification.note, "password:[REDACTED]");
 });
+
+test("returns an empty deterministic report when no workflow history exists", () => {
+  const report = summarizeUixtDeviceReport({ workflows: [], generatedAt: "2026-12-09T10:00:00.000Z" });
+  assert.deepEqual(report.summary, { batches: 0, steps: 0, succeeded: 0, failed: 0, pending: 0, verificationRequired: 0, openIssues: 0 });
+  assert.deepEqual(report.devices, []);
+  assert.deepEqual(report.batches, []);
+  assert.deepEqual(report.issues, []);
+});
