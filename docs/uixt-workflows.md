@@ -1,0 +1,48 @@
+# UIXT multi-step workflows
+
+The Workbench exposes a local UIXT workflow API and a basic JSON editor in the UI.
+
+## Definition
+
+```json
+{
+  "name": "Login and inspect",
+  "steps": [
+    {
+      "id": "step-1",
+      "toolName": "tap",
+      "arguments": { "x": 120, "y": 240 },
+      "device": { "platform": "android", "serial": "emulator-5554" },
+      "confirmHighRisk": false
+    },
+    {
+      "id": "step-2",
+      "toolName": "get_page_source",
+      "arguments": {},
+      "device": { "platform": "android", "serial": "emulator-5554" }
+    }
+  ]
+}
+```
+
+A definition contains 1-100 uniquely identified steps. Steps run sequentially. A failed step prevents all later steps from running. Each step produces its own UIXT execution/audit record, and the workflow store persists state transitions atomically.
+
+## API
+
+- `POST /api/mcp/uixt/workflows` starts a workflow.
+- `GET /api/mcp/uixt/workflows` lists workflow history and current capacity.
+- `GET /api/mcp/uixt/workflows/:id` reads a workflow.
+- `POST /api/mcp/uixt/workflows/:id/pause` pauses at the next step boundary.
+- `POST /api/mcp/uixt/workflows/:id/resume` resumes a paused workflow or retries a known-failed step.
+- `POST /api/mcp/uixt/workflows/:id/cancel` requests cancellation. An in-flight device operation is allowed to finish; later steps are skipped.
+- `POST /api/mcp/uixt/workflows/:id/steps/:stepId/verification` records a decision for an operation whose device-side outcome is uncertain.
+
+## Safety and concurrency
+
+The server re-checks MCP readiness, tool-list freshness, local block policy, risk classification, required confirmation, argument size, device-list freshness, selected device and process generation immediately before every step. Each step gets a fresh persistent idempotency request ID. Existing UIXT timeout and outcome-verification handling remains in effect.
+
+The initial adapter deliberately limits execution to **one active device operation globally**. This conservative limit matches the Workbench's single selected-device state and serialized device-operation queue; it prevents two workflows from racing over the same mutable device selection. Steps targeting a device must match the device currently selected in the device panel. Multi-device parallel execution is not enabled until device selection is made operation-scoped.
+
+A failure with a known non-execution result may be retried with Resume. A timeout, disconnect, or otherwise uncertain result moves the step to `verification_required`; Resume is blocked until a human checks the device and explicitly records `confirmed_succeeded`, `confirmed_not_applied`, or `unresolved`. Confirming success advances without replaying that step. Confirming that it was not applied permits an explicit retry. If the app exits during a step, the persisted record is marked interrupted and the in-flight step requires verification; it is never replayed automatically. For an interrupted historical workflow, verification is recorded for audit only; start a new workflow explicitly if more actions are required.
+
+Pause and cancellation are cooperative at step boundaries and do not claim to interrupt a tool call already executing on the device.
