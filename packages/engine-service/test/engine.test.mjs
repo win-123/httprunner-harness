@@ -818,3 +818,45 @@ test("fences stale events across repeated MCP reconnect cycles", async () => {
   }
   await service.stop();
 });
+
+test("does not restart MCP after shutdown begins during async process-exit reconciliation", async () => {
+  const children = [];
+  let releaseExit;
+  const exitGate = new Promise(resolve => { releaseExit = resolve; });
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000,
+    onProcessExit: async () => { await exitGate; },
+  });
+  await service.start();
+  children[0].emit("close", 1, "SIGTERM");
+  await new Promise(resolve => setImmediate(resolve));
+
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+
+  releaseExit();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(children.length, 1, "shutdown must prevent a replacement MCP process");
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.getStatus().running, false);
+});
