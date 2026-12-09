@@ -355,16 +355,21 @@ export class HttpRunnerMcpService {
     const startupInProgress = this.state === "starting";
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
-    try {
-      Promise.resolve(this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error }))
-        .catch(() => {});
-    } catch {}
+    const exitHandling = Promise.resolve()
+      .then(() => this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error }))
+      .catch(() => {});
     this.tools = [];
     this.serverInfo = null;
     this.buffer = "";
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(this.error)); }
     this.pending.clear();
-    if (!startupInProgress) this.#scheduleRestart();
+    // Reconcile generation-scoped Workbench state before a replacement MCP
+    // process can become ready and accept device discovery or operations.
+    if (!startupInProgress) {
+      exitHandling.finally(() => {
+        if (this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
+      });
+    }
   }
   #scheduleRestart() {
     if (!this.autoRestart || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
