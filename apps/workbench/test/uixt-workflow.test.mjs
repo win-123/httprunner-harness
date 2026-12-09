@@ -187,3 +187,49 @@ test("redacts secrets from workflow history and API snapshots but passes origina
   assert.equal(manager.get(created.id).steps[0].arguments.password, "[REDACTED]");
   assert.ok(persisted.every(item => item.steps[0].arguments.password === "[REDACTED]"));
 });
+
+test("global workflow steps exclude all device-specific operations", async () => {
+  const started = [];
+  const releases = new Map();
+  const manager = createUixtWorkflowManager({ maxConcurrentDevices: 3, executeStep: async current => {
+    started.push(current.id);
+    await new Promise(resolve => releases.set(current.id, resolve));
+  } });
+  const a = await manager.start({ steps: [step("device-a", "A")] });
+  const global = await manager.start({ steps: [{ id: "global", toolName: "read_status", arguments: {} }] });
+  const b = await manager.start({ steps: [step("device-b", "B")] });
+  await tick();
+  assert.deepEqual(started, ["device-a"]);
+  releases.get("device-a")();
+  await tick();
+  assert.deepEqual(started, ["device-a", "global"]);
+  releases.get("global")();
+  await tick();
+  assert.deepEqual(started, ["device-a", "global", "device-b"]);
+  releases.get("device-b")();
+  await Promise.all([manager.wait(a.id), manager.wait(global.id), manager.wait(b.id)]);
+});
+
+test("global lock waits behind earlier device tasks and prevents later tasks bypassing it", async () => {
+  const started = [];
+  const releases = new Map();
+  const manager = createUixtWorkflowManager({ maxConcurrentDevices: 3, executeStep: async current => {
+    started.push(current.id);
+    await new Promise(resolve => releases.set(current.id, resolve));
+  } });
+  const a = await manager.start({ steps: [step("a", "A")] });
+  const b = await manager.start({ steps: [step("b", "B")] });
+  const global = await manager.start({ steps: [{ id: "global", toolName: "read_status", arguments: {} }] });
+  const c = await manager.start({ steps: [step("c", "C")] });
+  await tick();
+  assert.deepEqual(started, ["a", "b"]);
+  releases.get("a")();
+  releases.get("b")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "global"]);
+  releases.get("global")();
+  await tick();
+  assert.deepEqual(started, ["a", "b", "global", "c"]);
+  releases.get("c")();
+  await Promise.all([manager.wait(a.id), manager.wait(b.id), manager.wait(global.id), manager.wait(c.id)]);
+});
