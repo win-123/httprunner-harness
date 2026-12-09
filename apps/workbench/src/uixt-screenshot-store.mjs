@@ -125,9 +125,39 @@ export function createUixtScreenshotStore({
       return serialize(async () => {
         await mkdir(imageRoot, { recursive: true, mode: 0o700 });
         const items = await loadIndex();
-        const kept = await prune(items);
+        const indexedFiles = new Set();
+        const missingFiles = [];
+        const invalidFiles = [];
+        for (const item of items) {
+          const file = imagePath(item.id, item.mimeType);
+          indexedFiles.add(path.basename(file));
+          try {
+            const info = await stat(file);
+            if (!info.isFile() || info.size !== item.bytes) invalidFiles.push({ id: item.id, reason: "size-or-file-type-mismatch" });
+          } catch (error) {
+            if (error.code === "ENOENT") missingFiles.push({ id: item.id, reason: "image-file-missing" });
+            else throw error;
+          }
+        }
+        const directoryEntries = await readdir(imageRoot, { withFileTypes: true });
+        const orphanFiles = directoryEntries
+          .filter(entry => entry.isFile() && /\\.(?:png|jpg|webp)$/i.test(entry.name) && !indexedFiles.has(entry.name))
+          .map(entry => ({ file: entry.name, reason: "image-not-in-index" }));
+        const staleTemporaryFiles = directoryEntries
+          .filter(entry => entry.isFile() && entry.name.endsWith(".tmp"))
+          .map(entry => ({ file: entry.name, reason: "incomplete-temporary-write" }));
+        const missingIds = new Set(missingFiles.map(item => item.id));
+        const invalidIds = new Set(invalidFiles.map(item => item.id));
+        const consistentItems = items.filter(item => !missingIds.has(item.id) && !invalidIds.has(item.id));
+        const kept = await prune(consistentItems);
         await saveIndex(kept);
-        return { count: kept.length };
+        return {
+          count: kept.length,
+          diagnostics: {
+            missingFiles, invalidFiles, orphanFiles, staleTemporaryFiles,
+            recoveredFromBackup: false,
+          },
+        };
       });
     },
     save({ data, mimeType, ...metadata }) {
