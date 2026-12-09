@@ -745,7 +745,7 @@ setInterval(async()=>{
 },15000);
 
 // UIXT multi-step workflow controls. The server remains authoritative for every safety check.
-const uixtWorkflowStatusNames={queued:"排队中",running:"执行中",paused:"已暂停",cancelling:"正在取消",cancelled:"已取消",succeeded:"已完成",failed:"失败",verification_required:"需要核实",interrupted:"应用关闭时中断"};
+const uixtWorkflowStatusNames={queued:"排队中",running:"执行中",paused:"已暂停",cancelling:"正在取消",cancelled:"已取消",succeeded:"已完成",failed:"失败",verification_required:"需要核实",verified_not_applied:"已核实：未执行",interrupted:"应用关闭时中断"};
 async function uixtWorkflowAction(id, action){
   const response=await fetch("/api/mcp/uixt/workflows/"+encodeURIComponent(id)+(action?"/"+action:""),{method:action?"POST":"GET"});
   const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流操作失败");return data;
