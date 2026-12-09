@@ -846,9 +846,14 @@ const server = http.createServer(async (req, res) => {
         const service = getMcpService();
         const status = service.getStatus();
         if (status.state !== "ready") return json(res, 409, { error: "UIXT MCP is not ready; reconnect before scanning devices.", status });
+        const processGeneration = status.processGeneration;
         const result = await service.callTool("list_available_devices", {});
+        const after = service.getStatus();
+        if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+          return json(res, 409, { error: "MCP restarted during device discovery. Scan devices again.", connection: { state: "refresh_required" } });
+        }
         const payload = readMcpTextPayload(result);
-        discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: service.getStatus().processGeneration };
+        discoveredDevices = { ...normalizeMcpDeviceList(payload), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
         if (selectedDevice) {
           const list = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
           if (!list.includes(selectedDevice.serial)) selectedDevice = null;
@@ -866,6 +871,10 @@ const server = http.createServer(async (req, res) => {
         }
         const device = validateDeviceSelection(discoveredDevices, body.platform, body.serial);
         const result = await executeUixtTool("select_device", device, device);
+        const after = getMcpService().getStatus();
+        if (after.state !== "ready" || after.processGeneration !== status.processGeneration) {
+          return json(res, 409, { error: "MCP restarted while selecting the device. Refresh devices and select again.", connection: { state: "refresh_required" } });
+        }
         const payload = readMcpTextPayload(result);
         if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
         selectedDevice = { ...device, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
@@ -909,9 +918,14 @@ const server = http.createServer(async (req, res) => {
           if (Object.hasOwn(properties, "platform")) args.platform = device.platform;
           if (Object.hasOwn(properties, "serial")) args.serial = device.serial;
         }
+        const processGeneration = status.processGeneration;
         const result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
+        const after = service.getStatus();
+        if (after.state !== "ready" || after.processGeneration !== processGeneration) {
+          return json(res, 409, { error: "MCP restarted during the tool call. Refresh device and tool state before retrying." });
+        }
         if (body.name === "list_available_devices") {
-          discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: service.getStatus().processGeneration };
+          discoveredDevices = { ...normalizeMcpDeviceList(readMcpTextPayload(result)), refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration };
           if (selectedDevice) {
             const available = selectedDevice.platform === "android" ? discoveredDevices.androidDevices : discoveredDevices.iosDevices;
             if (!available.includes(selectedDevice.serial)) selectedDevice = null;
