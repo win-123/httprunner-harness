@@ -97,6 +97,10 @@ test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   assert.equal(started.state, "ready");
   assert.equal(started.serverInfo.name, "uixt");
   assert.equal(started.tools[0].name, "tap_xy");
+  assert.equal(started.toolListRevision, 0);
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.getStatus().toolListRevision, 1);
   await service.stop();
   assert.equal(service.getStatus().state, "stopped");
 });
