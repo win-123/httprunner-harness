@@ -309,10 +309,11 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.uixt.failureCategory = classifyUixtFailure(error);
     run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
     run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
+    run.finishedAt = new Date().toISOString();
     if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, {
       outcome: getUixtAuditOutcome(run.uixt.outcomeAssessment),
       connection: options.getAuditConnection?.() ?? null,
-      finishedAt: new Date().toISOString(),
+      finishedAt: run.finishedAt,
     });
     if (error && typeof error === "object") error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
     if (run.uixt.outcomeAssessment.requiresVerification) {
@@ -320,7 +321,6 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     }
     run.exitCode = 1;
     run.signal = null;
-    run.finishedAt = new Date().toISOString();
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
     await persistRuns();
     publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED", failureCategory: run.uixt.failureCategory, recoveryHint: run.uixt.recoveryHint });
