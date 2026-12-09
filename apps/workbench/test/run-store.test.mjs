@@ -233,6 +233,56 @@ test("history recovery waits for an active writer lock before reading primary an
   }
 });
 
+test("history recovery reads the committed primary only after an active writer releases its lock", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-recovery-writer-race-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+      pid: process.pid,
+      token: "recovery-writer",
+      createdAt: Date.now(),
+    }), "utf8");
+    await writeFile(filePath, "{ interrupted writer snapshot", "utf8");
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
+      id: "previous-backup",
+      status: "succeeded",
+      startedAt: "2026-12-09T09:00:00.000Z",
+      finishedAt: "2026-12-09T09:00:01.000Z",
+    }] }), "utf8");
+
+    let settled = false;
+    const pendingRead = loadRunHistoryWithDiagnostics(filePath).then(result => {
+      settled = true;
+      return result;
+    });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.equal(settled, false);
+
+    const committed = { version: 1, runs: [{
+      id: "writer-committed-primary",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] };
+    await writeFile(filePath, JSON.stringify(committed), "utf8");
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
+      id: "previous-primary",
+      status: "succeeded",
+      startedAt: "2026-12-09T08:00:00.000Z",
+      finishedAt: "2026-12-09T08:00:01.000Z",
+    }] }), "utf8");
+    await rm(lockPath, { recursive: true, force: true });
+
+    const result = await pendingRead;
+    assert.equal(result.recovery.status, "primary");
+    assert.equal(result.runs[0].id, "writer-committed-primary");
+    assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "writer-committed-primary");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("concurrent history readers reclaim a stale lock with malformed owner metadata once", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-malformed-lock-readers-"));
   const filePath = path.join(directory, "run-history.json");
