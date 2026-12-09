@@ -68,3 +68,20 @@ test("rejects invalid devices and pagination", async () => {
     assert.throws(() => store.list({ offset: -1 }), /pagination/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("recovers a corrupt device session history from its last valid backup", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-device-sessions-"));
+  const filePath = path.join(root, "sessions.json");
+  try {
+    const first = createUixtDeviceSessionStore({ filePath });
+    await first.initialize();
+    const session = await first.open({ device: { platform: "android", serial: "backup-device" }, mcpProcessGeneration: 12 });
+    await writeFile(filePath, "{corrupt", "utf8");
+    const recovered = createUixtDeviceSessionStore({ filePath });
+    await recovered.initialize();
+    assert.equal(recovered.get(session.id).status, "closed");
+    assert.equal(recovered.get(session.id).closeReason, "application-restarted");
+    assert.equal(recovered.timeline(session.id).events.at(-1).type, "application-restarted");
+    assert.doesNotThrow(() => JSON.parse(await readFile(filePath + ".bak", "utf8")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
