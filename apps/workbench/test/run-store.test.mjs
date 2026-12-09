@@ -306,7 +306,8 @@ test("history recovery reads the committed primary only after an active writer r
       finishedAt: "2026-12-09T10:00:01.000Z",
     }] };
     await writeFile(filePath, JSON.stringify(committed), "utf8");
-    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{      id: "previous-primary",
+    await writeFile(filePath + ".bak", JSON.stringify({ version: 1, runs: [{
+      id: "previous-primary",
       status: "succeeded",
       startedAt: "2026-12-09T08:00:00.000Z",
       finishedAt: "2026-12-09T08:00:01.000Z",
@@ -605,7 +606,8 @@ test("backup recovery restores the primary file and is stable on the next startu
     assert.equal(second.recovery.status, "primary");
     assert.equal(second.runs[0].status, "interrupted");
     assert.equal(second.runs[0].uixt.audit.outcome, "verification_required");
-  } finally {    await rm(directory, { recursive: true, force: true });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
