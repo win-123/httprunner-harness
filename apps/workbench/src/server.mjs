@@ -995,7 +995,7 @@ const server = http.createServer(async (req, res) => {
           discoveredDevices = { ...normalized, refreshedAt: new Date().toISOString(), mcpProcessGeneration: processGeneration, deviceListStale: false, deviceListError: null, selectionRestoreError: null };
           const reconciled = await reconcileSelectedDevice({
             devices: discoveredDevices,
-            selectedDevice,
+            selectedDevice: selectedDevice ?? desiredDeviceSelection,
             processGeneration,
             selectDevice: async selection => {
               const restored = await service.callTool("select_device", selection);
