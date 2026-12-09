@@ -16,6 +16,7 @@ export function validateUixtWorkflow(input) {
       return { valid: false, error: `Step ${index + 1} requires a toolName.` };
     }
     const id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `step-${index + 1}`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) return { valid: false, error: `Step ${index + 1} has an invalid id.` };
     if (ids.has(id)) return { valid: false, error: `Duplicate step id: ${id}.` };
     ids.add(id);
     const device = item.device == null ? null : item.device;
