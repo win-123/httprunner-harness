@@ -29,6 +29,7 @@ import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
 import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
+import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from "./uixt-device-session-lifecycle.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -204,14 +205,8 @@ async function openUixtDeviceSession(device, processGeneration, reason) {
   return uixtDeviceSessionStore.open({ device, mcpProcessGeneration: processGeneration, reason });
 }
 
-async function reconcileUixtSessionSelection(previousDevice, nextDevice, processGeneration, reason = "device-list-refreshed") {
-  const sameDevice = previousDevice && nextDevice
-    && previousDevice.platform === nextDevice.platform && previousDevice.serial === nextDevice.serial;
-  if (previousDevice && !sameDevice) {
-    await uixtDeviceSessionStore.closeActive({ device: previousDevice, reason: "device-no-longer-selected" });
-  }
-  if (nextDevice) return openUixtDeviceSession(nextDevice, processGeneration, reason);
-  return null;
+async function syncUixtSessionSelection(previousDevice, nextDevice, processGeneration, reason = "device-list-refreshed") {
+  return reconcileUixtSessionSelection({ store: uixtDeviceSessionStore, previousDevice, nextDevice, processGeneration, reason });
 }
 
 async function captureUixtScreenshots(result, run) {
@@ -1203,7 +1198,7 @@ const server = http.createServer(async (req, res) => {
         }
         const processGeneration = status.processGeneration;
         if (discoveredDevices.mcpProcessGeneration != null && discoveredDevices.mcpProcessGeneration !== processGeneration) {
-          await uixtDeviceSessionStore.closeActive({ reason: "mcp-reconnected", details: { previousGeneration: discoveredDevices.mcpProcessGeneration, nextGeneration: processGeneration } });
+          await closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, discoveredDevices.mcpProcessGeneration, processGeneration);
         }
         const result = await service.callTool("list_available_devices", {});
         const after = service.getStatus();
@@ -1228,7 +1223,7 @@ const server = http.createServer(async (req, res) => {
         });
         const previousSelection = selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null;
         selectedDevice = reconciled.selectedDevice;
-        await reconcileUixtSessionSelection(previousSelection, selectedDevice, processGeneration);
+        await syncUixtSessionSelection(previousSelection, selectedDevice, processGeneration);
         discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
         const finalStatus = service.getStatus();
         return json(res, 200, { ...discoveredDevices, selectedDevice, connection: summarizeDeviceConnection(discoveredDevices, selectedDevice, finalStatus.state, finalStatus.processGeneration) });
@@ -1535,7 +1530,7 @@ const server = http.createServer(async (req, res) => {
           }
           selectedDevice = { ...requestedSelection, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
           desiredDeviceSelection = { platform: requestedSelection.platform, serial: requestedSelection.serial };
-          await reconcileUixtSessionSelection(previousDevice, selectedDevice, processGeneration, "device-selected");
+          await syncUixtSessionSelection(previousDevice, selectedDevice, processGeneration, "device-selected");
           return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
