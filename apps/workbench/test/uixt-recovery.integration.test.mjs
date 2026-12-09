@@ -102,6 +102,17 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
         assert.equal(operationEvent.details.operationId, "d9e5c28b-9e50-4f91-9d9c-5d4cae5b6f62");
         assert.equal(timeline.events.at(-1).details.reason, "application-restarted");
 
+        const diagnosticsResponse = await fetch(origin + "/api/mcp/uixt/recovery-diagnostics");
+        assert.equal(diagnosticsResponse.status, 200);
+        const diagnostics = await diagnosticsResponse.json();
+        assert.equal(diagnostics.readOnly, true);
+        assert.equal(diagnostics.automaticReplay, false);
+        assert.equal(diagnostics.summary.operations, 1);
+        assert.equal(diagnostics.summary.workflows, 1);
+        assert.equal(diagnostics.summary.sessions, 1);
+        assert.ok(diagnostics.issues.some(issue => issue.code === "workflow-step-uncertain"
+          && issue.workflowStepId === "step-1"));
+
         const workflowResponse = await fetch(origin + "/api/mcp/uixt/workflows");
         assert.equal(workflowResponse.status, 200);
         const workflowPayload = await workflowResponse.json();
