@@ -73,7 +73,7 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
 
     const script = `
       import assert from "node:assert/strict";
-      import { listen, shutdown } from "./apps/workbench/src/server.mjs";
+      import { listen, shutdown, sanitizeUixtData } from "./apps/workbench/src/server.mjs";
       const server = listen({ port: 0, host: "127.0.0.1" });
       await new Promise((resolve, reject) => {
         server.once("listening", resolve);
@@ -81,6 +81,32 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
       });
       const origin = "http://127.0.0.1:" + server.address().port;
       try {
+        const sensitiveInput = {
+          password: "plain-password",
+          nested: {
+            privateKey: "private-key-value",
+            private_key: "private-key-underscore",
+            passphrase: "passphrase-value",
+            accessKey: "access-key-value",
+            signing_key: "signing-key-value",
+            encryptionKey: "encryption-key-value",
+            api_key: "api-key-value",
+            authorization: "Bearer authorization-value",
+            safeLabel: "preserved",
+          },
+          entries: [{ refreshToken: "refresh-token-value", cookie: "session-cookie-value" }],
+        };
+        const sanitized = sanitizeUixtData(sensitiveInput);
+        assert.equal(sanitized.password, "[REDACTED]");
+        for (const key of ["privateKey", "private_key", "passphrase", "accessKey", "signing_key", "encryptionKey", "api_key", "authorization"]) {
+          assert.equal(sanitized.nested[key], "[REDACTED]", key);
+        }
+        assert.equal(sanitized.entries[0].refreshToken, "[REDACTED]");
+        assert.equal(sanitized.entries[0].cookie, "[REDACTED]");
+        assert.equal(sanitized.nested.safeLabel, "preserved");
+        assert.equal(sensitiveInput.nested.privateKey, "private-key-value");
+        assert.equal(JSON.stringify(sanitized).includes("private-key-value"), false);
+
         const listResponse = await fetch(origin + "/api/mcp/uixt/sessions?status=closed&serial=emulator-recovery-01");
         assert.equal(listResponse.status, 200);
         const list = await listResponse.json();
