@@ -22,7 +22,7 @@ export function createUixtPolicy(config = {}) {
     blockedTools,
     confirmationRequired,
     maxArgumentBytes,
-    requireFreshDeviceState: config.requireFreshDeviceState !== false,
+    requireFreshDeviceState: true,
     resolveRisk(toolName, description = "") {
       const base = classifyUixtRisk(toolName, description);
       const override = riskOverrides.get(toolName);
@@ -41,7 +41,7 @@ export function evaluateUixtPreconditions({ tool, status, devices, selectedDevic
   const properties = tool?.inputSchema?.properties ?? {};
   const requiresDevice = !["list_available_devices", "select_device"].includes(tool?.name)
     && (Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial"));
-  if (requiresDevice && policy?.requireFreshDeviceState !== false) {
+  if (requiresDevice) {
     if (devices?.deviceListStale || devices?.mcpProcessGeneration !== status?.processGeneration) {
       issues.push({ code: "DEVICE_STATE_STALE", message: "设备状态未确认，请重新扫描设备。" });
     }
