@@ -73,11 +73,25 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
       const mismatches = [];
       if (storedScreenshot.operationId && storedScreenshot.operationId !== operationId) mismatches.push("operationId");
       if (storedScreenshot.runId && storedScreenshot.runId !== run.id) mismatches.push("runId");
-      if (storedScreenshot.sessionId && audit.after?.sessionId && storedScreenshot.sessionId !== audit.after.sessionId
-        && storedScreenshot.sessionId !== audit.before?.sessionId) mismatches.push("sessionId");
+      const expectedSessionIds = [audit.before?.sessionId, audit.after?.sessionId, run.uixt?.sessionId].filter(Boolean);
+      if (storedScreenshot.sessionId && expectedSessionIds.length && !expectedSessionIds.includes(storedScreenshot.sessionId)) mismatches.push("sessionId");
+      const expectedDevice = audit.device ?? run.uixt?.device;
+      if (storedScreenshot.device && expectedDevice
+        && (storedScreenshot.device.platform !== expectedDevice.platform || storedScreenshot.device.serial !== expectedDevice.serial)) mismatches.push("device");
       if (storedScreenshot.workflowId && ![audit.before?.workflowId, audit.after?.workflowId].includes(storedScreenshot.workflowId)) mismatches.push("workflowId");
       if (storedScreenshot.workflowStepId && ![audit.before?.workflowStepId, audit.after?.workflowStepId].includes(storedScreenshot.workflowStepId)) mismatches.push("workflowStepId");
       if (mismatches.length) issues.push({ code: "audit-screenshot-metadata-mismatch", severity: "warning", operationId, runId: run.id, screenshotId, fields: mismatches });
+    }
+    const timestampFields = [
+      ["audit.requestedAt", audit.requestedAt],
+      ["audit.finishedAt", audit.finishedAt],
+      ["run.startedAt", run.startedAt],
+      ["run.finishedAt", run.finishedAt],
+    ];
+    for (const [field, value] of timestampFields) {
+      if (value != null && (typeof value !== "string" || !Number.isFinite(Date.parse(value)))) {
+        issues.push({ code: "audit-timestamp-invalid", severity: "warning", operationId, runId: run.id, field });
+      }
     }
     const requestedAt = Date.parse(audit.requestedAt || run.startedAt || "");
     const finishedAt = Date.parse(audit.finishedAt || run.finishedAt || "");
