@@ -94,24 +94,17 @@ export function createUixtScreenshotStore({
   }
   async function prune(items, incomingBytes = 0) {
     const cutoff = Date.parse(now()) - retentionMs;
-    let candidates = [...items].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));
-    let totalBytes = candidates.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
-    const keep = new Set(candidates.map(item => item.id));
-    for (const item of candidates) {
-      if (Date.parse(item.capturedAt) < cutoff || keep.size > maxRecords || totalBytes + incomingBytes > maxTotalBytes) {
-        keep.delete(item.id);
-        totalBytes -= Number(item.bytes) || 0;
-      }
+    const candidates = [...items].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));
+    const kept = candidates.filter(item => !(Number.isFinite(Date.parse(item.capturedAt)) && Date.parse(item.capturedAt) < cutoff));
+    let totalBytes = kept.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+    while (kept.length && (
+      (incomingBytes > 0 ? kept.length >= maxRecords : kept.length > maxRecords)
+      || totalBytes + incomingBytes > maxTotalBytes
+    )) {
+      const item = kept.shift();
+      totalBytes -= Number(item.bytes) || 0;
     }
-    if (totalBytes + incomingBytes > maxTotalBytes || keep.size >= maxRecords && incomingBytes > 0) {
-      const ordered = candidates.filter(item => keep.has(item.id));
-      while (ordered.length && (totalBytes + incomingBytes > maxTotalBytes || ordered.length >= maxRecords)) {
-        const item = ordered.shift();
-        keep.delete(item.id);
-        totalBytes -= Number(item.bytes) || 0;
-      }
-    }
-    return removeItems(items, keep);
+    return removeItems(items, new Set(kept.map(item => item.id)));
   }
   return {
     initialize() {
