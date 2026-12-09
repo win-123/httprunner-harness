@@ -21,6 +21,7 @@ import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
 import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
+import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
@@ -971,6 +972,31 @@ const server = http.createServer(async (req, res) => {
       const history = uixtWorkflowHistory.filter(item => !activeIds.has(item.id));
       const issueStates = await uixtIssueStore.list();
       return json(res, 200, summarizeUixtDeviceReport({ workflows: [...current, ...history], issueStates }));
+    }
+    if (req.method === "GET" && (url.pathname === "/api/mcp/uixt/audit" || url.pathname === "/api/mcp/uixt/audit.csv")) {
+      const params = Object.fromEntries(["from", "to", "tool", "risk", "outcome", "serial", "limit", "offset"]
+        .map(key => [key, url.searchParams.get(key)]).filter(([, value]) => value != null));
+      try {
+        const isExport = url.pathname.endsWith(".csv");
+        const result = queryUixtAuditRecords([...runs.values()], {
+          ...params,
+          limit: isExport ? 5000 : params.limit,
+          offset: isExport ? 0 : params.offset,
+        });
+        if (isExport) {
+          const csv = renderUixtAuditCsv(result.records);
+          res.writeHead(200, {
+            "content-type": "text/csv; charset=utf-8",
+            "content-disposition": 'attachment; filename="httprunner-harness-uixt-audit.csv"',
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          });
+          return res.end(csv);
+        }
+        return json(res, 200, result);
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/issues") {
       return json(res, 200, { issues: await uixtIssueStore.list() });
