@@ -7,6 +7,13 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
   const workflowById = new Map(workflows.map(workflow => [workflow.id, workflow]));
   const operationById = new Map();
   const runById = new Map();
+  const screenshotById = new Map();
+  for (const screenshot of screenshots) {
+    if (!screenshot?.id) continue;
+    if (screenshotById.has(screenshot.id)) {
+      issues.push({ code: "screenshot-id-duplicate", severity: "warning", screenshotId: screenshot.id });
+    } else screenshotById.set(screenshot.id, screenshot);
+  }
   for (const run of runs) {
     if (run?.id) runById.set(run.id, run);
     if (run?.kind !== "uixt") continue;
@@ -58,6 +65,30 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
       if (!runScreenshotIds.has(screenshotId)) {
         issues.push({ code: "audit-screenshot-link-missing", severity: "warning", operationId, runId: run.id, screenshotId });
       }
+      const storedScreenshot = screenshotById.get(screenshotId);
+      if (!storedScreenshot) {
+        issues.push({ code: "audit-screenshot-record-missing", severity: "warning", operationId, runId: run.id, screenshotId });
+        continue;
+      }
+      const mismatches = [];
+      if (storedScreenshot.operationId && storedScreenshot.operationId !== operationId) mismatches.push("operationId");
+      if (storedScreenshot.runId && storedScreenshot.runId !== run.id) mismatches.push("runId");
+      if (storedScreenshot.sessionId && audit.after?.sessionId && storedScreenshot.sessionId !== audit.after.sessionId
+        && storedScreenshot.sessionId !== audit.before?.sessionId) mismatches.push("sessionId");
+      if (storedScreenshot.workflowId && ![audit.before?.workflowId, audit.after?.workflowId].includes(storedScreenshot.workflowId)) mismatches.push("workflowId");
+      if (storedScreenshot.workflowStepId && ![audit.before?.workflowStepId, audit.after?.workflowStepId].includes(storedScreenshot.workflowStepId)) mismatches.push("workflowStepId");
+      if (mismatches.length) issues.push({ code: "audit-screenshot-metadata-mismatch", severity: "warning", operationId, runId: run.id, screenshotId, fields: mismatches });
+    }
+    const requestedAt = Date.parse(audit.requestedAt || run.startedAt || "");
+    const finishedAt = Date.parse(audit.finishedAt || run.finishedAt || "");
+    if (Number.isFinite(requestedAt) && Number.isFinite(finishedAt) && finishedAt < requestedAt) {
+      issues.push({ code: "audit-timestamp-order-invalid", severity: "warning", operationId, runId: run.id });
+    }
+    if (audit.device?.platform && run.uixt?.device?.platform && audit.device.platform !== run.uixt.device.platform) {
+      issues.push({ code: "audit-device-platform-mismatch", severity: "verification_required", operationId, runId: run.id });
+    }
+    if (audit.device?.serial && run.uixt?.device?.serial && audit.device.serial !== run.uixt.device.serial) {
+      issues.push({ code: "audit-device-serial-mismatch", severity: "verification_required", operationId, runId: run.id });
     }
     if (audit.outcome === "running" || !run.finishedAt) {
       issues.push({ code: "operation-outcome-incomplete", severity: "verification_required", operationId, runId: run.id });
