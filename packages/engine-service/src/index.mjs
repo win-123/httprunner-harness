@@ -101,9 +101,10 @@ export class HttpRunnerMcpService {
     this.state = "stopped";
     this.serverInfo = null;
     this.tools = [];
+    this.toolListRevision = 0;
     this.stderrTail = "";
   }
-  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
+  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
   async start() {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
@@ -219,6 +220,10 @@ export class HttpRunnerMcpService {
       if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child); child.kill(); return; }
       let message;
       try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
+      if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "ready") {
+        this.toolListRevision += 1;
+        continue;
+      }
       const pending = this.pending.get(message.id);
       if (pending) {
         this.pending.delete(message.id); clearTimeout(pending.timer);
