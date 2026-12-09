@@ -94,6 +94,23 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <pre class="mcp-output" id="workflowPreflightResult" style="white-space:pre-wrap;margin-top:10px">尚未进行执行能力检查。</pre>
 </section>
 <section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
+<section class="card mcp-card"><h2>UIXT 多步骤操作编排</h2>
+<p class="muted">按顺序执行 UIXT 工具步骤。每步独立留痕；失败停止后续步骤；暂停/取消仅在当前设备调用结束后生效。高风险步骤必须逐步确认。</p>
+<label for="uixtWorkflowJson">工作流定义 JSON</label>
+<textarea id="uixtWorkflowJson" rows="9" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:12px;font:12px/1.5 ui-monospace,monospace">{
+  "name": "UIXT 操作流程",
+  "steps": [
+    {
+      "id": "step-1",
+      "toolName": "tap",
+      "arguments": {}
+    }
+  ]
+}</textarea>
+<div class="actions" style="margin:10px 0"><button class="primary" id="uixtWorkflowStart">启动工作流</button><button class="secondary" id="uixtWorkflowRefresh">刷新工作流历史</button></div>
+<div class="status" id="uixtWorkflowStatus">尚未启动 UIXT 工作流。</div>
+<div class="run-list" id="uixtWorkflowList"><span class="empty">正在读取 UIXT 工作流历史…</span></div>
+</section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
@@ -726,5 +743,79 @@ setInterval(async()=>{
   }
   finally{deviceRefreshInFlight=false}
 },15000);
+
+// UIXT multi-step workflow controls. The server remains authoritative for every safety check.
+const uixtWorkflowStatusNames={queued:"排队中",running:"执行中",paused:"已暂停",cancelling:"正在取消",cancelled:"已取消",succeeded:"已完成",failed:"失败",verification_required:"需要核实",interrupted:"应用关闭时中断"};
+async function uixtWorkflowAction(id, action){
+  const response=await fetch("/api/mcp/uixt/workflows/"+encodeURIComponent(id)+(action?"/"+action:""),{method:action?"POST":"GET"});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流操作失败");return data;
+}
+async function refreshUixtWorkflows(){
+  const response=await fetch("/api/mcp/uixt/workflows"),data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取 UIXT 工作流历史失败");
+  const root=$("uixtWorkflowList");root.replaceChildren();
+  if(!data.workflows?.length){root.textContent="暂无 UIXT 工作流记录。";return}
+  for(const workflow of data.workflows){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");heading.textContent=(workflow.name||"UIXT 工作流")+" · "+(uixtWorkflowStatusNames[workflow.status]||workflow.status);card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";meta.textContent="ID："+workflow.id+" · 步骤："+(workflow.steps||[]).filter(x=>x.status==="succeeded").length+"/"+(workflow.steps||[]).length;card.append(meta);
+    for(const step of workflow.steps||[]){
+      const line=document.createElement("div");line.className="run-meta";line.textContent=step.id+" · "+step.toolName+" · "+({pending:"等待",running:"执行中",succeeded:"成功",failed:"失败",verification_required:"待核实"}[step.status]||step.status)+(step.error?" · "+step.error:"");card.append(line);
+      if(step.status==="verification_required"){
+        for(const [decision,label] of [["confirmed_succeeded","已核实：操作成功"],["confirmed_not_applied","已核实：操作未执行"],["unresolved","仍无法确认"]]){
+          const button=document.createElement("button");button.className="secondary";button.textContent=label;button.style.margin="4px";
+          button.onclick=async()=>{try{if(decision!=="unresolved"&&!confirm("请确认已检查设备实际状态。此操作不会自动重放，只有选择“操作未执行”才会重新执行该步骤。"))return;
+            const response=await fetch("/api/mcp/uixt/workflows/"+encodeURIComponent(workflow.id)+"/steps/"+encodeURIComponent(step.id)+"/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({decision})});
+            const result=await response.json();if(!response.ok)throw new Error(result.error||"核实失败");await refreshUixtWorkflows();
+          }catch(error){$("uixtWorkflowStatus").textContent=error.message}};
+          card.append(button);
+        }
+      }
+    }
+    const actions=document.createElement("div");actions.className="actions";
+    for(const [action,label,allowed] of [["pause","暂停",["running","queued"].includes(workflow.status)],["resume","继续/重试",["paused","failed"].includes(workflow.status)],["cancel","取消",["running","queued","paused","cancelling"].includes(workflow.status)]]){
+      if(!allowed)continue;const button=document.createElement("button");button.className="secondary";button.textContent=label;
+      button.onclick=async()=>{try{await uixtWorkflowAction(workflow.id,action);await refreshUixtWorkflows()}catch(error){$("uixtWorkflowStatus").textContent=error.message}};actions.append(button);
+    }
+    card.append(actions);root.append(card);
+  }
+  $("uixtWorkflowStatus").textContent="并发设备操作："+data.capacity.activeDeviceOperations+"/"+data.capacity.maxConcurrentDevices+" · 排队："+data.capacity.queuedDeviceOperations;
+}
+$("uixtWorkflowStart").addEventListener("click",async()=>{
+  const button=$("uixtWorkflowStart");button.disabled=true;
+  try{
+    const definition=JSON.parse($("uixtWorkflowJson").value);
+    if(!Array.isArray(definition.steps)||!definition.steps.length)throw new Error("请至少配置一个步骤。");
+    const [policyResponse,deviceResponse]=await Promise.all([fetch("/api/mcp/uixt/policy"),fetch("/api/mcp/uixt/devices")]);
+    const policy=await policyResponse.json(),deviceData=await deviceResponse.json();
+    if(!policyResponse.ok)throw new Error(policy.error||"读取风险策略失败");
+    if(!deviceResponse.ok)throw new Error(deviceData.error||"读取设备状态失败");
+    if(deviceData.deviceListStale)throw new Error("设备列表已过期，请先重新扫描设备。");
+    const selected=deviceData.selectedDevice;
+    const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
+    const confirmations=[];
+    for(const step of definition.steps){
+      const tool=policy.tools?.find(item=>item.name===step.toolName);
+      if(!tool)throw new Error("工具不存在或尚未发现："+step.toolName);
+      if(tool.blocked)throw new Error("工具被安全策略禁止："+step.toolName);
+      if(policy.confirmationRequired.includes(tool.riskLevel))confirmations.push(step.toolName+"（"+(riskNames[tool.riskLevel]||tool.riskLevel)+"）");
+    }
+    if(confirmations.length&&!confirm("工作流包含需要逐步授权的操作：\n\n"+confirmations.join("\n")+"\n\n确认授权这些步骤？"))return;
+    for(const step of definition.steps){
+      const tool=policy.tools.find(item=>item.name===step.toolName);
+      if(policy.confirmationRequired.includes(tool.riskLevel))step.confirmHighRisk=true;
+      if(!step.device&&selected)step.device={platform:selected.platform,serial:selected.serial};
+    }
+    definition.requestId=crypto.randomUUID();
+    const response=await fetch("/api/mcp/uixt/workflows",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(definition)});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"启动工作流失败");
+    $("uixtWorkflowStatus").textContent="工作流已提交："+result.id;
+    await refreshUixtWorkflows();
+  }catch(error){$("uixtWorkflowStatus").textContent="启动失败："+error.message}
+  finally{button.disabled=false}
+});
+$("uixtWorkflowRefresh").addEventListener("click",()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message));
+refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent="读取工作流历史失败："+error.message);
+
 </script>
 </body></html>
