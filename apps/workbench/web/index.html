@@ -112,6 +112,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="run-list" id="uixtWorkflowList"><span class="empty">正在读取 UIXT 工作流历史…</span></div>
 </section>
 <section class="card mcp-card">
+<h2>UIXT 设备会话</h2>
+<p class="muted">会话表示 Workbench 在某个 MCP 进程代次中选定设备的操作上下文，不等同于设备硬件连接状态。重启、切换设备或应用关闭会写入时间线。</p>
+<div class="actions" style="margin:8px 0"><button class="secondary" id="uixtSessionRefresh">刷新会话</button><span class="muted" id="uixtSessionStatus">正在读取设备会话…</span></div>
+<div id="uixtSessionList" class="run-list"><span class="empty">正在读取设备会话…</span></div>
+</section>
+<section class="card mcp-card">
 <h2>UIXT 截图历史</h2>
 <p class="muted">截图从 MCP 图像结果自动提取并保存在本机应用数据目录。记录关联设备、操作、工作流步骤及 MCP 会话代次；默认保留 30 天，最多 500 张。</p>
 <div class="actions" style="margin:8px 0"><button class="secondary" id="uixtScreenshotRefresh">刷新截图</button><span class="muted" id="uixtScreenshotStatus">正在读取截图历史…</span></div>
@@ -756,6 +762,43 @@ setInterval(async()=>{
   }
   finally{deviceRefreshInFlight=false}
 },15000);
+
+async function refreshUixtSessions(){
+  const response=await fetch("/api/mcp/uixt/sessions?limit=100");
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取设备会话失败");
+  const root=$("uixtSessionList");root.replaceChildren();
+  if(!data.sessions?.length)root.textContent="暂无设备会话。扫描并选择设备后会创建会话记录。";
+  for(const session of data.sessions||[]){
+    const card=document.createElement("div");card.className="run-item";
+    const heading=document.createElement("strong");
+    heading.textContent=(session.device?.platform||"device")+" · "+(session.device?.serial||"unknown")+" · "+(session.status==="active"?"活动":"已关闭");
+    card.append(heading);
+    const meta=document.createElement("div");meta.className="run-meta";
+    meta.textContent="会话 "+session.id+" · MCP 代次 "+(session.mcpProcessGeneration??"未知")+" · 开始 "+session.openedAt+(session.closedAt?" · 结束 "+session.closedAt:"");
+    card.append(meta);
+    const actions=document.createElement("div");actions.className="actions";
+    const timelineButton=document.createElement("button");timelineButton.className="secondary";timelineButton.textContent="查看时间线";
+    timelineButton.onclick=async()=>{
+      try{
+        const result=await fetch("/api/mcp/uixt/sessions/"+encodeURIComponent(session.id)+"/timeline");
+        const body=await result.json();if(!result.ok)throw new Error(body.error||"读取会话时间线失败");
+        let timeline=card.querySelector(".uixt-session-timeline");
+        if(timeline){timeline.remove();timelineButton.textContent="查看时间线";return}
+        timeline=document.createElement("div");timeline.className="uixt-session-timeline run-meta";
+        for(const event of body.events||[]){
+          const row=document.createElement("div");row.textContent=event.at+" · "+event.type+(event.details?.reason?" · "+event.details.reason:"");timeline.append(row);
+        }
+        card.append(timeline);timelineButton.textContent="收起时间线";
+      }catch(error){$("uixtSessionStatus").textContent=error.message}
+    };
+    actions.append(timelineButton);card.append(actions);root.append(card);
+  }
+  $("uixtSessionStatus").textContent="共 "+data.total+" 个会话（当前显示 "+(data.sessions||[]).length+" 个）。";
+}
+$("uixtSessionRefresh").addEventListener("click",()=>refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message));
+refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message);
+setInterval(()=>refreshUixtSessions().catch(error=>$("uixtSessionStatus").textContent=error.message),15000);
 
 async function refreshUixtScreenshots(){
   const response=await fetch("/api/mcp/uixt/screenshots?limit=100");
