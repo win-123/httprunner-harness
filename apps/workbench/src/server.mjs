@@ -1063,7 +1063,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: error.message });
       }
     }
-    const uixtScreenshotMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/screenshots\\/([0-9a-f-]{36})$/i);
+    const uixtScreenshotMatch = url.pathname.match(/^\/api\/mcp\/uixt\/screenshots\/([0-9a-f-]{36})$/i);
     if (uixtScreenshotMatch && req.method === "GET") {
       try {
         const screenshot = await uixtScreenshotStore.read(uixtScreenshotMatch[1]);
