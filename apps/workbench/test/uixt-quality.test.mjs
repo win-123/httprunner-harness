@@ -21,6 +21,17 @@ test("summarizes UIXT success, failure categories, durations and devices", () =>
   assert.equal(quality.devices[0].total, 2);
 });
 
+test("counts UIXT operations that need device-side verification", () => {
+  const quality = summarizeUixtQuality([
+    { kind: "uixt", finishedAt: "now", status: "failed", uixt: { verification: { status: "verification_required" } } },
+    { kind: "uixt", finishedAt: "now", status: "failed", uixt: { verification: { status: "confirmed_succeeded" } } },
+    { kind: "uixt", finishedAt: "now", status: "failed", uixt: { verification: { status: "confirmed_not_applied" } } },
+    { kind: "uixt", finishedAt: "now", status: "failed", uixt: { verification: { status: "unresolved" } } },
+  ]);
+  assert.equal(quality.verificationRequired, 2);
+  assert.equal(quality.verifiedSucceeded, 1);
+  assert.equal(quality.verifiedNotApplied, 1);
+});
 test("returns null rates and durations for empty or incomplete history", () => {
   const quality = summarizeUixtQuality([{ kind: "uixt", finishedAt: "2026-01-01", status: "interrupted" }]);
   assert.equal(quality.total, 1);
