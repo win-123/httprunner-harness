@@ -13,6 +13,7 @@ import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands }
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice } from "./device-state.mjs";
+import { getUixtToolFailure } from "./uixt-result.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -156,8 +157,10 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   try {
     const result = await getMcpService().callTool(name, args, options);
     run.uixt.result = sanitizeUixtData(result);
-    run.status = result?.isError ? "failed" : "succeeded";
-    run.exitCode = result?.isError ? 1 : 0;
+    const toolFailure = getUixtToolFailure(result);
+    if (toolFailure) throw new Error(toolFailure);
+    run.status = "succeeded";
+    run.exitCode = 0;
     run.signal = null;
     run.finishedAt = new Date().toISOString();
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
