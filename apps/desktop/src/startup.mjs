@@ -26,18 +26,28 @@ export function getListeningPort(instance) {
   return address.port;
 }
 
-export async function restoreWindow({
+let restorationPromise = null;
+
+export function restoreWindow({
   windowCount,
   server,
   createWindow,
   onError = () => {},
 }) {
-  if (windowCount !== 0 || !server?.listening) return false;
-  try {
-    await createWindow(getListeningPort(server));
-    return true;
-  } catch (error) {
-    await onError(error);
-    return false;
-  }
+  if (windowCount !== 0 || !server?.listening) return Promise.resolve(false);
+  if (restorationPromise) return restorationPromise;
+  const operation = (async () => {
+    try {
+      await createWindow(getListeningPort(server));
+      return true;
+    } catch (error) {
+      await onError(error);
+      return false;
+    }
+  })();
+  const tracked = operation.finally(() => {
+    if (restorationPromise === tracked) restorationPromise = null;
+  });
+  restorationPromise = tracked;
+  return tracked;
 }
