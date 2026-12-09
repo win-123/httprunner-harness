@@ -441,6 +441,9 @@ test("automatically restarts an unexpected MCP exit and rediscovers tools", asyn
   await service.start();
   assert.equal(service.getStatus().processGeneration, 1);
   children[0].emit("close", 1, null);
+  for (let attempt = 0; attempt < 50 && service.getStatus().state !== "restarting"; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
   assert.equal(service.getStatus().state, "restarting");
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(children.length, 2);
