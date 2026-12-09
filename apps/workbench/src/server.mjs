@@ -13,6 +13,7 @@ import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands }
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection } from "./device-state.mjs";
+export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
