@@ -803,7 +803,8 @@ async function refreshUixtWorkflows(){
       }
     }
     const actions=document.createElement("div");actions.className="actions";
-    for(const [action,label,allowed] of [["pause","暂停",["running","queued"].includes(workflow.status)],["resume","继续/重试",["paused","failed"].includes(workflow.status)],["cancel","取消",["running","queued","paused","cancelling"].includes(workflow.status)]]){
+    const recoverable=workflow.status==="interrupted"&&(workflow.steps||[]).every(step=>["pending","succeeded","verified_not_applied"].includes(step.status));
+    for(const [action,label,allowed] of [["pause","暂停",["running","queued"].includes(workflow.status)],["resume","继续/重试",["paused","failed"].includes(workflow.status)],["recover","安全恢复",recoverable],["cancel","取消",["running","queued","paused","cancelling"].includes(workflow.status)]]){
       if(!allowed)continue;const button=document.createElement("button");button.className="secondary";button.textContent=label;
       button.onclick=async()=>{try{await uixtWorkflowAction(workflow.id,action);await refreshUixtWorkflows()}catch(error){$("uixtWorkflowStatus").textContent=error.message}};actions.append(button);
     }
