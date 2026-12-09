@@ -112,3 +112,42 @@ test("persists state transitions and exposes capacity", async () => {
   assert.equal(result.steps[0].status, "succeeded");
   assert.deepEqual(manager.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 2, queuedDeviceOperations: 0 });
 });
+
+test("uncertain device outcomes require explicit verification before retry", async () => {
+  let attempts = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async () => {
+    attempts += 1;
+    const error = new Error("connection lost during action");
+    error.uixtOutcomeAssessment = { requiresVerification: true, outcomeStatus: "verification_required" };
+    throw error;
+  } });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(await manager.resume(created.id), null);
+  assert.equal(attempts, 1);
+  const verified = await manager.verifyStep(created.id, "a", "confirmed_not_applied", "Device checked; action did not happen.");
+  assert.equal(verified.status, "queued");
+  const retried = await manager.wait(created.id);
+  assert.equal(attempts, 2);
+  assert.equal(retried.status, "verification_required");
+});
+
+test("confirmed successful uncertain step is not replayed", async () => {
+  let calls = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async () => {
+    calls += 1;
+    const error = new Error("transport ended before result");
+    error.uixtOutcomeAssessment = { requiresVerification: true };
+    throw error;
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await manager.wait(created.id);
+  const updated = await manager.verifyStep(created.id, "a", "confirmed_succeeded");
+  assert.equal(updated.steps[0].status, "succeeded");
+  const result = await manager.wait(created.id);
+  assert.equal(calls, 1);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[1].status, "verification_required");
+});
