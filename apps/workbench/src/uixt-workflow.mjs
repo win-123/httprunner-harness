@@ -40,6 +40,8 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   if (typeof executeStep !== "function") throw new TypeError("executeStep must be a function.");
   if (!Number.isInteger(maxConcurrentDevices) || maxConcurrentDevices < 1 || maxConcurrentDevices > 16) throw new RangeError("maxConcurrentDevices must be between 1 and 16.");
   const workflows = new Map();
+  const promises = new Map();
+  const resumeWaiters = new Map();
   const queue = [];
   const lockedDevices = new Set();
   let active = 0;
@@ -74,8 +76,8 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     while (workflow.pauseRequested && !workflow.cancelRequested) {
       workflow.status = "paused";
       await save(workflow);
-      await new Promise(resolve => { workflow.resumeWaiter = resolve; });
-      workflow.resumeWaiter = null;
+      await new Promise(resolve => { resumeWaiters.set(workflow.id, resolve); });
+      resumeWaiters.delete(workflow.id);
     }
   }
 
@@ -128,9 +130,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   function launch(workflow) {
-    if (workflow.promise) return workflow.promise;
-    workflow.promise = run(workflow).finally(() => { workflow.promise = null; });
-    return workflow.promise;
+    if (promises.has(workflow.id)) return promises.get(workflow.id);
+    const promise = run(workflow).finally(() => { promises.delete(workflow.id); });
+    promises.set(workflow.id, promise);
+    return promise;
   }
 
   return {
@@ -183,7 +186,8 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.pauseRequested = false;
       workflow.status = "queued";
       await save(workflow);
-      if (workflow.resumeWaiter) workflow.resumeWaiter();
+      const resume = resumeWaiters.get(workflow.id);
+      if (resume) resume();
       else void launch(workflow).catch(error => {
         workflow.status = "failed";
         workflow.error = String(error?.message || error);
@@ -197,14 +201,16 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.cancelRequested = true;
       workflow.pauseRequested = false;
       workflow.status = workflow.currentStepId ? "cancelling" : "cancelled";
-      if (workflow.resumeWaiter) workflow.resumeWaiter();
+      const resume = resumeWaiters.get(workflow.id);
+      if (resume) resume();
       await save(workflow);
       return structuredClone(workflow);
     },
     async wait(id) {
       const workflow = workflows.get(id);
       if (!workflow) return null;
-      if (workflow.promise) await workflow.promise;
+      const promise = promises.get(id);
+      if (promise) await promise;
       return structuredClone(workflow);
     },
     getCapacity() {
