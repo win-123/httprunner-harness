@@ -90,3 +90,22 @@ test("recovers screenshot metadata index from backup while retaining valid image
     assert.doesNotThrow(() => JSON.parse(repaired));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("reports missing, orphaned and incomplete screenshot artifacts at startup", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-screenshots-"));
+  try {
+    const first = createUixtScreenshotStore({ root });
+    await first.initialize();
+    const saved = await first.save({ data: png, mimeType: "image/png", operationId: "op-diagnostic" });
+    await rm(path.join(root, "images", saved.id + ".png"));
+    await writeFile(path.join(root, "images", "orphaned.png"), Buffer.from(png, "base64"));
+    await writeFile(path.join(root, "images", "interrupted.tmp"), "partial");
+    const restarted = createUixtScreenshotStore({ root });
+    const result = await restarted.initialize();
+    assert.equal(result.count, 0);
+    assert.deepEqual(result.diagnostics.missingFiles.map(item => item.id), [saved.id]);
+    assert.deepEqual(result.diagnostics.orphanFiles.map(item => item.file), ["orphaned.png"]);
+    assert.deepEqual(result.diagnostics.staleTemporaryFiles.map(item => item.file), ["interrupted.tmp"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+ 
