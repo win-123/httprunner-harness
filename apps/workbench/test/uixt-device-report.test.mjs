@@ -53,3 +53,23 @@ test("returns an empty deterministic report when no workflow history exists", ()
   assert.deepEqual(report.batches, []);
   assert.deepEqual(report.issues, []);
 });
+
+test("applies persisted issue lifecycle without changing workflow step outcomes", () => {
+  const workflow = { id: "wf-life", status: "failed", steps: [
+    { id: "step-a", toolName: "tap", status: "failed", error: "device rejected action" },
+    { id: "step-b", toolName: "swipe", status: "interrupted" },
+  ] };
+  const report = summarizeUixtDeviceReport({
+    workflows: [workflow],
+    issueStates: [
+      { id: "wf-life:step-a", status: "resolved", note: "Fixed and verified", updatedAt: "2026-12-09T11:00:00.000Z", resolvedAt: "2026-12-09T11:00:00.000Z", audit: [] },
+      { id: "wf-life:step-b", status: "in_progress", note: "Reconnecting device", updatedAt: "2026-12-09T11:01:00.000Z", audit: [] },
+    ],
+  });
+  assert.equal(report.summary.openIssues, 1);
+  assert.equal(report.batches[0].unresolvedIssues, 1);
+  assert.equal(report.issues.find(item => item.id === "wf-life:step-a").lifecycleStatus, "resolved");
+  assert.equal(report.issues.find(item => item.id === "wf-life:step-b").lifecycleStatus, "in_progress");
+  assert.equal(report.summary.failed, 1);
+  assert.equal(report.summary.verificationRequired, 1);
+});
