@@ -15,6 +15,7 @@ import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
 import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
+import { createUixtRequestGuard } from "./uixt-request-guard.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -69,6 +70,7 @@ let activeRunCompletion = null;
 let shutdownPromise = null;
 let shuttingDown = false;
 const activeUixtOperations = new Set();
+const uixtRequestGuard = createUixtRequestGuard({ maxEntries: 2000 });
 
 
 function trackActiveRunCompletion(run) {
@@ -148,7 +150,7 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
 async function executeUixtToolInternal(name, args, device = selectedDevice, options = {}) {
   const startedAt = new Date().toISOString();
   const run = {
-    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", operationId: null, toolName: name,
+    id: crypto.randomUUID(), command: "uixt:" + name, kind: "uixt", operationId: null, requestId: options.requestId ?? null, toolName: name,
     device: device ? { platform: device.platform, serial: device.serial } : null,
     uixt: { arguments: sanitizeUixtData(args) }, status: "running", args: [],
     startedAt, events: [], clients: new Set(), controller: new AbortController(),
@@ -176,6 +178,8 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   } catch (error) {
     run.status = "failed";
     run.uixt.error = sanitizeUixtData(error.message);
+    run.uixt.failureCategory = classifyUixtFailure(error);
+    run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
     run.exitCode = 1;
     run.signal = null;
     run.finishedAt = new Date().toISOString();
@@ -938,6 +942,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/call") {
       const body = await readJson(req);
+      const requestId = body.requestId || crypto.randomUUID();
+      try {
+        if (!uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
+      } catch (error) { return json(res, 400, { error: error.message }); }
       return await runDeviceOperation(async () => {
         const service = getMcpService();
         const status = service.getStatus();
@@ -974,7 +982,7 @@ const server = http.createServer(async (req, res) => {
         const processGeneration = status.processGeneration;
         let result;
         try {
-          result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
+          result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision, requestId });
         } catch (error) {
           if (body.name === "list_available_devices" || body.name === "select_device" || requiresDevice) {
             // Keep the previous selection as a recovery hint, but fail closed
