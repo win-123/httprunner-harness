@@ -82,6 +82,7 @@ test("recovers a corrupt device session history from its last valid backup", asy
     assert.equal(recovered.get(session.id).status, "closed");
     assert.equal(recovered.get(session.id).closeReason, "application-restarted");
     assert.equal(recovered.timeline(session.id).events.at(-1).type, "application-restarted");
-    assert.doesNotThrow(() => JSON.parse(await readFile(filePath + ".bak", "utf8")));
+    const backup = await readFile(filePath + ".bak", "utf8");
+    assert.doesNotThrow(() => JSON.parse(backup));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
