@@ -102,11 +102,13 @@ export class HttpRunnerMcpService {
     this.serverInfo = null;
     this.tools = [];
     this.toolListRevision = 0;
+    this.toolListStale = false;
+    this.toolListError = null;
     this.toolRefreshPromise = null;
     this.toolRefreshRequested = false;
     this.stderrTail = "";
   }
-  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
+  getStatus() { return { state: this.state, running: Boolean(this.child), serverInfo: this.serverInfo, toolCount: this.tools.length, toolListRevision: this.toolListRevision, toolListStale: this.toolListStale, toolListError: this.toolListError, error: this.error || null, restartAttempts: this.restartAttempts, maxRestartAttempts: this.maxRestartAttempts }; }
   async start() {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
@@ -115,6 +117,8 @@ export class HttpRunnerMcpService {
     this.stopRequested = false;
     this.toolRefreshPromise = null;
     this.toolRefreshRequested = false;
+    this.toolListStale = false;
+    this.toolListError = null;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;
@@ -150,8 +154,10 @@ export class HttpRunnerMcpService {
   }
   async callTool(name, argumentsValue = {}, options = {}) {
     if (this.state !== "ready") throw new Error("HttpRunner MCP server is not ready.");
-    if (this.toolRefreshPromise) {
-      const error = new Error("UIXT tool definitions are being refreshed. Wait for the updated tool list before calling again.");
+    if (this.toolRefreshPromise || this.toolListStale) {
+      const error = new Error(this.toolRefreshPromise
+        ? "UIXT tool definitions are being refreshed. Wait for the updated tool list before calling again."
+        : "UIXT tool definitions could not be confirmed. Refresh the tool list before calling again.");
       error.statusCode = 409;
       throw error;
     }
@@ -163,6 +169,10 @@ export class HttpRunnerMcpService {
     if (typeof name !== "string" || !this.tools.some(tool => tool.name === name)) throw new Error("Unknown HttpRunner UIXT MCP tool.");
     validateMcpToolArguments(this.tools.find(tool => tool.name === name), argumentsValue);
     return this.#request("tools/call", { name, arguments: argumentsValue });
+  }
+  async refreshTools() {
+    if (this.state !== "ready" || !this.child) throw new Error("HttpRunner MCP server is not ready.");
+    return this.#refreshTools(this.child);
   }
   async stop() {
     this.stopRequested = true;
@@ -235,8 +245,14 @@ export class HttpRunnerMcpService {
       let message;
       try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
       if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "ready") {
+        this.toolListStale = true;
+        this.toolListError = null;
         this.#refreshTools(child).catch(error => {
-          if (this.child === child && this.state === "ready") this.error = "Unable to refresh MCP tools: " + error.message;
+          if (this.child === child && this.state === "ready") {
+            this.toolListStale = true;
+            this.toolListError = error.message;
+            this.error = "Unable to refresh MCP tools: " + error.message;
+          }
         });
         continue;
       }
@@ -271,6 +287,8 @@ export class HttpRunnerMcpService {
         if (this.child !== child || this.state !== "ready") return this.tools;
         this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
         this.toolListRevision += 1;
+        this.toolListStale = false;
+        this.toolListError = null;
         this.error = null;
       } while (this.toolRefreshRequested && this.child === child && this.state === "ready");
       return this.tools;
