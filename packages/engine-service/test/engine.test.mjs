@@ -653,14 +653,14 @@ test("times out a UIXT call by stopping MCP and waits for process exit before re
     return true;
   };
   child.stdin.on("data", data => {
-    for (const line of data.toString().trim().split("\\n")) {
+    for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (!request.id) continue;
       if (request.method === "initialize") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
       } else if (request.method === "tools/list") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
       } else if (request.method === "tools/call") {
         callRequestId = request.id;
       }
