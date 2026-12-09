@@ -34,6 +34,24 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
         issues.push({ code: "operation-workflow-step-missing", severity: "warning", operationId, workflowId, workflowStepId: stepId });
       }
     }
+    const screenshotErrors = run.uixt?.screenshotCaptureErrors
+      ?? (run.uixt?.screenshotCaptureError ? [run.uixt.screenshotCaptureError] : []);
+    if (screenshotErrors.length) {
+      issues.push({
+        code: "screenshot-capture-failed",
+        severity: "warning",
+        operationId,
+        runId: run.id,
+        failedCaptures: screenshotErrors.length,
+      });
+    }
+    const auditScreenshotIds = new Set((audit.screenshots ?? []).map(item => item?.id).filter(Boolean));
+    const runScreenshotIds = new Set((run.uixt?.screenshots ?? []).map(item => item?.id).filter(Boolean));
+    for (const screenshotId of auditScreenshotIds) {
+      if (!runScreenshotIds.has(screenshotId)) {
+        issues.push({ code: "audit-screenshot-link-missing", severity: "warning", operationId, runId: run.id, screenshotId });
+      }
+    }
     if (audit.outcome === "running" || !run.finishedAt) {
       issues.push({ code: "operation-outcome-incomplete", severity: "verification_required", operationId, runId: run.id });
     }
