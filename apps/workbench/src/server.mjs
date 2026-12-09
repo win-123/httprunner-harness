@@ -27,6 +27,7 @@ import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
+import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -44,6 +45,7 @@ const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
 const UIXT_ISSUE_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-issues.json");
+const UIXT_SCREENSHOT_ROOT = path.join(USER_DATA_ROOT, "uixt-screenshots");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
   ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
@@ -96,6 +98,8 @@ const uixtRequestGuard = createPersistentUixtRequestGuard({ filePath: UIXT_REQUE
 await uixtRequestGuard.initialize();
 const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE });
 const uixtIssueStore = createUixtIssueStore({ filePath: UIXT_ISSUE_HISTORY_FILE });
+const uixtScreenshotStore = createUixtScreenshotStore({ root: UIXT_SCREENSHOT_ROOT });
+await uixtScreenshotStore.initialize();
 const uixtWorkflowHistory = await uixtWorkflowStore.load();
 for (const workflow of uixtWorkflowHistory) {
   if (["running", "queued", "paused", "cancelling"].includes(workflow.status)) {
@@ -186,6 +190,54 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
   return String(value);
 }
 
+async function captureUixtScreenshots(result, run) {
+  const blocks = Array.isArray(result?.content) ? result.content : [];
+  const images = blocks.filter(item => item?.type === "image" && typeof item.data === "string");
+  const audit = run.uixt.audit;
+  const before = audit?.before ?? {};
+  const device = run.device ?? null;
+  const sessionId = device
+    ? `${device.platform}:${device.serial}:mcp-${before.mcpProcessGeneration ?? "unknown"}`
+    : null;
+  const saved = [];
+  for (const image of images.slice(0, 10)) {
+    try {
+      const record = await uixtScreenshotStore.save({
+        data: image.data,
+        mimeType: image.mimeType,
+        runId: run.id,
+        operationId: run.operationId,
+        requestId: run.requestId,
+        workflowId: before.workflowId ?? null,
+        workflowStepId: before.workflowStepId ?? null,
+        sessionId,
+        toolName: run.toolName,
+        device,
+      });
+      saved.push(record);
+    } catch (error) {
+      run.uixt.screenshotCaptureError = String(error?.message || error).slice(0, 300);
+    }
+  }
+  return saved;
+}
+
+function sanitizeUixtToolResult(result, screenshots = []) {
+  const safe = sanitizeUixtData(result);
+  if (!Array.isArray(result?.content) || !Array.isArray(safe?.content)) return safe;
+  let imageIndex = 0;
+  safe.content = result.content.map((item, index) => {
+    if (item?.type !== "image") return sanitizeUixtData(item);
+    const screenshot = screenshots[imageIndex++];
+    return {
+      type: "image",
+      mimeType: typeof item.mimeType === "string" ? item.mimeType : null,
+      ...(screenshot ? { screenshotId: screenshot.id, url: screenshot.url } : { omitted: true }),
+    };
+  });
+  return safe;
+}
+
 async function executeUixtToolInternal(name, args, device = selectedDevice, options = {}) {
   const startedAt = new Date().toISOString();
   const runId = crypto.randomUUID();
@@ -205,7 +257,9 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   await persistRuns();
   try {
     const result = await getMcpService().callTool(name, args, options);
-    run.uixt.result = sanitizeUixtData(result);
+    run.uixt.screenshots = await captureUixtScreenshots(result, run);
+    if (run.uixt.audit && run.uixt.screenshots.length) run.uixt.audit.screenshots = run.uixt.screenshots.map(({ id, mimeType, bytes, capturedAt, url }) => ({ id, mimeType, bytes, capturedAt, url }));
+    run.uixt.result = sanitizeUixtToolResult(result, run.uixt.screenshots);
     const toolFailure = getUixtToolFailure(result);
     if (toolFailure) throw new Error(toolFailure);
     run.status = "succeeded";
@@ -996,6 +1050,42 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, result);
       } catch (error) {
         return json(res, 400, { error: error.message });
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/screenshots") {
+      const filters = Object.fromEntries(["runId", "operationId", "workflowId", "workflowStepId", "sessionId", "limit", "offset"]
+        .map(key => [key, url.searchParams.get(key)]).filter(([, value]) => value != null));
+      try {
+        if (filters.limit != null) filters.limit = Number(filters.limit);
+        if (filters.offset != null) filters.offset = Number(filters.offset);
+        return json(res, 200, await uixtScreenshotStore.list(filters));
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
+    }
+    const uixtScreenshotMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/screenshots\\/([0-9a-f-]{36})$/i);
+    if (uixtScreenshotMatch && req.method === "GET") {
+      try {
+        const screenshot = await uixtScreenshotStore.read(uixtScreenshotMatch[1]);
+        if (!screenshot) return json(res, 404, { error: "Screenshot not found." });
+        res.writeHead(200, {
+          "content-type": screenshot.metadata.mimeType,
+          "content-length": screenshot.bytes.length,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          "content-disposition": 'inline; filename="uixt-screenshot-' + screenshot.metadata.id + '"',
+        });
+        return res.end(screenshot.bytes);
+      } catch (error) {
+        return json(res, 500, { error: error.message });
+      }
+    }
+    if (uixtScreenshotMatch && req.method === "DELETE") {
+      try {
+        const deleted = await uixtScreenshotStore.delete(uixtScreenshotMatch[1]);
+        return json(res, deleted ? 200 : 404, { deleted });
+      } catch (error) {
+        return json(res, 500, { error: error.message });
       }
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/issues") {
