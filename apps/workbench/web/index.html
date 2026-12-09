@@ -559,7 +559,7 @@ async function refreshDevices(){
     if(data.deviceListError) $("deviceInfo").textContent+=" · 扫描错误："+data.deviceListError;
     if(data.selectionRestoreError) $("deviceInfo").textContent+=" · 自动恢复设备选择失败："+data.selectionRestoreError;
     $("deviceChoose").disabled=!select.value;
-    updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice;
+    updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice&&!data.deviceSelectionPending;
   }catch(error){deviceStateReady=false;updateMcpCallAvailability();$("deviceInfo").textContent=error.message}
 }
 async function refreshMcp(forceTools=false){
