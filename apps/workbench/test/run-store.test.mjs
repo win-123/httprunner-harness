@@ -198,6 +198,41 @@ test("missing primary with a valid backup restores the backup history", async ()
 });
 
 
+test("history recovery waits for an active writer lock before reading primary and backup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-read-lock-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await mkdir(lockPath);
+    await writeFile(path.join(lockPath, "owner.json"), JSON.stringify({
+      pid: process.pid,
+      token: "active-writer",
+      createdAt: Date.now(),
+    }), "utf8");
+    await writeFile(filePath, JSON.stringify({ version: 1, runs: [{
+      id: "consistent-primary",
+      status: "succeeded",
+      startedAt: "2026-12-09T10:00:00.000Z",
+      finishedAt: "2026-12-09T10:00:01.000Z",
+    }] }), "utf8");
+
+    let settled = false;
+    const pendingRead = loadRunHistoryWithDiagnostics(filePath).then(result => {
+      settled = true;
+      return result;
+    });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.equal(settled, false);
+
+    await rm(lockPath, { recursive: true, force: true });
+    const result = await pendingRead;
+    assert.equal(result.recovery.status, "primary");
+    assert.equal(result.runs[0].id, "consistent-primary");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("run history writer atomically reclaims a lock owned by a dead process", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-lock-"));
   const filePath = path.join(directory, "run-history.json");

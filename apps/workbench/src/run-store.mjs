@@ -389,7 +389,7 @@ function recoverHistoryRuns(runs) {
   return runs.map(run => reconcileUixtAuditOutcome(recoverInterruptedRun(run)));
 }
 
-export async function loadRunHistoryWithDiagnostics(filePath) {
+async function loadRunHistoryWithDiagnosticsUnlocked(filePath) {
   await cleanupStaleHistoryTemps(filePath);
   const backupPath = filePath + ".bak";
   let primaryError = null;
@@ -397,7 +397,7 @@ export async function loadRunHistoryWithDiagnostics(filePath) {
     const runs = recoverHistoryRuns(await readValidHistory(filePath));
     let persistenceWarning = null;
     try {
-      await saveRunHistory(filePath, runs);
+      await writeRunHistorySnapshot(filePath, JSON.stringify({ version: 1, runs: serializeRunHistory(runs) }, null, 2));
     } catch (error) {
       persistenceWarning = error.message;
     }
@@ -420,7 +420,7 @@ export async function loadRunHistoryWithDiagnostics(filePath) {
     if (primaryError) await rename(filePath, filePath + ".corrupt-" + Date.now()).catch(() => {});
     let persistenceWarning = null;
     try {
-      await saveRunHistory(filePath, recovered);
+      await writeRunHistorySnapshot(filePath, JSON.stringify({ version: 1, runs: serializeRunHistory(recovered) }, null, 2));
     } catch (error) {
       persistenceWarning = error.message;
     }
@@ -453,6 +453,10 @@ export async function loadRunHistoryWithDiagnostics(filePath) {
       },
     };
   }
+}
+
+export async function loadRunHistoryWithDiagnostics(filePath) {
+  return withHistoryFileLock(filePath, () => loadRunHistoryWithDiagnosticsUnlocked(filePath));
 }
 
 export async function loadRunHistory(filePath) {
