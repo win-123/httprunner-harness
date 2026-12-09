@@ -32,7 +32,7 @@ export function createUixtDeviceSessionStore({ filePath, maxSessions = MAX_SESSI
   }
 
   function schedulePersist() {
-    writeQueue = writeQueue.then(persist);
+    writeQueue = writeQueue.catch(() => {}).then(persist);
     return writeQueue;
   }
 
