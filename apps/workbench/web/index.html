@@ -684,7 +684,7 @@ $("mcpCall").onclick=async()=>{
     if(response.status===428&&result.code==="UIXT_HIGH_RISK_CONFIRMATION_REQUIRED"){
       const riskNames={read_only:"只读",normal:"普通",high:"高风险"};
       const approved=confirm("操作确认\n\n工具："+tool.name+"\n风险等级："+(riskNames[result.riskLevel]||"高风险")+"\n设备："+$("deviceInfo").textContent+"\n\n此操作需要明确授权。确认继续执行？");
-      if(!approved){pendingUixtRequestId=null;throw new Error("已取消高风险操作，未执行。")}
+      if(!approved){pendingUixtRequestId=null;throw new Error("已取消操作，未执行。")}
       response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({requestId:pendingUixtRequestId,name:tool.name,arguments:args,toolListRevision:mcpToolsRevision,confirmHighRisk:true})});
       result=await response.json();
     }
