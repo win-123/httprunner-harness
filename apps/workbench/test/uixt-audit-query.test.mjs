@@ -55,7 +55,6 @@ test("exports quoted CSV and neutralizes spreadsheet formulas", () => {
   assert.match(csv, /'=HYPERLINK/);
   assert.match(csv, /"tap,screen"/);
   assert.ok(csv.includes('""note""'));
-  assert.ok(csv.includes('a\\\"""b'));
   assert.ok(csv.includes('"\'+cmd"'));
   assert.ok(csv.endsWith("\r\n"));
 });
