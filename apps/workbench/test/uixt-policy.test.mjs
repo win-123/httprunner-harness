@@ -19,7 +19,7 @@ test("policy accepts valid configuration and clamps argument limits", () => {
   const policy = createUixtPolicy({ maxArgumentBytes: 999999, confirmationRequired: ["normal"] });
   assert.equal(policy.maxArgumentBytes, 256 * 1024);
   assert.equal(policy.requiresConfirmation("normal"), true);
-  assert.equal(policy.requiresConfirmation("high"), false);
+  assert.equal(policy.requiresConfirmation("high"), true);
 });
 
 test("preconditions require MCP readiness and a current selected device", () => {
@@ -40,4 +40,11 @@ test("argument size validation handles bounds and circular values", () => {
   assert.equal(validateUixtArgumentSize({ text: "x".repeat(2048) }, 1024).valid, false);
   const circular = {}; circular.self = circular;
   assert.equal(validateUixtArgumentSize(circular).valid, false);
+});
+
+test("device selection is a precondition for device tools, not the selection command itself", () => {
+  const selectTool = { name: "select_device", inputSchema: { properties: { platform: {}, serial: {} } } };
+  const result = evaluateUixtPreconditions({ tool: selectTool, status: ready, devices, selectedDevice: null, policy: createUixtPolicy() });
+  assert.equal(result.allowed, true);
+  assert.equal(result.requiresDevice, false);
 });
