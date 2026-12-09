@@ -107,3 +107,13 @@ test("reports a device disconnected after a successful scan no longer contains i
   const current = { ...devices, androidDevices: [], deviceListStale: false };
   assert.equal(summarizeDeviceConnection(current, selected, "ready", 4).state, "disconnected");
 });
+
+test("marks the cached device snapshot stale after a device operation fails", async () => {
+  const { markDeviceListStale } = await import("../src/device-state.mjs");
+  const previous = { ...devices, deviceListStale: false, deviceListError: null };
+  const stale = markDeviceListStale(previous, new Error("device disconnected during tap"));
+  assert.equal(stale.deviceListStale, true);
+  assert.equal(stale.deviceListError, "device disconnected during tap");
+  assert.equal(stale.refreshedAt, previous.refreshedAt);
+  assert.equal(summarizeDeviceConnection(stale, selected, "ready", 4).state, "refresh_required");
+});
