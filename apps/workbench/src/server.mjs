@@ -28,6 +28,7 @@ import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
 import { createUixtScreenshotStore } from "./uixt-screenshot-store.mjs";
+import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -46,6 +47,7 @@ const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.js
 const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
 const UIXT_ISSUE_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-issues.json");
 const UIXT_SCREENSHOT_ROOT = path.join(USER_DATA_ROOT, "uixt-screenshots");
+const UIXT_DEVICE_SESSION_FILE = path.join(USER_DATA_ROOT, "uixt-device-sessions.json");
 const WORKFLOW_STORAGE_ROOT = path.join(USER_DATA_ROOT, "workflows");
 const UIXT_POLICY_CONFIG = process.env.HTTPRUNNER_HARNESS_UIXT_POLICY
   ? JSON.parse(process.env.HTTPRUNNER_HARNESS_UIXT_POLICY)
@@ -100,6 +102,8 @@ const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HIST
 const uixtIssueStore = createUixtIssueStore({ filePath: UIXT_ISSUE_HISTORY_FILE });
 const uixtScreenshotStore = createUixtScreenshotStore({ root: UIXT_SCREENSHOT_ROOT });
 await uixtScreenshotStore.initialize();
+const uixtDeviceSessionStore = createUixtDeviceSessionStore({ filePath: UIXT_DEVICE_SESSION_FILE });
+await uixtDeviceSessionStore.initialize();
 const uixtWorkflowHistory = await uixtWorkflowStore.load();
 for (const workflow of uixtWorkflowHistory) {
   if (["running", "queued", "paused", "cancelling"].includes(workflow.status)) {
@@ -190,15 +194,24 @@ export function sanitizeUixtData(value, key = "", depth = 0) {
   return String(value);
 }
 
+function getUixtDeviceSession(device, processGeneration) {
+  if (!device) return null;
+  return uixtDeviceSessionStore.getActive(device, processGeneration);
+}
+
+async function openUixtDeviceSession(device, processGeneration, reason) {
+  if (!device) return null;
+  return uixtDeviceSessionStore.open({ device, mcpProcessGeneration: processGeneration, reason });
+}
+
 async function captureUixtScreenshots(result, run) {
   const blocks = Array.isArray(result?.content) ? result.content : [];
   const images = blocks.filter(item => item?.type === "image" && typeof item.data === "string");
   const audit = run.uixt.audit;
   const before = audit?.before ?? {};
   const device = run.device ?? null;
-  const sessionId = device
-    ? `${device.platform}:${device.serial}:mcp-${before.mcpProcessGeneration ?? "unknown"}`
-    : null;
+  const sessionId = before.sessionId ?? getUixtDeviceSession(device, before.mcpProcessGeneration)?.id ?? null;
+  run.uixt.sessionId = sessionId;
   const saved = [];
   for (const image of images.slice(0, 10)) {
     try {
@@ -342,6 +355,7 @@ async function executeUixtWorkflowStep(step, workflow) {
     return {
       mcpState: current.state,
       mcpProcessGeneration: current.processGeneration,
+      sessionId: getUixtDeviceSession(device, current.processGeneration)?.id ?? null,
       deviceListStale: Boolean(discoveredDevices.deviceListStale),
       deviceListRefreshedAt: discoveredDevices.refreshedAt,
       selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
@@ -1016,6 +1030,7 @@ const server = http.createServer(async (req, res) => {
       // Cancellation must bypass the device queue so it can terminate the
       // currently running MCP request instead of waiting behind that request.
       const result = await getApplicationServiceLifecycle().stopMcp();
+      await uixtDeviceSessionStore.closeActive({ reason: "mcp-stopped" });
       selectedDevice = null;
       discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
       return json(res, 200, result);
@@ -1051,6 +1066,27 @@ const server = http.createServer(async (req, res) => {
       } catch (error) {
         return json(res, 400, { error: error.message });
       }
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/sessions") {
+      const filters = Object.fromEntries(["serial", "platform", "status", "limit", "offset"]
+        .map(key => [key, url.searchParams.get(key)]).filter(([, value]) => value != null));
+      try {
+        if (filters.limit != null) filters.limit = Number(filters.limit);
+        if (filters.offset != null) filters.offset = Number(filters.offset);
+        return json(res, 200, uixtDeviceSessionStore.list(filters));
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
+    }
+    const uixtSessionTimelineMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/sessions\\/([0-9a-f-]{36})\\/timeline$/i);
+    if (uixtSessionTimelineMatch && req.method === "GET") {
+      const timeline = uixtDeviceSessionStore.timeline(uixtSessionTimelineMatch[1]);
+      return timeline ? json(res, 200, timeline) : json(res, 404, { error: "Device session not found." });
+    }
+    const uixtSessionMatch = url.pathname.match(/^\\/api\\/mcp\\/uixt\\/sessions\\/([0-9a-f-]{36})$/i);
+    if (uixtSessionMatch && req.method === "GET") {
+      const session = uixtDeviceSessionStore.get(uixtSessionMatch[1]);
+      return session ? json(res, 200, { session }) : json(res, 404, { error: "Device session not found." });
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/screenshots") {
       const filters = Object.fromEntries(["runId", "operationId", "workflowId", "workflowStepId", "sessionId", "limit", "offset"]
@@ -1387,6 +1423,7 @@ const server = http.createServer(async (req, res) => {
             return {
               mcpState: current.state,
               mcpProcessGeneration: current.processGeneration,
+              sessionId: getUixtDeviceSession(device, current.processGeneration)?.id ?? null,
               deviceListStale: Boolean(discoveredDevices.deviceListStale),
               deviceListRefreshedAt: discoveredDevices.refreshedAt,
               selectedDevice: selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null,
@@ -1436,14 +1473,20 @@ const server = http.createServer(async (req, res) => {
             },
           });
           selectedDevice = reconciled.selectedDevice;
+          if (selectedDevice) await openUixtDeviceSession(selectedDevice, processGeneration, "device-list-refreshed");
           discoveredDevices = { ...discoveredDevices, selectionRestoreError: reconciled.selectionRestoreError };
           return json(res, 200, { result, devices: discoveredDevices, selectedDevice, deviceSelectionPending: Boolean(desiredDeviceSelection && !selectedDevice), selectionRestoreError: reconciled.selectionRestoreError });
         }
         if (body.name === "select_device") {
           const payload = readMcpTextPayload(result);
           if (payload.success === false) throw new Error(payload.message || "UIXT could not select this device.");
+          const previousDevice = selectedDevice ? { platform: selectedDevice.platform, serial: selectedDevice.serial } : null;
+          if (previousDevice && (previousDevice.platform !== requestedSelection.platform || previousDevice.serial !== requestedSelection.serial)) {
+            await uixtDeviceSessionStore.closeActive({ device: previousDevice, reason: "device-selection-changed" });
+          }
           selectedDevice = { ...requestedSelection, deviceUUID: payload.deviceUUID || null, selectedAt: new Date().toISOString() };
           desiredDeviceSelection = { platform: requestedSelection.platform, serial: requestedSelection.serial };
+          await openUixtDeviceSession(selectedDevice, processGeneration, "device-selected");
           return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
