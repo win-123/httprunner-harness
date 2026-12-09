@@ -147,7 +147,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     workflow.status = workflow.cancelRequested ? "cancelled" : "succeeded";
     workflow.error = null;
     await save(workflow);
-    return structuredClone(workflow);
+    return snapshot(workflow);
   }
 
   function handleRunFailure(workflow, error) {
@@ -180,7 +180,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflows.set(workflow.id, workflow);
       await save(workflow);
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     get(id) {
       const workflow = workflows.get(id);
@@ -195,7 +195,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.pauseRequested = true;
       if (!workflow.currentStepId) workflow.status = "paused";
       await save(workflow);
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     async resume(id) {
       const workflow = workflows.get(id);
@@ -219,7 +219,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
       else void launch(workflow).catch(error => handleRunFailure(workflow, error));
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     async verifyStep(id, stepId, decision, note = "") {
       const workflow = workflows.get(id);
@@ -229,7 +229,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       step.verification = { decision, note: String(note).slice(0, 500), verifiedAt: new Date().toISOString() };
       if (decision === "unresolved") {
         await save(workflow);
-        return structuredClone(workflow);
+        return snapshot(workflow);
       }
       if (decision === "confirmed_succeeded") {
         step.status = "succeeded";
@@ -250,7 +250,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.finishedAt = null;
       await save(workflow);
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     async cancel(id) {
       const workflow = workflows.get(id);
@@ -261,14 +261,14 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
       await save(workflow);
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     async wait(id) {
       const workflow = workflows.get(id);
       if (!workflow) return null;
       const promise = promises.get(id);
       if (promise) await promise;
-      return structuredClone(workflow);
+      return snapshot(workflow);
     },
     getCapacity() {
       return { activeDeviceOperations: active, maxConcurrentDevices, queuedDeviceOperations: queue.length };
