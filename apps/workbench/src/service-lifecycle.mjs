@@ -21,8 +21,8 @@ export function createApplicationServiceLifecycle({
     const state = stopRequested ? "stopping"
       : mcp.state === "ready" ? "ready"
         : mcp.state === "restarting" ? "restarting"
-          : mcp.state === "starting" || startupPromise ? "starting"
-            : startupError || mcp.state === "failed" ? "failed" : "idle";
+          : startupError || mcp.state === "failed" ? "failed"
+            : mcp.state === "starting" || startupPromise ? "starting" : "idle";
     return {
       state,
       runtime,
