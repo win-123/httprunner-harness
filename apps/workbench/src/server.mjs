@@ -835,7 +835,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/services/retry") return json(res, 200, await getApplicationServiceLifecycle().retry());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getApplicationServiceLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
-      const result = await getMcpService().stop();
+      const result = await getApplicationServiceLifecycle().stopMcp();
       selectedDevice = null;
       discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null };
       return json(res, 200, result);
