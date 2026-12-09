@@ -93,3 +93,26 @@ test("coalesces concurrent window restoration requests into one window creation"
   resolveCreate();
   assert.deepEqual(await Promise.all([first, second]), [true, true]);
 });
+
+test("does not restore a window once application shutdown has started", async () => {
+  let attempts = 0;
+  const restored = await restoreWindow({
+    windowCount: 0,
+    server: { listening: true, address: () => ({ port: 4321 }) },
+    createWindow: async () => { attempts += 1; },
+    canRestore: () => false,
+  });
+  assert.equal(restored, false);
+  assert.equal(attempts, 0);
+});
+
+test("reports restoration cancelled when shutdown begins during window creation", async () => {
+  let allowed = true;
+  const restored = await restoreWindow({
+    windowCount: 0,
+    server: { listening: true, address: () => ({ port: 4321 }) },
+    createWindow: async () => { allowed = false; },
+    canRestore: () => allowed,
+  });
+  assert.equal(restored, false);
+});
