@@ -145,9 +145,16 @@ function trackActiveRunCompletion(run) {
   activeRunCompletion = run.completion;
 }
 
-async function persistRuns() {
-  try { await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]); }
-  catch (error) { console.error("[HttpRunner Harness] Could not persist run history:", error.message); }
+async function persistRuns({ strict = false } = {}) {
+  try {
+    await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
+  } catch (error) {
+    console.error("[HttpRunner Harness] Could not persist run history:", error.message);
+    if (strict) {
+      error.runHistoryPersistenceFailure = true;
+      throw error;
+    }
+  }
 }
 
 function json(res, status, value) {
@@ -303,7 +310,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   run.uixt.operationId = run.id;
   runs.set(run.id, run);
   publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
-  await persistRuns();
+  await persistRuns({ strict: true });
   try {
     const result = await getMcpService().callTool(name, args, options);
     run.uixt.screenshots = await captureUixtScreenshots(result, run);
