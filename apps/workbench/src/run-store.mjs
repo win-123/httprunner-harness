@@ -135,6 +135,7 @@ export function recoverInterruptedRun(run, recoveredAt = new Date().toISOString(
     ...run,
     status: "interrupted",
     finishedAt: recoveredAt,
+    recoveredFromInterruption: true,
     events: [],
     clients: new Set(),
     controller: new AbortController(),
