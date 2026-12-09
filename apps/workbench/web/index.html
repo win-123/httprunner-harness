@@ -516,12 +516,18 @@ let mcpTools=[];
 let mcpToolsRevision=null;
 let mcpToolsRefreshKey=null;
 let mcpToolsStale=false;
+let deviceStateReady=false;
 let lastDeviceMcpGeneration=null;
 function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
+function updateMcpCallAvailability(){
+  const tool=mcpSchema(),properties=tool?.inputSchema?.properties||{};
+  const needsDevice=Boolean(tool&&!["list_available_devices","select_device"].includes(tool.name)&&(Object.hasOwn(properties,"platform")||Object.hasOwn(properties,"serial")));
+  $("mcpCall").disabled=mcpToolsStale||!tool||(needsDevice&&!deviceStateReady);
+}
 function renderMcpArgs(){
   const root=$("mcpArgs");root.replaceChildren();const tool=mcpSchema();
   $("mcpDescription").textContent=tool?.description||"—";
-  if(!tool){$("mcpCall").disabled=true;return}
+  if(!tool){updateMcpCallAvailability();return}
   const schema=tool.inputSchema||{}, props=schema.properties||{}, required=new Set(schema.required||[]);
   for(const [key,rule] of Object.entries(props)){
     const wrap=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input");
@@ -533,7 +539,7 @@ function renderMcpArgs(){
     else input.type="text";
     wrap.append(label,input);root.append(wrap);
   }
-  $("mcpCall").disabled=mcpToolsStale;
+  updateMcpCallAvailability();
 }
 async function refreshDevices(){
   try{
@@ -545,12 +551,14 @@ async function refreshDevices(){
     }
     if(previous&&[...select.options].some(option=>option.value===previous))select.value=previous;
     const connection=data.connection?.state||"unknown";
+    deviceStateReady=!data.deviceListStale&&connection==="connected";
     const statusLabel={connected:"设备在线",disconnected:"设备已断开",mcp_unavailable:"MCP 服务不可用",unknown:"连接状态未知",refresh_required:"设备状态待确认，请重新扫描",no_selection:"未选择设备"}[connection]||connection;
     if(data.selectedDevice){const selected=data.selectedDevice.platform+"|"+data.selectedDevice.serial;select.value=selected;$("deviceInfo").textContent=statusLabel+"："+selected+(data.selectedDevice.deviceUUID?" · UUID "+data.selectedDevice.deviceUUID:"")+" · 检查时间："+(data.connection?.checkedAt||"未知")}
     else $("deviceInfo").textContent=statusLabel+" · 发现 Android "+(data.androidDevices||[]).length+" 台，iOS "+(data.iosDevices||[]).length+" 台。";
     if(data.deviceListError) $("deviceInfo").textContent+=" · 扫描错误："+data.deviceListError;
     if(data.selectionRestoreError) $("deviceInfo").textContent+=" · 自动恢复设备选择失败："+data.selectionRestoreError;
-    $("deviceChoose").disabled=!select.value;$("deviceClear").disabled=!data.selectedDevice;
+    $("deviceChoose").disabled=!select.value;
+    updateMcpCallAvailability();$("deviceClear").disabled=!data.selectedDevice;
   }catch(error){$("deviceInfo").textContent=error.message}
 }
 async function refreshMcp(forceTools=false){
@@ -560,7 +568,7 @@ async function refreshMcp(forceTools=false){
     const runtimeReady=runtime.phase==="ready";
     $("mcpState").textContent=(!runtimeReady&&status.state==="stopped"?"正在准备运行时":(stateNames[status.state]||status.state))+(status.toolCount?" · "+status.toolCount+" 个工具":"");
     mcpToolsStale=Boolean(status.toolListStale);
-    if(mcpToolsStale) $("mcpCall").disabled=true;
+    if(mcpToolsStale) updateMcpCallAvailability();
     $("mcpInfo").textContent=mcpToolsStale?"工具定义刷新失败或尚未确认，已暂停工具调用。请点击“刷新工具”重新获取定义。"+(status.toolListError?" 原因："+status.toolListError:""):!runtimeReady?(runtime.message||"正在检查并准备内置 HttpRunner 运行时…"):status.state==="restarting"?"正在重新启动 UIXT MCP 并重新发现工具（重试 "+status.restartAttempts+"/"+status.maxRestartAttempts+"）":services.error||status.error||(status.serverInfo?status.serverInfo.name+" "+(status.serverInfo.version||""):"服务尚未启动");
     $("mcpStart").disabled=!runtimeReady||["ready","starting","restarting"].includes(status.state);
     $("mcpStop").disabled=!["ready","starting","restarting"].includes(status.state);
@@ -611,7 +619,7 @@ $("mcpCall").onclick=async()=>{
   $("mcpCall").disabled=true;
   try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败")}
   catch(error){$("mcpOutput").textContent=error.message}
-  finally{$("mcpCall").disabled=mcpToolsStale||!mcpSchema()}
+  finally{updateMcpCallAvailability()}
 };
 
 async function pollRuntime(){
