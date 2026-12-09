@@ -1,0 +1,214 @@
+import crypto from "node:crypto";
+
+const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+const DEVICE_KEY = device => device ? `${device.platform}:${device.serial}` : "global";
+
+export function validateUixtWorkflow(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Workflow must be an object." };
+  if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > 100) {
+    return { valid: false, error: "Workflow must contain between 1 and 100 steps." };
+  }
+  const ids = new Set();
+  const steps = [];
+  for (let index = 0; index < input.steps.length; index += 1) {
+    const item = input.steps[index];
+    if (!item || typeof item !== "object" || typeof item.toolName !== "string" || !item.toolName.trim()) {
+      return { valid: false, error: `Step ${index + 1} requires a toolName.` };
+    }
+    const id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : `step-${index + 1}`;
+    if (ids.has(id)) return { valid: false, error: `Duplicate step id: ${id}.` };
+    ids.add(id);
+    const device = item.device == null ? null : item.device;
+    if (device && (!["android", "ios"].includes(device.platform) || typeof device.serial !== "string" || !device.serial.trim())) {
+      return { valid: false, error: `Step ${id} has an invalid device selection.` };
+    }
+    if (item.arguments != null && (typeof item.arguments !== "object" || Array.isArray(item.arguments))) {
+      return { valid: false, error: `Step ${id} arguments must be an object.` };
+    }
+    steps.push({
+      id, toolName: item.toolName.trim(), arguments: structuredClone(item.arguments ?? {}),
+      device: device ? { platform: device.platform, serial: device.serial } : null,
+      confirmHighRisk: item.confirmHighRisk === true,
+      status: "pending", startedAt: null, finishedAt: null, durationMs: null,
+      result: null, error: null,
+    });
+  }
+  return { valid: true, workflow: { id: crypto.randomUUID(), name: String(input.name || "UIXT workflow").slice(0, 120), status: "queued", createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, steps, currentStepId: null, error: null, cancelRequested: false, pauseRequested: false } };
+}
+
+export function createUixtWorkflowManager({ executeStep, persist = async () => {}, maxConcurrentDevices = 2 } = {}) {
+  if (typeof executeStep !== "function") throw new TypeError("executeStep must be a function.");
+  if (!Number.isInteger(maxConcurrentDevices) || maxConcurrentDevices < 1 || maxConcurrentDevices > 16) throw new RangeError("maxConcurrentDevices must be between 1 and 16.");
+  const workflows = new Map();
+  const queue = [];
+  const lockedDevices = new Set();
+  let active = 0;
+
+  async function save(workflow) {
+    await persist(structuredClone(workflow));
+  }
+
+  function drain() {
+    for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
+      const task = queue[index];
+      if (lockedDevices.has(task.deviceKey)) { index += 1; continue; }
+      queue.splice(index, 1);
+      active += 1;
+      lockedDevices.add(task.deviceKey);
+      task.resolve(() => {
+        active -= 1;
+        lockedDevices.delete(task.deviceKey);
+        drain();
+      });
+    }
+  }
+
+  function acquire(device) {
+    return new Promise(resolve => {
+      queue.push({ deviceKey: DEVICE_KEY(device), resolve });
+      drain();
+    });
+  }
+
+  async function waitUntilRunnable(workflow) {
+    while (workflow.pauseRequested && !workflow.cancelRequested) {
+      workflow.status = "paused";
+      await save(workflow);
+      await new Promise(resolve => { workflow.resumeWaiter = resolve; });
+      workflow.resumeWaiter = null;
+    }
+  }
+
+  async function run(workflow) {
+    workflow.status = "running";
+    workflow.startedAt ||= new Date().toISOString();
+    await save(workflow);
+    for (let index = 0; index < workflow.steps.length; index += 1) {
+      const step = workflow.steps[index];
+      if (step.status === "succeeded") continue;
+      await waitUntilRunnable(workflow);
+      if (workflow.cancelRequested) break;
+      const release = await acquire(step.device);
+      try {
+        await waitUntilRunnable(workflow);
+        if (workflow.cancelRequested) break;
+        workflow.currentStepId = step.id;
+        workflow.status = "running";
+        step.status = "running";
+        step.startedAt = new Date().toISOString();
+        await save(workflow);
+        try {
+          const result = await executeStep(structuredClone(step), structuredClone(workflow));
+          step.result = result == null ? null : result;
+          step.status = "succeeded";
+          step.finishedAt = new Date().toISOString();
+          step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
+          await save(workflow);
+        } catch (error) {
+          step.status = "failed";
+          step.error = String(error?.message || error).slice(0, 2000);
+          step.finishedAt = new Date().toISOString();
+          step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
+          workflow.status = "failed";
+          workflow.error = step.error;
+          workflow.currentStepId = step.id;
+          await save(workflow);
+          return structuredClone(workflow);
+        }
+      } finally {
+        release();
+      }
+    }
+    workflow.currentStepId = null;
+    workflow.finishedAt = new Date().toISOString();
+    workflow.status = workflow.cancelRequested ? "cancelled" : "succeeded";
+    workflow.error = null;
+    await save(workflow);
+    return structuredClone(workflow);
+  }
+
+  function launch(workflow) {
+    if (workflow.promise) return workflow.promise;
+    workflow.promise = run(workflow).finally(() => { workflow.promise = null; });
+    return workflow.promise;
+  }
+
+  return {
+    async start(input) {
+      const validated = validateUixtWorkflow(input);
+      if (!validated.valid) {
+        const error = new Error(validated.error);
+        error.statusCode = 400;
+        throw error;
+      }
+      const workflow = validated.workflow;
+      workflows.set(workflow.id, workflow);
+      await save(workflow);
+      void launch(workflow).catch(error => {
+        workflow.status = "failed";
+        workflow.error = String(error?.message || error);
+        workflow.finishedAt = new Date().toISOString();
+        void save(workflow);
+      });
+      return structuredClone(workflow);
+    },
+    get(id) {
+      const workflow = workflows.get(id);
+      return workflow ? structuredClone(workflow) : null;
+    },
+    list() {
+      return [...workflows.values()].map(workflow => structuredClone(workflow)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    async pause(id) {
+      const workflow = workflows.get(id);
+      if (!workflow || !["running", "queued"].includes(workflow.status)) return null;
+      workflow.pauseRequested = true;
+      if (!workflow.currentStepId) workflow.status = "paused";
+      await save(workflow);
+      return structuredClone(workflow);
+    },
+    async resume(id) {
+      const workflow = workflows.get(id);
+      if (!workflow || workflow.cancelRequested || !["paused", "failed"].includes(workflow.status)) return null;
+      const failed = workflow.steps.find(step => step.status === "failed");
+      if (failed) {
+        failed.status = "pending";
+        failed.error = null;
+        failed.startedAt = null;
+        failed.finishedAt = null;
+        failed.durationMs = null;
+        failed.result = null;
+        workflow.error = null;
+      }
+      workflow.pauseRequested = false;
+      workflow.status = "queued";
+      await save(workflow);
+      if (workflow.resumeWaiter) workflow.resumeWaiter();
+      else void launch(workflow).catch(error => {
+        workflow.status = "failed";
+        workflow.error = String(error?.message || error);
+        void save(workflow);
+      });
+      return structuredClone(workflow);
+    },
+    async cancel(id) {
+      const workflow = workflows.get(id);
+      if (!workflow || TERMINAL.has(workflow.status)) return null;
+      workflow.cancelRequested = true;
+      workflow.pauseRequested = false;
+      workflow.status = workflow.currentStepId ? "cancelling" : "cancelled";
+      if (workflow.resumeWaiter) workflow.resumeWaiter();
+      await save(workflow);
+      return structuredClone(workflow);
+    },
+    async wait(id) {
+      const workflow = workflows.get(id);
+      if (!workflow) return null;
+      if (workflow.promise) await workflow.promise;
+      return structuredClone(workflow);
+    },
+    getCapacity() {
+      return { activeDeviceOperations: active, maxConcurrentDevices, queuedDeviceOperations: queue.length };
+    },
+  };
+}
