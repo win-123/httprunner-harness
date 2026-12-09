@@ -215,6 +215,29 @@ test("validates MCP tool arguments against discovered JSON schema", () => {
 });
 
 
+test("validates nested MCP objects and array items recursively", () => {
+  const tool = { name: "configure", inputSchema: {
+    type: "object", additionalProperties: false, required: ["device", "steps"],
+    properties: {
+      device: { type: "object", additionalProperties: false, required: ["serial"], properties: {
+        serial: { type: "string", minLength: 3 }, retries: { type: "integer", minimum: 0, maximum: 5 }
+      } },
+      steps: { type: "array", minItems: 1, maxItems: 3, items: { type: "object", additionalProperties: false,
+        required: ["action"], properties: {
+          action: { type: "string", enum: ["tap", "swipe"] },
+          point: { type: "array", minItems: 2, maxItems: 2, items: { type: "number", minimum: 0 } }
+        } } }
+    }
+  } };
+  const valid = { device: { serial: "ABC-123", retries: 2 }, steps: [{ action: "tap", point: [10, 20] }] };
+  assert.deepEqual(validateMcpToolArguments(tool, valid), valid);
+  assert.throws(() => validateMcpToolArguments(tool, { ...valid, device: { serial: "ab" } }), /too short/);
+  assert.throws(() => validateMcpToolArguments(tool, { ...valid, device: { serial: "ABC", extra: true } }), /Unknown MCP argument/);
+  assert.throws(() => validateMcpToolArguments(tool, { ...valid, steps: [{ action: "wait" }] }), /allowed value/);
+  assert.throws(() => validateMcpToolArguments(tool, { ...valid, steps: [{ action: "tap", point: [10, -1] }] }), /minimum/);
+  assert.throws(() => validateMcpToolArguments(tool, { ...valid, steps: [] }), /too few items/);
+});
+
 test("waits for the managed MCP child to exit before reporting stopped", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();

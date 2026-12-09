@@ -399,27 +399,55 @@ export class HttpRunnerMcpService {
 }
 
 export function validateMcpToolArguments(tool, value) {
-  if (!tool || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP tool has no valid input schema.");
-  const schema = tool.inputSchema;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("MCP tool arguments must be a JSON object.");
-  if (schema.type && schema.type !== "object") throw new Error("Only object-shaped MCP tool arguments are supported.");
-  const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
-  const required = Array.isArray(schema.required) ? schema.required : [];
-  for (const key of required) if (!Object.hasOwn(value, key)) throw new Error("Missing required MCP argument: " + key);
-  if (schema.additionalProperties === false) for (const key of Object.keys(value)) if (!Object.hasOwn(properties, key)) throw new Error("Unknown MCP argument: " + key);
-  for (const [key, item] of Object.entries(value)) {
-    const rule = properties[key]; if (!rule) continue;
-    if (rule.type === "string" && typeof item !== "string") throw new TypeError("MCP argument " + key + " must be a string.");
-    if (rule.type === "number" && (typeof item !== "number" || !Number.isFinite(item))) throw new TypeError("MCP argument " + key + " must be a finite number.");
-    if (rule.type === "integer" && !Number.isInteger(item)) throw new TypeError("MCP argument " + key + " must be an integer.");
-    if (rule.type === "boolean" && typeof item !== "boolean") throw new TypeError("MCP argument " + key + " must be a boolean.");
-    if (rule.type === "array" && !Array.isArray(item)) throw new TypeError("MCP argument " + key + " must be an array.");
-    if (rule.type === "object" && (!item || typeof item !== "object" || Array.isArray(item))) throw new TypeError("MCP argument " + key + " must be an object.");
-    if (Array.isArray(rule.enum) && !rule.enum.some(candidate => Object.is(candidate, item))) throw new Error("MCP argument " + key + " must match an allowed value.");
-    if (typeof item === "string" && rule.minLength !== undefined && item.length < rule.minLength) throw new Error("MCP argument " + key + " is too short.");
-    if (typeof item === "string" && rule.maxLength !== undefined && item.length > rule.maxLength) throw new Error("MCP argument " + key + " is too long.");
-    if (typeof item === "number" && rule.minimum !== undefined && item < rule.minimum) throw new Error("MCP argument " + key + " is below its minimum.");
-    if (typeof item === "number" && rule.maximum !== undefined && item > rule.maximum) throw new Error("MCP argument " + key + " exceeds its maximum.");
+  if (!tool || !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) {
+    throw new Error("MCP tool has no valid input schema.");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("MCP tool arguments must be a JSON object.");
+  }
+  const validateValue = (schema, item, path) => {
+    if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new Error("MCP schema at " + path + " is invalid.");
+    const fail = message => { throw new Error(path + " " + message); };
+    const type = schema.type;
+    const matchesType = type === undefined
+      || (type === "object" && item !== null && typeof item === "object" && !Array.isArray(item))
+      || (type === "array" && Array.isArray(item))
+      || (type === "integer" && Number.isInteger(item))
+      || (type === "number" && typeof item === "number" && Number.isFinite(item))
+      || (type === "string" && typeof item === "string")
+      || (type === "boolean" && typeof item === "boolean")
+      || (type === "null" && item === null);
+    if (!matchesType) {
+      const expected = type === "number" ? "a finite number" : type === "integer" ? "an integer" : type;
+      throw new TypeError(path + " must be " + expected + ".");
+    }
+    if (Array.isArray(schema.enum) && !schema.enum.some(candidate => Object.is(candidate, item))) fail("must match an allowed value.");
+    if (typeof item === "string") {
+      if (schema.minLength !== undefined && item.length < schema.minLength) fail("is too short.");
+      if (schema.maxLength !== undefined && item.length > schema.maxLength) fail("is too long.");
+      if (schema.pattern !== undefined && !(new RegExp(schema.pattern).test(item))) fail("does not match the required pattern.");
+    }
+    if (typeof item === "number") {
+      if (schema.minimum !== undefined && item < schema.minimum) fail("is below its minimum.");
+      if (schema.maximum !== undefined && item > schema.maximum) fail("exceeds its maximum.");
+    }
+    if (Array.isArray(item)) {
+      if (schema.minItems !== undefined && item.length < schema.minItems) fail("has too few items.");
+      if (schema.maxItems !== undefined && item.length > schema.maxItems) fail("has too many items.");
+      if (schema.items && typeof schema.items === "object") item.forEach((entry, index) => validateValue(schema.items, entry, path + "[" + index + "]"));
+    }
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+      const required = Array.isArray(schema.required) ? schema.required : [];
+      for (const key of required) if (!Object.hasOwn(item, key)) throw new Error("Missing required MCP argument: " + path + "." + key);
+      for (const [key, entry] of Object.entries(item)) {
+        const childSchema = properties[key];
+        if (childSchema) validateValue(childSchema, entry, path + "." + key);
+        else if (schema.additionalProperties === false) throw new Error("Unknown MCP argument: " + path + "." + key);
+        else if (schema.additionalProperties && typeof schema.additionalProperties === "object") validateValue(schema.additionalProperties, entry, path + "." + key);
+      }
+    }
+  };
+  validateValue(tool.inputSchema, value, "MCP arguments");
   return value;
 }
