@@ -150,12 +150,15 @@ test("rejects invalid capture timestamps and drops duplicate or malformed index 
       { ...valid, device: { platform: "unknown", serial: "bad-device" } },
       { ...valid, id: saved.id, operationId: "duplicate-must-not-shadow" },
     ];
-    const tampered = JSON.stringify({ version: 1, items: [...malformed, valid] });
+    const tampered = JSON.stringify({ version: 1, items: [valid, ...malformed] });
     await writeFile(indexPath, tampered, "utf8");
     await writeFile(backupPath, tampered, "utf8");
     const recovered = createUixtScreenshotStore({ root });
     const result = await recovered.initialize();
-    assert.equal(result.count, 0);
-    assert.equal((await recovered.list()).total, 0);
+    assert.equal(result.count, 1);
+    const listed = await recovered.list();
+    assert.equal(listed.total, 1);
+    assert.equal(listed.items[0].id, saved.id);
+    assert.equal(listed.items[0].operationId, "op-valid-index");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
