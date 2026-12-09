@@ -339,6 +339,14 @@ function renderHistory(runs){
           item.append(actions);
         }
       }
+      if(run.uixt.audit){
+        const audit=run.uixt.audit;const auditDetails=document.createElement("details");
+        const auditSummary=document.createElement("summary");auditSummary.textContent="操作审计 · "+({read_only:"只读",normal:"普通操作",high:"高风险"}[audit.riskLevel]||audit.riskLevel||"未分类");auditDetails.append(auditSummary);
+        const auditBody=document.createElement("div");auditBody.className="run-meta";
+        const before=audit.before||{},after=audit.after||{};
+        auditBody.textContent="操作："+audit.action+" · 设备："+(audit.device?(audit.device.platform+" / "+audit.device.serial):"未绑定")+" · 执行前 MCP："+(before.mcpState||"未知")+" · 执行后 MCP："+(after.mcpState||"未知")+" · 设备列表："+(before.deviceListStale?"过期":"已确认")+" → "+(after.deviceListStale?"过期":"已确认")+" · 结果："+(audit.outcome||"未知");
+        auditDetails.append(auditBody);item.append(auditDetails);
+      }
       const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)
     }
     item.append(meta);
