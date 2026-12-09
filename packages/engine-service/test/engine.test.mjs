@@ -553,3 +553,40 @@ test("retries a failed tools/list refresh when a newer change notification arriv
   assert.equal(service.tools[0].name, "latest");
   await service.stop();
 });
+
+
+test("rejects MCP tool calls while refreshed definitions are pending", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  let listRequestId;
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+      } else if (request.method === "tools/list") {
+        if (listRequestId === undefined) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "old_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        else listRequestId = request.id;
+      } else if (request.method === "tools/call") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { content: [] } }) + "\\n");
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\\n");
+  for (let attempt = 0; attempt < 50 && listRequestId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.notEqual(listRequestId, undefined);
+  await assert.rejects(
+    service.callTool("old_tool", {}, { expectedToolListRevision: 0 }),
+    error => error.statusCode === 409 && /being refreshed/.test(error.message),
+  );
+  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: listRequestId, result: { tools: [{ name: "new_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+  for (let attempt = 0; attempt < 50 && service.getStatus().toolListRevision === 0; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(service.tools[0].name, "new_tool");
+  await service.stop();
+});
