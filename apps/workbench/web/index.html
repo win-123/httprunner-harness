@@ -512,6 +512,7 @@ $("workflowDelete").onclick=async()=>{
 workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
 workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
 \nlet mcpTools=[];
+let mcpToolsRevision=null;
 let mcpToolsRefreshKey=null;
 function mcpSchema(){return mcpTools.find(tool=>tool.name===$("mcpTool").value)}
 function renderMcpArgs(){
@@ -559,12 +560,12 @@ async function refreshMcp(forceTools=false){
       const toolsKey=[status.toolListRevision||0,status.toolCount||0,status.serverInfo?.name||"",status.serverInfo?.version||""].join("|");
       if(forceTools||toolsKey!==mcpToolsRefreshKey){
         const r=await fetch("/api/mcp/uixt/tools"),data=await r.json();if(!r.ok)throw new Error(data.error||"读取工具失败");
-        mcpTools=data.tools||[];mcpToolsRefreshKey=toolsKey;const select=$("mcpTool"),old=select.value;select.replaceChildren();
+        mcpTools=data.tools||[];mcpToolsRevision=data.toolListRevision;mcpToolsRefreshKey=toolsKey;const select=$("mcpTool"),old=select.value;select.replaceChildren();
         for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
         if(old&&mcpTools.some(tool=>tool.name===old))select.value=old;
         select.disabled=!mcpTools.length;renderMcpArgs();
       }
-    }else{mcpTools=[];mcpToolsRefreshKey=null;$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
+    }else{mcpTools=[];mcpToolsRevision=null;mcpToolsRefreshKey=null;$("mcpTool").replaceChildren(new Option("请先启动 MCP 服务",""));$("mcpTool").disabled=true;renderMcpArgs()}
   }catch(error){$("mcpInfo").textContent=error.message}
 }
 $("mcpStart").onclick=async()=>{$("mcpStart").disabled=true;try{const r=await fetch("/api/mcp/uixt/start",{method:"POST"}),data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");$("mcpOutput").textContent=JSON.stringify(data,null,2)}catch(error){$("mcpInfo").textContent=error.message}await refreshMcp();await refreshDevices()};
@@ -591,7 +592,7 @@ $("mcpCall").onclick=async()=>{
     else if(input.value!==""){args[key]=type==="number"?Number(input.value):type==="integer"?Number.parseInt(input.value,10):input.value}
   }
   $("mcpCall").disabled=true;
-  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(!response.ok)throw new Error(result.error||"工具调用失败")}
+  try{const response=await fetch("/api/mcp/uixt/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:tool.name,arguments:args,toolListRevision:mcpToolsRevision})});const result=await response.json();$("mcpOutput").textContent=JSON.stringify(result,null,2);if(response.status===409){await refreshMcp(true);throw new Error(result.error||"工具定义已更新，请检查新参数后重试")}if(!response.ok)throw new Error(result.error||"工具调用失败")}
   catch(error){$("mcpOutput").textContent=error.message}
   finally{$("mcpCall").disabled=false}
 };
