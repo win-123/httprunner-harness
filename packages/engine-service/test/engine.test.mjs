@@ -139,6 +139,32 @@ test("rejects an in-flight MCP tool call when its managed process stops", async 
   assert.equal(service.getStatus().state, "stopped");
 });
 
+test("rejects MCP tool calls submitted against an outdated tool list revision", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      const result = request.method === "initialize"
+        ? { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+        : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  service.toolListRevision = 4;
+  await assert.rejects(
+    service.callTool("tap_xy", {}, { expectedToolListRevision: 3 }),
+    error => error.statusCode === 409 && /definitions changed/.test(error.message),
+  );
+  await service.stop();
+});
+
 test("validates MCP tool arguments against discovered JSON schema", () => {
   const tool = { name: "tap", inputSchema: { type: "object", required: ["x", "mode"], additionalProperties: false, properties: {
     x: { type: "integer", minimum: 0, maximum: 100 }, mode: { type: "string", enum: ["single", "double"] }, enabled: { type: "boolean" }
