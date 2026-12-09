@@ -1082,7 +1082,7 @@ const server = http.createServer(async (req, res) => {
       const current = uixtWorkflowManager.list();
       const activeIds = new Set(current.map(item => item.id));
       const history = uixtWorkflowHistory.filter(item => !activeIds.has(item.id));
-      return json(res, 200, { workflows: [...current, ...history].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), capacity: uixtWorkflowManager.getCapacity() });
+      return json(res, 200, { workflows: [...current, ...history].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), capacity: { ...runDeviceOperation.getCapacity(), queuedWorkflowOperations: uixtWorkflowManager.getCapacity().queuedDeviceOperations } });
     }
     const uixtWorkflowVerification = url.pathname.match(/^\/api\/mcp\/uixt\/workflows\/([0-9a-f-]+)\/steps\/([A-Za-z0-9._-]{1,64})\/verification$/i);
     if (uixtWorkflowVerification && req.method === "POST") {
@@ -1147,6 +1147,10 @@ const server = http.createServer(async (req, res) => {
       if (uixtPolicy.requiresConfirmation(riskLevel) && body.confirmHighRisk !== true) {
         return json(res, 428, { code: "UIXT_HIGH_RISK_CONFIRMATION_REQUIRED", riskLevel, toolName: body.name, error: "该工具属于需要确认的操作，必须明确确认后才能执行。" });
       }
+      const preflightProperties = preflightTool.inputSchema?.properties ?? {};
+      const preflightRequiresDevice = !["list_available_devices", "select_device"].includes(body.name)
+        && (Object.hasOwn(preflightProperties, "platform") || Object.hasOwn(preflightProperties, "serial"));
+      const queuedDevice = preflightRequiresDevice ? selectedDevice : null;
       try {
         if (!await uixtRequestGuard.claim(requestId)) return json(res, 409, { error: "该操作请求已提交过。请先检查执行历史和设备实际状态，再决定是否重新操作。", code: "DUPLICATE_UIXT_REQUEST", requestId });
       } catch (error) {
@@ -1163,6 +1167,10 @@ const server = http.createServer(async (req, res) => {
         if (!tool) return json(res, 409, { error: "所选 UIXT 工具已不存在，请刷新工具列表。", toolListRevision: status.toolListRevision });
         const args = { ...(body.arguments ?? {}) };
         const device = selectedDevice;
+        if (preflightRequiresDevice && (!queuedDevice || !device
+          || queuedDevice.platform !== device.platform || queuedDevice.serial !== device.serial)) {
+          return json(res, 409, { error: "设备选择在操作排队期间发生变化，请检查当前设备并重新提交。" });
+        }
         let requestedSelection = null;
         if (body.name === "select_device") {
           if (discoveredDevices.deviceListStale) {
@@ -1255,7 +1263,7 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, { result, selectedDevice });
         }
         return json(res, 200, result);
-      });
+      }, queuedDevice);
     }
     if (req.method === "GET" && url.pathname === "/api/status") {
       startRuntimeInitialization();
