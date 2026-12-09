@@ -17,6 +17,7 @@ import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
+import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
 import { createUixtAuditRecord, finalizeUixtAudit } from "./uixt-audit.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
@@ -959,6 +960,10 @@ const server = http.createServer(async (req, res) => {
       selectedDevice = null;
       discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
       return json(res, 200, result);
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/uixt/lab") {
+      const status = getMcpService().getStatus();
+      return json(res, 200, summarizeUixtDeviceLab({ devices: discoveredDevices, selectedDevice, mcpStatus: status, history: [...runs.values()] }));
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/devices") {
       const status = getMcpService().getStatus();
