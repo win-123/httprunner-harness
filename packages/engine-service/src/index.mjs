@@ -192,7 +192,7 @@ export class HttpRunnerMcpService {
       const newline = this.buffer.indexOf("\n"); if (newline < 0) break;
       const line = this.buffer.slice(0, newline).trim(); this.buffer = this.buffer.slice(newline + 1);
       if (!line) continue;
-      if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit.")); this.child?.kill(); return; }
+      if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child); child.kill(); return; }
       let message;
       try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
       const pending = this.pending.get(message.id);
