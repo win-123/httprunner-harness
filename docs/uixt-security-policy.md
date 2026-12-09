@@ -82,3 +82,9 @@ A successful device scan is the authority for whether a previously selected devi
 When the MCP process generation changes, only active sessions belonging to the previous generation are closed with `mcp-reconnected`. The next successful scan may establish a new session for a device that is present. A failed scan or an interrupted operation marks the device snapshot stale and blocks device operations until a fresh scan completes.
 
 An operation that times out, loses the device transport, or otherwise has an uncertain result is marked `verification_required`. Workbench does not automatically replay it. The operator must inspect the device and record one of `confirmed_succeeded`, `confirmed_not_applied`, or `unresolved`; workflow recovery remains blocked while any step is unresolved or otherwise incomplete.
+
+
+
+## UIXT cancellation and in-flight operations
+
+Cancelling a workflow prevents subsequent steps from starting. It does not claim to interrupt an MCP tool call that is already executing: the workflow waits for that call to settle before releasing its device-operation lock. If the call completes successfully, that step remains recorded as succeeded and later steps are skipped. If the MCP transport closes, the process restarts, or the result otherwise becomes uncertain while the call is in flight, the step remains `verification_required`; cancellation does not downgrade that outcome to `cancelled`, and the step is never replayed automatically. The operator must verify the device-side result before recovery. Stopping the MCP service is a separate lifecycle action and bypasses the device-operation queue so it can stop the active request rather than waiting behind it.
