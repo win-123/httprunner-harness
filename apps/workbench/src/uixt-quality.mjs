@@ -5,6 +5,9 @@ export function summarizeUixtQuality(history) {
   const successful = operations.filter(run => run.status === "succeeded").length;
   const failed = operations.filter(run => ["failed", "error"].includes(run.status)).length;
   const durations = operations.map(run => run.durationMs).filter(value => Number.isFinite(value) && value >= 0);
+  const verificationRequired = operations.filter(run => ["verification_required", "unresolved"].includes(run.uixt?.verification?.status)).length;
+  const verifiedSucceeded = operations.filter(run => run.uixt?.verification?.status === "confirmed_succeeded").length;
+  const verifiedNotApplied = operations.filter(run => run.uixt?.verification?.status === "confirmed_not_applied").length;
   const failureCategories = Object.fromEntries(FAILURE_CATEGORIES.map(category => [category, 0]));
   const devices = new Map();
   for (const run of operations) {
@@ -24,6 +27,9 @@ export function summarizeUixtQuality(history) {
     total: operations.length,
     successful,
     failed,
+    verificationRequired,
+    verifiedSucceeded,
+    verifiedNotApplied,
     successRate: successful + failed ? Math.round(successful / (successful + failed) * 1000) / 10 : null,
     averageDurationMs: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : null,
     failureCategories,
