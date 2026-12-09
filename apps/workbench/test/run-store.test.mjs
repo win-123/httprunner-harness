@@ -233,6 +233,46 @@ test("history recovery waits for an active writer lock before reading primary an
   }
 });
 
+test("history reader reclaims an abandoned lock directory created before owner metadata", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-incomplete-lock-"));
+  const filePath = path.join(directory, "run-history.json");
+  const lockPath = filePath + ".lock";
+  try {
+    await mkdir(lockPath);
+    const abandonedAt = new Date(Date.now() - 6000);
+    await utimes(lockPath, abandonedAt, abandonedAt);
+    const result = await loadRunHistoryWithDiagnostics(filePath);
+    assert.equal(result.recovery.status, "missing");
+    assert.equal(await readFile(lockPath).then(() => true, () => false), false);
+    assert.equal((await readdir(directory)).some(name => name.includes(".stale-")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("independent history readers and writers never observe or leave partial snapshots", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-cross-instance-read-write-"));
+  const filePath = path.join(directory, "run-history.json");
+  const isolatedStore = await import("../src/run-store.mjs?independent-reader-writer");
+  const makeRun = id => ({ id, kind: "httprunner", status: "succeeded", startedAt: "2026-12-09T10:00:00.000Z", finishedAt: "2026-12-09T10:00:01.000Z" });
+  try {
+    await saveRunHistory(filePath, [makeRun("before-race")]);
+    const [readResult] = await Promise.all([isolatedStore.loadRunHistoryWithDiagnostics(filePath), saveRunHistory(filePath, [makeRun("during-race")])]);
+    assert.ok(["before-race", "during-race"].includes(readResult.runs[0]?.id));
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(filePath + ".bak", "utf8"));
+    assert.equal(primary.version, 1);
+    assert.equal(backup.version, 1);
+    assert.ok(Array.isArray(primary.runs));
+    assert.ok(Array.isArray(backup.runs));
+    assert.equal(primary.runs[0].id, "during-race");
+    assert.ok(["before-race", "during-race"].includes(backup.runs[0]?.id));
+    assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
+    assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("run history writer atomically reclaims a lock owned by a dead process", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-stale-lock-"));
   const filePath = path.join(directory, "run-history.json");
@@ -539,6 +579,7 @@ test("failed history snapshot replacement preserves primary data and allows retr
     }]));
     assert.equal(JSON.parse(await readFile(filePath, "utf8")).runs[0].id, "before-failure");
     assert.equal((await readdir(directory)).some(name => name.endsWith(".tmp")), false);
+    assert.equal(await readFile(filePath + ".lock").then(() => true, () => false), false);
 
     await rm(filePath + ".bak", { recursive: true, force: true });
     await saveRunHistory(filePath, [{
