@@ -336,6 +336,7 @@ async function executeUixtWorkflowStep(step, workflow) {
   const binding = validateUixtWorkflowDevice({ step, tool, devices: discoveredDevices, status });
   if (!binding.valid) throw new Error(binding.error);
   const device = binding.device;
+  if (device) await openUixtDeviceSession(device, status.processGeneration, "workflow-target-device");
   const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: device, policy: uixtPolicy });
   if (!preconditions.allowed) throw new Error(preconditions.issues.map(issue => issue.message).join(" "));
   const properties = tool.inputSchema?.properties ?? {};
@@ -1081,7 +1082,35 @@ const server = http.createServer(async (req, res) => {
     const uixtSessionTimelineMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})\/timeline$/i);
     if (uixtSessionTimelineMatch && req.method === "GET") {
       const timeline = uixtDeviceSessionStore.timeline(uixtSessionTimelineMatch[1]);
-      return timeline ? json(res, 200, timeline) : json(res, 404, { error: "Device session not found." });
+      if (!timeline) return json(res, 404, { error: "Device session not found." });
+      const sessionId = uixtSessionTimelineMatch[1];
+      for (const run of runs.values()) {
+        if (run.kind !== "uixt") continue;
+        const audit = run.uixt?.audit;
+        if (!audit || (audit.before?.sessionId !== sessionId && audit.after?.sessionId !== sessionId)) continue;
+        timeline.events.push({
+          id: "operation-" + run.id, kind: "operation", type: "uixt-operation",
+          at: audit.requestedAt || run.startedAt, finishedAt: audit.finishedAt || run.finishedAt || null,
+          details: {
+            action: audit.action || run.toolName, outcome: audit.outcome || run.status,
+            riskLevel: audit.riskLevel, workflowId: audit.before?.workflowId ?? null,
+            workflowStepId: audit.before?.workflowStepId ?? null, operationId: audit.operationId || run.id,
+          },
+        });
+      }
+      const screenshots = await uixtScreenshotStore.list({ sessionId, limit: 500 });
+      for (const screenshot of screenshots.items) {
+        timeline.events.push({
+          id: "screenshot-" + screenshot.id, kind: "screenshot", type: "uixt-screenshot",
+          at: screenshot.capturedAt, details: {
+            screenshotId: screenshot.id, url: screenshot.url, toolName: screenshot.toolName,
+            operationId: screenshot.operationId, workflowId: screenshot.workflowId,
+            workflowStepId: screenshot.workflowStepId, mimeType: screenshot.mimeType,
+          },
+        });
+      }
+      timeline.events.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+      return json(res, 200, timeline);
     }
     const uixtSessionMatch = url.pathname.match(/^\/api\/mcp\/uixt\/sessions\/([0-9a-f-]{36})$/i);
     if (uixtSessionMatch && req.method === "GET") {
