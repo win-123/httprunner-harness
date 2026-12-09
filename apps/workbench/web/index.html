@@ -319,6 +319,26 @@ function renderHistory(runs){
     if(run.kind==="uixt"&&run.uixt){
       if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}
       if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}
+      if(run.outcomeAssessment?.requiresVerification){
+        const verification=run.verification||{status:"verification_required"};
+        const state=document.createElement("div");state.className="run-meta";
+        state.style.color=verification.status==="confirmed_succeeded"?"#86d6a3":verification.status==="confirmed_not_applied"?"#9fc5ff":"#ffbd80";
+        state.textContent="设备端结果："+({verification_required:"待人工核实",confirmed_succeeded:"已核实：操作成功",confirmed_not_applied:"已核实：操作未执行",unresolved:"仍无法确认"}[verification.status]||verification.status);
+        if(verification.verifiedAt)state.textContent+=" · 核实时间："+verification.verifiedAt;
+        if(verification.note)state.textContent+=" · 备注："+verification.note;
+        item.append(state);
+        if(verification.status==="verification_required"||verification.status==="unresolved"){
+          const actions=document.createElement("div");actions.className="run-tools";
+          for(const [status,label,warning] of [["confirmed_succeeded","确认操作已成功","请确认已在设备端看到操作结果。"],["confirmed_not_applied","确认操作未执行","请确认设备端没有发生该操作。"]]){
+            const button=document.createElement("button");button.className="secondary";button.textContent=label;
+            button.onclick=async()=>{if(!confirm(warning+" 此确认只记录核实结果，不会重放操作。继续？"))return;button.disabled=true;
+              try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({status})});const result=await response.json();if(!response.ok)throw new Error(result.error||"保存核实结果失败");refreshHistory();}
+              catch(error){alert(error.message);button.disabled=false}
+            };actions.append(button);
+          }
+          item.append(actions);
+        }
+      }
       const detail=document.createElement("pre");detail.className="mcp-output";detail.textContent=JSON.stringify(run.uixt,null,2);item.append(detail)
     }
     item.append(meta);
