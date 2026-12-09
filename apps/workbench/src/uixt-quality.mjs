@@ -22,6 +22,7 @@ export function summarizeUixtQuality(history) {
     device.total++;
     if (run.status === "succeeded") device.successful++;
     else if (["failed", "error"].includes(run.status)) device.failed++;
+    if (Number.isFinite(run.durationMs) && run.durationMs >= 0) device.durations.push(run.durationMs);
   }
   return {
     total: operations.length,
@@ -33,6 +34,14 @@ export function summarizeUixtQuality(history) {
     successRate: successful + failed ? Math.round(successful / (successful + failed) * 1000) / 10 : null,
     averageDurationMs: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : null,
     failureCategories,
-    devices: [...devices.values()].sort((a, b) => b.total - a.total).slice(0, 20),
+    devices: [...devices.values()].map(device => ({
+      platform: device.platform,
+      serial: device.serial,
+      total: device.total,
+      successful: device.successful,
+      failed: device.failed,
+      successRate: device.successful + device.failed ? Math.round(device.successful / (device.successful + device.failed) * 1000) / 10 : null,
+      averageDurationMs: device.durations.length ? Math.round(device.durations.reduce((sum, value) => sum + value, 0) / device.durations.length) : null,
+    })).sort((a, b) => b.total - a.total).slice(0, 20),
   };
 }
