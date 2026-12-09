@@ -141,7 +141,7 @@ export function createUixtScreenshotStore({
         }
         const directoryEntries = await readdir(imageRoot, { withFileTypes: true });
         const orphanFiles = directoryEntries
-          .filter(entry => entry.isFile() && /\\.(?:png|jpg|webp)$/i.test(entry.name) && !indexedFiles.has(entry.name))
+          .filter(entry => entry.isFile() && /\.(?:png|jpg|webp)$/i.test(entry.name) && !indexedFiles.has(entry.name))
           .map(entry => ({ file: entry.name, reason: "image-not-in-index" }));
         const staleTemporaryFiles = directoryEntries
           .filter(entry => entry.isFile() && entry.name.endsWith(".tmp"))
