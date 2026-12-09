@@ -16,6 +16,7 @@ import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale
 import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
+import { summarizeUixtQuality } from "./uixt-quality.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -485,6 +486,7 @@ export function summarizeHistoryQuality(history, limit = 30) {
   }
   const rate = successful + failed ? Math.round(successful / (successful + failed) * 1000) / 10 : null;
   return { window: completed.length, successful, failed, interrupted, successRate: rate,
+    uixt: summarizeUixtQuality(completed),
     regressions, recurringFailures, flakyCases };
 }
 
