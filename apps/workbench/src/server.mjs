@@ -12,7 +12,7 @@ import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
-import { summarizeDeviceConnection, reconcileSelectedDevice } from "./device-state.mjs";
+import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
 import { getUixtToolFailure } from "./uixt-result.mjs";
 export { summarizeDeviceConnection };
 import { summarizePerformance } from "@httprunner-harness/performance";
@@ -953,8 +953,9 @@ const server = http.createServer(async (req, res) => {
           args.serial = requestedSelection.serial;
         }
         const properties = tool.inputSchema?.properties ?? {};
+        const requiresDevice = Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial");
         if (!["list_available_devices", "select_device"].includes(body.name)
-          && (Object.hasOwn(properties, "platform") || Object.hasOwn(properties, "serial"))) {
+          && requiresDevice) {
           if (discoveredDevices.deviceListStale || discoveredDevices.mcpProcessGeneration !== status.processGeneration) {
             return json(res, 409, { error: "Device state is not current. Refresh devices before calling this UIXT tool." });
           }
@@ -967,7 +968,11 @@ const server = http.createServer(async (req, res) => {
         try {
           result = await executeUixtTool(body.name, args, device, { expectedToolListRevision: body.toolListRevision });
         } catch (error) {
-          if (body.name === "list_available_devices") discoveredDevices = { ...discoveredDevices, deviceListStale: true, deviceListError: error.message };
+          if (body.name === "list_available_devices" || body.name === "select_device" || requiresDevice) {
+            // Keep the previous selection as a recovery hint, but fail closed
+            // until a fresh scan confirms whether the device is still present.
+            discoveredDevices = markDeviceListStale(discoveredDevices, error);
+          }
           throw error;
         }
         const after = service.getStatus();
