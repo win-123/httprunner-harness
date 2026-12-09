@@ -74,6 +74,7 @@ test("Workbench restart recovery closes persisted sessions and exposes the recov
     }), { mode: 0o600 });
 
     const script = `
+      import { readFile } from "node:fs/promises";
       import assert from "node:assert/strict";
       import { listen, shutdown, sanitizeUixtData } from "./apps/workbench/src/server.mjs";
       const server = listen({ port: 0, host: "127.0.0.1" });
