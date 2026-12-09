@@ -25,7 +25,7 @@ The Workbench exposes a local UIXT workflow API and a basic JSON editor in the U
 }
 ```
 
-A definition contains 1-100 uniquely identified steps. Steps run sequentially. A failed step prevents all later steps from running. Each step produces its own UIXT execution/audit record, and the workflow store persists state transitions atomically.
+A definition contains 1-100 uniquely identified steps. Steps run sequentially. A failed step prevents all later steps from running. Each step produces its own UIXT execution/audit record, and the workflow store persists state transitions atomically. Sensitive argument fields (passwords, tokens, cookies, credentials and similar keys) are redacted in workflow history and API snapshots; the in-memory executor still receives the original values.
 
 ## API
 
