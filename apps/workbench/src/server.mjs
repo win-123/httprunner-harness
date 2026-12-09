@@ -1741,7 +1741,8 @@ export function shutdown() {
     if (completion) await completion;
     // Stop queued workflow steps before tearing down MCP. In-flight steps are
     // allowed to settle and retain verification_required when their outcome is uncertain.
-    const shutdownWorkflowIds = await cancelUixtWorkflowsForShutdown(uixtWorkflowManager);
+    const workflowShutdown = await cancelUixtWorkflowsForShutdown(uixtWorkflowManager);
+    const shutdownWorkflowIds = workflowShutdown.workflowIds;
     let mcpShutdown = null;
     if (applicationServiceLifecycle || mcpService) {
       try {
@@ -1753,10 +1754,11 @@ export function shutdown() {
         mcpShutdown = { state: "failed", running: true, error: error.message };
       }
     }
-    await Promise.all([
+    const [workflowWaitErrors] = await Promise.all([
       waitForUixtWorkflowsAfterShutdown(uixtWorkflowManager, shutdownWorkflowIds),
       Promise.allSettled([...activeUixtOperations]),
     ]);
+    const workflowShutdownWarnings = [...workflowShutdown.persistenceErrors, ...workflowWaitErrors];
     // Close sessions only after operation audit and screenshot persistence has settled,
     // so the final operation remains inside its originating session timeline.
     if (mcpShutdown && !mcpShutdown.running) await uixtDeviceSessionStore.closeActive({ reason: "application-shutdown" });
@@ -1767,6 +1769,7 @@ export function shutdown() {
         stopped: false,
         activeRunCancelled,
         mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
+        workflowShutdownWarnings,
       };
     }
     if (runtimeInitializationController?.promise) await runtimeInitializationController.promise;
@@ -1778,7 +1781,12 @@ export function shutdown() {
       });
     }
     await persistRuns();
-    return { stopped: true, activeRunCancelled, mcp: mcpShutdown ? { state: mcpShutdown.state, running: false } : { state: "not_started", running: false } };
+    return {
+      stopped: true,
+      activeRunCancelled,
+      mcp: mcpShutdown ? { state: mcpShutdown.state, running: false } : { state: "not_started", running: false },
+      workflowShutdownWarnings,
+    };
   })();
   shutdownPromise.then(result => {
     if (!result?.stopped) {
