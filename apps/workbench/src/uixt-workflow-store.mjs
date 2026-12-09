@@ -37,6 +37,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
       try {
         return await readPath(backupPath);
       } catch (backupError) {
+        if (backupError.code === "ENOENT") throw primaryError;
         throw new Error("UIXT workflow history is corrupt and backup recovery failed: " + backupError.message, { cause: primaryError });
       }
     }
