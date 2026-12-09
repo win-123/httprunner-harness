@@ -833,7 +833,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
     if (req.method === "GET" && url.pathname === "/api/services/status") return json(res, 200, getApplicationServiceLifecycle().getStatus());
     if (req.method === "POST" && url.pathname === "/api/services/retry") return json(res, 200, await getApplicationServiceLifecycle().retry());
-    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getMcpService().start());
+    if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getApplicationServiceLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
       const result = await getMcpService().stop();
       selectedDevice = null;
