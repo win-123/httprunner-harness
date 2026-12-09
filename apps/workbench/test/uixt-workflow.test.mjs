@@ -283,3 +283,29 @@ test("restores interrupted workflows only after uncertain steps are explicitly v
   assert.equal(result.status, "succeeded");
   assert.equal(result.steps[0].status, "succeeded");
 });
+
+test("cancellation does not hide an uncertain in-flight device outcome or replay it", async () => {
+  let rejectFirst;
+  let attempts = 0;
+  const manager = createUixtWorkflowManager({ executeStep: async current => {
+    attempts += 1;
+    if (current.id === "a") {
+      await new Promise((resolve, reject) => { rejectFirst = reject; });
+    }
+    return { ok: true };
+  } });
+  const created = await manager.start({ steps: [step("a"), step("b")] });
+  await tick();
+  await manager.cancel(created.id);
+  const uncertain = new Error("MCP transport closed while the device action was in flight");
+  uncertain.uixtOutcomeAssessment = { requiresVerification: true, outcomeStatus: "verification_required" };
+  rejectFirst(uncertain);
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(result.steps[1].status, "pending");
+  assert.equal(attempts, 1);
+  assert.deepEqual(manager.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 2, queuedDeviceOperations: 0 });
+  assert.equal(await manager.resume(created.id), null);
+  assert.equal(attempts, 1);
+});
