@@ -38,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -59,6 +61,8 @@ jobs:
           echo "::notice::Production desktop installers are deferred until the Ed25519 runtime manifest public key is configured."
           echo "Source validation and tests have completed. No unsigned or unverifiable production installer will be published."
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
         if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
       - uses: actions/setup-node@v4
         if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
@@ -94,6 +98,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
