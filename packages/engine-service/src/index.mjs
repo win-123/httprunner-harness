@@ -411,7 +411,10 @@ export class HttpRunnerMcpService {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("HttpRunner MCP request timed out: " + method)); }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n", error => {
-        if (error) { const pending = this.pending.get(id); if (pending) { this.pending.delete(id); clearTimeout(timer); reject(error); } }
+        if (error && this.pending.has(id)) {
+          this.#fail(error, child);
+          try { child.kill(); } catch {}
+        }
       });
     });
   }

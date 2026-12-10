@@ -1181,3 +1181,48 @@ test("applies the request timeout to the MCP handshake and reaps the child", asy
   assert.equal(service.pending.size, 0);
   assert.equal(service.getStatus().state, "stopped");
 });
+
+
+test("fails all pending MCP requests and terminates the child after a stdin write error", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = {
+    writable: true,
+    write(data, callback) {
+      const request = JSON.parse(data);
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" },
+        } }) + "\n");
+      } else if (request.method === "tools/list") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }],
+        } }) + "\n");
+      } else if (request.method === "tools/call") {
+        queueMicrotask(() => callback(new Error("stdin write failed: EPIPE")));
+      }
+      return true;
+    },
+    end() {},
+  };
+  child.killed = false;
+  child.kill = signal => {
+    child.killed = true;
+    queueMicrotask(() => child.emit("close", null, signal));
+    return true;
+  };
+
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    autoRestart: false,
+  });
+  await service.start();
+
+  await assert.rejects(service.callTool("tap_xy", {}), /stdin write failed: EPIPE/);
+  assert.equal(child.killed, true);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.child, null);
+});
