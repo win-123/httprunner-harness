@@ -13,6 +13,7 @@ on:
       - "packages/result-model/**"
       - "scripts/runtime/**"
       - "package.json"
+      - "package-lock.json"
   pull_request:
     branches: ["main"]
     paths:
@@ -23,6 +24,7 @@ on:
       - "apps/workbench/src/workflow-testcase-overlay.mjs"
       - "scripts/runtime/**"
       - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
 
 permissions:
