@@ -7,11 +7,24 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFil
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
-import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager,getProcessIdentity} from "../src/index.mjs";
+import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager,getProcessIdentity,renameWithRetry} from "../src/index.mjs";
 import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
 const artifact={url:"https://downloads.example.invalid/hrp",sha256:"a".repeat(64),size:1234,fileName:"hrp"};
-test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
+test("retries transient Windows directory rename locks but does not retry permanent errors",async()=>{
+ let attempts=0;
+ const result=await renameWithRetry("stage","install","win32",async(source,destination)=>{
+  attempts++;
+  if(attempts<3){const error=new Error("file temporarily held by scanner");error.code="EPERM";throw error;}
+  return [source,destination];
+ });
+ assert.deepEqual(result,["stage","install"]);
+ assert.equal(attempts,3);
+ let permanentAttempts=0;
+ await assert.rejects(renameWithRetry("stage","install","win32",async()=>{permanentAttempts++;const error=new Error("missing source");error.code="ENOENT";throw error;}),{code:"ENOENT"});
+ assert.equal(permanentAttempts,1);
+});
+\ntest("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
 test("uses app-private platform data directories",()=>{assert.equal(defaultAppDataDir("darwin",{},"/Users/demo"),"/Users/demo/Library/Application Support/HttpRunner Harness");assert.equal(defaultAppDataDir("win32",{LOCALAPPDATA:"C:\\Users\\demo\\AppData\\Local"},"x"),"C:\\Users\\demo\\AppData\\Local\\HttpRunner Harness");});
 test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};assert.equal(validateManifest(m),m);assert.throws(()=>validateManifest({...m,sourceCommit:"main"}),/exact upstream/);assert.throws(()=>validateManifest({...m,artifacts:{"darwin-arm64":{...artifact,url:"http://bad"}}}),/HTTPS/);});
 test("verifies Ed25519 signature before trusting manifest",()=>{const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};const payload=Buffer.from(JSON.stringify(m));const env={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};const pub=publicKey.export({type:"spki",format:"pem"});assert.equal(verifySignedManifest(env,pub).version,m.version);assert.throws(()=>verifySignedManifest({...env,payload:Buffer.from("{}").toString("base64")},pub),/signature/);});

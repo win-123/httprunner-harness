@@ -13,6 +13,18 @@ const execFileAsync=promisify(execFile);
 const MAX_BYTES=1024*1024*1024;
 const VERSION=/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
 const SHA=/^[a-f0-9]{64}$/i;
+export async function renameWithRetry(source,destination,platform=process.platform,renameImpl=rename){
+ let attempt=0;
+ for(;;){
+  try{return await renameImpl(source,destination);}
+  catch(error){
+   if(platform!=="win32"||!["EPERM","EBUSY"].includes(error.code)||attempt>=7)throw error;
+   const delay=Math.min(800,50*2**attempt);
+   attempt++;
+   await new Promise(resolve=>setTimeout(resolve,delay));
+  }
+ }
+}
 export function platformKey(platform=process.platform,arch=process.arch){
  if(!["win32","darwin"].includes(platform)) throw new Error(`HttpRunner Harness supports Windows and macOS, not ${platform}.`);
  if(!["x64","arm64"].includes(arch)) throw new Error(`Unsupported CPU architecture: ${arch}.`);
@@ -97,7 +109,7 @@ async function hasRuntimeLease(runtimeRoot,version,platform,processIdentityImpl)
  }
  return false;
 }
-async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact,target,spawnImpl,healthCheckTimeoutMs,terminationGraceMs){
+async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact,target,spawnImpl,healthCheckTimeoutMs,terminationGraceMs,platform,renameImpl){
  try{await access(installDir);return false;}catch(error){if(error.code!=="ENOENT")throw error;}
  const version=manifest.version;
  const names=(await readdir(runtimeRoot,{withFileTypes:true}))
@@ -121,7 +133,7 @@ async function restoreInterruptedBackup(runtimeRoot,installDir,manifest,artifact
       meta.sourceCommit!==manifest.sourceCommit||meta.target!==target||meta.sha256!==artifact.sha256)continue;
    if((await digest(executable)).toLowerCase()!==artifact.sha256.toLowerCase())continue;
    await health(executable,version,spawnImpl,backup,healthCheckTimeoutMs,terminationGraceMs);
-   await rename(backup,installDir);
+   await renameWithRetry(backup,installDir,platform,renameImpl);
    return true;
   }catch(error){
    if(error.code==="ENOENT"||error.code==="EEXIST")continue;
@@ -294,7 +306,7 @@ function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return n
 });}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const contentLength=r.headers.get("content-length");if(contentLength!==null){if(!/^[0-9]+$/.test(contentLength.trim()))throw new Error("HttpRunner download has an invalid content length.");const len=Number(contentLength);if(!Number.isSafeInteger(len)||len!==a.size)throw new Error("HttpRunner download length mismatch.");}let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,metadataWriteFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.metadataWriteFileImpl=metadataWriteFileImpl;this.processIdentityImpl=processIdentityImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,metadataWriteFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000,renameImpl=rename}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.metadataWriteFileImpl=metadataWriteFileImpl;this.processIdentityImpl=processIdentityImpl;this.renameImpl=renameImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
@@ -346,15 +358,15 @@ export class HttpRunnerRuntimeManager{
     await this.metadataWriteFileImpl(path.join(stage,"runtime.json"),JSON.stringify({product:"httprunner-harness",engine:"HttpRunner",version:m.version,sourceCommit:m.sourceCommit,target,sha256:a.sha256,installedAt:new Date().toISOString()},null,2),{mode:0o600});
     await health(staged,m.version,this.spawnImpl,stage,this.healthCheckTimeoutMs,this.terminationGraceMs);
     this.onProgress({phase:"installing",percent:100});
-    try{await rename(dir,backup);backedUp=true;}
+    try{await renameWithRetry(dir,backup,this.platform,this.renameImpl);backedUp=true;}
     catch(e){if(e.code!=="ENOENT")throw e;}
-    try{await rename(stage,dir);}
-    catch(e){if(backedUp)await rename(backup,dir);throw e;}
+    try{await renameWithRetry(stage,dir,this.platform,this.renameImpl);}
+    catch(e){if(backedUp)await renameWithRetry(backup,dir,this.platform,this.renameImpl);throw e;}
     if(backedUp)await rm(backup,{recursive:true,force:true}).catch(()=>{});
     return{version:m.version,sourceCommit:m.sourceCommit,executable:exe,installDir:dir};
    }catch(e){
     await rm(stage,{recursive:true,force:true});
-    if(backedUp){try{await access(path.join(dir,"runtime.json"));}catch{await rename(backup,dir).catch(()=>{});}}
+    if(backedUp){try{await access(path.join(dir,"runtime.json"));}catch{await renameWithRetry(backup,dir,this.platform,this.renameImpl).catch(()=>{});}}
     throw e;
    }
   }finally{try{await rm(lockPath,{force:true});}finally{await lock.close();}}
