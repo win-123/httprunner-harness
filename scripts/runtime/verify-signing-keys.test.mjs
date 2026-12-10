@@ -30,7 +30,7 @@ test("accepts PEM values with escaped newlines", () => {
 test("rejects missing signing configuration without exposing key material", () => {
   assert.throws(
     () => validateSigningKeyPair({}),
-    error => error.message.includes("Configure both") && !error.message.includes("PRIVATE KEY-----"),
+    error => error.message.includes("HTTPRUNNER_MANIFEST_PRIVATE_KEY") && error.message.includes("HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY") && !error.message.includes("PRIVATE KEY-----"),
   );
 });
 
