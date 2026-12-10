@@ -64,11 +64,16 @@ export function getUixtAuditOutcome(assessment) {
   return assessment?.requiresVerification === true ? "verification_required" : "failed";
 }
 
-export async function persistUixtRunHistory(save, runs) {
+export async function persistUixtRunHistory(save, runs, onFailure) {
   try {
     await save(runs);
     return { persisted: true };
   } catch (error) {
+    // A UIXT operation must not remain visible as running when its intent
+    // snapshot failed: the MCP action has not been invoked at this point.
+    try {
+      onFailure?.(error);
+    } catch {}
     // Preserve the original storage error even when it is frozen or non-extensible.
     try {
       if (error && typeof error === "object") error.runHistoryPersistenceFailure = true;

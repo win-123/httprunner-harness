@@ -328,7 +328,11 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   run.uixt.operationId = run.id;
   runs.set(run.id, run);
   publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
-  await persistRuns({ strict: true });
+  await persistUixtRunHistory(
+    snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot),
+    [...runs.values()],
+    () => runs.delete(run.id),
+  );
   try {
     const result = await getMcpService().callTool(name, args, options);
     run.uixt.screenshots = await captureUixtScreenshots(result, run);

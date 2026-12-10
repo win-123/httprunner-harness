@@ -56,6 +56,22 @@ test("strict UIXT history persistence propagates write failures without swallowi
   );
 });
 
+test("strict UIXT history persistence rolls back an unstarted operation when the intent snapshot fails", async () => {
+  const failure = new Error("disk full");
+  let rolledBack = false;
+  await assert.rejects(
+    persistUixtRunHistory(async () => { throw failure; }, [{ id: "operation-rollback" }], () => { rolledBack = true; }),
+    error => error === failure,
+  );
+  assert.equal(rolledBack, true);
+});
+
+test("strict UIXT history persistence does not roll back after a successful intent snapshot", async () => {
+  let rolledBack = false;
+  await persistUixtRunHistory(async () => {}, [{ id: "operation-committed" }], () => { rolledBack = true; });
+  assert.equal(rolledBack, false);
+});
+
 test("strict UIXT history persistence resolves only after the snapshot is saved", async () => {
   let saved;
   const result = await persistUixtRunHistory(async snapshot => { saved = snapshot; }, [{ id: "operation-2" }]);
