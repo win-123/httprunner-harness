@@ -1474,3 +1474,43 @@ test("manual stop during failed-start cleanup suppresses automatic restart", asy
   assert.equal(service.getStatus().state, "stopped");
   assert.equal(service.getStatus().restartAttempts, 0);
 });
+
+
+test("rechecks MCP tools when the server announces changes during startup discovery", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  let listRequests = 0;
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          protocolVersion: request.params.protocolVersion, capabilities: { tools: { listChanged: true } },
+          serverInfo: { name: "uixt", version: "test" },
+        } }) + "\n");
+      } else if (request.method === "tools/list") {
+        listRequests += 1;
+        if (listRequests === 1) {
+          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }) + "\n");
+        }
+        const name = listRequests === 1 ? "stale_tool" : "fresh_tool";
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          tools: [{ name, inputSchema: { type: "object", properties: {} } }],
+        } }) + "\n");
+      }
+    }
+  });
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    autoRestart: false,
+  });
+  const started = await service.start();
+  assert.equal(listRequests, 2);
+  assert.deepEqual(started.tools.map(tool => tool.name), ["fresh_tool"]);
+  await service.stop();
+});

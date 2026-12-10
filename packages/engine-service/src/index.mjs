@@ -189,8 +189,12 @@ export class HttpRunnerMcpService {
       if (!initialized?.protocolVersion || !initialized?.serverInfo) throw new Error("MCP server returned an invalid initialize response.");
       this.serverInfo = initialized.serverInfo;
       this.#notify("notifications/initialized", {});
-      const listed = await this.#request("tools/list", {});
-      const normalizedTools = normalizeMcpToolList(listed);
+      let normalizedTools;
+      do {
+        this.toolRefreshRequested = false;
+        const listed = await this.#request("tools/list", {});
+        normalizedTools = normalizeMcpToolList(listed);
+      } while (this.toolRefreshRequested && this.child === child && this.state === "starting");
       this.tools = normalizedTools;
       this.state = "ready";
       this.stabilityTimer = setTimeout(() => { this.restartAttempts = 0; this.stabilityTimer = null; }, this.restartStableMs);
@@ -347,6 +351,10 @@ export class HttpRunnerMcpService {
           || (hasError && (!isMcpRecord(message.error) || !Number.isInteger(message.error.code) || typeof message.error.message !== "string"))) {
           this.#fail(new Error("HttpRunner MCP server emitted an invalid JSON-RPC response."), child); child.kill(); return;
         }
+      }
+      if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "starting") {
+        this.toolRefreshRequested = true;
+        continue;
       }
       if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "ready") {
         this.toolListStale = true;
