@@ -22,11 +22,11 @@ jobs:
       HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
     steps:
       - name: Checkout harness
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Validate matching Ed25519 signing keys
@@ -58,24 +58,24 @@ jobs:
             output: hrp.exe
     steps:
       - name: Checkout harness
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Checkout pinned HttpRunner source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: httprunner/httprunner
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream/httprunner
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Apply HttpRunner CLI compatibility patch
         run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: upstream/httprunner/go.mod
           cache: false
@@ -91,7 +91,7 @@ jobs:
           go build -trimpath -ldflags="-s -w -X github.com/httprunner/httprunner/v5/internal/version.GitCommit=47996ed22fb19dd911e382002cceb898a2897f06 -X github.com/httprunner/httprunner/v5/internal/version.GitBranch=httprunner-harness-runtime -X github.com/httprunner/httprunner/v5/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}" ./cmd/cli
           file "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
       - name: Upload runtime binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: runtime-${{ matrix.target }}
           path: dist/${{ matrix.target }}-${{ matrix.output }}
@@ -106,23 +106,23 @@ jobs:
       contents: write
     steps:
       - name: Checkout harness
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Checkout pinned HttpRunner source metadata
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: httprunner/httprunner
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream/httprunner
           persist-credentials: false
       - name: Download all runtime binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Generate signed manifest
@@ -136,7 +136,7 @@ jobs:
           export HTTPRUNNER_RUNTIME_VERSION="$(tr -d '\\r\\n' < upstream/httprunner/internal/version/VERSION)"
           node scripts/runtime/create-manifest.mjs
       - name: Publish immutable, content-addressed runtime binaries
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: httprunner-runtime-latest
           name: HttpRunner managed runtime (latest)
@@ -145,7 +145,7 @@ jobs:
           overwrite_files: true
           files: dist/runtime-*
       - name: Publish signed manifest last
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: httprunner-runtime-latest
           name: HttpRunner managed runtime (latest)

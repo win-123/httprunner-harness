@@ -44,24 +44,24 @@ jobs:
             output: hrp.exe
     steps:
       - name: Checkout harness
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Checkout pinned HttpRunner source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: httprunner/httprunner
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream/httprunner
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Apply HttpRunner CLI compatibility patch
         run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: upstream/httprunner/go.mod
           cache: false
@@ -79,7 +79,7 @@ jobs:
           file "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
           go version -m "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
       - name: Upload verified cross-build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-${{ matrix.target }}
           path: dist/${{ matrix.target }}-${{ matrix.output }}
