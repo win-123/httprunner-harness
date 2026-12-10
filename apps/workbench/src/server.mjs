@@ -327,12 +327,12 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   run.operationId = run.id;
   run.uixt.operationId = run.id;
   runs.set(run.id, run);
-  publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
   await persistUixtRunHistory(
     snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot),
     [...runs.values()],
     () => runs.delete(run.id),
   );
+  publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
   try {
     const result = await getMcpService().callTool(name, args, options);
     run.uixt.screenshots = await captureUixtScreenshots(result, run);
@@ -345,7 +345,9 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.signal = null;
     run.finishedAt = new Date().toISOString();
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
-    await persistRuns();
+    // Do not report success until the terminal audit/history snapshot is durable.
+    // If this write fails, the catch path records an uncertain outcome instead.
+    await persistRuns({ strict: true });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
     run.clients.clear();
