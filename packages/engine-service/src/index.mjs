@@ -362,6 +362,11 @@ export class HttpRunnerMcpService {
         else pending.resolve(message.result);
       }
     }
+    // A chunk may contain complete frames followed by an oversized partial frame.
+    if (Buffer.byteLength(this.buffer, "utf8") > MCP_MAX_LINE_BYTES) {
+      this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child);
+      child.kill();
+    }
   }
   async #refreshTools(child) {
     if (!child || this.child !== child || this.state !== "ready") return this.tools;
@@ -431,7 +436,12 @@ export class HttpRunnerMcpService {
   #closed(code, signal, child = this.child) {
     if (!child || this.child !== child || this.state === "stopping" || this.state === "stopped") return;
     const startupInProgress = this.state === "starting";
-    this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
+    const decoderTail = this.stdoutDecoder?.end() || "";
+    const trailingFrame = this.buffer + decoderTail;
+    this.stdoutDecoder = null;
+    this.error = this.error || (trailingFrame.trim()
+      ? "HttpRunner MCP server exited with an incomplete stdio frame."
+      : "HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     let exitResult;

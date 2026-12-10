@@ -1257,3 +1257,55 @@ test("decodes MCP stdout correctly when a UTF-8 character spans chunks", async (
   assert.equal(started.serverInfo.name, "界面");
   await service.stop();
 });
+
+
+test("rejects an oversized partial MCP frame after complete frames in the same chunk", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+    return true;
+  };
+  child.stdin.on("data", data => {
+    const request = JSON.parse(data.toString());
+    if (request.method !== "initialize") return;
+    const response = JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+      protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "test", version: "test" },
+    } }) + "\n";
+    child.stdout.write(response + "x".repeat(1024 * 1024 + 1));
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await assert.rejects(service.start(), /MCP stdio message exceeds the 1 MB limit/);
+  assert.equal(child.killed, true);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+});
+
+
+test("reports an incomplete MCP frame when the child exits before the newline delimiter", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.kill = () => {
+    queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+    return true;
+  };
+  child.stdin.on("data", data => {
+    const request = JSON.parse(data.toString());
+    if (request.method === "initialize") {
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05" } }).slice(0, -1));
+      queueMicrotask(() => child.emit("close", 1, null));
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await assert.rejects(service.start(), /incomplete stdio frame/);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+});
