@@ -2,7 +2,29 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import http from "node:http";
 import test from "node:test";
-import { getListeningPort, restoreWindow, waitForListening } from "./startup.mjs";
+import { getListeningPort, getWorkbenchWindowOpenDecision, restoreWindow, waitForListening } from "./startup.mjs";
+
+test("allows only the local report preview route to open in a child window", () => {
+  assert.deepEqual(
+    getWorkbenchWindowOpenDecision("http://127.0.0.1:4321/api/reports/view?path=reports%2Fresult.html", 4321),
+    { action: "allow" },
+  );
+  assert.deepEqual(getWorkbenchWindowOpenDecision("http://127.0.0.1:4321/", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("http://127.0.0.1:4321/api/reports/view", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("http://127.0.0.1:4322/api/reports/view?path=reports%2Fx.html", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("http://localhost:4321/api/reports/view?path=reports%2Fx.html", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("http://127.0.0.1:4321@attacker.test/api/reports/view?path=reports%2Fx.html", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("not a URL", 4321), { action: "deny" });
+});
+
+test("opens HTTPS links externally but denies other popup destinations", () => {
+  assert.deepEqual(getWorkbenchWindowOpenDecision("https://example.com/docs", 4321), {
+    action: "external",
+    url: "https://example.com/docs",
+  });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("file:///etc/passwd", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("javascript:alert(1)", 4321), { action: "deny" });
+});
 
 test("waits for a real workbench server to listen on an ephemeral loopback port", async t => {
   const server = http.createServer((_request, response) => response.end("ready"));

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getListeningPort, restoreWindow, waitForListening } from "./startup.mjs";
+import { getListeningPort, getWorkbenchWindowOpenDecision, restoreWindow, waitForListening } from "./startup.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -35,8 +35,9 @@ async function createWindow(port) {
   });
   mainWindow = window;
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) void shell.openExternal(url);
-    return { action: "deny" };
+    const decision = getWorkbenchWindowOpenDecision(url, port);
+    if (decision.action === "external") void shell.openExternal(decision.url);
+    return { action: decision.action === "allow" ? "allow" : "deny" };
   });
   window.webContents.on("will-navigate", (event, url) => {
     const allowed = `http://127.0.0.1:${port}/`;

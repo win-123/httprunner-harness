@@ -26,6 +26,26 @@ export function getListeningPort(instance) {
   return address.port;
 }
 
+export function getWorkbenchWindowOpenDecision(rawUrl, port) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { action: "deny" };
+  }
+  if (url.protocol === "https:") return { action: "external", url: url.href };
+  if (
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    url.port === String(port) &&
+    !url.username &&
+    !url.password &&
+    url.pathname === "/api/reports/view" &&
+    Boolean(url.searchParams.get("path"))
+  ) return { action: "allow" };
+  return { action: "deny" };
+}
+
 let restorationPromise = null;
 
 export function restoreWindow({
