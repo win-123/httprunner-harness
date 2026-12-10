@@ -1,4 +1,4 @@
-import { readFile, realpath, rm, rmdir, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
@@ -85,9 +85,6 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot) {
       }
     }
     return extracted;
-  } finally {
-    await rm(fileReal, { force: true });
-    await rmdir(path.dirname(fileReal)).catch(() => {});
   }
 }
 

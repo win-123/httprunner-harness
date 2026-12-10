@@ -218,3 +218,28 @@ test("fails extraction explicitly when HttpRunner stdout exceeds the capture lim
   assert.equal(result.steps[2].status, "skipped");
   assert.equal(result.steps[0].outputTruncated, true);
 });
+
+
+test("does not delete a workspace summary file based only on child-process output", async () => {
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-preserve-"));
+  const summary = path.join(root, "hrp_summary.json");
+  const original = JSON.stringify({ details: [{ in_out: { export_vars: { access_token: "from-summary" } } }] });
+  await writeFile(summary, original, "utf8");
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stderr", text: JSON.stringify({ message: "summary saved successfully", path: "hrp_summary.json" }) + "\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [{ nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] }] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.equal(result.status, "succeeded");
+    assert.equal(await readFile(summary, "utf8"), original);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
