@@ -71,21 +71,19 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot) {
   }
   const info = await stat(fileReal);
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
-  try {
-    const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
-    const extracted = {};
-    for (const testcase of parsed.cases) {
-      for (const step of testcase.steps) {
-        if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
-          Object.assign(extracted, step.extracted);
-        }
-      }
-      if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
-        Object.assign(extracted, testcase.exportVars);
+  const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
+  const extracted = {};
+  for (const testcase of parsed.cases) {
+    for (const step of testcase.steps) {
+      if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
+        Object.assign(extracted, step.extracted);
       }
     }
-    return extracted;
+    if (testcase.exportVars && typeof testcase.exportVars === "object" && !Array.isArray(testcase.exportVars)) {
+      Object.assign(extracted, testcase.exportVars);
+    }
   }
+  return extracted;
 }
 
 export async function executeWorkflowSequence({
