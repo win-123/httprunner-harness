@@ -1357,16 +1357,16 @@ test("clears stale tool-list status when stopping during a pending refresh", asy
   child.kill = () => { child.exitCode = 0; queueMicrotask(() => child.emit("close", 0, null)); return true; };
   let refreshRequestId;
   child.stdin.on("data", data => {
-    for (const line of data.toString().trim().split("\\n")) {
+    for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (!request.id) continue;
       if (request.method === "initialize") {
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
       } else if (request.method === "tools/list") {
         if (refreshRequestId === undefined && !child.initialListSent) {
           child.initialListSent = true;
-          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
         } else refreshRequestId = request.id;
       }
     }
@@ -1395,14 +1395,14 @@ test("manual stop during process-exit reconciliation suppresses automatic restar
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
     child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
     child.stdin.on("data", data => {
-      for (const line of data.toString().trim().split("\\n")) {
+      for (const line of data.toString().trim().split("\n")) {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
         const result = request.method === "initialize"
           ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
           : { tools: [] };
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
     });
     children.push(child);
