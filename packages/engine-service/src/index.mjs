@@ -269,6 +269,9 @@ export class HttpRunnerMcpService {
       }
       const child = this.child;
       if (!child) {
+        this.toolListStale = false;
+        this.toolListError = null;
+        this.toolRefreshRequested = false;
         this.state = "stopped";
         return this.getStatus();
       }
@@ -308,6 +311,9 @@ export class HttpRunnerMcpService {
     }
     if (this.child === child) this.child = null;
     this.tools = []; this.serverInfo = null; this.buffer = "";
+      this.toolListStale = false;
+      this.toolListError = null;
+      this.toolRefreshRequested = false;
       this.state = "stopped";
       return this.getStatus();
     })();

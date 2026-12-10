@@ -1348,3 +1348,39 @@ test("fails MCP startup and terminates the child when a notification write fails
   assert.equal(service.getStatus().state, "failed");
   assert.equal(service.child, null);
 });
+
+
+test("clears stale tool-list status when stopping during a pending refresh", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.exitCode = null;
+  child.kill = () => { child.exitCode = 0; queueMicrotask(() => child.emit("close", 0, null)); return true; };
+  let refreshRequestId;
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (!request.id) continue;
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+      } else if (request.method === "tools/list") {
+        if (refreshRequestId === undefined && !child.initialListSent) {
+          child.initialListSent = true;
+          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "initial", inputSchema: { type: "object", properties: {} } }] } }) + "\\n");
+        } else refreshRequestId = request.id;
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
+  await service.start();
+  const refreshing = service.refreshTools();
+  for (let attempt = 0; attempt < 50 && refreshRequestId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.notEqual(refreshRequestId, undefined);
+  assert.equal(service.getStatus().toolListStale, true);
+  const stopped = await service.stop();
+  await assert.rejects(refreshing, /stopped/);
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.toolListStale, false);
+  assert.equal(stopped.toolListError, null);
+});
