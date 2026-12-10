@@ -1,5 +1,5 @@
-export const HTTPRUNNER_COMMANDS = Object.freeze([
 import { StringDecoder } from "node:string_decoder";
+export const HTTPRUNNER_COMMANDS = Object.freeze([
   { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner project assets." },
   { name: "convert", category: "conversion", execution: "oneshot", description: "Convert supported testcase formats." },
   { name: "pytest", category: "testing", execution: "oneshot", description: "Run HttpRunner through the pytest integration." },
