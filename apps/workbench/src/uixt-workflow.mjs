@@ -288,7 +288,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     },
     async cancel(id) {
       const workflow = workflows.get(id);
-      if (!workflow || TERMINAL.has(workflow.status)) return null;
+      if (!workflow || TERMINAL.has(workflow.status) || workflow.status === "verification_required") return null;
       workflow.cancelRequested = true;
       workflow.pauseRequested = false;
       workflow.status = workflow.currentStepId ? "cancelling" : "cancelled";

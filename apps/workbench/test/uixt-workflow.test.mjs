@@ -307,6 +307,15 @@ test("cancellation does not hide an uncertain in-flight device outcome or replay
   assert.equal(attempts, 1);
   assert.deepEqual(manager.getCapacity(), { activeDeviceOperations: 0, maxConcurrentDevices: 2, queuedDeviceOperations: 0 });
   assert.equal(await manager.resume(created.id), null);
+  assert.equal(await manager.cancel(created.id), null);
+  assert.equal(manager.get(created.id).status, "verification_required");
+  assert.equal(attempts, 1);
+  const verified = await manager.verifyStep(created.id, "a", "confirmed_succeeded", "Manually checked device state.");
+  assert.ok(verified);
+  const continued = await manager.wait(created.id);
+  assert.equal(continued.status, "succeeded");
+  assert.equal(continued.steps[0].status, "succeeded");
+  assert.equal(continued.steps[1].status, "succeeded");
   assert.equal(attempts, 1);
 });
 
