@@ -883,3 +883,27 @@ test("does not restart MCP after shutdown begins during async process-exit recon
   assert.equal(service.getStatus().state, "stopped");
   assert.equal(service.getStatus().running, false);
 });
+
+
+test("supports union types and structural JSON enum values in MCP schemas", () => {
+  const tool = { name: "configure", inputSchema: {
+    type: "object", additionalProperties: false,
+    properties: {
+      value: { type: ["string", "null"] },
+      options: { type: "object", enum: [{ enabled: true, labels: ["a", "b"] }] }
+    }
+  } };
+  assert.equal(validateMcpToolArguments(tool, { value: null, options: { labels: ["a", "b"], enabled: true } }).value, null);
+  assert.throws(() => validateMcpToolArguments(tool, { value: 3, options: { enabled: true, labels: ["a", "b"] } }), /must be string or null/);
+  assert.throws(() => validateMcpToolArguments(tool, { value: "ok", options: { enabled: true, labels: ["a"] } }), /allowed value/);
+});
+
+test("reports malformed MCP schema patterns without leaking RegExp errors", () => {
+  const tool = { name: "pattern", inputSchema: {
+    type: "object", properties: { code: { type: "string", pattern: "[" } }
+  } };
+  assert.throws(
+    () => validateMcpToolArguments(tool, { code: "abc" }),
+    /MCP schema .* invalid string pattern/,
+  );
+});

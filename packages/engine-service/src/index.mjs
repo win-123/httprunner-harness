@@ -409,23 +409,42 @@ export function validateMcpToolArguments(tool, value) {
     if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new Error("MCP schema at " + path + " is invalid.");
     const fail = message => { throw new Error(path + " " + message); };
     const type = schema.type;
-    const matchesType = type === undefined
-      || (type === "object" && item !== null && typeof item === "object" && !Array.isArray(item))
-      || (type === "array" && Array.isArray(item))
-      || (type === "integer" && Number.isInteger(item))
-      || (type === "number" && typeof item === "number" && Number.isFinite(item))
-      || (type === "string" && typeof item === "string")
-      || (type === "boolean" && typeof item === "boolean")
-      || (type === "null" && item === null);
+    const allowedTypes = ["object", "array", "integer", "number", "string", "boolean", "null"];
+    if (type !== undefined && !(typeof type === "string" && allowedTypes.includes(type))
+      && !(Array.isArray(type) && type.length > 0 && type.every(entry => typeof entry === "string" && allowedTypes.includes(entry)))) {
+      throw new Error("MCP schema at " + path + " has an invalid type.");
+    }
+    const matchesSingleType = expectedType => expectedType === "object"
+      ? item !== null && typeof item === "object" && !Array.isArray(item)
+      : expectedType === "array" ? Array.isArray(item)
+      : expectedType === "integer" ? Number.isInteger(item)
+      : expectedType === "number" ? typeof item === "number" && Number.isFinite(item)
+      : expectedType === "string" ? typeof item === "string"
+      : expectedType === "boolean" ? typeof item === "boolean"
+      : expectedType === "null" ? item === null : false;
+    const matchesType = type === undefined || (Array.isArray(type) ? type.some(matchesSingleType) : matchesSingleType(type));
     if (!matchesType) {
-      const expected = type === "number" ? "a finite number" : type === "integer" ? "an integer" : type;
+      const expected = Array.isArray(type) ? type.join(" or ") : type === "number" ? "a finite number" : type === "integer" ? "an integer" : type;
       throw new TypeError(path + " must be " + expected + ".");
     }
-    if (Array.isArray(schema.enum) && !schema.enum.some(candidate => Object.is(candidate, item))) fail("must match an allowed value.");
+    const equalJson = (left, right) => {
+      if (Object.is(left, right)) return true;
+      if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+      if (Array.isArray(left) !== Array.isArray(right)) return false;
+      const leftKeys = Object.keys(left), rightKeys = Object.keys(right);
+      return leftKeys.length === rightKeys.length
+        && leftKeys.every(key => Object.hasOwn(right, key) && equalJson(left[key], right[key]));
+    };
+    if (Array.isArray(schema.enum) && !schema.enum.some(candidate => equalJson(candidate, item))) fail("must match an allowed value.");
     if (typeof item === "string") {
       if (schema.minLength !== undefined && item.length < schema.minLength) fail("is too short.");
       if (schema.maxLength !== undefined && item.length > schema.maxLength) fail("is too long.");
-      if (schema.pattern !== undefined && !(new RegExp(schema.pattern).test(item))) fail("does not match the required pattern.");
+      if (schema.pattern !== undefined) {
+        let pattern;
+        try { pattern = new RegExp(schema.pattern); }
+        catch { throw new Error("MCP schema at " + path + " has an invalid string pattern."); }
+        if (!pattern.test(item)) fail("does not match the required pattern.");
+      }
     }
     if (typeof item === "number") {
       if (schema.minimum !== undefined && item < schema.minimum) fail("is below its minimum.");
