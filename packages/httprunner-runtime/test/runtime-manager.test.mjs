@@ -51,6 +51,41 @@ test("Windows runtime installation retries a transient directory swap lock end t
 test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
 test("uses app-private platform data directories",()=>{assert.equal(defaultAppDataDir("darwin",{},"/Users/demo"),"/Users/demo/Library/Application Support/HttpRunner Harness");assert.equal(defaultAppDataDir("win32",{LOCALAPPDATA:"C:\\Users\\demo\\AppData\\Local"},"x"),"C:\\Users\\demo\\AppData\\Local\\HttpRunner Harness");});
 test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};assert.equal(validateManifest(m),m);assert.throws(()=>validateManifest({...m,sourceCommit:"main"}),/exact upstream/);assert.throws(()=>validateManifest({...m,artifacts:{"darwin-arm64":{...artifact,url:"http://bad"}}}),/HTTPS/);});
+test("rejects HTTPS downgrade after manifest and artifact redirects", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-https-redirect-"));
+ try {
+  const manifestFixture = runtimeFixture();
+  const manifestFetch = async url => {
+   const response = await manifestFixture.fetchImpl(url);
+   return url.includes("manifest") ? { ...response, url: "http://downloads.example.invalid/redirected-manifest" } : response;
+  };
+  const manifestManager = new HttpRunnerRuntimeManager({
+   appDataDir: path.join(root, "manifest"), manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: manifestFixture.publicKeyPem, fetchImpl: manifestFetch,
+   spawnImpl: manifestFixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await assert.rejects(manifestManager.initialize(), /Runtime manifest request failed/);
+  assert.equal(manifestFixture.downloads, 0, "an HTTP manifest redirect must stop before artifact download");
+
+  const artifactFixture = runtimeFixture();
+  const artifactFetch = async url => {
+   const response = await artifactFixture.fetchImpl(url);
+   return url.includes("manifest") ? response : { ...response, url: "http://downloads.example.invalid/redirected-hrp" };
+  };
+  const artifactManager = new HttpRunnerRuntimeManager({
+   appDataDir: path.join(root, "artifact"), manifestUrl: "https://downloads.example.invalid/manifest",
+   publicKeyPem: artifactFixture.publicKeyPem, fetchImpl: artifactFetch,
+   spawnImpl: artifactFixture.spawnImpl, platform: "darwin", arch: "arm64",
+  });
+  await assert.rejects(artifactManager.initialize(), /HttpRunner download failed/);
+  const runtimeRoot = path.join(root, "artifact", "runtime", "httprunner");
+  assert.deepEqual((await readdir(runtimeRoot)).filter(name => name.startsWith(".staging-")), [],
+   "an HTTP artifact redirect must not leave staged runtime bytes");
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
+
 test("verifies Ed25519 signature before trusting manifest",()=>{const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");const m={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};const payload=Buffer.from(JSON.stringify(m));const env={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};const pub=publicKey.export({type:"spki",format:"pem"});assert.equal(verifySignedManifest(env,pub).version,m.version);assert.throws(()=>verifySignedManifest({...env,payload:Buffer.from("{}").toString("base64")},pub),/signature/);});
 test("defers host platform validation until runtime initialization",async()=>{const m=new HttpRunnerRuntimeManager({platform:"linux",arch:"x64"});await assert.rejects(m.initialize(),/supports Windows and macOS/);});
 
