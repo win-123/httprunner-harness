@@ -127,7 +127,7 @@ jobs:
         run: |
           export HTTPRUNNER_RUNTIME_VERSION="$(tr -d '\\r\\n' < upstream/httprunner/internal/version/VERSION)"
           node scripts/runtime/create-manifest.mjs
-      - name: Publish immutable runtime assets and signed manifest
+      - name: Publish immutable, content-addressed runtime binaries
         uses: softprops/action-gh-release@v2
         with:
           tag_name: httprunner-runtime-latest
@@ -135,9 +135,13 @@ jobs:
           prerelease: true
           make_latest: false
           overwrite_files: true
-          files: |
-            dist/darwin-x64-hrp
-            dist/darwin-arm64-hrp
-            dist/win32-x64-hrp.exe
-            dist/win32-arm64-hrp.exe
-            dist/manifest.json
+          files: dist/runtime-*
+      - name: Publish signed manifest last
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: httprunner-runtime-latest
+          name: HttpRunner managed runtime (latest)
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: dist/manifest.json
