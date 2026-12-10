@@ -48,7 +48,7 @@ jobs:
           tar --exclude=.git --exclude=node_modules --exclude=dist -czf dist/httprunner-harness-source-${GITHUB_SHA::12}.tar.gz .
           sha256sum dist/*.tar.gz > dist/SHA256SUMS.txt
       - name: Upload source artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: httprunner-harness-source-${{ github.sha }}
           path: dist/*
