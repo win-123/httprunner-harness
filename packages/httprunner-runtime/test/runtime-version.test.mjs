@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareRuntimeVersions } from "./index.mjs";
+import { compareRuntimeVersions } from "../src/index.mjs";
 
 test("orders stable releases above prereleases of the same version", () => {
   assert.ok(compareRuntimeVersions("5.1.0-rc.1", "5.1.0") < 0);
