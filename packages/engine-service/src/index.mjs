@@ -448,6 +448,44 @@ export function validateMcpToolArguments(tool, value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError("MCP tool arguments must be a JSON object.");
   }
+  const seen = new Set();
+  const validateJsonValue = (item, path, depth = 0) => {
+    if (depth > 64) throw new TypeError(path + " exceeds the maximum JSON argument depth.");
+    if (item === null || typeof item === "string" || typeof item === "boolean") return;
+    if (typeof item === "number") {
+      if (!Number.isFinite(item)) throw new TypeError(path + " must contain only finite JSON numbers.");
+      return;
+    }
+    if (typeof item !== "object") throw new TypeError(path + " must contain only JSON-compatible values.");
+    if (seen.has(item)) throw new TypeError(path + " must not contain circular references.");
+    if (Array.isArray(item)) {
+      if (Reflect.ownKeys(item).some(key => key !== "length" && (typeof key !== "string" || !/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= item.length))) {
+        throw new TypeError(path + " must be a plain JSON array.");
+      }
+      for (let index = 0; index < item.length; index += 1) {
+        if (!Object.hasOwn(item, index)) throw new TypeError(path + " must not contain sparse array entries.");
+      }
+    } else if (!isMcpRecord(item)) {
+      throw new TypeError(path + " must contain only plain JSON objects.");
+    }
+    if (Object.getOwnPropertySymbols(item).length) throw new TypeError(path + " must not contain symbol properties.");
+    seen.add(item);
+    for (const key of Object.keys(item)) {
+      const descriptor = Object.getOwnPropertyDescriptor(item, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError(path + "." + key + " must be a plain JSON data property.");
+      }
+      validateJsonValue(descriptor.value, path + (Array.isArray(item) ? "[" + key + "]" : "." + key), depth + 1);
+    }
+    seen.delete(item);
+  };
+  validateJsonValue(value, "MCP arguments");
+  let serialized;
+  try { serialized = JSON.stringify(value); }
+  catch { throw new TypeError("MCP arguments must be JSON serializable."); }
+  if (Buffer.byteLength(serialized, "utf8") > MCP_MAX_LINE_BYTES / 2) {
+    throw new RangeError("MCP arguments exceed the maximum serialized size.");
+  }
   const validateValue = (schema, item, path) => {
     if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new Error("MCP schema at " + path + " is invalid.");
     const fail = message => { throw new Error(path + " " + message); };

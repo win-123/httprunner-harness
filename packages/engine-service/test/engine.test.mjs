@@ -252,6 +252,24 @@ test("validates nested MCP objects and array items recursively", () => {
   assert.throws(() => validateMcpToolArguments(tool, { ...valid, steps: [] }), /too few items/);
 });
 
+test("rejects non-JSON MCP arguments before serialization", () => {
+  const tool = { name: "json", inputSchema: { type: "object" } };
+  const circular = {}; circular.self = circular;
+  const sparse = []; sparse.length = 1;
+  const invalidValues = [
+    { value: undefined }, { value: Number.NaN }, { value: Infinity },
+    { value: 1n }, { value: new Date() }, { value: circular },
+    { value: sparse }, { value: { nested: { get unsafe() { return "value"; } } } },
+  ];
+  for (const value of invalidValues) {
+    assert.throws(() => validateMcpToolArguments(tool, value), /JSON|plain|circular|sparse|finite|depth/i);
+  }
+  const deep = {}; let cursor = deep;
+  for (let index = 0; index < 66; index += 1) cursor = cursor.child = {};
+  assert.throws(() => validateMcpToolArguments(tool, deep), /maximum JSON argument depth/);
+  assert.deepEqual(validateMcpToolArguments(tool, { value: null, nested: [1, "ok", true] }), { value: null, nested: [1, "ok", true] });
+});
+
 test("waits for the managed MCP child to exit before reporting stopped", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
