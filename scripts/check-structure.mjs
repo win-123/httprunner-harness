@@ -9,6 +9,7 @@ const requiredFiles = [
   "docs/product-ux.md",
   "docs/httprunner-compatibility.md",
   "docs/roadmap.md",
+  "docs/runtime-signing.md",
   "packages/contracts/src/index.ts",
   "plugins/httprunner/README.md",
   "native/desktop-runtime/README.md",
