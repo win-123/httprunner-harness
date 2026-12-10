@@ -3,16 +3,23 @@ import crypto from "node:crypto";
 import test from "node:test";
 import { verifyPublishedManifest } from "./verify-published-manifest.mjs";
 
-function signedFixture() {
+function signedFixture({ omitTarget } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const artifact = { url: "https://example.invalid/hrp", sha256: "a".repeat(64), size: 1, fileName: "hrp" };
+  const artifacts = {
+    "darwin-arm64": { ...artifact },
+    "darwin-x64": { ...artifact },
+    "win32-arm64": { ...artifact, fileName: "hrp.exe" },
+    "win32-x64": { ...artifact, fileName: "hrp.exe" },
+  };
+  if (omitTarget) delete artifacts[omitTarget];
   const manifest = {
     schemaVersion: 1,
     product: "httprunner-harness",
+    engine: "HttpRunner",
     version: "5.0.0",
     sourceCommit: "47996ed22fb19dd911e382002cceb898a2897f06",
-    artifacts: {
-      "darwin-x64": { url: "https://example.invalid/hrp", sha256: "a".repeat(64), size: 1, fileName: "hrp" },
-    },
+    artifacts,
   };
   const payload = Buffer.from(JSON.stringify(manifest));
   const envelope = {
@@ -25,7 +32,7 @@ function signedFixture() {
   };
 }
 
-test("accepts the published manifest only when its signature matches the packaging trust anchor", async () => {
+test("accepts the published manifest only when signature, engine, and all targets match", async () => {
   const fixture = signedFixture();
   const result = await verifyPublishedManifest({
     publicKeyPem: fixture.publicKeyPem,
@@ -35,8 +42,17 @@ test("accepts the published manifest only when its signature matches the packagi
   assert.deepEqual(result, {
     version: "5.0.0",
     sourceCommit: "47996ed22fb19dd911e382002cceb898a2897f06",
-    targets: ["darwin-x64"],
+    targets: ["darwin-arm64", "darwin-x64", "win32-arm64", "win32-x64"],
   });
+});
+
+test("rejects a signed manifest that omits a supported platform artifact", async () => {
+  const fixture = signedFixture({ omitTarget: "win32-arm64" });
+  await assert.rejects(verifyPublishedManifest({
+    publicKeyPem: fixture.publicKeyPem,
+    manifestUrl: "https://example.invalid/manifest.json",
+    fetchImpl: async url => ({ ok: true, status: 200, url, json: async () => fixture.envelope }),
+  }), /all four supported platform artifacts/);
 });
 
 test("rejects a manifest signed by a different key", async () => {

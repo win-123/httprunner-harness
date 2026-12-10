@@ -3,6 +3,12 @@ import { validatePublicKey } from "./embed-public-key.mjs";
 
 export const DEFAULT_MANIFEST_URL =
   "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
+const REQUIRED_TARGETS = [
+  "darwin-arm64",
+  "darwin-x64",
+  "win32-arm64",
+  "win32-x64",
+];
 
 export async function verifyPublishedManifest({
   publicKeyPem = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,
@@ -29,10 +35,18 @@ export async function verifyPublishedManifest({
     throw new Error(`Published runtime manifest request failed (HTTP ${response.status}).`);
   }
   const manifest = verifySignedManifest(await response.json(), key);
+  if (manifest.engine !== "HttpRunner") {
+    throw new Error("Published runtime manifest does not identify the HttpRunner engine.");
+  }
+  const targets = Object.keys(manifest.artifacts).sort();
+  if (targets.length !== REQUIRED_TARGETS.length ||
+      targets.some((target, index) => target !== REQUIRED_TARGETS[index])) {
+    throw new Error("Published runtime manifest must contain all four supported platform artifacts.");
+  }
   return {
     version: manifest.version,
     sourceCommit: manifest.sourceCommit,
-    targets: Object.keys(manifest.artifacts).sort(),
+    targets,
   };
 }
 
