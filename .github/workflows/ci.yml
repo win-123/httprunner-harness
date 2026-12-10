@@ -36,13 +36,14 @@ jobs:
   source-bundle:
     name: Build source bundle
     needs: validate
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - name: Checkout source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
       - name: Create source archive
+        shell: bash
         run: |
           mkdir -p dist
           tar --exclude=.git --exclude=node_modules --exclude=dist -czf dist/httprunner-harness-source-${GITHUB_SHA::12}.tar.gz .
@@ -60,4 +61,5 @@ jobs:
           name: httprunner-harness-source-${{ github.sha }}
           path: roundtrip
       - name: Verify artifact round trip
+        shell: bash
         run: cd roundtrip && sha256sum -c SHA256SUMS.txt
