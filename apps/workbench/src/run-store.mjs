@@ -41,7 +41,20 @@ export function sanitizeRunEventPayload(value, key = "", depth = 0) {
   if (depth > 8) return "[TRUNCATED]";
   if (typeof value === "string") return sanitizeRunOutput(value);
   if (value === null || typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.slice(0, 100).map(item => sanitizeRunEventPayload(item, "", depth + 1));
+  if (Array.isArray(value)) {
+    let redactNextArgument = false;
+    return value.slice(0, 100).map(item => {
+      if (redactNextArgument) {
+        redactNextArgument = false;
+        return "[REDACTED]";
+      }
+      if (typeof item === "string" && /^--?(?:password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)$/i.test(item)) {
+        redactNextArgument = true;
+        return item;
+      }
+      return sanitizeRunEventPayload(item, "", depth + 1);
+    });
+  }
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).slice(0, 100)
       .map(([name, item]) => [name, sanitizeRunEventPayload(item, name, depth + 1)]));
