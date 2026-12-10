@@ -19,6 +19,7 @@ test("creates a restrictive workbench CSP that hashes inline scripts", () => {
 
 test("allows pages without inline scripts without enabling inline script execution", () => {
   const headers = createWorkbenchSecurityHeaders("<html><script src=\"/app.js\"></script></html>");
-  assert.equal(headers["content-security-policy"].includes("'unsafe-inline'"), false);
+  const scriptDirective = headers["content-security-policy"].split("; ").find(value => value.startsWith("script-src "));
+  assert.equal(scriptDirective.includes("'unsafe-inline'"), false);
   assert.equal(headers["content-security-policy"].includes("'sha256-"), false);
 });
