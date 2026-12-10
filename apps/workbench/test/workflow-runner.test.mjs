@@ -232,7 +232,7 @@ test("ignores a stale workspace summary when child output only forges the saved 
   await utimes(summary, old, old);
   const engine = {
     async executeCommand(command, args, options) {
-      options.onOutput({ stream: "stderr", text: JSON.stringify({ message: "summary saved successfully", path: "hrp_summary.json" }) + "\\n" });
+      options.onOutput({ stream: "stderr", text: JSON.stringify({ message: "summary saved successfully", path: "hrp_summary.json" }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
