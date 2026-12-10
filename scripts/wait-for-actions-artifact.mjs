@@ -1,3 +1,6 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
 const DEFAULT_ATTEMPTS = 15;
 const DEFAULT_INTERVAL_MS = 2_000;
 
@@ -50,7 +53,7 @@ export async function waitForArtifact({
   throw new Error(`Artifact "${artifactName}" was not visible after ${attempts} attempts.`);
 }
 
-if (import.meta.url === new URL(process.argv[1], "file:").href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const repository = process.env.GITHUB_REPOSITORY;
   const runId = process.env.GITHUB_RUN_ID;
   const artifactName = process.env.SOURCE_ARTIFACT_NAME;
