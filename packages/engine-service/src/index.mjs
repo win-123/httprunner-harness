@@ -407,7 +407,8 @@ export class HttpRunnerMcpService {
     }
   }
   #request(method, params, child = this.child, timeoutMs = this.requestTimeoutMs) {
-    if (!child?.stdin?.writable || this.child !== child) return Promise.reject(new Error("HttpRunner MCP server stdin is unavailable."));
+    if (this.child !== child) return Promise.reject(new Error(this.error || "HttpRunner MCP server stdin is unavailable."));
+    if (!child?.stdin?.writable) return Promise.reject(new Error(this.error || "HttpRunner MCP server stdin is unavailable."));
     if (!Number.isSafeInteger(this.nextId) || this.nextId < 1) {
       const error = new Error("HttpRunner MCP request ID space exhausted; restarting the managed process.");
       this.#fail(error, child);
