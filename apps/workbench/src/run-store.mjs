@@ -47,7 +47,9 @@ export function sanitizeRunEventPayload(value, key = "", depth = 0) {
     return value.slice(0, 100).map(item => {
       if (redactNextArgument) {
         redactNextArgument = false;
-        return "[REDACTED]";
+        if (!(typeof item === "string" && /^--?[A-Za-z]/.test(item))) {
+          return "[REDACTED]";
+        }
       }
       if (typeof item === "string" && /^--?(?:password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)$/i.test(item)) {
         redactNextArgument = true;

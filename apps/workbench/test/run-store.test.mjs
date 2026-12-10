@@ -1195,11 +1195,13 @@ test("sanitizes sensitive fields across all live run event types without mutatin
     args: ["--password", "argument-secret", "Authorization: Basic header-secret"],
     details: { api_key: "nested-secret", safe: "ordinary diagnostic" },
     stepResults: [{ error: "credential:step-secret", status: "failed" }],
+    malformedArgs: ["--token", "--verbose", "--api-key", "following-secret"],
   };
   const sanitized = sanitizeRunEventPayload(original);
   for (const secret of ["error-secret", "argument-secret", "header-secret", "nested-secret", "step-secret"]) {
     assert.equal(JSON.stringify(sanitized).includes(secret), false, secret + " must not reach live run events");
   }
   assert.equal(sanitized.details.safe, "ordinary diagnostic");
+  assert.deepEqual(sanitized.malformedArgs, ["--token", "--verbose", "--api-key", "[REDACTED]"]);
   assert.equal(original.message.includes("error-secret"), true, "sanitization must not mutate source payload");
 });
