@@ -459,7 +459,7 @@ export function validateMcpToolArguments(tool, value) {
     if (typeof item !== "object") throw new TypeError(path + " must contain only JSON-compatible values.");
     if (seen.has(item)) throw new TypeError(path + " must not contain circular references.");
     if (Array.isArray(item)) {
-      if (Reflect.ownKeys(item).some(key => key !== "length" && (typeof key !== "string" || !/^(0|[1-9]\\d*)$/.test(key) || Number(key) >= item.length))) {
+      if (Reflect.ownKeys(item).some(key => key !== "length" && (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= item.length))) {
         throw new TypeError(path + " must be a plain JSON array.");
       }
       for (let index = 0; index < item.length; index += 1) {
