@@ -3,8 +3,8 @@ import { pathToFileURL } from "node:url";
 import path from "node:path";
 
 export function validateSigningKeyPair(env = process.env) {
-  const privatePem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY?.replace(/\\\\n/g, "\\n");
-  const publicPem = env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY?.replace(/\\\\n/g, "\\n");
+  const privatePem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  const publicPem = env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY?.replace(/\\n/g, "\n");
   if (!privatePem || !publicPem) {
     throw new Error("Configure both HTTPRUNNER_MANIFEST_PRIVATE_KEY (Actions secret) and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY (Actions variable) before publishing.");
   }
