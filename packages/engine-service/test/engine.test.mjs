@@ -1227,3 +1227,33 @@ test("fails all pending MCP requests and terminates the child after a stdin writ
   assert.equal(service.getStatus().state, "failed");
   assert.equal(service.child, null);
 });
+
+
+test("decodes MCP stdout correctly when a UTF-8 character spans chunks", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") {
+        const frame = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "界面", version: "test" },
+        } }) + "\n");
+        const marker = frame.indexOf(Buffer.from("界面")) + 1;
+        child.stdout.write(frame.subarray(0, marker));
+        child.stdout.write(frame.subarray(marker));
+      } else if (request.method === "tools/list") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [] } }) + "\n");
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  const started = await service.start();
+  assert.equal(started.serverInfo.name, "界面");
+  await service.stop();
+});

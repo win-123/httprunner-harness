@@ -1,4 +1,5 @@
 export const HTTPRUNNER_COMMANDS = Object.freeze([
+import { StringDecoder } from "node:string_decoder";
   { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner project assets." },
   { name: "convert", category: "conversion", execution: "oneshot", description: "Convert supported testcase formats." },
   { name: "pytest", category: "testing", execution: "oneshot", description: "Run HttpRunner through the pytest integration." },
@@ -146,6 +147,7 @@ export class HttpRunnerMcpService {
     this.stopPromise = null;
     this.stopRequested = false;
     this.buffer = "";
+    this.stdoutDecoder = null;
     this.nextId = 1;
     this.pending = new Map();
     this.state = "stopped";
@@ -178,6 +180,7 @@ export class HttpRunnerMcpService {
       const child = await spawnPromise;
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.child = child;
+      this.stdoutDecoder = new StringDecoder("utf8");
       child.stdout?.on("data", chunk => this.#consume(chunk, child));
       child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
       child.once("error", error => this.#fail(error, child));
@@ -314,7 +317,7 @@ export class HttpRunnerMcpService {
   }
   #consume(chunk, child = this.child) {
     if (!child || this.child !== child) return;
-    this.buffer += chunk.toString("utf8");
+    this.buffer += this.stdoutDecoder ? this.stdoutDecoder.write(chunk) : chunk.toString("utf8");
     if (Buffer.byteLength(this.buffer, "utf8") > MCP_MAX_LINE_BYTES && !this.buffer.includes("\n")) {
       this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child); child.kill(); return;
     }
