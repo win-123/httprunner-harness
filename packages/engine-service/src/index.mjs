@@ -117,6 +117,7 @@ export function normalizeMcpToolList(listed) {
 export class HttpRunnerMcpService {
   constructor({ runtimeManager, requestTimeoutMs = 15000, toolCallTimeoutMs = 120000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000, onProcessExit = () => {} } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
+    if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs < 1) throw new RangeError("requestTimeoutMs must be a positive finite number.");
     if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
     if (!Number.isFinite(toolCallTimeoutMs) || toolCallTimeoutMs < 1) throw new RangeError("toolCallTimeoutMs must be a positive finite number.");
     if (typeof autoRestart !== "boolean") throw new TypeError("autoRestart must be a boolean.");

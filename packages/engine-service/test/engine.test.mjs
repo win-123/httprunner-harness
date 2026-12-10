@@ -85,6 +85,18 @@ test("cancels a running process", async () => {
 });
 
 
+test("validates the managed MCP request timeout", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const runtimeManager = { spawnHrp: async () => { throw new Error("not used"); } };
+  for (const requestTimeoutMs of [0, -1, NaN, Infinity, -Infinity, "100"]) {
+    assert.throws(
+      () => new HttpRunnerMcpService({ runtimeManager, requestTimeoutMs }),
+      { name: "RangeError", message: "requestTimeoutMs must be a positive finite number." },
+    );
+  }
+  assert.doesNotThrow(() => new HttpRunnerMcpService({ runtimeManager, requestTimeoutMs: 1 }));
+});
+
 test("starts managed UIXT MCP stdio server and discovers tools", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
