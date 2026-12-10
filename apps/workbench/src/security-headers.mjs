@@ -28,3 +28,24 @@ export function createWorkbenchSecurityHeaders(html) {
     "x-frame-options": "DENY",
   };
 }
+
+export function createReportPreviewSecurityHeaders() {
+  return {
+    "content-security-policy": [
+      "sandbox",
+      "default-src 'self' data: blob:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "media-src 'self' data: blob:",
+      "connect-src 'none'",
+      "form-action 'none'",
+      "frame-src 'none'",
+      "object-src 'none'",
+      "base-uri 'none'",
+    ].join("; "),
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  };
+}

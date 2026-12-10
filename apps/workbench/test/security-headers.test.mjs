@@ -31,3 +31,19 @@ test("hashes inline scripts when another attribute merely contains the text src"
   const digest = crypto.createHash("sha256").update(script, "utf8").digest("base64");
   assert.ok(headers["content-security-policy"].includes("'sha256-" + digest + "'"));
 });
+
+
+test("isolates HTML report previews from external network access", async () => {
+  const { createReportPreviewSecurityHeaders } = await import("../src/security-headers.mjs");
+  const headers = createReportPreviewSecurityHeaders();
+  const policy = headers["content-security-policy"];
+  assert.match(policy, /(?:^|; )sandbox(?:;|$)/);
+  assert.match(policy, /connect-src 'none'/);
+  assert.match(policy, /form-action 'none'/);
+  assert.match(policy, /frame-src 'none'/);
+  assert.match(policy, /img-src 'self' data: blob:/);
+  assert.match(policy, /script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:/);
+  assert.equal(policy.includes("https:"), false);
+  assert.equal(headers["x-content-type-options"], "nosniff");
+  assert.equal(headers["referrer-policy"], "no-referrer");
+});

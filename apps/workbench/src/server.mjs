@@ -3,7 +3,7 @@ import { access, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
-import { createWorkbenchSecurityHeaders } from "./security-headers.mjs";
+import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
@@ -1680,9 +1680,7 @@ const server = http.createServer(async (req, res) => {
         "content-type": type,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
-        ...(type.startsWith("text/html") ? {
-          "content-security-policy": "sandbox allow-scripts; default-src 'self' data: blob: https:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"
-        } : {}),
+        ...(type.startsWith("text/html") ? createReportPreviewSecurityHeaders() : {}),
       });
       return res.end(report.content);
     }
