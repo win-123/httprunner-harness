@@ -8,6 +8,7 @@ on:
       - "apps/desktop/**"
       - "apps/workbench/**"
       - "packages/**"
+      - "scripts/runtime/**"
       - "plugins/**"
       - "package.json"
       - "electron-builder.yml"
