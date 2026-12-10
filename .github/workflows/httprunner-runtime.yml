@@ -21,31 +21,14 @@ jobs:
       HTTPRUNNER_MANIFEST_PRIVATE_KEY: ${{ secrets.HTTPRUNNER_MANIFEST_PRIVATE_KEY }}
       HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
     steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Validate matching Ed25519 signing keys
-        run: |
-          node --input-type=module <<'NODE'
-          import crypto from "node:crypto";
-          const privatePem = process.env.HTTPRUNNER_MANIFEST_PRIVATE_KEY?.replace(/\\n/g, "\n");
-          const publicPem = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY?.replace(/\\n/g, "\n");
-          if (!privatePem || !publicPem) {
-            throw new Error("Configure both HTTPRUNNER_MANIFEST_PRIVATE_KEY (Actions secret) and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY (Actions variable) before publishing.");
-          }
-          const privateKey = crypto.createPrivateKey(privatePem);
-          const configuredPublicKey = crypto.createPublicKey(publicPem);
-          if (privateKey.asymmetricKeyType !== "ed25519" || configuredPublicKey.asymmetricKeyType !== "ed25519") {
-            throw new Error("Runtime signing keys must both use Ed25519.");
-          }
-          const derivedPublicPem = crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" });
-          const configuredPublicPem = configuredPublicKey.export({ type: "spki", format: "pem" });
-          if (derivedPublicPem !== configuredPublicPem) {
-            throw new Error("The configured runtime public key does not match the manifest signing private key.");
-          }
-          console.log("Runtime Ed25519 signing key pair is present and matches.");
-          NODE
+        run: node scripts/runtime/verify-signing-keys.mjs
 
   build:
     name: Build ${{ matrix.target }}
