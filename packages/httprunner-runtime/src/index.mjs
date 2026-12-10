@@ -324,7 +324,7 @@ export class HttpRunnerRuntimeManager{
    const m=await this.fetchManifest(),a=m.artifacts[target];
    if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
    const dir=path.join(this.runtimeRoot,m.version),exe=path.join(dir,a.fileName);
-   await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs);
+   await restoreInterruptedBackup(this.runtimeRoot,dir,m,a,target,this.spawnImpl,this.healthCheckTimeoutMs,this.terminationGraceMs,this.platform,this.renameImpl);
    await cleanupInterruptedStaging(this.runtimeRoot);
    try{
     const dirInfo=await lstat(dir);
