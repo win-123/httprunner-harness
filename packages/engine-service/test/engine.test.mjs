@@ -2,12 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { HttpRunnerEngineService, listHttpRunnerCommands, validateMcpToolArguments } from "../src/index.mjs";
+import { HttpRunnerEngineService, listHttpRunnerCommands, validateMcpToolArguments, normalizeMcpToolList } from "../src/index.mjs";
 function fakeChild() {
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
   child.pid = 123; return child;
 }
+test("normalizes MCP tool definitions and rejects malformed or duplicate entries", () => {
+  assert.deepEqual(normalizeMcpToolList({ tools: [{ name: "ping" }] }), [
+    { name: "ping", description: "", inputSchema: { type: "object", properties: {} } },
+  ]);
+  for (const tools of [
+    [{ name: " " }], [null], [{ name: "duplicate" }, { name: "duplicate" }],
+    [{ name: "bad-description", description: 42 }], [{ name: "bad-schema", inputSchema: [] }],
+    [{ name: "bad-properties", inputSchema: { properties: [] } }],
+    [{ name: "bad-required", inputSchema: { required: "value" } }],
+    [{ name: "bad-child", inputSchema: { properties: { nested: null } } }],
+    [{ name: "bad-pattern", inputSchema: { pattern: "[" } }],
+  ]) assert.throws(() => normalizeMcpToolList({ tools }), /MCP tool|MCP tools\/list/);
+});
+
 test("executes supported commands through the managed runtime", async () => {
   const child = fakeChild(); let received;
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } } });
@@ -711,7 +725,7 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
   child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
-  let listCalls = 0, failedRefreshId, retryRefreshId;
+  let listCalls = 0, retryRefreshId;
   child.stdin.on("data", data => {
     for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
@@ -722,7 +736,7 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
       } else if (request.method === "tools/list") {
         listCalls += 1;
         if (listCalls === 1) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "old_tool", inputSchema: { type: "object", properties: {} } }] } }) + "\n");
-        else if (listCalls === 2) failedRefreshId = request.id;
+        else if (listCalls === 2) child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "duplicate" }, { name: "duplicate" }] } }) + "\n");
         else retryRefreshId = request.id;
       } else if (request.method === "tools/call") {
         child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: "ok" }] } }) + "\n");
@@ -733,12 +747,11 @@ test("blocks stale MCP tools after refresh failure until a successful refresh", 
   const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child } });
   await service.start();
   const failedRefresh = service.refreshTools();
-  for (let attempt = 0; attempt < 50 && failedRefreshId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
-  assert.notEqual(failedRefreshId, undefined);
-  child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: failedRefreshId, error: { code: -32603, message: "temporary tools/list failure" } }) + "\n");
-  await assert.rejects(failedRefresh, /temporary tools\/list failure/);
+  await assert.rejects(failedRefresh, /duplicate tool name/);
+  assert.equal(service.tools[0].name, "old_tool");
+  assert.equal(service.getStatus().toolListRevision, 0);
   assert.equal(service.getStatus().toolListStale, true);
-  assert.match(service.getStatus().toolListError, /temporary tools\/list failure/);
+  assert.match(service.getStatus().toolListError, /duplicate tool name/);
   await assert.rejects(service.callTool("old_tool", {}, { expectedToolListRevision: 0 }), error => error.statusCode === 409 && /could not be confirmed/.test(error.message));
   const refreshing = service.refreshTools();
   for (let attempt = 0; attempt < 50 && retryRefreshId === undefined; attempt++) await new Promise(resolve => setTimeout(resolve, 1));

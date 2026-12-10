@@ -71,6 +71,49 @@ export class HttpRunnerEngineService {
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
+
+function isMcpRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function validateMcpInputSchema(schema, path = "inputSchema", depth = 0) {
+  if (!isMcpRecord(schema)) throw new Error("MCP tool " + path + " must be a JSON schema object.");
+  if (depth > 64) throw new Error("MCP tool " + path + " exceeds the maximum schema depth.");
+  const allowedTypes = ["object", "array", "integer", "number", "string", "boolean", "null"];
+  if (schema.type !== undefined && !(typeof schema.type === "string" && allowedTypes.includes(schema.type))
+    && !(Array.isArray(schema.type) && schema.type.length > 0 && schema.type.every(type => typeof type === "string" && allowedTypes.includes(type)))) throw new Error("MCP tool " + path + ".type is invalid.");
+  if (schema.properties !== undefined) {
+    if (!isMcpRecord(schema.properties)) throw new Error("MCP tool " + path + ".properties must be an object.");
+    for (const [name, child] of Object.entries(schema.properties)) validateMcpInputSchema(child, path + ".properties." + name, depth + 1);
+  }
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(name => typeof name !== "string" || !name.trim()) || new Set(schema.required).size !== schema.required.length)) throw new Error("MCP tool " + path + ".required must be an array of unique non-empty strings.");
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean") validateMcpInputSchema(schema.additionalProperties, path + ".additionalProperties", depth + 1);
+  if (schema.items !== undefined) validateMcpInputSchema(schema.items, path + ".items", depth + 1);
+  if (schema.enum !== undefined && !Array.isArray(schema.enum)) throw new Error("MCP tool " + path + ".enum must be an array.");
+  if (schema.pattern !== undefined) {
+    if (typeof schema.pattern !== "string") throw new Error("MCP tool " + path + ".pattern must be a string.");
+    try { new RegExp(schema.pattern); } catch { throw new Error("MCP tool " + path + ".pattern is invalid."); }
+  }
+  for (const key of ["minLength", "maxLength", "minItems", "maxItems"]) if (schema[key] !== undefined && (!Number.isInteger(schema[key]) || schema[key] < 0)) throw new Error("MCP tool " + path + "." + key + " must be a non-negative integer.");
+  for (const key of ["minimum", "maximum"]) if (schema[key] !== undefined && (typeof schema[key] !== "number" || !Number.isFinite(schema[key]))) throw new Error("MCP tool " + path + "." + key + " must be a finite number.");
+  for (const [minimum, maximum] of [["minLength", "maxLength"], ["minItems", "maxItems"], ["minimum", "maximum"]]) if (schema[minimum] !== undefined && schema[maximum] !== undefined && schema[minimum] > schema[maximum]) throw new Error("MCP tool " + path + " has inconsistent " + minimum + " and " + maximum + " constraints.");
+}
+export function normalizeMcpToolList(listed) {
+  if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
+  const names = new Set();
+  return listed.tools.map((tool, index) => {
+    if (!isMcpRecord(tool)) throw new Error("MCP tools/list entry " + index + " must be an object.");
+    if (typeof tool.name !== "string" || !tool.name.trim()) throw new Error("MCP tools/list entry " + index + " has an invalid tool name.");
+    if (names.has(tool.name)) throw new Error("MCP tools/list contains duplicate tool name: " + tool.name);
+    names.add(tool.name);
+    if (tool.description !== undefined && typeof tool.description !== "string") throw new Error("MCP tool " + tool.name + " description must be a string.");
+    const inputSchema = tool.inputSchema === undefined ? { type: "object", properties: {} } : tool.inputSchema;
+    validateMcpInputSchema(inputSchema, "tool " + tool.name + " inputSchema");
+    return { name: tool.name, description: tool.description ?? "", inputSchema };
+  });
+}
+
 export class HttpRunnerMcpService {
   constructor({ runtimeManager, requestTimeoutMs = 15000, toolCallTimeoutMs = 120000, shutdownTimeoutMs = 3000, spawnArgs = ["mcp-server"], autoRestart = true, maxRestartAttempts = 3, restartDelayMs = 500, restartBackoffFactor = 2, restartStableMs = 30000, onProcessExit = () => {} } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
@@ -142,8 +185,8 @@ export class HttpRunnerMcpService {
       this.serverInfo = initialized.serverInfo;
       this.#notify("notifications/initialized", {});
       const listed = await this.#request("tools/list", {});
-      if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
-      this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
+      const normalizedTools = normalizeMcpToolList(listed);
+      this.tools = normalizedTools;
       this.state = "ready";
       this.stabilityTimer = setTimeout(() => { this.restartAttempts = 0; this.stabilityTimer = null; }, this.restartStableMs);
       this.stabilityTimer.unref?.();
