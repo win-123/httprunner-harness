@@ -37,7 +37,8 @@ test("isolates HTML report previews from external network access", async () => {
   const { createReportPreviewSecurityHeaders } = await import("../src/security-headers.mjs");
   const headers = createReportPreviewSecurityHeaders();
   const policy = headers["content-security-policy"];
-  assert.match(policy, /(?:^|; )sandbox(?:;|$)/);
+  assert.match(policy, /(?:^|; )sandbox allow-scripts(?:;|$)/);
+  assert.equal(policy.includes("allow-same-origin"), false);
   assert.match(policy, /connect-src 'none'/);
   assert.match(policy, /form-action 'none'/);
   assert.match(policy, /frame-src 'none'/);

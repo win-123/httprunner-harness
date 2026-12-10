@@ -32,7 +32,7 @@ export function createWorkbenchSecurityHeaders(html) {
 export function createReportPreviewSecurityHeaders() {
   return {
     "content-security-policy": [
-      "sandbox",
+      "sandbox allow-scripts",
       "default-src 'self' data: blob:",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:",
       "style-src 'self' 'unsafe-inline'",
