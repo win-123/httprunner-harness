@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile, access, readdir, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
-import { HttpRunnerEngineService } from "../../packages/engine-service/src/index.mjs";
+import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
 import { parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -295,6 +295,24 @@ teststeps:
   const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-"));
   assert.deepEqual(leftovers, []);
 
+  // Exercise the pinned upstream MCP server over its real stdio transport.
+  // Listing tools is hardware-independent; no device action is invoked here.
+  const mcpService = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
+  try {
+    const mcpStatus = await mcpService.start();
+    assert.equal(mcpStatus.state, "ready", "real HttpRunner MCP server must complete initialize");
+    assert.equal(mcpStatus.serverInfo.name, "uixt", "real MCP server identity must be preserved");
+    assert.ok(mcpStatus.tools.length > 0, "real MCP server must publish its UIXT tools");
+    assert.ok(mcpStatus.tools.some(tool => tool.name === "tap_xy"), "real MCP tool inventory must include tap_xy");
+    assert.ok(mcpStatus.tools.every(tool => tool.inputSchema && typeof tool.inputSchema === "object"),
+      "every discovered real MCP tool must expose a JSON input schema");
+    const stopped = await mcpService.stop();
+    assert.equal(stopped.state, "stopped", "managed MCP shutdown must reap the real upstream process");
+    assert.equal(stopped.running, false);
+  } finally {
+    if (mcpService.getStatus().state !== "stopped") await mcpService.stop();
+  }
+
   console.log(JSON.stringify({
     status: "passed",
     runtimeVersion: runtime.version,
@@ -311,6 +329,8 @@ teststeps:
       "workflow overlays are cleaned after real process cancellation",
       "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
+      "real upstream UIXT MCP initialize and tools/list over stdio",
+      "managed shutdown of the real upstream MCP process",
     ],
   }, null, 2));
 } finally {
