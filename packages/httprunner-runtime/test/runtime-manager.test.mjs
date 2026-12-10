@@ -73,7 +73,7 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
 function runtimeFixture({ corruptFirstDownload = false, executableScript = false, version = "5.0.0", healthVersion = version, target = "darwin-arm64" } = {}) {
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const bytes = Buffer.from(executableScript ? `#!/bin/sh\necho ${version}\n` : `#!/bin/sh\\necho ${version}\\n`);
- const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
+ const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: target.startsWith("win32-") ? "hrp.exe" : "hrp" };
  const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { [target]: artifactMeta } };
  const payload = Buffer.from(JSON.stringify(manifest));
  const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
