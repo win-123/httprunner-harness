@@ -36,10 +36,22 @@ export function sanitizeRunOutput(value) {
     .replace(/(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\s:=]+)([^,\s"'&]+)/gi, "$1$2[REDACTED]");
 }
 
+export function sanitizeRunEventPayload(value, key = "", depth = 0) {
+  if (HISTORY_SENSITIVE_FIELD.test(key)) return "[REDACTED]";
+  if (depth > 8) return "[TRUNCATED]";
+  if (typeof value === "string") return sanitizeRunOutput(value);
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 100).map(item => sanitizeRunEventPayload(item, "", depth + 1));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).slice(0, 100)
+      .map(([name, item]) => [name, sanitizeRunEventPayload(item, name, depth + 1)]));
+  }
+  return value;
+}
+
 export function sanitizeRunLogEvent(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
-  if (typeof payload.text !== "string") return { ...payload };
-  return { ...payload, text: sanitizeRunOutput(payload.text) };
+  return sanitizeRunEventPayload(payload);
 }
 
 export function serializeRunHistory(runs) {

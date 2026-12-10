@@ -1154,3 +1154,20 @@ test("startup removes only stale run history snapshot temporaries", async () => 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("sanitizes sensitive fields across all live run event types without mutating input", async () => {
+  const { sanitizeRunEventPayload } = await import("../src/run-store.mjs");
+  const original = {
+    message: "Request failed with token=error-secret",
+    args: ["--password", "argument-secret", "Authorization: Basic header-secret"],
+    details: { api_key: "nested-secret", safe: "ordinary diagnostic" },
+    stepResults: [{ error: "credential:step-secret", status: "failed" }],
+  };
+  const sanitized = sanitizeRunEventPayload(original);
+  for (const secret of ["error-secret", "argument-secret", "header-secret", "nested-secret", "step-secret"]) {
+    assert.equal(JSON.stringify(sanitized).includes(secret), false, secret + " must not reach live run events");
+  }
+  assert.equal(sanitized.details.safe, "ordinary diagnostic");
+  assert.equal(original.message.includes("error-secret"), true, "sanitization must not mutate source payload");
+});
