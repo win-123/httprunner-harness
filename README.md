@@ -14,7 +14,16 @@ HttpRunner Harness preserves HttpRunner's existing automation capabilities and a
 
 ## Current status
 
-The repository now contains a Node.js workbench, an application-managed runtime manager, and a shared execution-service foundation. Signed runtime publication, desktop installers, UIXT MCP lifecycle integration, and full HttpRunner capability parity remain unverified.
+The Node.js workbench, application-managed HttpRunner runtime manager, engine service, and UIXT MCP adapter are implemented. Automated verification currently covers:
+
+- real upstream MCP `initialize`, `tools/list`, and managed shutdown over stdio on Windows and macOS;
+- real HttpRunner CLI execution and workflow integration on Linux, plus native CLI/MCP integration on Windows and macOS;
+- native CLI builds for Windows x64/ARM64 and macOS x64/ARM64;
+- runtime lifecycle, device-state guards, audit records, and explicit high-risk confirmation paths.
+
+**Not yet release-ready:** the signed runtime release has not been published and production desktop installers have not been generated. The desktop packaging workflow currently validates source and tests, then skips installer creation until the repository variable `HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY` contains the Ed25519 public-key PEM. The runtime release workflow also requires the matching `HTTPRUNNER_MANIFEST_PRIVATE_KEY` secret to sign the manifest. Configure both trust-anchor settings before attempting a production installer release.
+
+**Not yet hardware-validated:** device-dependent UIXT actions require a connected Android/iOS device and applicable OS permissions. Passing MCP tool discovery does not mean a physical device is connected or that every upstream capability is exposed in the workbench.
 
 ## Upstream projects
 
@@ -28,7 +37,7 @@ See [NOTICE.md](NOTICE.md) for attribution and redistribution notes.
 ## Layout
 
 ```text
-apps/                       Application entry points (planned)
+apps/                       Desktop shell and workbench application
 docs/                       Architecture, UX, compatibility, roadmap
 packages/contracts/         Shared platform-neutral TypeScript contracts
 plugins/httprunner/         HttpRunner integration boundary
