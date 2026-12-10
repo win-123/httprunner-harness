@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,7 +53,7 @@ test("creates a verifiable signed manifest for all four runtime assets", async t
   for (const [target, artifact] of Object.entries(manifest.artifacts)) {
     assert.ok(artifact.size > 0);
     assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
-    assert.ok(artifact.url.startsWith("https://github.com/win-123/httprunner-harness/releases/download/"));
+    assert.ok(artifact.url.startsWith("https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/runtime-5.0.0-"));\n    const assetName = new URL(artifact.url).pathname.split("/").at(-1);\n    assert.match(assetName, /^runtime-5\\.0\\.0-(darwin|win32)-(x64|arm64)-[a-f0-9]{64}\\.(bin|exe)$/);\n    await access(path.join(f.dist, assetName));
     assert.equal(artifact.fileName, target.startsWith("win32-") ? "hrp.exe" : "hrp");
   }
   const tampered = { ...envelope, payload: Buffer.from(JSON.stringify({ ...manifest, version: "5.0.1" })).toString("base64") };
