@@ -1514,3 +1514,19 @@ test("rechecks MCP tools when the server announces changes during startup discov
   assert.deepEqual(started.tools.map(tool => tool.name), ["fresh_tool"]);
   await service.stop();
 });
+
+
+test("cleans up MCP startup state when process spawning throws synchronously", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp() { throw new Error("spawn failed synchronously"); } },
+    autoRestart: false,
+  });
+  await assert.rejects(service.start(), /spawn failed synchronously/);
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.getStatus().running, false);
+  assert.equal(service.spawnPromise, null);
+  assert.equal(service.child, null);
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+});
