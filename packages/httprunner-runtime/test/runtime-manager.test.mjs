@@ -1462,3 +1462,14 @@ test("cleans a candidate when runtime metadata cannot be persisted and retries w
   await rm(root, { recursive: true, force: true });
  }
 });
+
+test("verifies a runtime manifest against any key in a rotation trust set",()=>{
+ const first=crypto.generateKeyPairSync("ed25519");
+ const active=crypto.generateKeyPairSync("ed25519");
+ const manifest={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};
+ const payload=Buffer.from(JSON.stringify(manifest));
+ const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,active.privateKey).toString("base64")};
+ const keys=[first.publicKey,active.publicKey].map(key=>key.export({type:"spki",format:"pem"}));
+ assert.equal(verifySignedManifest(envelope,keys).version,manifest.version);
+ assert.equal(verifySignedManifest(envelope,JSON.stringify(keys)).version,manifest.version);
+});

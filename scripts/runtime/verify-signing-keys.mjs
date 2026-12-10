@@ -5,7 +5,7 @@ import { validatePublicKeys } from "./embed-public-key.mjs";
 
 export function validateSigningKeyPair(env = process.env) {
   const privatePem = env.HTTPRUNNER_MANIFEST_PRIVATE_KEY?.replace(/\\n/g, "\n");
-  const publicValue = env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
+  const publicValue = env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
   if (!privatePem || !publicValue) {
     throw new Error("Configure HTTPRUNNER_MANIFEST_PRIVATE_KEY (Actions secret) and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY (Actions variable) before publishing.");
   }
@@ -17,7 +17,7 @@ export function validateSigningKeyPair(env = process.env) {
   try { configuredKeys = validatePublicKeys(publicValue); }
   catch { throw new Error("Runtime signing public key configuration is invalid."); }
   const derived = crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" });
-  if (!configuredKeys.includes(derived)) throw new Error("The configured runtime public key list does not contain the manifest signing private key's public key.");
+  if (!configuredKeys.includes(derived)) throw new Error("The configured runtime public key list does not match the manifest signing private key.");
   return true;
 }
 

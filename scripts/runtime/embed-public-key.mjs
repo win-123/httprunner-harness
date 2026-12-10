@@ -14,7 +14,7 @@ export function publicKeyFromEnvironment(env = process.env) {
     if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("Runtime signing key must be Ed25519.");
     return crypto.createPublicKey(privateKey).export({ type: "spki", format: "pem" });
   }
-  return env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
+  return env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
 }
 
 export function validatePublicKeys(value) {

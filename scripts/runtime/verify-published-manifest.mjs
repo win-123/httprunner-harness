@@ -11,7 +11,7 @@ const REQUIRED_TARGETS = [
 ];
 
 export async function verifyPublishedManifest({
-  publicKeyPem = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,
+  publicKeyPem = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,
   manifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL || DEFAULT_MANIFEST_URL,
   fetchImpl = fetch,
 } = {}) {
