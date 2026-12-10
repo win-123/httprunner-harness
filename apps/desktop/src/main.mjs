@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getListeningPort, getWorkbenchWindowOpenDecision, restoreWindow, waitForListening } from "./startup.mjs";
+import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -42,6 +42,17 @@ async function createWindow(port) {
   window.webContents.on("will-navigate", (event, url) => {
     const allowed = `http://127.0.0.1:${port}/`;
     if (url !== allowed && !url.startsWith(`${allowed}#`)) event.preventDefault();
+  });
+  window.webContents.on("did-create-window", (childWindow, details) => {
+    const initialUrl = details.url;
+    childWindow.webContents.setWindowOpenHandler(({ url }) => {
+      const decision = getWorkbenchWindowOpenDecision(url, port);
+      if (decision.action === "external") void shell.openExternal(decision.url);
+      return { action: "deny" };
+    });
+    childWindow.webContents.on("will-navigate", (event, url) => {
+      if (!isAllowedReportPreviewNavigation(url, initialUrl, port)) event.preventDefault();
+    });
   });
   window.once("ready-to-show", () => {
     if (!window.isDestroyed()) window.show();

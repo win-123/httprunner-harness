@@ -46,6 +46,30 @@ export function getWorkbenchWindowOpenDecision(rawUrl, port) {
   return { action: "deny" };
 }
 
+
+export function isAllowedReportPreviewNavigation(rawUrl, initialUrl, port) {
+  let url;
+  let initial;
+  try {
+    url = new URL(rawUrl);
+    initial = new URL(initialUrl);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "http:" &&
+    url.hostname === "127.0.0.1" &&
+    url.port === String(port) &&
+    !url.username &&
+    !url.password &&
+    url.pathname === "/api/reports/view" &&
+    Boolean(url.searchParams.get("path")) &&
+    url.origin === initial.origin &&
+    url.pathname === initial.pathname &&
+    url.search === initial.search
+  );
+}
+
 let restorationPromise = null;
 
 export function restoreWindow({

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import http from "node:http";
 import test from "node:test";
-import { getListeningPort, getWorkbenchWindowOpenDecision, restoreWindow, waitForListening } from "./startup.mjs";
+import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 
 test("allows only the local report preview route to open in a child window", () => {
   assert.deepEqual(
@@ -15,6 +15,16 @@ test("allows only the local report preview route to open in a child window", () 
   assert.deepEqual(getWorkbenchWindowOpenDecision("http://localhost:4321/api/reports/view?path=reports%2Fx.html", 4321), { action: "deny" });
   assert.deepEqual(getWorkbenchWindowOpenDecision("http://127.0.0.1:4321@attacker.test/api/reports/view?path=reports%2Fx.html", 4321), { action: "deny" });
   assert.deepEqual(getWorkbenchWindowOpenDecision("not a URL", 4321), { action: "deny" });
+});
+
+test("keeps report preview child windows on their original isolated report URL", () => {
+  const initial = "http://127.0.0.1:4321/api/reports/view?path=reports%2Fresult.html";
+  assert.equal(isAllowedReportPreviewNavigation(initial, initial, 4321), true);
+  assert.equal(isAllowedReportPreviewNavigation(`${initial}#section`, initial, 4321), true);
+  assert.equal(isAllowedReportPreviewNavigation("http://127.0.0.1:4321/", initial, 4321), false);
+  assert.equal(isAllowedReportPreviewNavigation("http://127.0.0.1:4321/api/reports/view?path=reports%2Fother.html", initial, 4321), false);
+  assert.equal(isAllowedReportPreviewNavigation("https://example.com/", initial, 4321), false);
+  assert.equal(isAllowedReportPreviewNavigation("not a URL", initial, 4321), false);
 });
 
 test("opens HTTPS links externally but denies other popup destinations", () => {
