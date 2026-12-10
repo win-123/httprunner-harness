@@ -292,6 +292,39 @@ test("preserves JSON-RPC tool errors and clears their pending request", async ()
   await service.stop();
 });
 
+test("restarts the MCP process when its JSON-RPC request ID space is exhausted", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+        else if (request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object" } }] } }) + "\n");
+        else if (request.method === "tools/call") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: "ok" }] } }) + "\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager, autoRestart: true, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2 });
+  await service.start();
+  service.nextId = Number.MAX_SAFE_INTEGER + 1;
+  await assert.rejects(service.callTool("tap_xy", {}), /request ID space exhausted/);
+  for (let attempt = 0; attempt < 100 && service.getStatus().state !== "ready"; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  assert.equal(children.length, 2);
+  assert.equal(service.getStatus().state, "ready");
+  assert.equal(service.processGeneration, 2);
+  assert.equal(service.nextId, 3, "new process handshake should allocate fresh safe IDs");
+  await service.stop();
+});
+
 test("ignores unknown and duplicate MCP responses without settling another request", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
