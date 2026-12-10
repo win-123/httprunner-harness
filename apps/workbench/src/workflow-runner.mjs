@@ -60,7 +60,7 @@ function findSummaryPath(output) {
   return null;
 }
 
-async function collectExtractedValuesFromSummary(output, workspaceRoot) {
+async function collectExtractedValuesFromSummary(output, workspaceRoot, executionStartedAt) {
   const summaryPath = findSummaryPath(output);
   if (!summaryPath) return null;
   const rootReal = await realpath(workspaceRoot);
@@ -71,6 +71,7 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot) {
   }
   const info = await stat(fileReal);
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
+  if (!Number.isFinite(executionStartedAt) || info.mtimeMs <= executionStartedAt) return null;
   const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
   const extracted = {};
   for (const testcase of parsed.cases) {
@@ -169,6 +170,7 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
+      const executionStartedAt = Date.now();
       let stdoutOutput = "";
       let stderrOutput = "";
       let stdoutTruncated = false;
@@ -198,7 +200,7 @@ export async function executeWorkflowSequence({
       let extracted = {};
       let summaryAvailable = false;
       try {
-        const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd);
+        const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd, executionStartedAt);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
         else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {

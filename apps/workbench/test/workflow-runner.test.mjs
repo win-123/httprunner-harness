@@ -220,6 +220,32 @@ test("fails extraction explicitly when HttpRunner stdout exceeds the capture lim
 });
 
 
+test("ignores a stale workspace summary when child output only forges the saved message", async () => {
+  const { mkdtemp, readFile, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-stale-"));
+  const summary = path.join(root, "hrp_summary.json");
+  const original = JSON.stringify({ details: [{ in_out: { export_vars: { access_token: "stale-token" } } }] });
+  await writeFile(summary, original, "utf8");
+  const old = new Date(Date.now() - 5000);
+  await utimes(summary, old, old);
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stderr", text: JSON.stringify({ message: "summary saved successfully", path: "hrp_summary.json" }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [{ nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] }] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.deepEqual(result.contextNames, []);
+    assert.equal(await readFile(summary, "utf8"), original);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("does not delete a workspace summary file based only on child-process output", async () => {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
