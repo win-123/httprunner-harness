@@ -3,6 +3,7 @@ import { access, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
+import { createWorkbenchSecurityHeaders } from "./security-headers.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
@@ -1771,8 +1772,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 202, { id: run.id, status: run.status });
     }
     if (req.method === "GET" && url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      return res.end(await (await import("node:fs/promises")).readFile(path.join(WEB_ROOT, "index.html")));
+      const html = await readFile(path.join(WEB_ROOT, "index.html"), "utf8");
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        ...createWorkbenchSecurityHeaders(html),
+      });
+      return res.end(html);
     }
     return json(res, 404, { error: "Not found." });
   } catch (error) {

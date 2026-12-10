@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { createWorkbenchSecurityHeaders } from "../src/security-headers.mjs";
+
+test("creates a restrictive workbench CSP that hashes inline scripts", () => {
+  const script = "document.querySelector('main').textContent = 'ready';";
+  const html = "<!doctype html><html><head><style>body{color:white}</style></head><body><main></main><script>" + script + "</script></body></html>";
+  const headers = createWorkbenchSecurityHeaders(html);
+  const digest = crypto.createHash("sha256").update(script, "utf8").digest("base64");
+  assert.match(headers["content-security-policy"], new RegExp("'sha256-" + digest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "'"));
+  assert.match(headers["content-security-policy"], /script-src-attr 'none'/);
+  assert.match(headers["content-security-policy"], /object-src 'none'/);
+  assert.match(headers["content-security-policy"], /frame-ancestors 'none'/);
+  assert.equal(headers["x-content-type-options"], "nosniff");
+  assert.equal(headers["referrer-policy"], "no-referrer");
+  assert.equal(headers["x-frame-options"], "DENY");
+});
+
+test("allows pages without inline scripts without enabling inline script execution", () => {
+  const headers = createWorkbenchSecurityHeaders("<html><script src=\"/app.js\"></script></html>");
+  assert.equal(headers["content-security-policy"].includes("'unsafe-inline'"), false);
+  assert.equal(headers["content-security-policy"].includes("'sha256-"), false);
+});
