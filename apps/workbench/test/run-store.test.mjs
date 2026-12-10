@@ -763,10 +763,10 @@ test("run output redaction covers all sensitive field families", () => {
 });
 
 test("sanitizes sensitive values in live log events, including bearer authorization", () => {
-  const original = { stream: "stderr", text: '{"access_token":"json-secret","authorization":"Bearer json-bearer"}\nAuthorization: Bearer header-secret\npassword=plain-secret' };
+  const original = { stream: "stderr", text: '{"access_token":"json-secret","authorization":"Bearer json-bearer"}\nAuthorization: Bearer header-secret\nAuthorization: Basic basic-secret\npassword=plain-secret' };
   const sanitized = sanitizeRunLogEvent(original);
   assert.equal(sanitized.stream, "stderr");
-  for (const secret of ["json-secret", "json-bearer", "header-secret", "plain-secret"]) {
+  for (const secret of ["json-secret", "json-bearer", "header-secret", "basic-secret", "plain-secret"]) {
     assert.equal(sanitized.text.includes(secret), false, secret + " must not reach the event stream");
   }
   assert.equal(original.text.includes("json-secret"), true, "sanitization must not mutate engine output");
