@@ -169,6 +169,7 @@ export class HttpRunnerMcpService {
     this.toolListStale = false;
     this.toolListError = null;
     this.processGeneration += 1;
+    this.nextId = 1;
     this.state = "starting"; this.error = null;
     const spawnPromise = this.runtimeManager.spawnHrp(this.spawnArgs, { stdio: ["pipe", "pipe", "pipe"] });
     this.spawnPromise = spawnPromise;

@@ -315,7 +315,7 @@ test("restarts the MCP process when its JSON-RPC request ID space is exhausted",
   await service.start();
   service.nextId = Number.MAX_SAFE_INTEGER + 1;
   await assert.rejects(service.callTool("tap_xy", {}), /request ID space exhausted/);
-  for (let attempt = 0; attempt < 100 && service.getStatus().state !== "ready"; attempt++) {
+  for (let attempt = 0; attempt < 100 && (service.processGeneration < 2 || service.getStatus().state !== "ready"); attempt++) {
     await new Promise(resolve => setTimeout(resolve, 2));
   }
   assert.equal(children.length, 2);
