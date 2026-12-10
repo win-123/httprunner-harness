@@ -32,6 +32,8 @@ test("opens HTTPS links externally but denies other popup destinations", () => {
     action: "external",
     url: "https://example.com/docs",
   });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("https://user:secret@example.com/docs", 4321), { action: "deny" });
+  assert.deepEqual(getWorkbenchWindowOpenDecision("https://user@example.com/docs", 4321), { action: "deny" });
   assert.deepEqual(getWorkbenchWindowOpenDecision("file:///etc/passwd", 4321), { action: "deny" });
   assert.deepEqual(getWorkbenchWindowOpenDecision("javascript:alert(1)", 4321), { action: "deny" });
 });

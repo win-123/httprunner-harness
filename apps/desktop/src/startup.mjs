@@ -33,7 +33,10 @@ export function getWorkbenchWindowOpenDecision(rawUrl, port) {
   } catch {
     return { action: "deny" };
   }
-  if (url.protocol === "https:") return { action: "external", url: url.href };
+  if (url.protocol === "https:") {
+    if (url.username || url.password) return { action: "deny" };
+    return { action: "external", url: url.href };
+  }
   if (
     url.protocol === "http:" &&
     url.hostname === "127.0.0.1" &&
