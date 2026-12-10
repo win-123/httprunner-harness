@@ -1057,14 +1057,14 @@ test("does not reset the MCP restart budget when a process exits before becoming
       return true;
     };
     child.stdin.on("data", data => {
-      for (const line of data.toString().trim().split("\\n")) {
+      for (const line of data.toString().trim().split("\n")) {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
         const result = request.method === "initialize"
           ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
           : { tools: [] };
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
     });
     children.push(child);
