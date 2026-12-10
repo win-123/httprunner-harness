@@ -671,7 +671,7 @@ export function summarizeFailedSteps(details) {
 }
 
 export function summarizeRun(run) {
-  return {
+  return sanitizeRunEventPayload({
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
     ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null, outcomeAssessment: run.uixt?.outcomeAssessment ?? null, verification: run.uixt?.verification ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
@@ -687,7 +687,7 @@ export function summarizeRun(run) {
     resultDetails: run.resultDetails ?? null,
     failedSteps: run.failedSteps ?? summarizeFailedSteps(run.resultDetails),
     ...(run.workflow ? { workflow: run.workflow, workflowResults: run.workflowResults ?? [] } : {}),
-  };
+  });
 }
 
 export function compareRunHistory(current, previous) {
