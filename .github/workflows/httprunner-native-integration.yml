@@ -76,7 +76,7 @@ jobs:
       - name: Apply HttpRunner CLI compatibility patch
         run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Install workspace dependencies
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build native HttpRunner CLI
         working-directory: upstream/httprunner
         env:

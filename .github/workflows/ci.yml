@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: 22
       - name: Install workspace dependencies
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check workspace structure
         run: npm run check
       - name: Run tests
