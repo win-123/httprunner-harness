@@ -91,7 +91,7 @@ jobs:
           go build -trimpath -ldflags="-s -w -X github.com/httprunner/httprunner/v5/internal/version.GitCommit=47996ed22fb19dd911e382002cceb898a2897f06 -X github.com/httprunner/httprunner/v5/internal/version.GitBranch=httprunner-harness-runtime -X github.com/httprunner/httprunner/v5/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}" ./cmd/cli
           file "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
       - name: Upload runtime binary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-${{ matrix.target }}
           path: dist/${{ matrix.target }}-${{ matrix.output }}
@@ -117,7 +117,7 @@ jobs:
           path: upstream/httprunner
           persist-credentials: false
       - name: Download all runtime binaries
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
@@ -136,7 +136,7 @@ jobs:
           export HTTPRUNNER_RUNTIME_VERSION="$(tr -d '\\r\\n' < upstream/httprunner/internal/version/VERSION)"
           node scripts/runtime/create-manifest.mjs
       - name: Publish immutable, content-addressed runtime binaries
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: httprunner-runtime-latest
           name: HttpRunner managed runtime (latest)
@@ -145,7 +145,7 @@ jobs:
           overwrite_files: true
           files: dist/runtime-*
       - name: Publish signed manifest last
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: httprunner-runtime-latest
           name: HttpRunner managed runtime (latest)
