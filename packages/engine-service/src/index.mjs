@@ -362,9 +362,9 @@ export class HttpRunnerMcpService {
           if (this.toolRefreshRequested && this.child === child && this.state === "ready") continue;
           throw error;
         }
-        if (!Array.isArray(listed?.tools)) throw new Error("MCP server returned an invalid tools/list response.");
+        const normalizedTools = normalizeMcpToolList(listed);
         if (this.child !== child || this.state !== "ready") return this.tools;
-        this.tools = listed.tools.map(tool => ({ name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object", properties: {} } }));
+        this.tools = normalizedTools;
         this.toolListRevision += 1;
         this.toolListStale = false;
         this.toolListError = null;
