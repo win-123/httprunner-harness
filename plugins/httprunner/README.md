@@ -30,7 +30,18 @@ This package defines the integration boundary between HttpRunner Harness and the
 
 ## Status
 
-The application-managed CLI runtime and the first engine-service integration are implemented. The MCP adapter remains pending upstream transport verification and managed lifecycle implementation. This document is an integration contract, not a claim that every upstream feature is already exposed in the workbench.
+The application-managed CLI runtime and the engine-service integration are implemented. The MCP adapter now supports:
+
+- stdio process startup and MCP initialization/handshake;
+- upstream tool discovery with input-schema validation and dynamic `tools/list_changed` reconciliation;
+- managed tool calls, request timeouts, process-exit handling, restart policy, and explicit shutdown;
+- cleanup of failed starts and protection against stop/restart races.
+
+The adapter's managed lifecycle and real upstream `initialize` / `tools/list` / shutdown path are covered by automated tests. The pinned upstream MCP server has also been exercised over real stdio on Windows and macOS; the native HttpRunner CLI integration is exercised on Linux as well.
+
+**Not yet hardware-validated:** device-dependent UI actions (for example tapping, swiping, app launch, and screenshots) are not executed in CI because they require a configured device. Tool discovery does not imply that a physical device is connected or ready.
+
+This integration contract does not claim that every upstream UIXT capability is exposed in the workbench UI. User-facing MCP configuration, device availability, and explicit approval boundaries for destructive or state-changing actions remain separate product-level acceptance items.
 
 Upstream: https://github.com/httprunner/httprunner  
 License: Apache-2.0
