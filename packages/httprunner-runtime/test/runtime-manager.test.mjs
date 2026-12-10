@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
@@ -36,7 +36,7 @@ test("retries transient Windows directory rename locks but does not retry perman
    renameImpl:async(source,destination)=>{
     renameAttempts++;
     if(renameAttempts===1){const error=new Error("temporary Windows sharing violation");error.code="EPERM";throw error;}
-    return (await import("node:fs/promises")).rename(source,destination);
+    return rename(source,destination);
    },
   });
   const installed=await manager.initialize();
