@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
+import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, sanitizeRunOutput, saveRunHistory } from "../src/run-store.mjs";
 
 test("startup recovery marks unfinished UIXT operations as verification required", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-"));
@@ -751,6 +751,16 @@ test("primary recovery persists interrupted operation verification state", async
   }
 });
 
+
+test("run output redaction covers all sensitive field families", () => {
+  const output = ["password=one", "passphrase:two", "credential three", "private_key=four", "access-key=five", "signing_key=six", "encryption-key=seven", "api_token=eight"].join(" ");
+  const sanitized = sanitizeRunOutput(output);
+  for (const secret of ["one", "two", "three", "four", "five", "six", "seven", "eight"]) {
+    assert.equal(sanitized.includes(secret), false, "secret value " + secret + " must be redacted");
+  }
+  assert.match(sanitized, /private_key=\[REDACTED\]/);
+  assert.match(sanitized, /passphrase:\[REDACTED\]/);
+});
 
 test("history serialization bounds nested payloads and redacts sensitive fields", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-bounded-payload-"));
