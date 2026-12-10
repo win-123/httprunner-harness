@@ -28,3 +28,17 @@ test("rejects missing or non-PEM values", () => {
   assert.throws(() => validatePublicKey(undefined), /public key PEM/);
   assert.throws(() => validatePublicKey("not a public key"), /public key PEM/);
 });
+
+test("accepts a JSON list of Ed25519 public keys for trust-anchor rotation", async () => {
+  const first = publicPem();
+  const second = publicPem();
+  const { validatePublicKeys } = await import("./embed-public-key.mjs");
+  assert.deepEqual(validatePublicKeys(JSON.stringify([first, second])), [first, second]);
+});
+
+test("rejects duplicate keys and oversized trust-anchor lists", async () => {
+  const { validatePublicKeys } = await import("./embed-public-key.mjs");
+  const pem = publicPem();
+  assert.throws(() => validatePublicKeys([pem, pem]), /duplicate/);
+  assert.throws(() => validatePublicKeys([pem, pem, publicPem(), publicPem(), publicPem()]), /between one and four/);
+});

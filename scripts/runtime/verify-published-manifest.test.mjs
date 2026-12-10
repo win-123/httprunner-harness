@@ -77,3 +77,14 @@ test("rejects insecure manifest URLs and insecure redirect destinations", async 
     fetchImpl: async () => ({ ok: true, status: 200, url: "http://downgrade.invalid/manifest.json", json: async () => fixture.envelope }),
   }), /request failed/);
 });
+
+test("accepts a published manifest signed by any trusted rotation key", async () => {
+  const fixture = signedFixture();
+  const next = crypto.generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" });
+  const result = await verifyPublishedManifest({
+    publicKeyPem: JSON.stringify([next, fixture.publicKeyPem]),
+    manifestUrl: "https://example.invalid/manifest.json",
+    fetchImpl: async url => ({ ok: true, status: 200, url, json: async () => fixture.envelope }),
+  });
+  assert.equal(result.version, "5.0.0");
+});

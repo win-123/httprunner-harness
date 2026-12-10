@@ -1,5 +1,5 @@
 import { verifySignedManifest } from "../../packages/httprunner-runtime/src/index.mjs";
-import { validatePublicKey } from "./embed-public-key.mjs";
+import { validatePublicKeys } from "./embed-public-key.mjs";
 
 export const DEFAULT_MANIFEST_URL =
   "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
@@ -15,7 +15,7 @@ export async function verifyPublishedManifest({
   manifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL || DEFAULT_MANIFEST_URL,
   fetchImpl = fetch,
 } = {}) {
-  const key = validatePublicKey(publicKeyPem);
+  const keys = validatePublicKeys(publicKeyPem);
   let requested;
   try {
     requested = new URL(manifestUrl);
@@ -34,7 +34,7 @@ export async function verifyPublishedManifest({
   if (!response.ok || !response.url || new URL(response.url).protocol !== "https:") {
     throw new Error(`Published runtime manifest request failed (HTTP ${response.status}).`);
   }
-  const manifest = verifySignedManifest(await response.json(), key);
+  const manifest = verifySignedManifest(await response.json(), keys);
   if (manifest.engine !== "HttpRunner") {
     throw new Error("Published runtime manifest does not identify the HttpRunner engine.");
   }

@@ -57,3 +57,12 @@ test("rejects malformed PEM values", () => {
     HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: "not a public key",
   }), /PEM is invalid/);
 });
+
+test("accepts a signing private key matching any key in a rotation trust set", () => {
+  const active = keyPair();
+  const next = keyPair();
+  assert.equal(validateSigningKeyPair({
+    HTTPRUNNER_MANIFEST_PRIVATE_KEY: next.privatePem,
+    HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: JSON.stringify([active.publicPem, next.publicPem]),
+  }), true);
+});
