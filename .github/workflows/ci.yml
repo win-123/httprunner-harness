@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+          with:
+            persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -38,6 +40,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+          with:
+            persist-credentials: false
       - name: Create source archive
         run: |
           mkdir -p dist

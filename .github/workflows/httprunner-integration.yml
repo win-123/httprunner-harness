@@ -39,9 +39,12 @@ jobs:
     steps:
       - name: Checkout harness
         uses: actions/checkout@v4
+          with:
+            persist-credentials: false
       - name: Checkout pinned HttpRunner source
         uses: actions/checkout@v4
         with:
+            persist-credentials: false
           repository: httprunner/httprunner
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream/httprunner
