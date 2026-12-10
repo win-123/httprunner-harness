@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, sanitizeRunOutput, saveRunHistory } from "../src/run-store.mjs";
+import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, sanitizeRunLogEvent, sanitizeRunOutput, saveRunHistory } from "../src/run-store.mjs";
 
 test("startup recovery marks unfinished UIXT operations as verification required", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-"));
@@ -760,6 +760,16 @@ test("run output redaction covers all sensitive field families", () => {
   }
   assert.match(sanitized, /private_key=\[REDACTED\]/);
   assert.match(sanitized, /passphrase:\[REDACTED\]/);
+});
+
+test("sanitizes sensitive values in live log events, including bearer authorization", () => {
+  const original = { stream: "stderr", text: '{"access_token":"json-secret","authorization":"Bearer json-bearer"}\\nAuthorization: Bearer header-secret\\npassword=plain-secret' };
+  const sanitized = sanitizeRunLogEvent(original);
+  assert.equal(sanitized.stream, "stderr");
+  for (const secret of ["json-secret", "json-bearer", "header-secret", "plain-secret"]) {
+    assert.equal(sanitized.text.includes(secret), false, secret + " must not reach the event stream");
+  }
+  assert.equal(original.text.includes("json-secret"), true, "sanitization must not mutate engine output");
 });
 
 test("history serialization bounds nested payloads and redacts sensitive fields", async () => {

@@ -31,7 +31,15 @@ function sanitizeHistoryValue(value, key = "", depth = 0, state = { nodes: 0, ch
 
 export function sanitizeRunOutput(value) {
   if (typeof value !== "string") return "";
-  return value.slice(-12000).replace(/(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\s:=]+)([^,\s"'&]+)/gi, "$1$2[REDACTED]");
+  return value.slice(-12000)
+    .replace(/(authorization["']?\\s*[:=]\\s*["']?)bearer\\s+[^,\\s"'&]+/gi, "$1[REDACTED]")
+    .replace(/(password|passwd|passphrase|token|secret|authorization|cookie|api[-_]?key|credential|private[-_]?key|access[-_]?key|signing[-_]?key|encryption[-_]?key)(["'\\s:=]+)([^,\\s"'&]+)/gi, "$1$2[REDACTED]");
+}
+
+export function sanitizeRunLogEvent(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  if (typeof payload.text !== "string") return { ...payload };
+  return { ...payload, text: sanitizeRunOutput(payload.text) };
 }
 
 export function serializeRunHistory(runs) {

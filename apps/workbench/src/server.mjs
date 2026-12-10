@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import os from "node:os";
-import { loadRunHistoryWithDiagnostics, saveRunHistory } from "./run-store.mjs";
+import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunLogEvent } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
@@ -792,7 +792,8 @@ async function listTestcases(dir = WORKSPACE, depth = 0) {
 }
 
 function publish(run, type, payload = {}) {
-  const event = { type, at: new Date().toISOString(), ...payload };
+  const safePayload = type === "log" ? sanitizeRunLogEvent(payload) : payload;
+  const event = { type, at: new Date().toISOString(), ...safePayload };
   run.events.push(event);
   if (run.events.length > 2000) run.events.shift();
   for (const client of run.clients) client.write(`data: ${JSON.stringify(event)}\n\n`);
