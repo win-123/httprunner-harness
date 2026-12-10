@@ -1719,7 +1719,7 @@ const server = http.createServer(async (req, res) => {
           || allItems.find(candidate => candidate.id !== run.id && candidate.finishedAt
             && candidate.startedAt < run.startedAt && candidate.command === run.command
             && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
-        return { ...summarizeRun(run), comparison: previous ? compareRunHistory(run, previous) : null };
+        return { ...summarizeRun(run), comparison: previous ? sanitizeRunEventPayload(compareRunHistory(run, previous)) : null };
       });
       return json(res, 200, { runs: summaries, activeRunId, quality: summarizeHistoryQuality(allItems), retryOutcomes: summarizeRetryOutcomes(allItems) });
     }
