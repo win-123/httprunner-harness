@@ -8,8 +8,8 @@ on:
       - "apps/desktop/**"
       - "apps/workbench/**"
       - "packages/**"
-      - "scripts/runtime/**"
       - "plugins/**"
+      - "scripts/runtime/**"
       - "package.json"
       - "electron-builder.yml"
   pull_request:
@@ -19,8 +19,8 @@ on:
       - "apps/desktop/**"
       - "apps/workbench/**"
       - "packages/**"
-      - "scripts/runtime/**"
       - "plugins/**"
+      - "scripts/runtime/**"
       - "package.json"
       - "electron-builder.yml"
   workflow_dispatch:
@@ -58,9 +58,18 @@ jobs:
         run: |
           echo "::notice::Production desktop installers are deferred until the Ed25519 runtime manifest public key is configured."
           echo "Source validation and tests have completed. No unsigned or unverifiable production installer will be published."
-      - name: Confirm signing trust anchor is available
+      - uses: actions/checkout@v4
         if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
-        run: echo "Runtime signing public key is configured."
+      - uses: actions/setup-node@v4
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        with:
+          node-version: 22
+      - name: Verify published runtime against desktop trust anchor
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        env:
+          HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
+          HTTPRUNNER_RUNTIME_MANIFEST_URL: https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json
+        run: node scripts/runtime/verify-published-manifest.mjs
 
   package:
     name: Package ${{ matrix.platform }}
