@@ -4,7 +4,7 @@ export function createWorkbenchSecurityHeaders(html) {
   if (typeof html !== "string") throw new TypeError("Workbench HTML must be a string.");
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
   const scriptSources = scripts.map(([, attributes, source]) => {
-    if (/\bsrc\s*=/i.test(attributes)) return null;
+    if (/(?:^|\s)src\s*=/i.test(attributes)) return null;
     const digest = crypto.createHash("sha256").update(source, "utf8").digest("base64");
     return "'sha256-" + digest + "'";
   }).filter(Boolean);

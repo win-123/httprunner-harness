@@ -23,3 +23,11 @@ test("allows pages without inline scripts without enabling inline script executi
   assert.equal(scriptDirective.includes("'unsafe-inline'"), false);
   assert.equal(headers["content-security-policy"].includes("'sha256-"), false);
 });
+
+test("hashes inline scripts when another attribute merely contains the text src", () => {
+  const script = "window.workbenchReady = true;";
+  const html = "<html><script data-src=\"/deferred.js\">" + script + "</script></html>";
+  const headers = createWorkbenchSecurityHeaders(html);
+  const digest = crypto.createHash("sha256").update(script, "utf8").digest("base64");
+  assert.ok(headers["content-security-policy"].includes("'sha256-" + digest + "'"));
+});
