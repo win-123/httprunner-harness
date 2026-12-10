@@ -864,7 +864,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
         startNodeId: options.startNodeId ?? null,
         resolveTestcase: async testcase => {
           const resolved = await workspaceFile(testcase);
-          return { relative: path.relative(WORKSPACE, resolved.absolute).split(path.sep).join("/") };
+          return { relative: path.relative(WORKSPACE, resolved.absolute).split(path.sep).join("/"), absolute: resolved.absolute };
         },
         onEvent: event => {
           if (event.type === "log") {
