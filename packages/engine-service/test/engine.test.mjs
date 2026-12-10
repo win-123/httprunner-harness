@@ -1043,3 +1043,49 @@ test("reports malformed MCP schema patterns without leaking RegExp errors", () =
     /MCP schema .* invalid string pattern/,
   );
 });
+
+
+test("bounds automatic retries after repeated invalid MCP startup handshakes", async () => {
+  let spawnCount = 0;
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    spawnCount += 1;
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.kill = signal => {
+      queueMicrotask(() => child.emit("close", null, signal));
+      return true;
+    };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {} }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000, maxRestartAttempts: 2,
+  });
+
+  await assert.rejects(service.start(), /invalid initialize response/);
+  await new Promise(resolve => setTimeout(resolve, 180));
+
+  assert.equal(spawnCount, 3, "initial startup plus exactly two bounded retries");
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.getStatus().restartAttempts, 2);
+  assert.equal(service.restartTimer, null);
+  assert.equal(service.child, null);
+  assert.equal(service.pending.size, 0);
+  assert.equal(children.length, 3);
+  await service.stop();
+});
