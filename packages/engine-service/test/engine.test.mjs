@@ -270,6 +270,46 @@ test("rejects non-JSON MCP arguments before serialization", () => {
   assert.deepEqual(validateMcpToolArguments(tool, { value: null, nested: [1, "ok", true] }), { value: null, nested: [1, "ok", true] });
 });
 
+test("preserves JSON-RPC tool errors and clears their pending request", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+      else if (request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object" } }] } }) + "\n");
+      else if (request.method === "tools/call") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32001, message: "tool execution failed" } }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await service.start();
+  await assert.rejects(service.callTool("tap_xy", {}), error => error.code === -32001 && error.message === "tool execution failed");
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "ready");
+  await service.stop();
+});
+
+test("fails the MCP process on malformed JSON-RPC response envelopes", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "1.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await assert.rejects(service.start(), /invalid JSON-RPC envelope/);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+});
+
 test("waits for the managed MCP child to exit before reporting stopped", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();

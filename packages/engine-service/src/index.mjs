@@ -323,6 +323,21 @@ export class HttpRunnerMcpService {
       if (Buffer.byteLength(line, "utf8") > MCP_MAX_LINE_BYTES) { this.#fail(new Error("MCP stdio message exceeds the 1 MB limit."), child); child.kill(); return; }
       let message;
       try { message = JSON.parse(line); } catch { this.#fail(new Error("HttpRunner MCP server emitted invalid JSON-RPC on stdout."), child); child.kill(); return; }
+      if (!isMcpRecord(message) || message.jsonrpc !== "2.0") {
+        this.#fail(new Error("HttpRunner MCP server emitted an invalid JSON-RPC envelope."), child); child.kill(); return;
+      }
+      if (message.method !== undefined) {
+        if (typeof message.method !== "string" || message.id !== undefined) {
+          this.#fail(new Error("HttpRunner MCP server emitted an unsupported JSON-RPC request or notification."), child); child.kill(); return;
+        }
+      } else {
+        const hasResult = Object.hasOwn(message, "result");
+        const hasError = Object.hasOwn(message, "error");
+        if (!Number.isSafeInteger(message.id) || hasResult === hasError
+          || (hasError && (!isMcpRecord(message.error) || !Number.isFinite(message.error.code) || typeof message.error.message !== "string"))) {
+          this.#fail(new Error("HttpRunner MCP server emitted an invalid JSON-RPC response."), child); child.kill(); return;
+        }
+      }
       if (message.method === "notifications/tools/list_changed" && message.id === undefined && this.state === "ready") {
         this.toolListStale = true;
         this.toolListError = null;
@@ -338,7 +353,7 @@ export class HttpRunnerMcpService {
       const pending = this.pending.get(message.id);
       if (pending) {
         this.pending.delete(message.id); clearTimeout(pending.timer);
-        if (message.error) pending.reject(new Error(message.error.message || "MCP request failed."));
+        if (message.error) { const error = new Error(message.error.message); error.code = message.error.code; pending.reject(error); }
         else pending.resolve(message.result);
       }
     }
