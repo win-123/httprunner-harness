@@ -1157,3 +1157,27 @@ test("bounds automatic retries after repeated invalid MCP startup handshakes", a
   assert.equal(children.length, 3);
   await service.stop();
 });
+
+
+test("applies the request timeout to the MCP handshake and reaps the child", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.killed = false;
+  child.kill = signal => {
+    child.killed = true;
+    queueMicrotask(() => child.emit("close", null, signal));
+    return true;
+  };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    requestTimeoutMs: 5,
+    shutdownTimeoutMs: 50,
+    autoRestart: false,
+  });
+
+  await assert.rejects(service.start(), /request timed out: initialize/);
+  assert.equal(child.killed, true);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "stopped");
+});
