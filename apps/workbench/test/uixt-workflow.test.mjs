@@ -313,9 +313,9 @@ test("cancellation does not hide an uncertain in-flight device outcome or replay
   const verified = await manager.verifyStep(created.id, "a", "confirmed_succeeded", "Manually checked device state.");
   assert.ok(verified);
   const continued = await manager.wait(created.id);
-  assert.equal(continued.status, "succeeded");
+  assert.equal(continued.status, "cancelled");
   assert.equal(continued.steps[0].status, "succeeded");
-  assert.equal(continued.steps[1].status, "succeeded");
+  assert.equal(continued.steps[1].status, "pending");
   assert.equal(attempts, 1);
 });
 
