@@ -1426,3 +1426,51 @@ test("manual stop during process-exit reconciliation suppresses automatic restar
   assert.equal(service.getStatus().state, "stopped");
   assert.equal(service.getStatus().restartAttempts, 0);
 });
+
+
+test("manual stop during failed-start cleanup suppresses automatic restart", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  let killCalled = false;
+  let releaseClose;
+  const closeGate = new Promise(resolve => { releaseClose = resolve; });
+  child.kill = () => {
+    killCalled = true;
+    closeGate.then(() => {
+      child.exitCode = 0;
+      child.emit("close", 0, "SIGTERM");
+    });
+    return true;
+  };
+  let spawnCount = 0;
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          capabilities: {}, serverInfo: { name: "uixt", version: "test" },
+        } }) + "\n");
+      }
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => { spawnCount += 1; return child; } },
+    restartDelayMs: 1,
+  });
+  const starting = service.start();
+  for (let attempt = 0; attempt < 50 && !killCalled; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(killCalled, true, "failed startup should begin child cleanup");
+  const manuallyStopping = service.stop();
+  releaseClose();
+  await assert.rejects(starting, /invalid initialize response/);
+  const stopped = await manuallyStopping;
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(stopped.state, "stopped");
+  assert.equal(spawnCount, 1, "manual stop must prevent automatic restart after failed startup");
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.getStatus().restartAttempts, 0);
+});

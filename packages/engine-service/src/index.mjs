@@ -201,12 +201,10 @@ export class HttpRunnerMcpService {
       this.error = error.message;
       if (this.state !== "stopping") this.state = "failed";
       const shouldRecover = !this.stopRequested;
-      await this.stop();
-      if (shouldRecover) {
-        // stop() is also used to reap a child after a failed handshake. Restore
-        // the recovery intent so this internal cleanup does not suppress the
-        // bounded automatic restart path.
-        this.stopRequested = false;
+      await this.stop({ preserveRestartIntent: shouldRecover });
+      if (shouldRecover && !this.stopRequested) {
+        // A concurrent explicit stop must take precedence over recovery after
+        // this internal failed-start cleanup has reaped the child.
         this.state = "failed";
         this.#scheduleRestart();
       }
@@ -258,8 +256,8 @@ export class HttpRunnerMcpService {
       throw error;
     }
   }
-  async stop() {
-    this.stopRequested = true;
+  async stop({ preserveRestartIntent = false } = {}) {
+    if (!preserveRestartIntent) this.stopRequested = true;
     if (this.stopPromise) return this.stopPromise;
     const operation = (async () => {
       if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
