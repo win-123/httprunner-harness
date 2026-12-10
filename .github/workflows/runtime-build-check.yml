@@ -45,8 +45,8 @@ jobs:
     steps:
       - name: Checkout harness
         uses: actions/checkout@v4
-          with:
-            persist-credentials: false
+        with:
+          persist-credentials: false
       - name: Checkout pinned HttpRunner source
         uses: actions/checkout@v4
         with:
