@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { verifySignedManifest } from "./index.mjs";
+import { verifySignedManifest } from "../src/index.mjs";
 
 test("rejects a signed manifest that identifies a different engine", () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
