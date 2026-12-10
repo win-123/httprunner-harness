@@ -50,8 +50,8 @@ test("Windows runtime installation retries a transient directory swap lock end t
 
 test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
 test("uses app-private platform data directories",()=>{assert.equal(defaultAppDataDir("darwin",{},"/Users/demo"),"/Users/demo/Library/Application Support/HttpRunner Harness");assert.equal(defaultAppDataDir("win32",{LOCALAPPDATA:"C:\\Users\\demo\\AppData\\Local"},"x"),"C:\\Users\\demo\\AppData\\Local\\HttpRunner Harness");});
-test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};assert.equal(validateManifest(m),m);assert.throws(()=>validateManifest({...m,sourceCommit:"main"}),/exact upstream/);assert.throws(()=>validateManifest({...m,artifacts:{"darwin-arm64":{...artifact,url:"http://bad"}}}),/HTTPS/);});
-test("verifies Ed25519 signature before trusting manifest",()=>{const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};const payload=Buffer.from(JSON.stringify(m));const env={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};const pub=publicKey.export({type:"spki",format:"pem"});assert.equal(verifySignedManifest(env,pub).version,m.version);assert.throws(()=>verifySignedManifest({...env,payload:Buffer.from("{}").toString("base64")},pub),/signature/);});
+test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};assert.equal(validateManifest(m),m);assert.throws(()=>validateManifest({...m,sourceCommit:"main"}),/exact upstream/);assert.throws(()=>validateManifest({...m,artifacts:{"darwin-arm64":{...artifact,url:"http://bad"}}}),/HTTPS/);});
+test("verifies Ed25519 signature before trusting manifest",()=>{const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");const m={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};const payload=Buffer.from(JSON.stringify(m));const env={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};const pub=publicKey.export({type:"spki",format:"pem"});assert.equal(verifySignedManifest(env,pub).version,m.version);assert.throws(()=>verifySignedManifest({...env,payload:Buffer.from("{}").toString("base64")},pub),/signature/);});
 test("defers host platform validation until runtime initialization",async()=>{const m=new HttpRunnerRuntimeManager({platform:"linux",arch:"x64"});await assert.rejects(m.initialize(),/supports Windows and macOS/);});
 
 test("exposes runtime initialization state and resets it after failure", async () => {
@@ -74,7 +74,7 @@ function runtimeFixture({ corruptFirstDownload = false, executableScript = false
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const bytes = Buffer.from(executableScript ? `#!/bin/sh\necho ${version}\n` : `#!/bin/sh\\necho ${version}\\n`);
  const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: target.startsWith("win32-") ? "hrp.exe" : "hrp" };
- const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { [target]: artifactMeta } };
+ const manifest = { schemaVersion: 1, product: "httprunner-harness", engine: "HttpRunner", version, sourceCommit: commit, artifacts: { [target]: artifactMeta } };
  const payload = Buffer.from(JSON.stringify(manifest));
  const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
  let downloads = 0;
@@ -914,7 +914,7 @@ function crossProcessFixture(root,{delayMs=0,crashOnDownload=false}={}) {
  const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");
  const bytes=Buffer.from("#!/bin/sh\\necho 5.0.0\\n");
  const artifactMeta={url:"https://downloads.example.invalid/hrp",sha256:crypto.createHash("sha256").update(bytes).digest("hex"),size:bytes.length,fileName:"hrp"};
- const manifest={schemaVersion:1,product:"httprunner-harness",version:"5.0.0",sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
+ const manifest={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0",sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
  const payload=Buffer.from(JSON.stringify(manifest));
  const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")};
  return {root,publicKeyPem:publicKey.export({type:"spki",format:"pem"}),envelope,bytes:bytes.toString("base64"),delayMs,crashOnDownload};
@@ -957,7 +957,7 @@ function independentLeaseFixture(root,version) {
  const {publicKey,privateKey}=crypto.generateKeyPairSync("ed25519");
  const bytes=Buffer.from(`#!/bin/sh\\necho ${version}\\n`);
  const artifactMeta={url:"https://downloads.example.invalid/hrp",sha256:crypto.createHash("sha256").update(bytes).digest("hex"),size:bytes.length,fileName:"hrp"};
- const manifest={schemaVersion:1,product:"httprunner-harness",version,sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
+ const manifest={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version,sourceCommit:commit,artifacts:{"darwin-arm64":artifactMeta}};
  const payload=Buffer.from(JSON.stringify(manifest));
  return {root,version,bytes:bytes.toString("base64"),publicKeyPem:publicKey.export({type:"spki",format:"pem"}),envelope:{payload:payload.toString("base64"),signature:crypto.sign(null,payload,privateKey).toString("base64")}};
 }
@@ -1503,7 +1503,7 @@ test("cleans a candidate when runtime metadata cannot be persisted and retries w
 test("verifies a runtime manifest against any key in a rotation trust set",()=>{
  const first=crypto.generateKeyPairSync("ed25519");
  const active=crypto.generateKeyPairSync("ed25519");
- const manifest={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};
+ const manifest={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};
  const payload=Buffer.from(JSON.stringify(manifest));
  const envelope={payload:payload.toString("base64"),signature:crypto.sign(null,payload,active.privateKey).toString("base64")};
  const keys=[first.publicKey,active.publicKey].map(key=>key.export({type:"spki",format:"pem"}));

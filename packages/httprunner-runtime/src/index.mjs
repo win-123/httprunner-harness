@@ -37,7 +37,7 @@ export function defaultAppDataDir(platform=process.platform,env=process.env,home
 }
 function decode(value,label){if(typeof value!=="string"||!value||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))throw new Error(`Invalid manifest ${label} encoding.`);const b=Buffer.from(value,"base64");if(b.toString("base64")!==value)throw new Error(`Malformed manifest ${label}.`);return b;}
 export function validateManifest(m){
- if(!m||m.schemaVersion!==1||m.product!=="httprunner-harness")throw new Error("Unsupported HttpRunner runtime manifest.");
+ if(!m||m.schemaVersion!==1||m.product!=="httprunner-harness"||m.engine!=="HttpRunner")throw new Error("Unsupported HttpRunner runtime manifest.");
  if(typeof m.version!=="string"||!VERSION.test(m.version))throw new Error("Invalid HttpRunner version.");
  if(typeof m.sourceCommit!=="string"||! /^[a-f0-9]{40}$/i.test(m.sourceCommit))throw new Error("Manifest must pin an exact upstream source commit.");
  if(!m.artifacts||typeof m.artifacts!=="object")throw new Error("Manifest has no artifacts.");
