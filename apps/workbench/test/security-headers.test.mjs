@@ -8,7 +8,7 @@ test("creates a restrictive workbench CSP that hashes inline scripts", () => {
   const html = "<!doctype html><html><head><style>body{color:white}</style></head><body><main></main><script>" + script + "</script></body></html>";
   const headers = createWorkbenchSecurityHeaders(html);
   const digest = crypto.createHash("sha256").update(script, "utf8").digest("base64");
-  assert.match(headers["content-security-policy"], new RegExp("'sha256-" + digest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "'"));
+  assert.ok(headers["content-security-policy"].includes("'sha256-" + digest + "'"));
   assert.match(headers["content-security-policy"], /script-src-attr 'none'/);
   assert.match(headers["content-security-policy"], /object-src 'none'/);
   assert.match(headers["content-security-policy"], /frame-ancestors 'none'/);

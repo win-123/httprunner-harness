@@ -8,7 +8,7 @@ export function createWorkbenchSecurityHeaders(html) {
     const digest = crypto.createHash("sha256").update(source, "utf8").digest("base64");
     return "'sha256-" + digest + "'";
   }).filter(Boolean);
-  const scriptPolicy = ["'self'", ...scriptSources, "'wasm-unsafe-eval'"].join(" ");
+  const scriptPolicy = ["'self'", ...scriptSources].join(" ");
   return {
     "content-security-policy": [
       "default-src 'self'",
