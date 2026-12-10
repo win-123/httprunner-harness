@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,6 +16,8 @@ jobs:
   verify-and-release:
     name: Verify and publish source release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@v4

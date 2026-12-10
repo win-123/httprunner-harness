@@ -7,7 +7,7 @@ on:
       - "httprunner-runtime-v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: httprunner-runtime-release
@@ -98,6 +98,8 @@ jobs:
     name: Sign manifest and publish runtime
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout harness
         uses: actions/checkout@v4
