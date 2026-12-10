@@ -55,7 +55,7 @@ test("creates a verifiable signed manifest for all four runtime assets", async t
     assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
     assert.ok(artifact.url.startsWith("https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/runtime-5.0.0-"));
     const assetName = new URL(artifact.url).pathname.split("/").at(-1);
-    assert.match(assetName, /^runtime-5\\.0\\.0-(darwin|win32)-(x64|arm64)-[a-f0-9]{64}\\.(bin|exe)$/);
+    assert.match(assetName, /^runtime-5\.0\.0-(darwin|win32)-(x64|arm64)-[a-f0-9]{64}\.(bin|exe)$/);
     await access(path.join(f.dist, assetName));
     assert.equal(artifact.fileName, target.startsWith("win32-") ? "hrp.exe" : "hrp");
   }
