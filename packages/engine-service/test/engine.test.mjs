@@ -1179,7 +1179,8 @@ test("applies the request timeout to the MCP handshake and reaps the child", asy
   await assert.rejects(service.start(), /request timed out: initialize/);
   assert.equal(child.killed, true);
   assert.equal(service.pending.size, 0);
-  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.child, null);
 });
 
 
