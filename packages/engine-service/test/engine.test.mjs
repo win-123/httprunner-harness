@@ -292,6 +292,38 @@ test("preserves JSON-RPC tool errors and clears their pending request", async ()
   await service.stop();
 });
 
+test("ignores unknown and duplicate MCP responses without settling another request", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  const calls = [];
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
+      else if (request.method === "tools/list") child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [{ name: "tap_xy", inputSchema: { type: "object" } }] } }) + "\n");
+      else if (request.method === "tools/call") calls.push(request.id);
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await service.start();
+  const first = service.callTool("tap_xy", { sequence: 1 });
+  const second = service.callTool("tap_xy", { sequence: 2 });
+  for (let attempt = 0; attempt < 20 && calls.length < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(calls.length, 2);
+  const response = id => JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: String(id) }] } }) + "\n";
+  child.stdout.write(response(calls[0]));
+  assert.equal((await first).content[0].text, String(calls[0]));
+  child.stdout.write(response(calls[0]) + response(999999));
+  assert.equal(service.pending.size, 1, "duplicate and unknown IDs must not consume the second request");
+  child.stdout.write(response(calls[1]));
+  assert.equal((await second).content[0].text, String(calls[1]));
+  assert.equal(service.pending.size, 0);
+  await service.stop();
+});
+
 test("fails the MCP process on malformed JSON-RPC response envelopes", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();

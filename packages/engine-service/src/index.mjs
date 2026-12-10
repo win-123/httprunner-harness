@@ -334,7 +334,7 @@ export class HttpRunnerMcpService {
         const hasResult = Object.hasOwn(message, "result");
         const hasError = Object.hasOwn(message, "error");
         if (!Number.isSafeInteger(message.id) || hasResult === hasError
-          || (hasError && (!isMcpRecord(message.error) || !Number.isFinite(message.error.code) || typeof message.error.message !== "string"))) {
+          || (hasError && (!isMcpRecord(message.error) || !Number.isInteger(message.error.code) || typeof message.error.message !== "string"))) {
           this.#fail(new Error("HttpRunner MCP server emitted an invalid JSON-RPC response."), child); child.kill(); return;
         }
       }
