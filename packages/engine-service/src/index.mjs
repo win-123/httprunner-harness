@@ -426,6 +426,7 @@ export class HttpRunnerMcpService {
     const startupInProgress = this.state === "starting";
     this.error = this.error || ("HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
     this.state = "failed"; this.child = null;
+    if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     let exitResult;
     try {
       // Invoke synchronously for existing observers, but await async cleanup

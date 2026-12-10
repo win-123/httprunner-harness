@@ -1045,6 +1045,62 @@ test("reports malformed MCP schema patterns without leaking RegExp errors", () =
 });
 
 
+test("does not reset the MCP restart budget when a process exits before becoming stable", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.kill = signal => {
+      queueMicrotask(() => child.emit("close", null, signal));
+      return true;
+    };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 300, restartStableMs: 20, maxRestartAttempts: 1,
+  });
+
+  await service.start();
+  assert.ok(service.stabilityTimer);
+  children[0].emit("close", 1, null);
+  for (let attempt = 0; attempt < 50 && service.getStatus().restartAttempts === 0; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.equal(service.getStatus().restartAttempts, 1);
+  assert.equal(service.stabilityTimer, null);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(service.getStatus().restartAttempts, 1, "an unstable exit must not reset the retry budget");
+  assert.equal(children.length, 1);
+
+  for (let attempt = 0; attempt < 500 && children.length < 2; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.equal(children.length, 2, "the single permitted retry should start");
+  assert.ok(service.stabilityTimer);
+  children[1].emit("close", 1, null);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(service.getStatus().restartAttempts, 1);
+  assert.equal(service.stabilityTimer, null);
+  assert.equal(service.restartTimer, null, "an unstable retry must not regain an exhausted retry budget");
+  assert.equal(children.length, 2);
+  await service.stop();
+});
+
 test("bounds automatic retries after repeated invalid MCP startup handshakes", async () => {
   let spawnCount = 0;
   const children = [];
