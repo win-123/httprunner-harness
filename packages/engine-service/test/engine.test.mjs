@@ -1309,3 +1309,42 @@ test("reports an incomplete MCP frame when the child exits before the newline de
   assert.equal(service.pending.size, 0);
   assert.equal(service.getStatus().state, "failed");
 });
+
+
+test("fails MCP startup and terminates the child when a notification write fails", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = {
+    writable: true,
+    write(data, callback) {
+      const request = JSON.parse(data);
+      if (request.method === "initialize") {
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+          protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "test", version: "test" },
+        } }) + "\n");
+      } else if (request.method === "notifications/initialized") {
+        queueMicrotask(() => callback(new Error("notification write failed: EPIPE")));
+      }
+      return true;
+    },
+    end() {},
+  };
+  child.killed = false;
+  child.kill = () => {
+    child.killed = true;
+    queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+    return true;
+  };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    autoRestart: false,
+  });
+
+  await assert.rejects(service.start(), /notification write failed: EPIPE/);
+  assert.equal(child.killed, true);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.child, null);
+});

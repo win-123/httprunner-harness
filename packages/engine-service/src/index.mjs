@@ -426,7 +426,22 @@ export class HttpRunnerMcpService {
       });
     });
   }
-  #notify(method, params) { if (this.child?.stdin?.writable) this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); }
+  #notify(method, params) {
+    const child = this.child;
+    if (!child?.stdin?.writable) return false;
+    const failWrite = error => {
+      if (!error || this.child !== child) return;
+      this.#fail(error, child);
+      try { child.kill(); } catch {}
+    };
+    try {
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n", failWrite);
+      return true;
+    } catch (error) {
+      failWrite(error);
+      return false;
+    }
+  }
   #fail(error, child = this.child) {
     if (child && this.child !== child) return;
     this.error = error.message;
