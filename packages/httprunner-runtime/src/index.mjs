@@ -193,13 +193,42 @@ async function removeLeaseIfUnchanged(leasePath,observedInfo,observedRecord){
  await rm(leasePath,{force:true});
  return true;
 }
-function compareRuntimeVersions(left,right){
- const a=left.split(/[.+_-]/),b=right.split(/[.+_-]/);
- for(let i=0;i<Math.max(a.length,b.length);i++){
-  const x=a[i]??"0",y=b[i]??"0";
+export function compareRuntimeVersions(left,right){
+ // Semantic version precedence: build metadata is ignored and a release
+ // outranks every prerelease of the same core version.
+ const parse=value=>{
+  const normalized=String(value).replace(/^v(?=\d)/,"").split("+",1)[0];
+  const dash=normalized.indexOf("-");
+  const core=(dash<0?normalized:normalized.slice(0,dash)).split(".");
+  const prerelease=dash<0?null:normalized.slice(dash+1).split(".");
+  return {core,prerelease};
+ };
+ const a=parse(left),b=parse(right);
+ for(let i=0;i<Math.max(a.core.length,b.core.length);i++){
+  const x=a.core[i]??"0",y=b.core[i]??"0";
   if(x===y)continue;
-  if(/^\d+$/.test(x)&&/^\d+$/.test(y)){const delta=Number(x)-Number(y);if(delta)return delta;}
-  else return x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
+  if(/^\d+$/.test(x)&&/^\d+$/.test(y)){
+   const nx=BigInt(x),ny=BigInt(y);
+   if(nx!==ny)return nx<ny?-1:1;
+  }else{
+   const order=x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
+   if(order)return order<0?-1:1;
+  }
+ }
+ if(a.prerelease===null||b.prerelease===null){
+  if(a.prerelease===b.prerelease)return 0;
+  return a.prerelease===null?1:-1;
+ }
+ for(let i=0;i<Math.max(a.prerelease.length,b.prerelease.length);i++){
+  if(a.prerelease[i]===undefined)return -1;
+  if(b.prerelease[i]===undefined)return 1;
+  const x=a.prerelease[i],y=b.prerelease[i];
+  if(x===y)continue;
+  const xn=/^\d+$/.test(x),yn=/^\d+$/.test(y);
+  if(xn&&yn){const nx=BigInt(x),ny=BigInt(y);if(nx!==ny)return nx<ny?-1:1;continue;}
+  if(xn!==yn)return xn?-1:1;
+  const order=x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
+  if(order)return order<0?-1:1;
  }
  return 0;
 }
