@@ -12,9 +12,10 @@ function sanitizeHistoryValue(value, key = "", depth = 0, state = { nodes: 0, ch
   if (depth > 6 || state.nodes >= 250) return "[TRUNCATED]";
   if (typeof value === "string") {
     const remaining = Math.max(0, 16000 - state.characters);
-    const safe = value.slice(0, Math.min(2000, remaining));
+    const sanitized = sanitizeRunOutput(value);
+    const safe = sanitized.slice(0, Math.min(2000, remaining));
     state.characters += safe.length;
-    return safe.length < value.length ? safe + "…[TRUNCATED]" : safe;
+    return safe.length < sanitized.length ? safe + "…[TRUNCATED]" : safe;
   }
   if (value == null || typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "bigint") return String(value);
@@ -84,7 +85,7 @@ export function serializeRunHistory(runs) {
     id: run.id,
     command: typeof run.command === "string" ? run.command.slice(0, 200) : "run",
     status: run.finishedAt ? run.status : "interrupted",
-    args: Array.isArray(run.args) ? run.args.slice(0, 50).filter(value => typeof value === "string").map(value => value.slice(0, 1000)) : [],
+    args: Array.isArray(run.args) ? sanitizeRunEventPayload(run.args.slice(0, 50).filter(value => typeof value === "string").map(value => value.slice(0, 1000))) : [],
     startedAt: run.startedAt,
     finishedAt: run.finishedAt || null,
     exitCode: Number.isInteger(run.exitCode) ? run.exitCode : null,

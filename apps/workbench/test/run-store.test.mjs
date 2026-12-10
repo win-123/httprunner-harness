@@ -1156,6 +1156,38 @@ test("startup removes only stale run history snapshot temporaries", async () => 
 });
 
 
+test("history persistence redacts separated CLI secrets and credentials embedded in nested URLs", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-history-argument-redaction-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [{
+      id: "argument-redaction",
+      status: "failed",
+      startedAt: "2026-12-10T10:00:00.000Z",
+      finishedAt: "2026-12-10T10:00:01.000Z",
+      args: ["run", "--token", "cli-secret", "--api-key=inline-secret"],
+      resultDetails: {
+        status: "failed",
+        cases: [{
+          id: "case-1",
+          steps: [{
+            id: "step-1",
+            request: { method: "GET", url: "https://example.test/path?access_token=url-secret&safe=visible" },
+          }],
+        }],
+      },
+    }]);
+    const content = await readFile(filePath, "utf8");
+    for (const secret of ["cli-secret", "inline-secret", "url-secret"]) {
+      assert.equal(content.includes(secret), false, secret + " must not be persisted");
+    }
+    assert.match(content, /\[REDACTED\]/);
+    assert.equal(content.includes("safe=visible"), true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("sanitizes sensitive fields across all live run event types without mutating input", async () => {
   const { sanitizeRunEventPayload } = await import("../src/run-store.mjs");
   const original = {
