@@ -16,10 +16,11 @@ export function publicKeyFromEnvironment(env = process.env) {
 }
 
 export function validatePublicKey(pem) {
-  if (typeof pem !== "string" || !pem.includes("BEGIN PUBLIC KEY")) {
+  const normalizedPem = typeof pem === "string" ? pem.replace(/\\n/g, "\n") : pem;
+  if (typeof normalizedPem !== "string" || !normalizedPem.includes("BEGIN PUBLIC KEY")) {
     throw new Error("HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY must contain an Ed25519 public key PEM.");
   }
-  const key = crypto.createPublicKey(pem);
+  const key = crypto.createPublicKey(normalizedPem);
   if (key.asymmetricKeyType !== "ed25519") {
     throw new Error("Runtime trust anchor must be Ed25519.");
   }
@@ -31,7 +32,7 @@ export async function embedPublicKey({
   output = path.resolve("packages/httprunner-runtime/src/trust-anchor.mjs"),
 } = {}) {
   const normalized = validatePublicKey(pem);
-  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(normalized)};\n`;
+  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(normalized)};\\n`;
   await writeFile(output, source, { encoding: "utf8", mode: 0o600 });
   return output;
 }
