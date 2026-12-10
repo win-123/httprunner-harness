@@ -201,7 +201,7 @@ export class HttpRunnerMcpService {
       this.error = error.message;
       if (this.state !== "stopping") this.state = "failed";
       const shouldRecover = !this.stopRequested;
-      await this.stop({ preserveRestartIntent: shouldRecover });
+      await this.#stop(shouldRecover);
       if (shouldRecover && !this.stopRequested) {
         // A concurrent explicit stop must take precedence over recovery after
         // this internal failed-start cleanup has reaped the child.
@@ -256,7 +256,8 @@ export class HttpRunnerMcpService {
       throw error;
     }
   }
-  async stop({ preserveRestartIntent = false } = {}) {
+  stop() { return this.#stop(false); }
+  async #stop(preserveRestartIntent = false) {
     if (!preserveRestartIntent) this.stopRequested = true;
     if (this.stopPromise) return this.stopPromise;
     const operation = (async () => {
