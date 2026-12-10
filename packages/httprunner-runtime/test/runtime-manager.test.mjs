@@ -24,6 +24,28 @@ test("retries transient Windows directory rename locks but does not retry perman
  await assert.rejects(renameWithRetry("stage","install","win32",async()=>{permanentAttempts++;const error=new Error("missing source");error.code="ENOENT";throw error;}),{code:"ENOENT"});
  assert.equal(permanentAttempts,1);
 });
+\ntest("Windows runtime installation retries a transient directory swap lock end to end",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-win-rename-retry-"));
+ try{
+  const fixture=runtimeFixture({target:"win32-x64"});
+  let renameAttempts=0;
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,manifestUrl:"https://downloads.example.invalid/manifest",
+   publicKeyPem:fixture.publicKeyPem,fetchImpl:fixture.fetchImpl,
+   spawnImpl:fixture.spawnImpl,platform:"win32",arch:"x64",
+   renameImpl:async(source,destination)=>{
+    renameAttempts++;
+    if(renameAttempts===1){const error=new Error("temporary Windows sharing violation");error.code="EPERM";throw error;}
+    return (await import("node:fs/promises")).rename(source,destination);
+   },
+  });
+  const installed=await manager.initialize();
+  assert.equal(installed.version,"5.0.0");
+  assert.ok(renameAttempts>=2);
+  assert.equal(await readFile(path.join(installed.installDir,"runtime.json"),"utf8").then(JSON.parse).then(x=>x.target),"win32-x64");
+  assert.equal(manager.getSnapshot().phase,"ready");
+ }finally{await rm(root,{recursive:true,force:true});}
+});
 \ntest("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
 test("uses app-private platform data directories",()=>{assert.equal(defaultAppDataDir("darwin",{},"/Users/demo"),"/Users/demo/Library/Application Support/HttpRunner Harness");assert.equal(defaultAppDataDir("win32",{LOCALAPPDATA:"C:\\Users\\demo\\AppData\\Local"},"x"),"C:\\Users\\demo\\AppData\\Local\\HttpRunner Harness");});
 test("validates manifest identity, source pin, HTTPS and checksums",()=>{const m={schemaVersion:1,product:"httprunner-harness",version:"5.0.0-dev",sourceCommit:commit,artifacts:{"darwin-arm64":artifact}};assert.equal(validateManifest(m),m);assert.throws(()=>validateManifest({...m,sourceCommit:"main"}),/exact upstream/);assert.throws(()=>validateManifest({...m,artifacts:{"darwin-arm64":{...artifact,url:"http://bad"}}}),/HTTPS/);});
@@ -46,11 +68,11 @@ test("accepts only Ed25519 public keys for build-time trust embedding", () => {
  assert.throws(() => validatePublicKey(rsa), /must be Ed25519/);
 });
 
-function runtimeFixture({ corruptFirstDownload = false, executableScript = false, version = "5.0.0", healthVersion = version } = {}) {
+function runtimeFixture({ corruptFirstDownload = false, executableScript = false, version = "5.0.0", healthVersion = version, target = "darwin-arm64" } = {}) {
  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const bytes = Buffer.from(executableScript ? `#!/bin/sh\necho ${version}\n` : `#!/bin/sh\\necho ${version}\\n`);
  const artifactMeta = { url: "https://downloads.example.invalid/hrp", sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, fileName: "hrp" };
- const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { "darwin-arm64": artifactMeta } };
+ const manifest = { schemaVersion: 1, product: "httprunner-harness", version, sourceCommit: commit, artifacts: { [target]: artifactMeta } };
  const payload = Buffer.from(JSON.stringify(manifest));
  const envelope = { payload: payload.toString("base64"), signature: crypto.sign(null, payload, privateKey).toString("base64") };
  let downloads = 0;
