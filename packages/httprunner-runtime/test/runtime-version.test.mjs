@@ -17,3 +17,8 @@ test("compares numeric identifiers numerically and ignores build metadata", () =
 test("accepts an optional v prefix", () => {
   assert.equal(compareRuntimeVersions("v5.1.0", "5.1.0"), 0);
 });
+
+test("uses case-sensitive ASCII ordering for non-numeric prerelease identifiers", () => {
+  assert.ok(compareRuntimeVersions("5.1.0-Alpha", "5.1.0-alpha") < 0);
+  assert.ok(compareRuntimeVersions("5.1.0-alpha", "5.1.0-alpha.1") < 0);
+});

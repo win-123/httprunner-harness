@@ -211,7 +211,7 @@ export function compareRuntimeVersions(left,right){
    const nx=BigInt(x),ny=BigInt(y);
    if(nx!==ny)return nx<ny?-1:1;
   }else{
-   const order=x.localeCompare(y,undefined,{numeric:true,sensitivity:"base"});
+   const order=x<y?-1:1;
    if(order)return order<0?-1:1;
   }
  }
