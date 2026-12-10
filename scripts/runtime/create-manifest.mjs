@@ -27,7 +27,11 @@ for(const [target,spec] of Object.entries(targets)){
  let info;
  try{info=await stat(file);}catch(error){if(error.code==="ENOENT")throw new Error(`Missing or invalid artifact: ${spec.asset}`);throw error;}
  if(!info.isFile()||info.size<1||info.size>1024*1024*1024)throw new Error(`Missing or invalid artifact: ${spec.asset}`);
- artifacts[target]={url:`https://github.com/${repo}/releases/download/${tag}/${spec.asset}`,sha256:await sha256(file),size:info.size,fileName:spec.fileName};
+ const checksum=await sha256(file);
+ // Content-addressed names keep old manifest URLs valid while a new release is published.
+ const publishedAsset=`runtime-${version}-${target}-${checksum}.${target.startsWith("win32-")?"exe":"bin"}`;
+ await copyFile(file,path.join(dist,publishedAsset));
+ artifacts[target]={url:`https://github.com/${repo}/releases/download/${tag}/${publishedAsset}`,sha256:checksum,size:info.size,fileName:spec.fileName};
 }
 const manifest={schemaVersion:1,product:"httprunner-harness",engine:"HttpRunner",version,sourceCommit,createdAt:new Date().toISOString(),artifacts};
 const payload=Buffer.from(JSON.stringify(manifest));
