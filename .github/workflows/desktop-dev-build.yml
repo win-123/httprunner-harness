@@ -12,6 +12,8 @@ on:
       - "plugins/**"
       - "scripts/runtime/**"
       - "scripts/verify-desktop-artifacts.mjs"
+      - "scripts/verify-development-release.mjs"
+      - "scripts/verify-development-release.test.mjs"
       - "package.json"
       - "package-lock.json"
       - "electron-builder.yml"

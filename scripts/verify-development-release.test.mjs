@@ -8,7 +8,7 @@ import { verifyDevelopmentRelease } from "./verify-development-release.mjs";
 
 const tag = "httprunner-dev-123-1";
 function pe(machine) {
-  const buffer = Buffer.alloc(512);
+  const buffer = Buffer.alloc(2 * 1024 * 1024);
   buffer.write("MZ", 0, "ascii");
   buffer.writeUInt32LE(0x80, 0x3c);
   buffer.write("PE\0\0", 0x80, "ascii");
@@ -22,10 +22,10 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
   try {
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x8664));
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0xaa64));
-    const dmg = Buffer.alloc(2048);
+    const dmg = Buffer.alloc(2 * 1024 * 1024);
     dmg.write("koly", dmg.length - 512, "ascii");
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.dmg"), dmg);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.zip"), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0]));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.zip"), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(2 * 1024 * 1024)]));
     const targets = ["darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"];
     const artifacts = {};
     for (const target of targets) {
