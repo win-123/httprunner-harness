@@ -12,6 +12,7 @@ on:
       - "apps/workbench/src/workflow-runner.mjs"
       - "packages/result-model/**"
       - "scripts/runtime/**"
+      - ".github/workflows/httprunner-native-integration.yml"
       - "package.json"
       - "package-lock.json"
   pull_request:

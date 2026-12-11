@@ -297,3 +297,24 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.zip
+
+  verify-development-release:
+    name: Verify published development release assets
+    needs: [publish-runtime, publish-installers, publish-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.public_key }}
+      HTTPRUNNER_RELEASE_TAG: httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Download the exact published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$HTTPRUNNER_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir dist
+      - name: Verify manifest signature, runtime hashes and installer architectures
+        run: node scripts/verify-development-release.mjs
