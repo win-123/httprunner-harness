@@ -948,9 +948,16 @@ async function finishRun(run, code, signal) {
             continue;
           }
           const archived = await reportArchiveStore.save(reportContent.content, reportEntry.sha256);
-          reportEntry.archiveSha256 = archived.sha256;
-          reportEntry.archiveSize = archived.size;
+          reportEntry.archiveStatus = archived.status;
+          if (archived.status === "archived") {
+            reportEntry.archiveSha256 = archived.sha256;
+            reportEntry.archiveSize = archived.size;
+            delete reportEntry.archiveError;
+          } else if (archived.status === "quota_exceeded") {
+            reportEntry.archiveError = "Report archive quota exceeded; original run history was retained.";
+          }
         } catch (error) {
+          reportEntry.archiveStatus = "failed";
           reportEntry.archiveError = "Report archive failed: " + error.message;
         }
       }
@@ -1822,6 +1829,21 @@ const server = http.createServer(async (req, res) => {
       const run = runs.get(detailId);
       if (!run) return json(res, 404, { error: "Run not found." });
       return json(res, 200, { ...summarizeRun(run), output: run.output || "", events: run.events.slice(-200) });
+    }
+    const archivedReportMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/reports\/([a-f0-9]{64})\/content$/i);
+    if (req.method === "GET" && archivedReportMatch) {
+      const run = runs.get(archivedReportMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      const digest = archivedReportMatch[2];
+      const associated = Array.isArray(run.reports) && run.reports.some(report =>
+        report && report.sha256 === digest && report.archiveSha256 === digest);
+      if (!associated) return json(res, 404, { error: "Archived report is not associated with this run." });
+      try {
+        return json(res, 200, await reportArchiveStore.read(digest));
+      } catch (error) {
+        if (error.code === "ENOENT") return json(res, 404, { error: "Archived report content is unavailable." });
+        return json(res, 409, { error: "Archived report failed integrity verification.", detail: error.message });
+      }
     }
     const testcaseSourceMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/testcase-source$/i);
     if (req.method === "GET" && testcaseSourceMatch) {
