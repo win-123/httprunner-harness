@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
+import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory, createUixtVerificationSnapshot, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
 
 test("classifies read-only and ordinary interaction tools", () => {
   assert.equal(classifyUixtRisk("list_available_devices"), "read_only");
