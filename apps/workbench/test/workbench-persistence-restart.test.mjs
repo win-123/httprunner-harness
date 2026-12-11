@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createTestcaseSnapshotStore } from "../src/testcase-snapshot-store.mjs";
@@ -184,6 +184,21 @@ test("workbench process restart restores persisted run history and testcase sour
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.ok(executedRun, "HTTP-created run should reach a terminal state");
+
+    // A terminal in-memory state is published just before the history write settles.
+    // Wait for the durable file to contain this run before simulating process loss.
+    let persistedRun = false;
+    const persistenceDeadline = Date.now() + 10000;
+    while (Date.now() < persistenceDeadline) {
+      try {
+        const history = JSON.parse(await readFile(historyFile, "utf8"));
+        persistedRun = history.runs?.some(run => run.id === createdRun.id) === true;
+        if (persistedRun) break;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(persistedRun, true, "completed HTTP-created run should be durably written before restart");
+
     const executedSourceResponse = await fetch(`${child.origin}/api/runs/${createdRun.id}/testcase-source`);
     assert.equal(executedSourceResponse.status, 200);
     const executedSource = await executedSourceResponse.json();
