@@ -12,6 +12,54 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   const archiveRoot = path.resolve(root);
   const fileFor = sha256 => path.join(archiveRoot, sha256.slice(0, 2), sha256 + ".report");
   let writeQueue = Promise.resolve();
+  const lockPath = path.join(archiveRoot, ".archive.lock");
+
+  async function withFileLock(operation) {
+    const deadline = Date.now() + 5000;
+    let lockHandle;
+    const token = crypto.randomUUID();
+    while (!lockHandle) {
+      try {
+        lockHandle = await open(lockPath, "wx", 0o600);
+        await lockHandle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
+        await lockHandle.sync();
+      } catch (error) {
+        if (lockHandle) await lockHandle.close().catch(() => {});
+        lockHandle = null;
+        if (error.code !== "EEXIST") throw error;
+        // Reclaim only a lock whose recorded owner is demonstrably gone. A
+        // live or unreadable owner is treated as busy (fail closed).
+        try {
+          const owner = JSON.parse(await readFile(lockPath, "utf8"));
+          let ownerAlive = true;
+          try { process.kill(owner.pid, 0); } catch (probeError) { ownerAlive = probeError.code !== "ESRCH"; }
+          if (Number.isSafeInteger(owner.pid) && owner.pid > 0 && !ownerAlive) {
+            await rm(lockPath, { force: true });
+            continue;
+          }
+        } catch (readError) {
+          if (readError.code === "ENOENT") continue;
+        }
+        if (Date.now() >= deadline) {
+          const busy = new Error("Report archive is busy in another process.");
+          busy.code = "REPORT_ARCHIVE_BUSY";
+          throw busy;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    }
+    try {
+      return await operation();
+    } finally {
+      await lockHandle.close().catch(() => {});
+      try {
+        const owner = JSON.parse(await readFile(lockPath, "utf8"));
+        if (owner.token === token && owner.pid === process.pid) await rm(lockPath, { force: true });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+  }
 
   async function initialize() {
     await mkdir(archiveRoot, { recursive: true });
@@ -91,7 +139,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   }
 
   function save(content, expectedSha256) {
-    const next = writeQueue.catch(() => {}).then(() => saveUnlocked(content, expectedSha256));
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(() => saveUnlocked(content, expectedSha256)));
     writeQueue = next;
     return next;
   }
@@ -132,7 +180,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   }
 
   function prune(referenced = []) {
-    const next = writeQueue.catch(() => {}).then(() => pruneUnlocked(referenced));
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(() => pruneUnlocked(referenced)));
     writeQueue = next;
     return next;
   }
