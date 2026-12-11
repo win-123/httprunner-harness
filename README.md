@@ -25,7 +25,7 @@ A development release is now published for all four desktop targets. The latest 
 
 The release pipeline successfully ran source checks and tests, built the four platform runtimes, generated and verified the signed runtime manifest and hashes, packaged both Windows architectures and the macOS universal app, and verified the published release assets.
 
-**Development-build limitations:** desktop installers are not code-signed with a production publisher certificate. Windows SmartScreen or macOS Gatekeeper may therefore display security warnings. This is a development build, not a production-certified release. The runtime manifest is signed with a per-build Ed25519 key whose public trust anchor is embedded in that build; it is not the long-lived production signing-key setup.
+**Architecture compatibility:** the current desktop installer matrix is Windows x64/ARM64 and macOS universal (x64/ARM64). Windows x86 (32-bit/ia32) is not a supported build target in the current configuration; do not use the x64 installer on a 32-bit Windows system. This is an explicit compatibility limitation, not verified 32-bit support.\n\n**Development-build limitations:** desktop installers are not code-signed with a production publisher certificate. Windows SmartScreen or macOS Gatekeeper may therefore display security warnings. This is a development build, not a production-certified release. The runtime manifest is signed with a per-build Ed25519 key whose public trust anchor is embedded in that build; it is not the long-lived production signing-key setup.
 
 ## Local web workbench
 
