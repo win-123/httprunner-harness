@@ -61,3 +61,108 @@ test("run history keeps its testcase snapshot readable after storage instances a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("workbench process restart restores persisted run history and testcase source over HTTP", async t => {
+  const { spawn } = await import("node:child_process");
+  const net = await import("node:net");
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-process-restart-"));
+  const workspace = path.join(root, "workspace");
+  const dataRoot = path.join(root, "user-data");
+  const source = "config:\\n  name: process-restart-proof\\nteststeps: []\\n";
+  const testcasePath = path.join(workspace, "tests", "restart.yaml");
+  const historyFile = path.join(dataRoot, "run-history.json");
+  const snapshotRoot = path.join(dataRoot, "testcase-snapshots");
+  let child = null;
+
+  async function reservePort() {
+    const listener = net.createServer();
+    await new Promise((resolve, reject) => listener.listen(0, "127.0.0.1", resolve).once("error", reject));
+    const port = listener.address().port;
+    await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+    return port;
+  }
+
+  async function startWorkbench(port) {
+    const processHandle = spawn(process.execPath, ["apps/workbench/src/server.mjs"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        HTTPRUNNER_HARNESS_PORT: String(port),
+        HTTPRUNNER_HARNESS_WORKSPACE: workspace,
+        HTTPRUNNER_HARNESS_DATA_DIR: dataRoot,
+        HTTPRUNNER_RUNTIME_MANIFEST_URL: "",
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    processHandle.stderr.setEncoding("utf8");
+    processHandle.stderr.on("data", chunk => { stderr += chunk; });
+    const origin = `http://127.0.0.1:${port}`;
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      if (processHandle.exitCode !== null) throw new Error(`Workbench exited during startup: ${stderr}`);
+      try {
+        const response = await fetch(origin);
+        if (response.ok) return { processHandle, origin };
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    processHandle.kill("SIGTERM");
+    throw new Error(`Workbench did not become ready: ${stderr}`);
+  }
+
+  async function stopWorkbench(processHandle) {
+    if (processHandle.exitCode !== null) return;
+    processHandle.kill("SIGTERM");
+    await Promise.race([
+      new Promise(resolve => processHandle.once("exit", resolve)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Workbench process did not exit after SIGTERM.")), 5000)),
+    ]);
+  }
+
+  try {
+    await mkdir(path.dirname(testcasePath), { recursive: true });
+    await mkdir(dataRoot, { recursive: true });
+    await writeFile(testcasePath, source, "utf8");
+    const snapshots = createTestcaseSnapshotStore({ root: snapshotRoot });
+    await snapshots.initialize();
+    const revision = await snapshots.save({ content: source, extension: ".yaml" });
+    await saveRunHistory(historyFile, [{
+      id: "process-restart-proof",
+      command: "hrp",
+      status: "succeeded",
+      startedAt: "2026-12-11T07:00:00.000Z",
+      finishedAt: "2026-12-11T07:00:01.000Z",
+      testcase: {
+        path: "tests/restart.yaml",
+        sha256: revision.sha256,
+        size: revision.size,
+        modifiedAt: "2026-12-11T07:00:00.000Z",
+        snapshot: { sha256: revision.sha256, extension: revision.extension },
+      },
+    }]);
+
+    const port = await reservePort();
+    child = await startWorkbench(port);
+    const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
+    assert.ok(firstHistory.runs.some(run => run.id === "process-restart-proof"));
+    const firstSourceResponse = await fetch(`${child.origin}/api/runs/process-restart-proof/testcase-source`);
+    assert.equal(firstSourceResponse.status, 200);
+    assert.equal((await firstSourceResponse.json()).snapshot, source);
+
+    await stopWorkbench(child.processHandle);
+    child = await startWorkbench(port);
+    const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
+    assert.ok(recovered.runs.some(run => run.id === "process-restart-proof"));
+    const restoredResponse = await fetch(`${child.origin}/api/runs/process-restart-proof/testcase-source`);
+    assert.equal(restoredResponse.status, 200);
+    const restored = await restoredResponse.json();
+    assert.equal(restored.snapshot, source);
+    assert.equal(restored.executedSha256, revision.sha256);
+  } finally {
+    if (child?.processHandle) await stopWorkbench(child.processHandle).catch(() => child.processHandle.kill("SIGKILL"));
+    await rm(root, { recursive: true, force: true });
+  }
+});
