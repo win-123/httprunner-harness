@@ -496,7 +496,33 @@ function renderHistory(runs){
         reports.append(link);
       }
     }else reports.textContent="本次运行未发现新建或更新的报告。";
-    item.append(reports);root.append(item);
+    item.append(reports);
+    if(run.testcase?.snapshot){
+      const sourceButton=document.createElement("button");sourceButton.className="secondary";sourceButton.textContent="查看执行时用例源码 / 比较当前版本";
+      sourceButton.onclick=async()=>{
+        sourceButton.disabled=true;
+        try{
+          const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/testcase-source");
+          const data=await response.json();if(!response.ok)throw new Error(data.error||"读取历史用例快照失败");
+          const panel=document.createElement("details");panel.open=true;
+          const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
+          const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\\n"+data.snapshot;panel.append(source);
+          if(data.current!==null){
+            const oldLines=data.snapshot.split("\\n"),newLines=data.current.split("\\n"),diff=[];
+            const count=Math.max(oldLines.length,newLines.length);
+            for(let i=0;i<count;i++){
+              if(oldLines[i]===newLines[i])continue;
+              if(oldLines[i]!==undefined)diff.push("- "+String(i+1)+" | "+oldLines[i]);
+              if(newLines[i]!==undefined)diff.push("+ "+String(i+1)+" | "+newLines[i]);
+            }
+            const comparison=document.createElement("pre");comparison.className="mcp-output";comparison.textContent="【当前版本差异】\\n"+(diff.join("\\n")||"无差异");panel.append(comparison);
+          }else{const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="当前用例文件不可读取；仍可查看保存的执行版本。";panel.append(unavailable)}
+          item.append(panel);sourceButton.remove();
+        }catch(error){sourceButton.textContent=error.message;sourceButton.disabled=false}
+      };
+      item.append(sourceButton);
+    }
+    root.append(item);
   }
 }
 $("uixtRecoveryRefresh").onclick=()=>refreshRecoveryDiagnostics();
