@@ -185,6 +185,13 @@ test("workbench process restart restores persisted run history and testcase sour
     const firstReportResponse = await fetch(firstReportUrl);
     assert.equal(firstReportResponse.status, 200);
     assert.equal((await firstReportResponse.json()).content, historicalReport);
+    const firstDownloadResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/download");
+    assert.equal(firstDownloadResponse.status, 200);
+    assert.match(firstDownloadResponse.headers.get("content-disposition") || "", /attachment; filename="summary\\.json"/);
+    assert.equal(firstDownloadResponse.headers.get("content-type"), "application/json; charset=utf-8");
+    assert.equal(await firstDownloadResponse.text(), historicalReport);
+    const unrelatedDownloadResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + "f".repeat(64) + "/download");
+    assert.equal(unrelatedDownloadResponse.status, 404);
     const unrelatedReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + "f".repeat(64) + "/content");
     assert.equal(unrelatedReportResponse.status, 404);
 
