@@ -33,11 +33,39 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
         // Reclaim only a lock whose recorded owner is demonstrably gone. A
         // live or unreadable owner is treated as busy (fail closed).
         try {
-          const owner = JSON.parse(await readFile(lockPath, "utf8"));
+          const observedOwner = JSON.parse(await readFile(lockPath, "utf8"));
           let ownerAlive = true;
-          try { process.kill(owner.pid, 0); } catch (probeError) { ownerAlive = probeError.code !== "ESRCH"; }
-          if (Number.isSafeInteger(owner.pid) && owner.pid > 0 && !ownerAlive) {
-            await rm(lockPath, { force: true });
+          try { process.kill(observedOwner.pid, 0); } catch (probeError) { ownerAlive = probeError.code !== "ESRCH"; }
+          if (Number.isSafeInteger(observedOwner.pid) && observedOwner.pid > 0 && !ownerAlive) {
+            // Serialize stale-lock reclamation separately. Without this guard,
+            // two contenders could both observe a stale lock and one could
+            // unlink the fresh lock created by the other.
+            const reclaimPath = lockPath + ".reclaim";
+            let reclaimHandle;
+            try {
+              reclaimHandle = await open(reclaimPath, "wx", 0o600);
+              const reclaimToken = crypto.randomUUID();
+              await reclaimHandle.writeFile(JSON.stringify({ pid: process.pid, token: reclaimToken }));
+              await reclaimHandle.sync();
+              const currentOwner = JSON.parse(await readFile(lockPath, "utf8"));
+              if (currentOwner.token === observedOwner.token && currentOwner.pid === observedOwner.pid) {
+                let currentOwnerAlive = true;
+                try { process.kill(currentOwner.pid, 0); } catch (probeError) { currentOwnerAlive = probeError.code !== "ESRCH"; }
+                if (!currentOwnerAlive) await rm(lockPath, { force: true });
+              }
+            } catch (reclaimError) {
+              if (!["EEXIST", "ENOENT"].includes(reclaimError.code)) throw reclaimError;
+            } finally {
+              if (reclaimHandle) {
+                await reclaimHandle.close().catch(() => {});
+                try {
+                  const reclaimOwner = JSON.parse(await readFile(reclaimPath, "utf8"));
+                  if (reclaimOwner.pid === process.pid) await rm(reclaimPath, { force: true });
+                } catch (cleanupError) {
+                  if (cleanupError.code !== "ENOENT") throw cleanupError;
+                }
+              }
+            }
             continue;
           }
         } catch (readError) {
