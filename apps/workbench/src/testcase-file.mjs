@@ -37,7 +37,7 @@ export function inspectTestcaseContent(content, extension) {
     }
     return { valid: true, errors: [] };
   } catch (error) {
-    const position = /position (\\d+)/i.exec(error.message);
+    const position = /position (\d+)/i.exec(error.message);
     let line = null, column = null;
     if (position) {
       const offset = Number(position[1]);
