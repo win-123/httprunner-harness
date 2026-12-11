@@ -816,6 +816,14 @@ function startRun(input) {
   (async () => {
     try {
       const { absolute } = await workspaceFile(input.testcase);
+      const source = await readWorkspaceTestcase(WORKSPACE, input.testcase);
+      if (input.expectedSha256 && input.expectedSha256 !== source.sha256) {
+        const conflict = new Error("Testcase changed on disk since it was opened. Reload before running to avoid executing a different version.");
+        conflict.code = "TESTCASE_CONFLICT";
+        throw conflict;
+      }
+      run.testcase = { path: source.path, sha256: source.sha256, size: source.size, modifiedAt: source.modifiedAt };
+      publish(run, "testcase-snapshot", run.testcase);
       run.reportDiscovery = "scanning";
       run.reportSnapshot = await listWorkspaceReports();
       const relative = path.relative(WORKSPACE, absolute);
@@ -834,7 +842,7 @@ function startRun(input) {
     } catch (error) {
       run.status = "failed";
       run.error = error.message;
-      publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
+      publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
       finishRun(run, null, error.message);
     }
   })();
