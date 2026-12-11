@@ -109,6 +109,31 @@ test("separate archive store instances coordinate quota through a filesystem loc
   }
 });
 
+test("concurrent stores safely coordinate reclamation of one stale archive lock", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-stale-race-"));
+  const values = ["first contender", "second contender"];
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  try {
+    const first = createReportArchiveStore({ root, maxBytes: Buffer.byteLength(values[0]) });
+    const second = createReportArchiveStore({ root, maxBytes: Buffer.byteLength(values[0]) });
+    await Promise.all([first.initialize(), second.initialize()]);
+    await writeFile(path.join(root, ".archive.lock"), JSON.stringify({
+      pid: 2147483647,
+      token: "stale-race-owner",
+      createdAt: 1,
+    }));
+    const results = await Promise.all([
+      first.save(values[0], digest(values[0])),
+      second.save(values[1], digest(values[1])),
+    ]);
+    assert.equal(results.filter(result => result.status === "archived").length, 1);
+    assert.equal(results.filter(result => result.status === "quota_exceeded").length, 1);
+    assert.equal((await first.getUsage()).usedBytes, Buffer.byteLength(values[0]));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("reclaims an archive lock only when its recorded process no longer exists", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-stale-lock-"));
   const content = "recovered after stale lock";
