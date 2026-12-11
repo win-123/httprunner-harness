@@ -1754,6 +1754,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/reports/archive/status") {
       return json(res, 200, { ...await reportArchiveStore.getUsage(), cleanup: reportArchiveCleanupState });
     }
+    if (req.method === "GET" && url.pathname === "/api/reports/archive/diagnostics") {
+      const referencedArchives = [...runs.values()].flatMap(item =>
+        Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+      return json(res, 200, await reportArchiveStore.diagnose(referencedArchives));
+    }
     if (req.method === "POST" && url.pathname === "/api/reports/archive/prune") {
       const referencedArchives = [...runs.values()].flatMap(item =>
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
