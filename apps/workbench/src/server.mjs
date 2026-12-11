@@ -8,6 +8,7 @@ import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } from "./testcase-file.mjs";
+import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
@@ -50,6 +51,9 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
+const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
+const testcaseSnapshotStore = createTestcaseSnapshotStore({ root: TESTCASE_SNAPSHOT_ROOT });
+await testcaseSnapshotStore.initialize();
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
 const UIXT_ISSUE_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-issues.json");
@@ -823,7 +827,8 @@ function startRun(input) {
         conflict.code = "TESTCASE_CONFLICT";
         throw conflict;
       }
-      run.testcase = { path: source.path, sha256: source.sha256, size: source.size, modifiedAt: source.modifiedAt };
+      const snapshot = await testcaseSnapshotStore.save({ content: source.content, extension: path.extname(source.path).toLowerCase(), expectedSha256: source.sha256 });
+      run.testcase = { path: source.path, sha256: source.sha256, size: source.size, modifiedAt: source.modifiedAt, snapshot: { sha256: snapshot.sha256, extension: snapshot.extension } };
       publish(run, "testcase-snapshot", run.testcase);
       run.reportDiscovery = "scanning";
       run.reportSnapshot = await listWorkspaceReports();
@@ -1809,6 +1814,23 @@ const server = http.createServer(async (req, res) => {
       const run = runs.get(detailId);
       if (!run) return json(res, 404, { error: "Run not found." });
       return json(res, 200, { ...summarizeRun(run), output: run.output || "", events: run.events.slice(-200) });
+    }
+    const testcaseSourceMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/testcase-source$/i);
+    if (req.method === "GET" && testcaseSourceMatch) {
+      const run = runs.get(testcaseSourceMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      if (!run.testcase?.snapshot) return json(res, 404, { error: "This run predates persistent testcase snapshots." });
+      try {
+        const snapshot = await testcaseSnapshotStore.read(run.testcase.snapshot);
+        let current = null;
+        try { current = await readWorkspaceTestcase(WORKSPACE, run.testcase.path); } catch {}
+        return json(res, 200, {
+          path: run.testcase.path, executedSha256: snapshot.sha256, currentSha256: current?.sha256 ?? null,
+          unchanged: current?.sha256 === snapshot.sha256, snapshot: snapshot.content, current: current?.content ?? null,
+        });
+      } catch (error) {
+        return json(res, 409, { error: "Historical testcase snapshot is unavailable or failed integrity verification.", detail: error.message });
+      }
     }
     const testcaseStatusMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/testcase-status$/i);
     if (req.method === "GET" && testcaseStatusMatch) {
