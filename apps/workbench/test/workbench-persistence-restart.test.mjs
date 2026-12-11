@@ -162,6 +162,7 @@ test("workbench process restart restores persisted run history and testcase sour
         sha256: historicalReportSha,
         archiveSha256: historicalReportSha,
         archiveSize: Buffer.byteLength(historicalReport),
+        archiveStatus: "archived",
         runId: "00000000-0000-4000-8000-000000000113",
       }],
       reportDiscovery: "completed",
@@ -169,6 +170,12 @@ test("workbench process restart restores persisted run history and testcase sour
 
     const port = await reservePort();
     child = await startWorkbench(port);
+    const firstArchiveUsageResponse = await fetch(`${child.origin}/api/reports/archive/status`);
+    assert.equal(firstArchiveUsageResponse.status, 200);
+    const firstArchiveUsage = await firstArchiveUsageResponse.json();
+    assert.equal(firstArchiveUsage.usedBytes, Buffer.byteLength(historicalReport));
+    assert.equal(firstArchiveUsage.maxBytes, 100 * 1024 * 1024);
+    assert.equal(firstArchiveUsage.remainingBytes, firstArchiveUsage.maxBytes - firstArchiveUsage.usedBytes);
     const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(firstHistory.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const firstSourceResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
@@ -234,6 +241,9 @@ test("workbench process restart restores persisted run history and testcase sour
 
     await stopWorkbench(child.processHandle);
     child = await startWorkbench(port);
+    const recoveredArchiveUsageResponse = await fetch(`${child.origin}/api/reports/archive/status`);
+    assert.equal(recoveredArchiveUsageResponse.status, 200);
+    assert.deepEqual(await recoveredArchiveUsageResponse.json(), firstArchiveUsage);
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(recovered.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const restoredResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
