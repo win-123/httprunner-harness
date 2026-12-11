@@ -1848,6 +1848,30 @@ const server = http.createServer(async (req, res) => {
         return json(res, 409, { error: "Archived report failed integrity verification.", detail: error.message });
       }
     }
+    const archivedReportDownloadMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/reports\/([a-f0-9]{64})\/download$/i);
+    if (req.method === "GET" && archivedReportDownloadMatch) {
+      const run = runs.get(archivedReportDownloadMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      const digest = archivedReportDownloadMatch[2];
+      const associated = Array.isArray(run.reports) && run.reports.find(report =>
+        report && report.sha256 === digest && report.archiveSha256 === digest);
+      if (!associated) return json(res, 404, { error: "Archived report is not associated with this run." });
+      try {
+        const report = await reportArchiveStore.read(digest);
+        const filename = path.basename(String(associated.path || "report.txt")).replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180) || "report.txt";
+        res.writeHead(200, {
+          "content-type": reportContentType(filename),
+          "content-disposition": "attachment; filename=\"" + filename + "\"",
+          "content-length": report.size,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        });
+        return res.end(report.content);
+      } catch (error) {
+        if (error.code === "ENOENT") return json(res, 404, { error: "Archived report content is unavailable." });
+        return json(res, 409, { error: "Archived report failed integrity verification.", detail: error.message });
+      }
+    }
     const testcaseSourceMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/testcase-source$/i);
     if (req.method === "GET" && testcaseSourceMatch) {
       const run = runs.get(testcaseSourceMatch[1]);
