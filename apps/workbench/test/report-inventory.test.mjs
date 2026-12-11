@@ -48,7 +48,7 @@ test("report inventory ignores hidden, unsupported, oversized and missing report
     assert.deepEqual(reports.map(report => report.path), ["reports/visible.log"]);
     const emptyWorkspace = path.join(root, "empty-workspace");
     await mkdir(emptyWorkspace);
-    assert.equal(await listWorkspaceReports(emptyWorkspace), []);
+    assert.deepEqual(await listWorkspaceReports(emptyWorkspace), []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
