@@ -181,10 +181,6 @@ jobs:
             os: windows-latest
             command: npm run desktop:dist -- --win nsis --arm64 --publish never
             artifact: httprunner-harness-windows-arm64-dev
-          - platform: macos-universal
-            os: macos-14
-            command: npm run desktop:dist -- --mac dmg zip --universal --publish never
-            artifact: httprunner-harness-macos-universal-dev
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -214,6 +210,38 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  package-macos:
+    name: Package development installer for macos-universal
+    needs: publish-runtime
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Embed this build's trust anchor and immutable manifest URL
+        env:
+          HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.public_key }}
+          HTTPRUNNER_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/manifest.json
+        run: node scripts/runtime/embed-public-key.mjs
+      - name: Build desktop installer
+        run: npm run desktop:dist -- --mac dmg zip --universal --publish never
+      - name: Verify expected installer outputs
+        env:
+          DESKTOP_TARGET_PLATFORM: macos-universal
+        run: node scripts/verify-desktop-artifacts.mjs
+      - name: Upload development installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: httprunner-harness-macos-universal-dev
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
   publish-installers:
     name: Publish verified desktop development installers
     needs: package-desktop
@@ -237,5 +265,28 @@ jobs:
           make_latest: false
           files: |
             dist/*.exe
+            dist/*.dmg
+            dist/*.zip
+  publish-macos:
+    name: Publish macOS development installers
+    needs: [package-macos, publish-installers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download verified macOS installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: httprunner-harness-macos-universal-dev
+          path: dist
+      - name: Add macOS installers to the development release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}
+          name: HttpRunner Harness development build ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          files: |
             dist/*.dmg
             dist/*.zip
