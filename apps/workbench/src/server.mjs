@@ -21,7 +21,7 @@ import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory } from "./uixt-audit.mjs";
+import { createUixtAuditRecord, createUixtVerificationSnapshot, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory } from "./uixt-audit.mjs";
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
@@ -166,10 +166,10 @@ function trackActiveRunCompletion(run) {
   activeRunCompletion = run.completion;
 }
 
-async function persistRuns({ strict = false } = {}) {
+async function persistRuns({ strict = false, items = [...runs.values()] } = {}) {
   try {
-    if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), [...runs.values()]);
-    else await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
+    if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), items);
+    else await saveRunHistory(RUN_HISTORY_FILE, items);
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
     if (strict) throw error;
@@ -1736,9 +1736,20 @@ const server = http.createServer(async (req, res) => {
       if (!run.finishedAt || !run.uixt?.outcomeAssessment?.requiresVerification) return json(res, 409, { error: "This UIXT operation does not require outcome verification." });
       const body = await readJson(req);
       const decision = validateUixtVerification(body);
-      run.uixt.verification = { ...decision, verifiedAt: new Date().toISOString() };
-      await persistRuns();
-      return json(res, 200, { id: run.id, verification: run.uixt.verification });
+      if (run.uixt.verification) {
+        const previous = run.uixt.verification;
+        if (previous.decision === decision.decision && previous.note === decision.note) {
+          return json(res, 200, { id: run.id, verification: previous });
+        }
+        return json(res, 409, { error: "This UIXT operation already has a different verification decision." });
+      }
+      const verification = { ...decision, verifiedAt: new Date().toISOString() };
+      const candidateRuns = createUixtVerificationSnapshot([...runs.values()], run.id, verification);
+      if (!candidateRuns) return json(res, 404, { error: "UIXT operation not found." });
+      // Commit the candidate history first. Do not mutate the live run if disk persistence fails.
+      await persistRuns({ strict: true, items: candidateRuns });
+      run.uixt.verification = verification;
+      return json(res, 200, { id: run.id, verification });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {

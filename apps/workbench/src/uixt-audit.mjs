@@ -81,3 +81,17 @@ export async function persistUixtRunHistory(save, runs, onFailure) {
     throw error;
   }
 }
+
+export function createUixtVerificationSnapshot(runs, runId, verification) {
+  if (!Array.isArray(runs) || typeof runId !== "string" || !runId
+    || !verification || typeof verification !== "object" || Array.isArray(verification)) {
+    throw new TypeError("A run history, run ID, and verification record are required.");
+  }
+  let found = false;
+  const snapshot = runs.map(run => {
+    if (run?.id !== runId) return run;
+    found = true;
+    return { ...run, uixt: { ...(run.uixt ?? {}), verification: { ...verification } } };
+  });
+  return found ? snapshot : null;
+}
