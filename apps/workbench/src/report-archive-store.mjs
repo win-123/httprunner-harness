@@ -1,18 +1,47 @@
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
 const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_ARCHIVE_QUOTA = 100 * 1024 * 1024;
 
-export function createReportArchiveStore({ root }) {
+export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOTA }) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new TypeError("Report archive maxBytes must be a non-negative safe integer.");
+  }
   const archiveRoot = path.resolve(root);
   const fileFor = sha256 => path.join(archiveRoot, sha256.slice(0, 2), sha256 + ".report");
+  let writeQueue = Promise.resolve();
 
   async function initialize() {
     await mkdir(archiveRoot, { recursive: true });
   }
 
-  async function save(content, expectedSha256) {
+  async function scanUsage() {
+    let usedBytes = 0;
+    async function visit(directory) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          await visit(fullPath);
+        } else if (entry.isFile() && entry.name.endsWith(".report")) {
+          const bytes = (await readFile(fullPath)).length;
+          usedBytes += bytes;
+          if (!Number.isSafeInteger(usedBytes)) throw new Error("Report archive usage exceeds the safe integer range.");
+        }
+      }
+    }
+    await visit(archiveRoot);
+    return usedBytes;
+  }
+
+  async function getUsage() {
+    const usedBytes = await scanUsage();
+    return { usedBytes, maxBytes, remainingBytes: Math.max(0, maxBytes - usedBytes) };
+  }
+
+  async function saveUnlocked(content, expectedSha256) {
     if (typeof content !== "string") throw new TypeError("Report archive content must be text.");
     const bytes = Buffer.from(content, "utf8");
     if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error("Report archive exceeds the 5 MB limit.");
@@ -20,24 +49,51 @@ export function createReportArchiveStore({ root }) {
     if (sha256 !== expectedSha256) throw new Error("Report archive digest does not match the associated report.");
     const target = fileFor(sha256);
     await mkdir(path.dirname(target), { recursive: true });
+
     try {
       const existing = await readFile(target);
       if (crypto.createHash("sha256").update(existing).digest("hex") !== sha256) {
         throw new Error("Existing report archive failed digest verification.");
       }
-      return { sha256, size: bytes.length };
+      return { sha256, size: bytes.length, status: "archived" };
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
+
+    // Recount from disk while holding the in-process write queue. This also
+    // restores correct accounting after a process restart and fails closed on I/O errors.
+    const usedBytes = await scanUsage();
+    if (usedBytes + bytes.length > maxBytes) {
+      return { sha256, size: bytes.length, status: "quota_exceeded", usedBytes, maxBytes };
+    }
+
     const temporary = target + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
     try {
       const handle = await open(temporary, "wx", 0o600);
-      try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
-      await rename(temporary, target);
+      try {
+        await handle.writeFile(bytes);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      try {
+        await rename(temporary, target);
+      } catch (error) {
+        // Windows and some network filesystems refuse rename-over-existing.
+        if (!["EEXIST", "EPERM", "ENOTEMPTY"].includes(error.code)) throw error;
+        const existing = await readFile(target);
+        if (crypto.createHash("sha256").update(existing).digest("hex") !== sha256) throw error;
+      }
     } finally {
       await rm(temporary, { force: true }).catch(() => {});
     }
-    return { sha256, size: bytes.length };
+    return { sha256, size: bytes.length, status: "archived" };
+  }
+
+  function save(content, expectedSha256) {
+    const next = writeQueue.catch(() => {}).then(() => saveUnlocked(content, expectedSha256));
+    writeQueue = next;
+    return next;
   }
 
   async function read(sha256) {
@@ -52,5 +108,5 @@ export function createReportArchiveStore({ root }) {
     return { content: bytes.toString("utf8"), size: bytes.length, sha256 };
   }
 
-  return { initialize, save, read };
+  return { initialize, save, read, getUsage };
 }
