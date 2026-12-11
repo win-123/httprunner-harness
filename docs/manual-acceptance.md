@@ -84,6 +84,16 @@ Use a disposable local test project and a local/mock endpoint; do not point acce
 - [ ] Test a controlled failure and verify audit trail, recovery guidance, and high-risk confirmation gates.
 - [ ] Do not mark hardware acceptance passed from MCP discovery tests alone.
 
+## G. Historical report archive maintenance
+
+- [ ] Inspect archive health with `GET /api/reports/archive/status` and `GET /api/reports/archive/diagnostics`.
+- [ ] Create an unreferenced report archive and verify `POST /api/reports/archive/prune` removes it and reports reclaimed bytes.
+- [ ] Corrupt an unreferenced archive and verify `POST /api/reports/archive/quarantine` moves it into the archive `.quarantine` directory without deleting its bytes.
+- [ ] Verify quarantine skips reports referenced by retained run history.
+- [ ] Verify a shared archive remains readable after deleting one referencing run and is removed only after the final reference is deleted.
+- [ ] Confirm quarantined files are retained for manual inspection and are not silently counted as active archive quota usage.
+- [ ] Verify archive diagnostics classify missing, corrupt, orphaned, and invalid-name files without modifying them.
+
 ## Acceptance summary
 
 | Platform / area | Status | Evidence link | Tester / date |
