@@ -48,8 +48,8 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
     const result = await verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag });
     assert.equal(result.runtimeTargets.length, 4);
     assert.equal(result.installers.length, 4);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x8664));
-    await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /wrong machine architecture/);
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x9999));
+    await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /unsupported PE machine type/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
