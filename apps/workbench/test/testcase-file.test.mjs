@@ -87,7 +87,10 @@ test("reports YAML syntax errors with source coordinates", () => {
 
 test("validates JSON syntax and rejects non-object roots", () => {
   assert.equal(inspectTestcaseContent('{"config":{},"teststeps":[]}', ".json").valid, true);
-  assert.equal(inspectTestcaseContent("{broken", ".json").valid, false);
+  const invalid = inspectTestcaseContent('{"value": nope}', ".json");
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors[0].line >= 1);
+  assert.ok(invalid.errors[0].column >= 1);
   assert.match(inspectTestcaseContent("[]", ".json").errors[0].message, /root must be an object/);
 });
 
