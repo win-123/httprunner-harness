@@ -7,6 +7,7 @@ import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } fr
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
+import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -1854,11 +1855,12 @@ const server = http.createServer(async (req, res) => {
       const requested = body.ids.map(id => runs.get(id));
       const blocked = requested.filter(run => run && (!run.finishedAt || activeRunId === run.id));
       if (blocked.length) return json(res, 409, { error: "Active runs cannot be deleted.", blocked: blocked.map(run => run.id) });
-      const deleted = requested.filter(Boolean);
-      const deletedIds = new Set(deleted.map(run => run.id));
-      const remainingRuns = [...runs.values()].filter(item => !deletedIds.has(item.id));
-      await persistRuns({ strict: true, items: remainingRuns });
-      for (const id of deletedIds) runs.delete(id);
+      const deletion = await deleteRunsTransactionally({
+        runs,
+        ids: body.ids,
+        persist: remainingRuns => persistRuns({ strict: true, items: remainingRuns }),
+      });
+      const remainingRuns = deletion.remaining;
       const referencedArchives = remainingRuns.flatMap(item =>
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
       let archiveCleanup = { removed: [], removedBytes: 0 };
@@ -1869,16 +1871,19 @@ const server = http.createServer(async (req, res) => {
         archiveCleanup = { error: error.message, removed: [], removedBytes: 0 };
         reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
       }
-      return json(res, 200, { deleted: [...deletedIds], notFound: body.ids.filter(id => !deletedIds.has(id) && !runs.has(id)), archiveCleanup });
+      return json(res, 200, { deleted: deletion.deleted, notFound: deletion.notFound, archiveCleanup });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
       const run = runs.get(deleteRunMatch[1]);
       if (!run) return json(res, 404, { error: "Run not found." });
       if (!run.finishedAt || activeRunId === run.id) return json(res, 409, { error: "An active run cannot be deleted." });
-      const remainingRuns = [...runs.values()].filter(item => item.id !== run.id);
-      await persistRuns({ strict: true, items: remainingRuns });
-      runs.delete(run.id);
+      const deletion = await deleteRunsTransactionally({
+        runs,
+        ids: [run.id],
+        persist: remainingRuns => persistRuns({ strict: true, items: remainingRuns }),
+      });
+      const remainingRuns = deletion.remaining;
       const referencedArchives = remainingRuns.flatMap(item =>
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
       let archiveCleanup = { removed: [], removedBytes: 0 };
