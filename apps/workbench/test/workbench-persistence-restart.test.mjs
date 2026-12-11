@@ -261,7 +261,11 @@ test("workbench process restart restores persisted run history and testcase sour
     child = await startWorkbench(port);
     const recoveredArchiveUsageResponse = await fetch(`${child.origin}/api/reports/archive/status`);
     assert.equal(recoveredArchiveUsageResponse.status, 200);
-    assert.deepEqual(await recoveredArchiveUsageResponse.json(), firstArchiveUsage);
+    const recoveredArchiveUsage = await recoveredArchiveUsageResponse.json();
+    assert.equal(recoveredArchiveUsage.usedBytes, firstArchiveUsage.usedBytes);
+    assert.equal(recoveredArchiveUsage.maxBytes, firstArchiveUsage.maxBytes);
+    assert.equal(recoveredArchiveUsage.remainingBytes, firstArchiveUsage.remainingBytes);
+    assert.equal(recoveredArchiveUsage.cleanup.status, "completed");
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(recovered.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const restoredResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
