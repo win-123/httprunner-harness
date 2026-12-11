@@ -104,3 +104,42 @@ test("duplicate report content is deduplicated without consuming quota twice", a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("prunes only unreferenced report archives and restores quota", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-prune-"));
+  const contents = ["keep this report", "remove this report", "shared by another run"];
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    for (const content of contents) await store.save(content, digest(content));
+    const result = await store.prune([digest(contents[0]), digest(contents[2]), digest(contents[2])]);
+    assert.deepEqual(result.removed.map(item => item.sha256), [digest(contents[1])]);
+    assert.equal(result.removedBytes, Buffer.byteLength(contents[1]));
+    assert.equal(result.usedBytes, Buffer.byteLength(contents[0]) + Buffer.byteLength(contents[2]));
+    assert.equal(result.remainingBytes, 1024 - result.usedBytes);
+    assert.equal((await store.read(digest(contents[0]))).content, contents[0]);
+    assert.equal((await store.read(digest(contents[2]))).content, contents[2]);
+    await assert.rejects(store.read(digest(contents[1])), { code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("serializes pruning with concurrent archive writes", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-prune-race-"));
+  const content = "new concurrent report";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await Promise.all([
+      store.save(content, sha256),
+      store.prune([]),
+    ]);
+    const usage = await store.getUsage();
+    assert.equal(usage.usedBytes <= usage.maxBytes, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
