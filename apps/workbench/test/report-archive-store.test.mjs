@@ -86,6 +86,44 @@ test("concurrent report archive writes cannot exceed the configured quota", asyn
   }
 });
 
+test("separate archive store instances coordinate quota through a filesystem lock", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-cross-process-lock-"));
+  const contents = ["first process payload", "second process payload"];
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const quota = Buffer.byteLength(contents[0]);
+  try {
+    const first = createReportArchiveStore({ root, maxBytes: quota });
+    const second = createReportArchiveStore({ root, maxBytes: quota });
+    await Promise.all([first.initialize(), second.initialize()]);
+    const results = await Promise.all([
+      first.save(contents[0], digest(contents[0])),
+      second.save(contents[1], digest(contents[1])),
+    ]);
+    assert.equal(results.filter(result => result.status === "archived").length, 1);
+    assert.equal(results.filter(result => result.status === "quota_exceeded").length, 1);
+    const usage = await first.getUsage();
+    assert.equal(usage.usedBytes, quota);
+    assert.equal(usage.usedBytes <= usage.maxBytes, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("reclaims an archive lock only when its recorded process no longer exists", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-stale-lock-"));
+  const content = "recovered after stale lock";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await (await import("node:fs/promises")).writeFile(path.join(root, ".archive.lock"), JSON.stringify({ pid: 2147483647, token: "stale", createdAt: 1 }));
+    assert.equal((await store.save(content, sha256)).status, "archived");
+    assert.equal((await store.read(sha256)).content, content);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("duplicate report content is deduplicated without consuming quota twice", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-dedupe-"));
   const content = "same report body";
