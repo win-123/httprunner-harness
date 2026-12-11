@@ -1848,23 +1848,26 @@ const server = http.createServer(async (req, res) => {
         return json(res, 409, { error: "Archived report failed integrity verification.", detail: error.message });
       }
     }
-    const archivedReportDownloadMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/reports\/([a-f0-9]{64})\/download$/i);
-    if (req.method === "GET" && archivedReportDownloadMatch) {
-      const run = runs.get(archivedReportDownloadMatch[1]);
+    const archivedReportDeliveryMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/reports\/([a-f0-9]{64})\/(preview|download)$/i);
+    if (req.method === "GET" && archivedReportDeliveryMatch) {
+      const run = runs.get(archivedReportDeliveryMatch[1]);
       if (!run) return json(res, 404, { error: "Run not found." });
-      const digest = archivedReportDownloadMatch[2];
+      const digest = archivedReportDeliveryMatch[2];
       const associated = Array.isArray(run.reports) && run.reports.find(report =>
         report && report.sha256 === digest && report.archiveSha256 === digest);
       if (!associated) return json(res, 404, { error: "Archived report is not associated with this run." });
       try {
         const report = await reportArchiveStore.read(digest);
         const filename = path.basename(String(associated.path || "report.txt")).replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180) || "report.txt";
+        const type = reportContentType(filename);
+        const preview = archivedReportDeliveryMatch[3].toLowerCase() === "preview";
         res.writeHead(200, {
-          "content-type": reportContentType(filename),
-          "content-disposition": "attachment; filename=\"" + filename + "\"",
+          "content-type": type,
+          "content-disposition": (preview ? "inline" : "attachment") + "; filename=\"" + filename + "\"",
           "content-length": report.size,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
+          ...(preview && type.startsWith("text/html") ? createReportPreviewSecurityHeaders() : {}),
         });
         return res.end(report.content);
       } catch (error) {
