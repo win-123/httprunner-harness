@@ -1759,6 +1759,16 @@ const server = http.createServer(async (req, res) => {
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
       return json(res, 200, await reportArchiveStore.diagnose(referencedArchives));
     }
+    if (req.method === "POST" && url.pathname === "/api/reports/archive/quarantine") {
+      const referencedArchives = [...runs.values()].flatMap(item =>
+        Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+      try {
+        const result = await reportArchiveStore.quarantineCorrupt(referencedArchives);
+        return json(res, 200, result);
+      } catch (error) {
+        return json(res, 500, { error: "Corrupt report quarantine failed.", detail: error.message });
+      }
+    }
     if (req.method === "POST" && url.pathname === "/api/reports/archive/prune") {
       const referencedArchives = [...runs.values()].flatMap(item =>
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
