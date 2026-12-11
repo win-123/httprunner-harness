@@ -479,7 +479,9 @@ export class HttpRunnerMcpService {
       // Invoke synchronously for existing observers, but await async cleanup
       // before making a replacement process available.
       exitResult = this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error });
-    } catch {}
+    } catch (error) {
+      exitResult = Promise.reject(error);
+    }
     const exitHandling = Promise.resolve(exitResult);
     this.tools = [];
     this.serverInfo = null;
@@ -488,16 +490,21 @@ export class HttpRunnerMcpService {
     this.pending.clear();
     // Reconcile generation-scoped Workbench state before a replacement MCP
     // process can become ready and accept device discovery or operations.
+    const handleExitReconciliationFailure = error => {
+      // A replacement process must not become available while generation-scoped
+      // Workbench cleanup is incomplete. Keep the service failed and diagnosable.
+      if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) {
+        this.error = "MCP process-exit reconciliation failed: " + (error?.message || String(error));
+      }
+    };
     if (!startupInProgress) {
       exitHandling.then(() => {
         if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
-      }, error => {
-        // A replacement process must not become available while generation-scoped
-        // Workbench cleanup is incomplete. Keep the service failed and diagnosable.
-        if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) {
-          this.error = "MCP process-exit reconciliation failed: " + (error?.message || String(error));
-        }
-      });
+      }, handleExitReconciliationFailure);
+    } else {
+      // Startup is already unwinding through start(); consume the rejection here
+      // while preserving the diagnostic for its failure path.
+      exitHandling.catch(handleExitReconciliationFailure);
     }
   }
   #scheduleRestart() {

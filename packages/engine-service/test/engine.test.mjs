@@ -1566,3 +1566,39 @@ test("does not restart MCP when process-exit reconciliation fails", async () => 
   assert.equal(service.getStatus().restartAttempts, 0);
   await service.stop();
 });
+
+
+test("does not restart MCP when synchronous process-exit reconciliation throws", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000,
+    onProcessExit: () => { throw new Error("synchronous session cleanup failure"); },
+  });
+  await service.start();
+  children[0].emit("close", 1, "SIGTERM");
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(children.length, 1, "replacement MCP process must not start after synchronous reconciliation failure");
+  assert.equal(service.getStatus().state, "failed");
+  assert.match(service.getStatus().error, /process-exit reconciliation failed.*synchronous session cleanup failure/i);
+  assert.equal(service.getStatus().restartAttempts, 0);
+  await service.stop();
+});
