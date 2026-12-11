@@ -17,7 +17,7 @@ export async function readWorkspaceTestcase(workspace, relativePath) {
     throw new Error("Use a relative testcase path inside the workspace.");
   }
   const normalized = path.normalize(relativePath);
-  if (normalized === ".." || normalized.startsWith(`..${path.sep}")) {
+  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
     throw new Error("Path escapes the workspace.");
   }
   if (![".yaml", ".yml", ".json"].includes(path.extname(normalized).toLowerCase())) {
