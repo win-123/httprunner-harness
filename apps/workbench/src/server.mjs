@@ -502,6 +502,14 @@ export function validateReportPath(input) {
 import { summarizeReport, associateRunReports } from "./report-association.mjs";
 export { summarizeReport, associateRunReports };
 
+export function reportContentType(relativePath) {
+  const extension = path.extname(String(relativePath || "")).toLowerCase();
+  if (extension === ".html" || extension === ".htm") return "text/html; charset=utf-8";
+  if (extension === ".json") return "application/json; charset=utf-8";
+  if (extension === ".log") return "text/plain; charset=utf-8";
+  throw new Error("Unsupported report file type.");
+}
+
 async function listWorkspaceReports() {
   const reportsRoot = path.join(WORKSPACE, "reports");
   const rootReal = await realpath(WORKSPACE);
