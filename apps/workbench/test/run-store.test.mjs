@@ -1255,3 +1255,25 @@ test("run history preserves testcase provenance attached to generated reports", 
   assert.equal(run.reports[0].testcase.path, "tests/login.yaml");
   assert.equal(run.reports[0].testcase.sha256, "b".repeat(64));
 });
+
+
+test("run history preserves only validated testcase snapshot references", () => {
+  const sha = "a".repeat(64);
+  const [run] = serializeRunHistory([{
+    id: "snapshot-run",
+    command: "hrp",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    finishedAt: "2026-12-11T10:00:01.000Z",
+    testcase: { path: "tests/demo.yaml", sha256: sha, snapshot: { sha256: sha, extension: ".yaml" } },
+  }]);
+  assert.deepEqual(run.testcase.snapshot, { sha256: sha, extension: ".yaml" });
+  const [invalid] = serializeRunHistory([{
+    id: "invalid-snapshot-run",
+    command: "hrp",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    testcase: { path: "tests/demo.yaml", sha256: sha, snapshot: { sha256: "../escape", extension: ".yaml" } },
+  }]);
+  assert.equal(invalid.testcase.snapshot, undefined);
+});
