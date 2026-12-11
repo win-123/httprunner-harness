@@ -175,15 +175,15 @@ jobs:
         include:
           - platform: windows-x64
             os: windows-latest
-            command: npm run desktop:dist -- --win nsis --x64
+            command: npm run desktop:dist -- --win nsis --x64 --publish never
             artifact: httprunner-harness-windows-x64-dev
           - platform: windows-arm64
             os: windows-latest
-            command: npm run desktop:dist -- --win nsis --arm64
+            command: npm run desktop:dist -- --win nsis --arm64 --publish never
             artifact: httprunner-harness-windows-arm64-dev
           - platform: macos-universal
             os: macos-14
-            command: npm run desktop:dist -- --mac dmg zip --universal
+            command: npm run desktop:dist -- --mac dmg zip --universal --publish never
             artifact: httprunner-harness-macos-universal-dev
     runs-on: ${{ matrix.os }}
     steps:
@@ -213,3 +213,29 @@ jobs:
           path: release/*
           if-no-files-found: error
           retention-days: 30
+
+  publish-installers:
+    name: Publish verified desktop development installers
+    needs: package-desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download all verified installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: httprunner-harness-*-dev
+          path: dist
+          merge-multiple: true
+      - name: Publish installers to the development release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}
+          name: HttpRunner Harness development build ${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          files: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
