@@ -1530,3 +1530,39 @@ test("cleans up MCP startup state when process spawning throws synchronously", a
   const stopped = await service.stop();
   assert.equal(stopped.state, "stopped");
 });
+
+
+test("does not restart MCP when process-exit reconciliation fails", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 1, restartStableMs: 10000,
+    onProcessExit: async () => { throw new Error("session store is read-only"); },
+  });
+  await service.start();
+  children[0].emit("close", 1, "SIGTERM");
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(children.length, 1, "replacement MCP process must not start after failed reconciliation");
+  assert.equal(service.getStatus().state, "failed");
+  assert.match(service.getStatus().error, /process-exit reconciliation failed.*read-only/i);
+  assert.equal(service.getStatus().restartAttempts, 0);
+  await service.stop();
+});

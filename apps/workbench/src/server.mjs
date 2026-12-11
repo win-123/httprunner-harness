@@ -88,13 +88,9 @@ function getMcpService() {
     runtimeManager: getRuntimeManager(),
     onProcessExit: async ({ processGeneration }) => {
       discoveredDevices = markDeviceListStale(discoveredDevices, "UIXT MCP process exited; reconnect and scan devices before further operations.");
-      try {
-        // The engine service awaits this callback before scheduling a new
-        // process generation, so stale device sessions cannot overlap it.
-        await closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, processGeneration + 1, { reason: "mcp-process-exited" });
-      } catch (error) {
-        console.error("[HttpRunner Harness] Could not close UIXT sessions after MCP exit:", error.message);
-      }
+      // Propagate persistence failures: the MCP service must not restart into a
+      // new generation until every old-generation device session is closed.
+      await closeUixtSessionsForMcpReconnect(uixtDeviceSessionStore, processGeneration, processGeneration + 1, { reason: "mcp-process-exited" });
     },
   });
   return mcpService;

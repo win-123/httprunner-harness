@@ -480,7 +480,7 @@ export class HttpRunnerMcpService {
       // before making a replacement process available.
       exitResult = this.onProcessExit({ processGeneration: this.processGeneration, code, signal, error: this.error });
     } catch {}
-    const exitHandling = Promise.resolve(exitResult).catch(() => {});
+    const exitHandling = Promise.resolve(exitResult);
     this.tools = [];
     this.serverInfo = null;
     this.buffer = "";
@@ -489,8 +489,14 @@ export class HttpRunnerMcpService {
     // Reconcile generation-scoped Workbench state before a replacement MCP
     // process can become ready and accept device discovery or operations.
     if (!startupInProgress) {
-      exitHandling.finally(() => {
+      exitHandling.then(() => {
         if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
+      }, error => {
+        // A replacement process must not become available while generation-scoped
+        // Workbench cleanup is incomplete. Keep the service failed and diagnosable.
+        if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) {
+          this.error = "MCP process-exit reconciliation failed: " + (error?.message || String(error));
+        }
       });
     }
   }
