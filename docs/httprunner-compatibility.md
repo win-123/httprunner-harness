@@ -1,3 +1,5 @@
+> Release acceptance matrix, evidence rules, platform gates and phased roadmap: [compatibility acceptance plan](compatibility-acceptance-plan.md). Use that document as the authoritative checklist; entries marked implemented are not automatically verified.
+
 # HttpRunner compatibility contract
 
 HttpRunner Harness must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
