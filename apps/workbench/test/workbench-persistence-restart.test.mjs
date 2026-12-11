@@ -169,6 +169,21 @@ test("workbench process restart restores persisted run history and testcase sour
         runId: "00000000-0000-4000-8000-000000000113",
       }],
       reportDiscovery: "completed",
+    }, {
+      id: "00000000-0000-4000-8000-000000000117",
+      command: "hrp",
+      status: "succeeded",
+      startedAt: "2026-12-11T07:01:00.000Z",
+      finishedAt: "2026-12-11T07:01:01.000Z",
+      reports: [{
+        path: "reports/summary.json",
+        sha256: historicalReportSha,
+        archiveSha256: historicalReportSha,
+        archiveSize: Buffer.byteLength(historicalReport),
+        archiveStatus: "archived",
+        runId: "00000000-0000-4000-8000-000000000117",
+      }],
+      reportDiscovery: "completed",
     }]);
 
     const port = await reservePort();
@@ -304,11 +319,21 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(deleteHistoricalRunResponse.status, 200);
     const deletion = await deleteHistoricalRunResponse.json();
     assert.equal(deletion.deleted, "00000000-0000-4000-8000-000000000113");
-    assert.equal(deletion.archiveCleanup.removedBytes, Buffer.byteLength(historicalReport));
+    assert.equal(deletion.archiveCleanup.removedBytes, 0, "shared archive must remain while another run references it");
     const afterDeleteUsage = await (await fetch(child.origin + "/api/reports/archive/status")).json();
-    assert.equal(afterDeleteUsage.usedBytes, 0);
+    assert.equal(afterDeleteUsage.usedBytes, Buffer.byteLength(historicalReport));
+    const sharedReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000117/reports/" + historicalReportSha + "/content");
+    assert.equal(sharedReportResponse.status, 200);
+    assert.equal((await sharedReportResponse.json()).content, historicalReport);
     const deletedPreview = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/preview");
     assert.equal(deletedPreview.status, 404);
+
+    const deleteFinalReferenceResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000117", { method: "DELETE" });
+    assert.equal(deleteFinalReferenceResponse.status, 200);
+    const finalDeletion = await deleteFinalReferenceResponse.json();
+    assert.equal(finalDeletion.archiveCleanup.removedBytes, Buffer.byteLength(historicalReport));
+    const afterFinalDeleteUsage = await (await fetch(child.origin + "/api/reports/archive/status")).json();
+    assert.equal(afterFinalDeleteUsage.usedBytes, 0);
 
     const batchDeleteResponse = await fetch(`${child.origin}/api/runs`, {
       method: "DELETE",
