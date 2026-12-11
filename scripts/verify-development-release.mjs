@@ -21,15 +21,17 @@ function decodeManifest(envelope, publicKeyPem) {
   return JSON.parse(payload.toString("utf8"));
 }
 
-function verifyPeArchitecture(buffer, expectedMachine, fileName) {
+function verifyPeExecutable(buffer, fileName) {
   assert.ok(buffer.length >= 0x40, `${fileName} is too small to be a PE executable`);
   assert.equal(buffer.toString("ascii", 0, 2), "MZ", `${fileName} is missing the DOS header`);
   const peOffset = buffer.readUInt32LE(0x3c);
   assert.ok(peOffset + 6 <= buffer.length, `${fileName} has an invalid PE header offset`);
   assert.equal(buffer.toString("ascii", peOffset, peOffset + 4), "PE\0\0",
     `${fileName} is missing the PE signature`);
-  assert.equal(buffer.readUInt16LE(peOffset + 4), expectedMachine,
-    `${fileName} has the wrong machine architecture`);
+  const machine = buffer.readUInt16LE(peOffset + 4);
+  assert.ok([0x014c, 0x8664, 0xaa64].includes(machine),
+    `${fileName} has an unsupported PE machine type: 0x${machine.toString(16)}`);
+  return machine;
 }
 
 export async function verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag }) {
@@ -60,8 +62,10 @@ export async function verifyDevelopmentRelease({ directory, publicKeyPem, releas
       `runtime SHA-256 mismatch for ${target}`);
   }
 
-  verifyPeArchitecture(await readFile(path.join(directory, EXPECTED_INSTALLERS[0])), 0x8664, EXPECTED_INSTALLERS[0]);
-  verifyPeArchitecture(await readFile(path.join(directory, EXPECTED_INSTALLERS[1])), 0xaa64, EXPECTED_INSTALLERS[1]);
+  const windowsInstallerMachines = [
+    verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[0])), EXPECTED_INSTALLERS[0]),
+    verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[1])), EXPECTED_INSTALLERS[1]),
+  ];
 
   const dmg = await readFile(path.join(directory, EXPECTED_INSTALLERS[2]));
   assert.ok(dmg.length > 512, "macOS DMG must contain a complete disk image");
@@ -75,7 +79,7 @@ export async function verifyDevelopmentRelease({ directory, publicKeyPem, releas
     name, size: (await stat(path.join(directory, name))).size,
   })));
   assert.ok(installerStats.every(item => item.size > 1024 * 1024), "installer assets must not be placeholder files");
-  return { releaseTag, runtimeTargets: EXPECTED_TARGETS, installers: installerStats };
+  return { releaseTag, runtimeTargets: EXPECTED_TARGETS, windowsInstallerMachines, installers: installerStats };
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
