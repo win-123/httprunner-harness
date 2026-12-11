@@ -13,7 +13,7 @@ test("report archives survive store recreation and verify content-addressed iden
   try {
     const first = createReportArchiveStore({ root });
     await first.initialize();
-    assert.deepEqual(await first.save(content, sha256), { sha256, size: Buffer.byteLength(content) });
+    assert.deepEqual(await first.save(content, sha256), { sha256, size: Buffer.byteLength(content), status: "archived" });
 
     const restarted = createReportArchiveStore({ root });
     await restarted.initialize();
@@ -36,6 +36,70 @@ test("report archive reader rejects tampered stored bytes", async () => {
     await store.save(content, sha256);
     await writeFile(target, "tampered");
     await assert.rejects(store.read(sha256), /integrity verification/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("report archive quota is enforced and usage is recovered from disk after restart", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-quota-"));
+  const firstContent = "first report";
+  const secondContent = "second report";
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const quota = Buffer.byteLength(firstContent);
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: quota });
+    await store.initialize();
+    assert.equal((await store.save(firstContent, digest(firstContent))).status, "archived");
+    const rejected = await store.save(secondContent, digest(secondContent));
+    assert.equal(rejected.status, "quota_exceeded");
+    assert.equal(rejected.usedBytes, quota);
+    assert.deepEqual(await store.getUsage(), { usedBytes: quota, maxBytes: quota, remainingBytes: 0 });
+
+    const restarted = createReportArchiveStore({ root, maxBytes: quota });
+    await restarted.initialize();
+    assert.deepEqual(await restarted.getUsage(), { usedBytes: quota, maxBytes: quota, remainingBytes: 0 });
+    assert.equal((await restarted.save(firstContent, digest(firstContent))).status, "archived");
+    assert.deepEqual(await restarted.getUsage(), { usedBytes: quota, maxBytes: quota, remainingBytes: 0 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("concurrent report archive writes cannot exceed the configured quota", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-concurrent-"));
+  const contents = ["alpha", "bravo", "charlie"];
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const quota = Buffer.byteLength(contents[0]);
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: quota });
+    await store.initialize();
+    const results = await Promise.all(contents.map(value => store.save(value, digest(value))));
+    assert.equal(results.filter(result => result.status === "archived").length, 1);
+    assert.equal(results.filter(result => result.status === "quota_exceeded").length, 2);
+    const usage = await store.getUsage();
+    assert.equal(usage.usedBytes, quota);
+    assert.equal(usage.usedBytes <= usage.maxBytes, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("duplicate report content is deduplicated without consuming quota twice", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-dedupe-"));
+  const content = "same report body";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: Buffer.byteLength(content) });
+    await store.initialize();
+    await store.save(content, sha256);
+    await store.save(content, sha256);
+    assert.deepEqual(await store.getUsage(), {
+      usedBytes: Buffer.byteLength(content),
+      maxBytes: Buffer.byteLength(content),
+      remainingBytes: 0,
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
