@@ -144,6 +144,9 @@ test("workbench process restart restores persisted run history and testcase sour
     const reportArchive = createReportArchiveStore({ root: reportArchiveRoot });
     await reportArchive.initialize();
     await reportArchive.save(historicalReport, historicalReportSha);
+    const orphanReport = "orphaned report from an interrupted cleanup";
+    const orphanReportSha = crypto.createHash("sha256").update(orphanReport).digest("hex");
+    await reportArchive.save(orphanReport, orphanReportSha);
     await saveRunHistory(historyFile, [{
       id: "00000000-0000-4000-8000-000000000113",
       command: "hrp",
@@ -174,6 +177,8 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(firstArchiveUsageResponse.status, 200);
     const firstArchiveUsage = await firstArchiveUsageResponse.json();
     assert.equal(firstArchiveUsage.usedBytes, Buffer.byteLength(historicalReport));
+    assert.equal(firstArchiveUsage.cleanup.status, "completed");
+    assert.equal(firstArchiveUsage.usedBytes, Buffer.byteLength(historicalReport), "startup reconciliation removes orphan archives");
     assert.equal(firstArchiveUsage.maxBytes, 100 * 1024 * 1024);
     assert.equal(firstArchiveUsage.remainingBytes, firstArchiveUsage.maxBytes - firstArchiveUsage.usedBytes);
     const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
@@ -293,6 +298,24 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(afterDeleteUsage.usedBytes, 0);
     const deletedPreview = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/preview");
     assert.equal(deletedPreview.status, 404);
+
+    const batchDeleteResponse = await fetch(`${child.origin}/api/runs`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [createdRun.id, "00000000-0000-4000-8000-000000000999"] }),
+    });
+    assert.equal(batchDeleteResponse.status, 200);
+    const batchDeletion = await batchDeleteResponse.json();
+    assert.deepEqual(batchDeletion.deleted, [createdRun.id]);
+    assert.deepEqual(batchDeletion.notFound, ["00000000-0000-4000-8000-000000000999"]);
+    assert.equal((await fetch(`${child.origin}/api/runs/${createdRun.id}`)).status, 404);
+
+    const invalidBatchDelete = await fetch(`${child.origin}/api/runs`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [createdRun.id, createdRun.id] }),
+    });
+    assert.equal(invalidBatchDelete.status, 400);
   } finally {
     if (child?.processHandle) await stopWorkbench(child.processHandle).catch(() => child.processHandle.kill("SIGKILL"));
     await rm(root, { recursive: true, force: true });
