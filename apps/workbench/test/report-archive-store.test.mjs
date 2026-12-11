@@ -294,3 +294,28 @@ test("serializes pruning with concurrent archive writes", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("archive diagnostics quantify referenced and reclaimable bytes for quota guidance", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-capacity-advice-"));
+  const referenced = "retained report bytes";
+  const orphan = "reclaimable orphan bytes";
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: Buffer.byteLength(referenced) });
+    await store.initialize();
+    await store.save(referenced, digest(referenced));
+    await store.save(orphan, digest(orphan));
+    const result = await store.diagnose([digest(referenced)]);
+    assert.equal(result.referencedBytes, Buffer.byteLength(referenced));
+    assert.equal(result.orphanedBytes, Buffer.byteLength(orphan));
+    assert.equal(result.suggestedAction, "prune_orphaned_archives");
+    const pruned = await store.prune([digest(referenced)]);
+    assert.equal(pruned.status, "completed");
+    assert.deepEqual(pruned.failed, []);
+    assert.equal(pruned.usedBytes, Buffer.byteLength(referenced));
+    assert.equal((await store.read(digest(referenced))).content, referenced);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
