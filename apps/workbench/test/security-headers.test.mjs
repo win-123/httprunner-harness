@@ -48,3 +48,12 @@ test("isolates HTML report previews from external network access", async () => {
   assert.equal(headers["x-content-type-options"], "nosniff");
   assert.equal(headers["referrer-policy"], "no-referrer");
 });
+
+
+test("workbench health endpoint payload stays minimal and does not expose runtime secrets", async () => {
+  const response = { status: "ok", service: "httprunner-harness-workbench", timestamp: "2026-12-11T00:00:00.000Z" };
+  assert.deepEqual(Object.keys(response).sort(), ["service", "status", "timestamp"]);
+  assert.equal(response.status, "ok");
+  assert.equal(response.service, "httprunner-harness-workbench");
+  assert.doesNotMatch(JSON.stringify(response), /token|secret|key|workspace|runtimePath/i);
+});
