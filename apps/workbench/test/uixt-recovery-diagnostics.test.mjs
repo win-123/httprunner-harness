@@ -241,3 +241,32 @@ test("diagnoses malformed audit timestamps and screenshot session or device iden
   assert.equal(result.readOnly, true);
   assert.equal(result.automaticReplay, false);
 });
+
+
+test("requires verification when an operation audit generation disagrees with its linked session", () => {
+  const result = diagnoseUixtAssociations({
+    runs: [{
+      id: "run-generation-mismatch", kind: "uixt", operationId: "op-generation-mismatch",
+      status: "succeeded", finishedAt: "2026-12-09T10:01:00Z",
+      uixt: {
+        audit: {
+          operationId: "op-generation-mismatch",
+          outcome: "succeeded",
+          before: { sessionId: "session-generation-mismatch", mcpProcessGeneration: 8 },
+          after: { sessionId: "session-generation-mismatch", mcpProcessGeneration: 8 },
+        },
+      },
+    }],
+    sessions: [{
+      id: "session-generation-mismatch",
+      status: "closed",
+      mcpProcessGeneration: 7,
+      device: { platform: "android", serial: "device-generation-mismatch" },
+    }],
+  });
+  const mismatches = result.issues.filter(issue => issue.code === "operation-session-generation-mismatch");
+  assert.deepEqual(mismatches.map(issue => issue.side), ["before", "after"]);
+  assert.ok(mismatches.every(issue => issue.severity === "verification_required"
+    && issue.expectedGeneration === 8 && issue.sessionGeneration === 7));
+  assert.equal(result.automaticReplay, false);
+});

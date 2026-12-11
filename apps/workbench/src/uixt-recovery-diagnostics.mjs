@@ -39,6 +39,25 @@ export function diagnoseUixtAssociations({ runs = [], workflows = [], sessions =
     for (const sessionId of linkedSessionIds) {
       if (!sessionById.has(sessionId)) issues.push({ code: "operation-session-missing", severity: "warning", operationId, runId: run.id, sessionId });
     }
+    for (const [side, connection] of [["before", audit.before], ["after", audit.after]]) {
+      const sessionId = connection?.sessionId;
+      const expectedGeneration = connection?.mcpProcessGeneration;
+      if (!sessionId || !Number.isSafeInteger(expectedGeneration)) continue;
+      const session = sessionById.get(sessionId);
+      if (!session || !Number.isSafeInteger(session.mcpProcessGeneration)) continue;
+      if (session.mcpProcessGeneration !== expectedGeneration) {
+        issues.push({
+          code: "operation-session-generation-mismatch",
+          severity: "verification_required",
+          operationId,
+          runId: run.id,
+          side,
+          sessionId,
+          expectedGeneration,
+          sessionGeneration: session.mcpProcessGeneration,
+        });
+      }
+    }
     if (audit.before?.sessionId && audit.after?.sessionId && audit.before.sessionId !== audit.after.sessionId) {
       issues.push({ code: "operation-session-transition-mismatch", severity: "verification_required", operationId, runId: run.id, beforeSessionId: audit.before.sessionId, afterSessionId: audit.after.sessionId });
     }
