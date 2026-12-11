@@ -92,7 +92,19 @@ export function serializeRunHistory(runs) {
     finishedAt: run.finishedAt || null,
     exitCode: Number.isInteger(run.exitCode) ? run.exitCode : null,
     signal: typeof run.signal === "string" ? run.signal.slice(0, 80) : null,
-    reports: sanitizeHistoryValue(Array.isArray(run.reports) ? run.reports : []),
+    reports: sanitizeHistoryValue(Array.isArray(run.reports) ? run.reports : []).map(report => {
+      if (!report || typeof report !== "object" || Array.isArray(report)) return report;
+      return {
+        ...report,
+        runId: run.id,
+        ...(run.testcase && typeof run.testcase.path === "string" ? { testcase: {
+          path: run.testcase.path,
+          sha256: typeof run.testcase.sha256 === "string" && /^[a-f0-9]{64}$/.test(run.testcase.sha256) ? run.testcase.sha256 : null,
+          snapshotSha256: typeof run.testcase.snapshot?.sha256 === "string" && /^[a-f0-9]{64}$/.test(run.testcase.snapshot.sha256) ? run.testcase.snapshot.sha256 : null,
+          snapshotExtension: [".yaml", ".yml", ".json"].includes(run.testcase.snapshot?.extension) ? run.testcase.snapshot.extension : null,
+        } } : {}),
+      };
+    }),
     reportDiscovery: typeof run.reportDiscovery === "string" ? run.reportDiscovery.slice(0, 100) : "not_applicable",
     ...(run.testcase && typeof run.testcase === "object" ? {
       testcase: {
