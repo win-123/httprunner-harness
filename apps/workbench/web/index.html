@@ -194,6 +194,10 @@ $("case").addEventListener("change",()=>{
     $("case").value=testcaseSelectedBeforeEdit||testcasePath;return;
   }
   testcaseSelectedBeforeEdit=$("case").value;
+  if(testcasePath && testcasePath!==testcaseSelectedBeforeEdit){
+    testcasePath=null;testcaseRevision=null;testcaseSavedContent=null;testcaseEditor.hidden=true;
+    $("saveTestcase").disabled=true;$("validateTestcase").disabled=true;$("testcaseDiagnostics").hidden=true;
+  }
 });
 $("viewTestcase").addEventListener("click",async()=>{
   const file=$("case").value, panel=testcaseEditor, button=$("viewTestcase");
