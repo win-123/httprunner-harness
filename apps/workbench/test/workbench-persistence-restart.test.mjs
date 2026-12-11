@@ -70,7 +70,7 @@ test("workbench process restart restores persisted run history and testcase sour
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-process-restart-"));
   const workspace = path.join(root, "workspace");
   const dataRoot = path.join(root, "user-data");
-  const source = "config:\\n  name: process-restart-proof\\nteststeps: []\\n";
+  const source = "config:\n  name: process-restart-proof\nteststeps: []\n";
   const testcasePath = path.join(workspace, "tests", "restart.yaml");
   const historyFile = path.join(dataRoot, "run-history.json");
   const snapshotRoot = path.join(dataRoot, "testcase-snapshots");
@@ -102,7 +102,7 @@ test("workbench process restart restores persisted run history and testcase sour
     const origin = `http://127.0.0.1:${port}`;
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
-      if (processHandle.exitCode !== null) throw new Error(`Workbench exited during startup: ${stderr}`);
+      if (processHandle.exitCode !== null || processHandle.signalCode !== null) throw new Error(`Workbench exited during startup: ${stderr}`);
       try {
         const response = await fetch(origin);
         if (response.ok) return { processHandle, origin };
@@ -116,10 +116,17 @@ test("workbench process restart restores persisted run history and testcase sour
   async function stopWorkbench(processHandle) {
     if (processHandle.exitCode !== null) return;
     processHandle.kill("SIGTERM");
-    await Promise.race([
-      new Promise(resolve => processHandle.once("exit", resolve)),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Workbench process did not exit after SIGTERM.")), 5000)),
-    ]);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        processHandle.off("exit", onExit);
+        reject(new Error("Workbench process did not exit after SIGTERM."));
+      }, 5000);
+      const onExit = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      processHandle.once("exit", onExit);
+    });
   }
 
   try {
