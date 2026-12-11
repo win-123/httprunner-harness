@@ -505,8 +505,8 @@ function renderHistory(runs,archiveUsage=null){
         const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
         const isArchived=report.archiveStatus==="archived"&&report.archiveSha256===report.sha256;
         if(isArchived){
-          link.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/content";
-          link.textContent="查看历史归档："+report.path+" · "+report.archiveSize+" bytes";
+          link.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/preview";
+          link.textContent="预览："+report.path+" · "+report.archiveSize+" bytes";
           const download=document.createElement("a");download.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/download";
           download.textContent="下载";download.style.marginLeft="10px";download.setAttribute("download","");
           row.append(link,download);
