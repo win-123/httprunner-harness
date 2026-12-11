@@ -50,3 +50,34 @@ test("detects tampered snapshot content on read", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("quota pruning removes only unreferenced snapshots and reports pinned overage", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-snapshots-quota-"));
+  try {
+    const store = createTestcaseSnapshotStore({ root });
+    await store.initialize();
+    const pinned = await store.save({ content: "config: {name: pinned}\\nteststeps: []\\n", extension: ".yaml" });
+    const disposable = await store.save({ content: "config: {name: disposable}\\nteststeps: []\\n", extension: ".json" });
+    const result = await store.prune({ referenced: [pinned], maxBytes: 0 });
+    assert.equal(result.removed, 1);
+    assert.equal(result.overQuota, true);
+    assert.equal(result.retainedReferenced, 1);
+    assert.equal((await store.read(pinned)).sha256, pinned.sha256);
+    await assert.rejects(() => store.read(disposable), { code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects invalid quota configuration and references", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-snapshots-quota-invalid-"));
+  try {
+    const store = createTestcaseSnapshotStore({ root });
+    await store.initialize();
+    await assert.rejects(() => store.prune({ maxBytes: -1 }), /quota/);
+    await assert.rejects(() => store.prune({ referenced: [{ sha256: "../bad", extension: ".yaml" }] }), /Invalid testcase/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
