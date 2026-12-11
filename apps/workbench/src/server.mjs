@@ -1736,6 +1736,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 2 * 1024 * 1024);
       return json(res, 200, { summary: summarizePerformance(body.samples, { elapsedMs: body.elapsedMs }) });
     }
+    if (req.method === "GET" && url.pathname === "/api/reports/archive/status") {
+      return json(res, 200, await reportArchiveStore.getUsage());
+    }
     if (req.method === "GET" && url.pathname === "/api/reports") {
       return json(res, 200, { reports: await listWorkspaceReports() });
     }
