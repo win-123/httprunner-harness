@@ -99,6 +99,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
       for (const entry of entries) {
         const fullPath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
+          if (entry.name === ".quarantine") continue;
           await visit(fullPath);
         } else if (entry.isFile() && entry.name.endsWith(".report")) {
           const bytes = (await readFile(fullPath)).length;
@@ -220,6 +221,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
       for (const entry of entries) {
         const fullPath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
+          if (entry.name === ".quarantine") continue;
           await visit(fullPath);
           continue;
         }
