@@ -49,9 +49,10 @@ test("report snapshot history is bounded and redacts sensitive report metadata",
       command: "hrp",
       status: "succeeded",
       startedAt: "2026-12-11T07:00:00.000Z",
-      reportSnapshot: [{ path: "reports/run.json", token: "should-not-persist" }],
+      reportSnapshot: Array.from({ length: 40 }, (_, index) => ({ path: `reports/run-${index}.json`, token: index === 0 ? "should-not-persist" : undefined })),
     }]);
     const [restored] = await loadRunHistory(historyFile);
+    assert.equal(restored.reportSnapshot.length, 40, "report baseline entries must not inherit the generic 25-item array cap");
     assert.equal(restored.reportSnapshot[0].token, "[REDACTED]");
   } finally {
     await rm(root, { recursive: true, force: true });
