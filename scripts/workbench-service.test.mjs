@@ -84,6 +84,14 @@ test("starts, reports healthy, stops, and restarts a real workbench process", { 
     }
     return false;
   }
+  async function waitUnavailable() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      try { await fetch(url + "/api/health", { signal: AbortSignal.timeout(200) }); }
+      catch { return true; }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  }
   try {
     const started = await runService(script, "start", env);
     assert.equal(started.code, 0, started.stderr || started.stdout);
@@ -97,7 +105,7 @@ test("starts, reports healthy, stops, and restarts a real workbench process", { 
     const stopped = await runService(script, "stop", env);
     assert.equal(stopped.code, 0, stopped.stderr || stopped.stdout);
     assert.match(stopped.stdout, /stopped/i);
-    assert.equal(await waitHealthy("stopped"), false, "health endpoint remained available after stop");
+    assert.equal(await waitUnavailable(), true, "health endpoint remained available after stop");
 
     const restarted = await runService(script, "start", env);
     assert.equal(restarted.code, 0, restarted.stderr || restarted.stdout);
@@ -106,7 +114,7 @@ test("starts, reports healthy, stops, and restarts a real workbench process", { 
 
     const stoppedAgain = await runService(script, "stop", env);
     assert.equal(stoppedAgain.code, 0, stoppedAgain.stderr || stoppedAgain.stdout);
-    assert.equal(await waitHealthy("stopped"), false);
+    assert.equal(await waitUnavailable(), true);
   } finally {
     await runService(script, "stop", env).catch(() => {});
     await rm(temp, { recursive: true, force: true });
