@@ -114,7 +114,7 @@ test("workbench process restart restores persisted run history and testcase sour
   }
 
   async function stopWorkbench(processHandle) {
-    if (processHandle.exitCode !== null) return;
+    if (processHandle.exitCode !== null || processHandle.signalCode !== null) return;
     processHandle.kill("SIGTERM");
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
