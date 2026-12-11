@@ -117,7 +117,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
         const fullPath = path.join(directory, entry.name);
         if (entry.isDirectory()) {
           await visit(fullPath);
-        } else if (entry.isFile() && /^[a-f0-9]{64}\\.report$/.test(entry.name)) {
+        } else if (entry.isFile() && /^[a-f0-9]{64}\.report$/.test(entry.name)) {
           const digest = entry.name.slice(0, -7);
           if (keep.has(digest)) continue;
           const bytes = (await readFile(fullPath)).length;
