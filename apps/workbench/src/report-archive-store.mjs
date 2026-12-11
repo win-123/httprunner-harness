@@ -272,11 +272,53 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     return next;
   }
 
+  async function quarantineCorruptUnlocked(referenced = []) {
+    const keep = new Set(referenced.filter(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
+    const quarantineRoot = path.join(archiveRoot, ".quarantine");
+    const quarantined = [];
+    async function visit(directory) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === ".quarantine") continue;
+          await visit(fullPath);
+          continue;
+        }
+        const match = entry.isFile() && entry.name.match(/^([a-f0-9]{64})\\.report$/);
+        if (!match || keep.has(match[1])) continue;
+        let bytes;
+        try {
+          bytes = await readFile(fullPath);
+        } catch (error) {
+          quarantined.push({ sha256: match[1], reason: error.code || "read_failed", moved: false });
+          continue;
+        }
+        const actualDigest = crypto.createHash("sha256").update(bytes).digest("hex");
+        const reason = bytes.length > MAX_ARCHIVE_BYTES ? "report_too_large"
+          : actualDigest !== match[1] ? "digest_mismatch" : null;
+        if (!reason) continue;
+        await mkdir(quarantineRoot, { recursive: true });
+        const destination = path.join(quarantineRoot, match[1] + "." + Date.now() + "." + crypto.randomUUID() + ".report");
+        await rename(fullPath, destination);
+        quarantined.push({ sha256: match[1], size: bytes.length, reason, moved: true });
+      }
+    }
+    await visit(archiveRoot);
+    return { quarantined, ...await getUsage() };
+  }
+
+  function quarantineCorrupt(referenced = []) {
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(() => quarantineCorruptUnlocked(referenced)));
+    writeQueue = next;
+    return next;
+  }
+
   function prune(referenced = []) {
     const next = writeQueue.catch(() => {}).then(() => withFileLock(() => pruneUnlocked(referenced)));
     writeQueue = next;
     return next;
   }
 
-  return { initialize, save, read, getUsage, diagnose, prune };
+  return { initialize, save, read, getUsage, diagnose, quarantineCorrupt, prune };
 }
