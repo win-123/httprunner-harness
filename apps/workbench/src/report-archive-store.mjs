@@ -182,11 +182,77 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     return { removed, removedBytes: removed.reduce((sum, item) => sum + item.size, 0), ...usage };
   }
 
+  async function diagnoseUnlocked(referenced = []) {
+    const keep = new Set(referenced.filter(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
+    const found = new Set();
+    const corrupt = [];
+    const orphaned = [];
+    const invalidFiles = [];
+    let usedBytes = 0;
+    let checkedFiles = 0;
+
+    async function visit(directory) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          await visit(fullPath);
+          continue;
+        }
+        if (!entry.isFile() || !entry.name.endsWith(".report")) continue;
+        const relativePath = path.relative(archiveRoot, fullPath).split(path.sep).join("/");
+        const match = entry.name.match(/^([a-f0-9]{64})\\.report$/);
+        if (!match) {
+          invalidFiles.push({ path: relativePath, reason: "invalid_filename" });
+          continue;
+        }
+        const digest = match[1];
+        found.add(digest);
+        checkedFiles += 1;
+        try {
+          const bytes = await readFile(fullPath);
+          usedBytes += bytes.length;
+          const actualDigest = crypto.createHash("sha256").update(bytes).digest("hex");
+          if (actualDigest !== digest || bytes.length > MAX_ARCHIVE_BYTES) {
+            corrupt.push({
+              sha256: digest,
+              path: relativePath,
+              size: bytes.length,
+              reason: actualDigest !== digest ? "digest_mismatch" : "report_too_large",
+            });
+          }
+          if (!keep.has(digest)) orphaned.push({ sha256: digest, path: relativePath, size: bytes.length });
+        } catch (error) {
+          corrupt.push({ sha256: digest, path: relativePath, reason: error.code || "read_failed" });
+        }
+      }
+    }
+
+    await visit(archiveRoot);
+    const missing = [...keep].filter(digest => !found.has(digest));
+    return {
+      checkedFiles,
+      usedBytes,
+      maxBytes,
+      remainingBytes: Math.max(0, maxBytes - usedBytes),
+      missing,
+      corrupt,
+      orphaned,
+      invalidFiles,
+    };
+  }
+
+  function diagnose(referenced = []) {
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(() => diagnoseUnlocked(referenced)));
+    writeQueue = next;
+    return next;
+  }
+
   function prune(referenced = []) {
     const next = writeQueue.catch(() => {}).then(() => withFileLock(() => pruneUnlocked(referenced)));
     writeQueue = next;
     return next;
   }
 
-  return { initialize, save, read, getUsage, prune };
+  return { initialize, save, read, getUsage, diagnose, prune };
 }
