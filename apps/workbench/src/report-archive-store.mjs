@@ -201,7 +201,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
         }
         if (!entry.isFile() || !entry.name.endsWith(".report")) continue;
         const relativePath = path.relative(archiveRoot, fullPath).split(path.sep).join("/");
-        const match = entry.name.match(/^([a-f0-9]{64})\\.report$/);
+        const match = entry.name.match(/^([a-f0-9]{64})\.report$/);
         if (!match) {
           invalidFiles.push({ path: relativePath, reason: "invalid_filename" });
           continue;
