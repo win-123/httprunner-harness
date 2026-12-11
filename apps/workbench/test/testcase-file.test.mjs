@@ -40,7 +40,7 @@ test("rejects symlinks resolving outside the workspace", async t => {
 });
 
 test("enforces the one megabyte source limit and rejects NUL bytes", async t => {
-  await assert.rejects(() => validateTestcaseContent("x".repeat(MAX_TESTCASE_BYTES + 1)), /1 MB limit/);
+  assert.throws(() => validateTestcaseContent("x".repeat(MAX_TESTCASE_BYTES + 1)), /1 MB limit/);
   assert.throws(() => validateTestcaseContent("bad\0source"), /NUL/);
 });
 
@@ -78,7 +78,7 @@ test("rejects malformed YAML and JSON before writing", async t => {
 });
 
 test("reports YAML syntax errors with source coordinates", () => {
-  const result = inspectTestcaseContent("config: [\\nteststeps: []\\n", ".yaml");
+  const result = inspectTestcaseContent("config: [\nteststeps: []\n", ".yaml");
   assert.equal(result.valid, false);
   assert.equal(typeof result.errors[0].message, "string");
   assert.ok(result.errors[0].line >= 1);
