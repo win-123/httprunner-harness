@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { createTestcaseSnapshotStore } from "../src/testcase-snapshot-store.mjs";
 import { loadRunHistoryWithDiagnostics, saveRunHistory } from "../src/run-store.mjs";
+import crypto from "node:crypto";
+import { createReportArchiveStore } from "../src/report-archive-store.mjs";
 
 test("run history keeps its testcase snapshot readable after storage instances are recreated", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-persistence-restart-"));
@@ -74,6 +76,9 @@ test("workbench process restart restores persisted run history and testcase sour
   const testcasePath = path.join(workspace, "tests", "restart.yaml");
   const historyFile = path.join(dataRoot, "run-history.json");
   const snapshotRoot = path.join(dataRoot, "testcase-snapshots");
+  const reportArchiveRoot = path.join(dataRoot, "report-archives");
+  const historicalReport = JSON.stringify({ success: true, revision: "before-workspace-overwrite" });
+  const historicalReportSha = crypto.createHash("sha256").update(historicalReport).digest("hex");
   let child = null;
 
   async function reservePort() {
@@ -136,6 +141,9 @@ test("workbench process restart restores persisted run history and testcase sour
     const snapshots = createTestcaseSnapshotStore({ root: snapshotRoot });
     await snapshots.initialize();
     const revision = await snapshots.save({ content: source, extension: ".yaml" });
+    const reportArchive = createReportArchiveStore({ root: reportArchiveRoot });
+    await reportArchive.initialize();
+    await reportArchive.save(historicalReport, historicalReportSha);
     await saveRunHistory(historyFile, [{
       id: "00000000-0000-4000-8000-000000000113",
       command: "hrp",
@@ -149,6 +157,14 @@ test("workbench process restart restores persisted run history and testcase sour
         modifiedAt: "2026-12-11T07:00:00.000Z",
         snapshot: { sha256: revision.sha256, extension: revision.extension },
       },
+      reports: [{
+        path: "reports/summary.json",
+        sha256: historicalReportSha,
+        archiveSha256: historicalReportSha,
+        archiveSize: Buffer.byteLength(historicalReport),
+        runId: "00000000-0000-4000-8000-000000000113",
+      }],
+      reportDiscovery: "completed",
     }]);
 
     const port = await reservePort();
@@ -158,6 +174,12 @@ test("workbench process restart restores persisted run history and testcase sour
     const firstSourceResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
     assert.equal(firstSourceResponse.status, 200);
     assert.equal((await firstSourceResponse.json()).snapshot, source);
+    const firstReportUrl = child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content";
+    const firstReportResponse = await fetch(firstReportUrl);
+    assert.equal(firstReportResponse.status, 200);
+    assert.equal((await firstReportResponse.json()).content, historicalReport);
+    const unrelatedReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + "f".repeat(64) + "/content");
+    assert.equal(unrelatedReportResponse.status, 404);
 
     // Exercise the real HTTP execution route. The runtime may be unavailable in
     // CI, but testcase snapshotting must complete before engine startup is attempted.
@@ -219,6 +241,14 @@ test("workbench process restart restores persisted run history and testcase sour
     const restored = await restoredResponse.json();
     assert.equal(restored.snapshot, source);
     assert.equal(restored.executedSha256, revision.sha256);
+    // The archive remains independent of workspace report files after restart.
+    const recoveredReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content");
+    assert.equal(recoveredReportResponse.status, 200);
+    assert.deepEqual(await recoveredReportResponse.json(), {
+      content: historicalReport,
+      size: Buffer.byteLength(historicalReport),
+      sha256: historicalReportSha,
+    });
 
     const recoveredExecutedResponse = await fetch(`${child.origin}/api/runs/${createdRun.id}/testcase-source`);
     assert.equal(recoveredExecutedResponse.status, 200);
