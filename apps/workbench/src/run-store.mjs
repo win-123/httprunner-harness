@@ -106,7 +106,7 @@ export function serializeRunHistory(runs) {
       };
     }),
     reportDiscovery: typeof run.reportDiscovery === "string" ? run.reportDiscovery.slice(0, 100) : "not_applicable",
-    ...(Array.isArray(run.reportSnapshot) ? { reportSnapshot: sanitizeHistoryValue(run.reportSnapshot).slice(0, 500) } : {}),
+    ...(Array.isArray(run.reportSnapshot) ? { reportSnapshot: run.reportSnapshot.slice(0, 500).map(report => sanitizeHistoryValue(report)) } : {}),
     ...(run.testcase && typeof run.testcase === "object" ? {
       testcase: {
         path: typeof run.testcase.path === "string" ? sanitizeRunOutput(run.testcase.path).slice(0, 1024) : null,
