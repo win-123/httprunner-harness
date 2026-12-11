@@ -38,7 +38,7 @@ npm ci
 npm run workbench
 ```
 
-Then open http://127.0.0.1:4317 in a browser. The server binds to localhost by default. For secure access from another computer, use the [web workbench deployment guide](docs/web-deployment.md); the service intentionally remains bound to localhost and should be accessed through an SSH tunnel or an authenticated TLS reverse proxy.
+Then open http://127.0.0.1:4317 in a browser. The server binds to localhost by default. For secure access from another computer, use the [web workbench deployment guide](docs/web-deployment.md); the service intentionally remains bound to localhost and should be accessed through an SSH tunnel. Reverse-proxy exposure is not currently supported by the localhost-only request guard.
 
 ## Implemented and verified foundations
 
