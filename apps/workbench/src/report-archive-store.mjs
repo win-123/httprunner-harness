@@ -24,7 +24,10 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
         await lockHandle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
         await lockHandle.sync();
       } catch (error) {
-        if (lockHandle) await lockHandle.close().catch(() => {});
+        if (lockHandle) {
+          await lockHandle.close().catch(() => {});
+          await rm(lockPath, { force: true }).catch(() => {});
+        }
         lockHandle = null;
         if (error.code !== "EEXIST") throw error;
         // Reclaim only a lock whose recorded owner is demonstrably gone. A
