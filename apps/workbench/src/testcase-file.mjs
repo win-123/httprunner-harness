@@ -18,6 +18,37 @@ function digest(content) {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
+export function inspectTestcaseContent(content, extension) {
+  try {
+    validateTestcaseContent(content);
+    if (![".yaml", ".yml", ".json"].includes(extension)) throw new Error("Only YAML and JSON HttpRunner testcase files can be validated.");
+    if (extension === ".json") {
+      const value = JSON.parse(content);
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("JSON testcase root must be an object.");
+    } else {
+      const document = parseDocument(content, { uniqueKeys: true, maxAliasCount: 100 });
+      if (document.errors.length) {
+        const error = document.errors[0];
+        const position = error.linePos?.[0];
+        return { valid: false, errors: [{ message: error.message, line: position?.line ?? null, column: position?.col ?? null }] };
+      }
+      const value = document.toJS({ maxAliasCount: 100 });
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("YAML testcase root must be an object.");
+    }
+    return { valid: true, errors: [] };
+  } catch (error) {
+    const position = /position (\\d+)/i.exec(error.message);
+    let line = null, column = null;
+    if (position) {
+      const offset = Number(position[1]);
+      const before = content.slice(0, offset);
+      line = before.split("\\n").length;
+      column = offset - before.lastIndexOf("\\n");
+    }
+    return { valid: false, errors: [{ message: error.message, line, column }] };
+  }
+}
+
 function validateDocument(content, extension) {
   validateTestcaseContent(content);
   if (extension === ".json") {
