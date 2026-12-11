@@ -500,6 +500,7 @@ export function validateReportPath(input) {
 }
 
 import { summarizeReport, associateRunReports } from "./report-association.mjs";
+export { summarizeReport, associateRunReports };
 
 async function listWorkspaceReports() {
   const reportsRoot = path.join(WORKSPACE, "reports");
@@ -518,11 +519,15 @@ async function listWorkspaceReports() {
           const resolved = await realpath(full);
           if (!resolved.startsWith(rootReal + path.sep)) continue;
           const info = await stat(resolved);
-          if (info.isFile() && info.size <= 5 * 1024 * 1024) {
-            const content = await readFile(resolved);
-            const sha256 = crypto.createHash("sha256").update(content).digest("hex");
-            output.push(summarizeReport(path.relative(WORKSPACE, resolved), info, sha256));
-          }
+          if (!info.isFile() || info.size > 5 * 1024 * 1024) continue;
+          const content = await readFile(resolved);
+          const afterRead = await stat(resolved);
+          // Do not persist a digest paired with metadata from a different file revision.
+          if (info.dev !== afterRead.dev || info.ino !== afterRead.ino
+            || info.size !== afterRead.size || info.mtimeMs !== afterRead.mtimeMs
+            || info.ctimeMs !== afterRead.ctimeMs || content.length !== afterRead.size) continue;
+          const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+          output.push(summarizeReport(path.relative(WORKSPACE, resolved), afterRead, sha256));
         } catch {}
       }
     }
