@@ -1,12 +1,8 @@
 export function prepareInterruptedUixtVerification(workflow, stepId, decision, note = "", verifiedAt = new Date().toISOString()) {
-  if (!workflow || workflow.status !== "interrupted" || !Array.isArray(workflow.steps)) {
-    return { status: "not_verifiable" };
-  }
+  if (!workflow || workflow.status !== "interrupted" || !Array.isArray(workflow.steps)) return { status: "not_verifiable" };
   if (!["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(decision)
     || typeof note !== "string" || note.length > 500
-    || typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) {
-    return { status: "invalid" };
-  }
+    || typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) return { status: "invalid" };
   const currentStep = workflow.steps.find(item => item.id === stepId);
   if (!currentStep || currentStep.status !== "verification_required") return { status: "not_verifiable" };
   if (currentStep.verification) {
