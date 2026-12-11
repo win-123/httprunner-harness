@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, sanitizeRunLogEvent, sanitizeRunOutput, saveRunHistory } from "../src/run-store.mjs";
+import { MAX_RUN_HISTORY_BYTES, loadRunHistory, loadRunHistoryWithDiagnostics, sanitizeRunLogEvent, sanitizeRunOutput, serializeRunHistory, saveRunHistory } from "../src/run-store.mjs";
 
 test("startup recovery marks unfinished UIXT operations as verification required", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-"));
@@ -1204,4 +1204,36 @@ test("sanitizes sensitive fields across all live run event types without mutatin
   assert.equal(sanitized.details.safe, "ordinary diagnostic");
   assert.deepEqual(sanitized.malformedArgs, ["--token", "--verbose", "--api-key", "[REDACTED]"]);
   assert.equal(original.message.includes("error-secret"), true, "sanitization must not mutate source payload");
+});
+
+test("run history retains validated testcase source revision metadata", () => {
+  const [run] = serializeRunHistory([{
+    id: "run-with-source",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    finishedAt: "2026-12-11T10:00:01.000Z",
+    testcase: {
+      path: "tests/smoke.yaml",
+      sha256: "a".repeat(64),
+      size: 128,
+      modifiedAt: "2026-12-11T09:59:00.000Z",
+    },
+  }]);
+  assert.deepEqual(run.testcase, {
+    path: "tests/smoke.yaml",
+    sha256: "a".repeat(64),
+    size: 128,
+    modifiedAt: "2026-12-11T09:59:00.000Z",
+  });
+});
+
+test("run history rejects malformed testcase revision hashes", () => {
+  const [run] = serializeRunHistory([{
+    id: "run-bad-source",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    testcase: { path: "tests/smoke.yaml", sha256: "not-a-hash", size: 2, modifiedAt: "not-a-date" },
+  }]);
+  assert.equal(run.testcase.sha256, null);
+  assert.equal(run.testcase.modifiedAt, null);
 });
