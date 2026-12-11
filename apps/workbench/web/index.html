@@ -338,7 +338,19 @@ function renderHistory(runs){
     if(run.testcase?.path){
       const source=document.createElement("div");source.className="run-meta";
       source.textContent="执行用例版本："+run.testcase.path+" · SHA-256："+(run.testcase.sha256||"未知")+" · "+(run.testcase.size??"未知")+" 字节";
-      item.append(source);
+      const verify=document.createElement("button");verify.className="secondary";verify.textContent="检查当前用例是否变化";
+      verify.onclick=async()=>{
+        verify.disabled=true;verify.textContent="检查中…";
+        try{
+          const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/testcase-status");
+          const result=await response.json();if(!response.ok)throw new Error(result.error||"检查失败");
+          source.textContent=result.unavailable?"执行时的用例文件当前不可读取："+result.error:
+            result.unchanged?"用例未变化：当前文件与本次执行版本完全一致。":"用例已变化：当前文件与本次执行版本不同。执行版本 SHA-256："+result.executedSha256+"；当前版本 SHA-256："+result.currentSha256;
+          source.append(verify);
+        }catch(error){source.textContent="版本检查失败："+error.message;source.append(verify);}
+        finally{verify.disabled=false;verify.textContent="重新检查版本";}
+      };
+      source.append(verify);item.append(source);
     }
     if(run.comparison){
       const comparison=run.comparison,box=document.createElement("div");box.className="run-meta";
@@ -480,6 +492,7 @@ function renderHistory(runs){
         const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
         link.href="/api/reports/view?path="+encodeURIComponent(report.path);
         link.textContent=`查看报告：${report.path} · ${report.size} bytes`;
+        if(report.testcase?.path)link.title="关联用例："+report.testcase.path+" · SHA-256："+report.testcase.sha256;
         reports.append(link);
       }
     }else reports.textContent="本次运行未发现新建或更新的报告。";
