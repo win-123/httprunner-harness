@@ -108,5 +108,34 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     return { content: bytes.toString("utf8"), size: bytes.length, sha256 };
   }
 
-  return { initialize, save, read, getUsage };
+  async function pruneUnlocked(referenced = []) {
+    const keep = new Set(referenced.filter(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
+    const removed = [];
+    async function visit(directory) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          await visit(fullPath);
+        } else if (entry.isFile() && /^[a-f0-9]{64}\\.report$/.test(entry.name)) {
+          const digest = entry.name.slice(0, -7);
+          if (keep.has(digest)) continue;
+          const bytes = (await readFile(fullPath)).length;
+          await rm(fullPath);
+          removed.push({ sha256: digest, size: bytes });
+        }
+      }
+    }
+    await visit(archiveRoot);
+    const usage = await getUsage();
+    return { removed, removedBytes: removed.reduce((sum, item) => sum + item.size, 0), ...usage };
+  }
+
+  function prune(referenced = []) {
+    const next = writeQueue.catch(() => {}).then(() => pruneUnlocked(referenced));
+    writeQueue = next;
+    return next;
+  }
+
+  return { initialize, save, read, getUsage, prune };
 }
