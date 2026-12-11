@@ -2,7 +2,8 @@ import { mkdir, readFile, rename, rm, stat, writeFile, readdir } from "node:fs/p
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
-export const MAX_TESTCASE_SNAPSHOT_BYTES = 1024 * 1024;\nexport const DEFAULT_TESTCASE_SNAPSHOT_QUOTA_BYTES = 100 * 1024 * 1024;
+export const MAX_TESTCASE_SNAPSHOT_BYTES = 1024 * 1024;
+export const DEFAULT_TESTCASE_SNAPSHOT_QUOTA_BYTES = 100 * 1024 * 1024;
 const EXTENSIONS = new Set([".yaml", ".yml", ".json"]);
 
 function sha256(content) {
@@ -66,7 +67,7 @@ export function createTestcaseSnapshotStore({ root }) {
     const snapshots = [];
     for (const entry of entries) {
       if (!entry.isFile()) continue;
-      const match = entry.name.match(/^([a-f0-9]{64})(\\.yaml|\\.yml|\\.json)$/);
+      const match = entry.name.match(/^([a-f0-9]{64})(\.yaml|\.yml|\.json)$/);
       if (!match) continue;
       const info = await stat(path.join(storageRoot, entry.name));
       snapshots.push({ name: entry.name, size: info.size, mtimeMs: info.mtimeMs, referenced: keep.has(entry.name) });
