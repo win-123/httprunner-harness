@@ -6,9 +6,12 @@ test("serial task queue prevents overlapping run-history and archive mutations",
   const queue = createSerialTaskQueue();
   const events = [];
   let releaseFirst;
+  let markStarted;
   const gate = new Promise(resolve => { releaseFirst = resolve; });
+  const started = new Promise(resolve => { markStarted = resolve; });
   const first = queue.run(async () => {
     events.push("finish:begin");
+    markStarted();
     await gate;
     events.push("finish:archive-saved");
   });
@@ -21,6 +24,7 @@ test("serial task queue prevents overlapping run-history and archive mutations",
     return { referenced: true };
   });
 
+  await started;
   assert.deepEqual(events, ["finish:begin"]);
   assert.equal(queue.pending, 3);
   releaseFirst();
