@@ -100,6 +100,10 @@ export function serializeRunHistory(runs) {
         sha256: typeof run.testcase.sha256 === "string" && /^[a-f0-9]{64}$/.test(run.testcase.sha256) ? run.testcase.sha256 : null,
         size: Number.isSafeInteger(run.testcase.size) && run.testcase.size >= 0 ? run.testcase.size : null,
         modifiedAt: typeof run.testcase.modifiedAt === "string" && Number.isFinite(Date.parse(run.testcase.modifiedAt)) ? run.testcase.modifiedAt : null,
+        ...(run.testcase.snapshot && typeof run.testcase.snapshot === "object"
+          && typeof run.testcase.snapshot.sha256 === "string" && /^[a-f0-9]{64}$/.test(run.testcase.snapshot.sha256)
+          && [".yaml", ".yml", ".json"].includes(run.testcase.snapshot.extension)
+          ? { snapshot: { sha256: run.testcase.snapshot.sha256, extension: run.testcase.snapshot.extension } } : {}),
       },
     } : {}),
     kind: run.kind === "uixt" ? "uixt" : "httprunner",
