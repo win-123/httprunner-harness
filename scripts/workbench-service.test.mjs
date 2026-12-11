@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { getServicePaths, validateServiceConfig } from "./workbench-service-config.mjs";
 
@@ -33,4 +36,79 @@ test("service command entrypoint has valid Node.js syntax", () => {
   const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
   const result = spawnSync(process.execPath, ["--check", script], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+function reservePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = address.port;
+      server.close(error => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+function runService(script, command, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, command], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => resolve({ code, stdout, stderr }));
+  });
+}
+
+test("starts, reports healthy, stops, and restarts a real workbench process", { timeout: 45000 }, async t => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-lifecycle-"));
+  const port = await reservePort();
+  const env = {
+    ...process.env,
+    HTTPRUNNER_HARNESS_DATA_DIR: path.join(temp, "data"),
+    HTTPRUNNER_HARNESS_WORKSPACE: root,
+    HTTPRUNNER_HARNESS_PORT: String(port),
+  };
+  const url = "http://127.0.0.1:" + port;
+  async function waitHealthy(expected) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        const response = await fetch(url + "/api/health", { signal: AbortSignal.timeout(500) });
+        if (response.ok && (await response.json()).status === expected) return true;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return false;
+  }
+  try {
+    const started = await runService(script, "start", env);
+    assert.equal(started.code, 0, started.stderr || started.stdout);
+    assert.match(started.stdout, /Started/);
+    assert.equal(await waitHealthy("ok"), true, "health endpoint did not become ready");
+
+    const status = await runService(script, "status", env);
+    assert.equal(status.code, 0, status.stderr || status.stdout);
+    assert.match(status.stdout, /RUNNING/);
+
+    const stopped = await runService(script, "stop", env);
+    assert.equal(stopped.code, 0, stopped.stderr || stopped.stdout);
+    assert.match(stopped.stdout, /stopped/i);
+    assert.equal(await waitHealthy("stopped"), false, "health endpoint remained available after stop");
+
+    const restarted = await runService(script, "start", env);
+    assert.equal(restarted.code, 0, restarted.stderr || restarted.stdout);
+    assert.match(restarted.stdout, /Started/);
+    assert.equal(await waitHealthy("ok"), true, "health endpoint did not recover after restart");
+
+    const stoppedAgain = await runService(script, "stop", env);
+    assert.equal(stoppedAgain.code, 0, stoppedAgain.stderr || stoppedAgain.stdout);
+    assert.equal(await waitHealthy("stopped"), false);
+  } finally {
+    await runService(script, "stop", env).catch(() => {});
+    await rm(temp, { recursive: true, force: true });
+  }
 });
