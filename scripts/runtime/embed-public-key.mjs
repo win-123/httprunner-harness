@@ -67,7 +67,7 @@ export async function embedPublicKey({
 } = {}) {
   const keys = validatePublicKeys(pem);
   const trustedManifestUrl = validateManifestUrl(manifestUrl);
-  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\\nexport const BUILT_IN_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedManifestUrl)};\\n`;
+  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\nexport const BUILT_IN_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedManifestUrl)};\n`;
   await writeFile(output, source, { encoding: "utf8", mode: 0o600 });
   return output;
 }
