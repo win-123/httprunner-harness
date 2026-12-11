@@ -288,7 +288,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
           await visit(fullPath);
           continue;
         }
-        const match = entry.isFile() && entry.name.match(/^([a-f0-9]{64})\\.report$/);
+        const match = entry.isFile() && entry.name.match(/^([a-f0-9]{64})\.report$/);
         if (!match || keep.has(match[1])) continue;
         let bytes;
         try {
