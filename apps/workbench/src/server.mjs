@@ -1823,9 +1823,20 @@ const server = http.createServer(async (req, res) => {
       const run = runs.get(deleteRunMatch[1]);
       if (!run) return json(res, 404, { error: "Run not found." });
       if (!run.finishedAt || activeRunId === run.id) return json(res, 409, { error: "An active run cannot be deleted." });
+      const remainingRuns = [...runs.values()].filter(item => item.id !== run.id);
+      await persistRuns({ strict: true, items: remainingRuns });
       runs.delete(run.id);
-      await persistRuns();
-      return json(res, 200, { deleted: run.id });
+      const referencedArchives = remainingRuns.flatMap(item =>
+        Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+      let archiveCleanup = { removed: [], removedBytes: 0 };
+      try {
+        archiveCleanup = await reportArchiveStore.prune(referencedArchives);
+      } catch (error) {
+        // History deletion is already durable. Report cleanup failure without
+        // reverting the user's deletion; the next maintenance pass can retry.
+        archiveCleanup = { error: error.message, removed: [], removedBytes: 0 };
+      }
+      return json(res, 200, { deleted: run.id, archiveCleanup });
     }
     const detailId = url.pathname.startsWith("/api/runs/") ? url.pathname.slice("/api/runs/".length) : "";
     if (req.method === "GET" && detailId && !detailId.includes("/")) {
