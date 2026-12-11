@@ -19,10 +19,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: desktop-dev-build-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   validate:
     name: Validate source before development packaging
@@ -259,11 +255,14 @@ jobs:
       - name: Verify both Windows architectures are present
         shell: bash
         run: |
-          mapfile -t installers < <(find dist -maxdepth 1 -type f -name '*.exe' -printf '%f\n' | sort)
-          printf 'Windows installers: %s\n' "${installers[*]}"
+          shopt -s nullglob
+          installers=(dist/*.exe)
+          names=("${installers[@]##*/}")
+          printf 'Windows installers:\n'
+          printf '  %s\n' "${names[@]}"
           test "${#installers[@]}" -eq 2
-          printf '%s\n' "${installers[@]}" | grep -q 'x64'
-          printf '%s\n' "${installers[@]}" | grep -q 'arm64'
+          printf '%s\n' "${names[@]}" | grep -Eiq '(^|[-_. ])x64([-.]|$)'
+          printf '%s\n' "${names[@]}" | grep -Eiq '(^|[-_. ])arm64([-.]|$)'
       - name: Publish installers to the development release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
