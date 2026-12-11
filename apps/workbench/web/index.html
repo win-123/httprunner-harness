@@ -230,7 +230,6 @@ $("saveTestcase").addEventListener("click",async()=>{
     const data=await response.json();if(!response.ok)throw new Error(data.error||"保存失败");
     testcaseRevision=data.sha256;testcaseSavedContent=data.content;updateTestcaseDirtyState();
     $("hint").textContent="保存成功："+data.path+" · "+data.size+" 字节。现在可以点击“开始执行”运行此用例。";
-    await refresh();
   }catch(error){$("hint").textContent="保存失败："+error.message+" 当前编辑内容已保留；如提示文件冲突，请重新载入并合并修改。";}
   finally{button.textContent="保存用例";updateTestcaseDirtyState();}
 });
