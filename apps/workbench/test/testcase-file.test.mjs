@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { readWorkspaceTestcase, saveWorkspaceTestcase, validateTestcaseContent, MAX_TESTCASE_BYTES } from "../src/testcase-file.mjs";
+import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent, validateTestcaseContent, MAX_TESTCASE_BYTES } from "../src/testcase-file.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "hrh-testcases-"));
@@ -75,4 +75,24 @@ test("rejects malformed YAML and JSON before writing", async t => {
   await writeFile(path.join(root, "smoke.json"), '{"config":{},"teststeps":[]}');
   const json = await readWorkspaceTestcase(root, "smoke.json");
   await assert.rejects(() => saveWorkspaceTestcase(root, "smoke.json", '{"config":', json.sha256), /JSON|Unexpected/);
+});
+
+test("reports YAML syntax errors with source coordinates", () => {
+  const result = inspectTestcaseContent("config: [\\nteststeps: []\\n", ".yaml");
+  assert.equal(result.valid, false);
+  assert.equal(typeof result.errors[0].message, "string");
+  assert.ok(result.errors[0].line >= 1);
+  assert.ok(result.errors[0].column >= 1);
+});
+
+test("validates JSON syntax and rejects non-object roots", () => {
+  assert.equal(inspectTestcaseContent('{"config":{},"teststeps":[]}', ".json").valid, true);
+  assert.equal(inspectTestcaseContent("{broken", ".json").valid, false);
+  assert.match(inspectTestcaseContent("[]", ".json").errors[0].message, /root must be an object/);
+});
+
+test("rejects unsupported testcase extensions during validation", () => {
+  const result = inspectTestcaseContent("anything", ".txt");
+  assert.equal(result.valid, false);
+  assert.match(result.errors[0].message, /Only YAML and JSON/);
 });
