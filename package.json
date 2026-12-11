@@ -17,7 +17,11 @@
     "workbench": "node apps/workbench/src/server.mjs",
     "auto-commit": "node scripts/auto-commit.mjs",
     "desktop:dev": "electron apps/desktop/src/main.mjs",
-    "desktop:dist": "electron-builder --config electron-builder.yml"
+    "desktop:dist": "electron-builder --config electron-builder.yml",
+    "workbench:start": "node scripts/workbench-service.mjs start",
+    "workbench:stop": "node scripts/workbench-service.mjs stop",
+    "workbench:status": "node scripts/workbench-service.mjs status",
+    "workbench:check": "node scripts/workbench-service.mjs check"
   },
   "devDependencies": {
     "electron": "^38.0.0",
