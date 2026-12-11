@@ -25,6 +25,38 @@ test("report archives survive store recreation and verify content-addressed iden
   }
 });
 
+test("quarantines corrupt orphan archives without moving referenced reports", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-quarantine-"));
+  const referencedContent = "referenced report";
+  const orphanContent = "orphan report";
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const referencedSha = digest(referencedContent);
+  const orphanSha = digest(orphanContent);
+  try {
+    const store = createReportArchiveStore({ root });
+    await store.initialize();
+    await store.save(referencedContent, referencedSha);
+    await store.save(orphanContent, orphanSha);
+    const orphanPath = path.join(root, orphanSha.slice(0, 2), orphanSha + ".report");
+    await writeFile(orphanPath, "tampered orphan bytes");
+
+    const result = await store.quarantineCorrupt([referencedSha]);
+    assert.equal(result.quarantined.length, 1);
+    assert.deepEqual(
+      { sha256: result.quarantined[0].sha256, reason: result.quarantined[0].reason, moved: result.quarantined[0].moved },
+      { sha256: orphanSha, reason: "digest_mismatch", moved: true },
+    );
+    assert.equal(result.usedBytes, Buffer.byteLength(referencedContent));
+    assert.equal((await store.read(referencedSha)).content, referencedContent);
+    await assert.rejects(store.read(orphanSha), error => error.code === "ENOENT");
+    const quarantineFiles = await (await import("node:fs/promises")).readdir(path.join(root, ".quarantine"));
+    assert.equal(quarantineFiles.length, 1);
+    assert.match(quarantineFiles[0], new RegExp("^" + orphanSha + "\\."));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("report archive reader rejects tampered stored bytes", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-tamper-"));
   const content = "original";
