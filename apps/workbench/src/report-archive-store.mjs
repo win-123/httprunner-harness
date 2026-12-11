@@ -187,6 +187,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   async function pruneUnlocked(referenced = []) {
     const keep = new Set(referenced.filter(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
     const removed = [];
+    const failed = [];
     async function visit(directory) {
       const entries = await readdir(directory, { withFileTypes: true });
       for (const entry of entries) {
@@ -197,15 +198,27 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
         } else if (entry.isFile() && /^[a-f0-9]{64}\.report$/.test(entry.name)) {
           const digest = entry.name.slice(0, -7);
           if (keep.has(digest)) continue;
-          const bytes = (await readFile(fullPath)).length;
-          await rm(fullPath);
-          removed.push({ sha256: digest, size: bytes });
+          try {
+            const bytes = (await readFile(fullPath)).length;
+            await rm(fullPath);
+            removed.push({ sha256: digest, size: bytes });
+          } catch (error) {
+            // Keep going: one locked or unreadable orphan must not prevent
+            // independent cleanup work. The next maintenance pass is idempotent.
+            failed.push({ sha256: digest, code: error.code || "cleanup_failed", message: error.message });
+          }
         }
       }
     }
     await visit(archiveRoot);
     const usage = await getUsage();
-    return { removed, removedBytes: removed.reduce((sum, item) => sum + item.size, 0), ...usage };
+    return {
+      status: failed.length ? "partial" : "completed",
+      removed,
+      removedBytes: removed.reduce((sum, item) => sum + item.size, 0),
+      failed,
+      ...usage,
+    };
   }
 
   async function diagnoseUnlocked(referenced = []) {
@@ -215,6 +228,8 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     const orphaned = [];
     const invalidFiles = [];
     let usedBytes = 0;
+    let referencedBytes = 0;
+    let orphanedBytes = 0;
     let checkedFiles = 0;
 
     async function visit(directory) {
@@ -248,7 +263,11 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
               reason: actualDigest !== digest ? "digest_mismatch" : "report_too_large",
             });
           }
-          if (!keep.has(digest)) orphaned.push({ sha256: digest, path: relativePath, size: bytes.length });
+          if (keep.has(digest)) referencedBytes += bytes.length;
+          else {
+            orphanedBytes += bytes.length;
+            orphaned.push({ sha256: digest, path: relativePath, size: bytes.length });
+          }
         } catch (error) {
           corrupt.push({ sha256: digest, path: relativePath, reason: error.code || "read_failed" });
         }
@@ -262,6 +281,11 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
       usedBytes,
       maxBytes,
       remainingBytes: Math.max(0, maxBytes - usedBytes),
+      referencedBytes,
+      orphanedBytes,
+      suggestedAction: usedBytes > maxBytes
+        ? (orphanedBytes > 0 ? "prune_orphaned_archives" : "increase_archive_quota_or_export_reports")
+        : (orphanedBytes > 0 ? "optional_prune_orphaned_archives" : "none"),
       missing,
       corrupt,
       orphaned,
