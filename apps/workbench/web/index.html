@@ -51,7 +51,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
 </div>
 <div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
-<div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">查看用例源文件</button></div><pre id="testcaseSource" class="mcp-output" hidden style="max-height:360px;overflow:auto"></pre><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">首次启动会自动下载并验证应用内运行时。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
+<div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">首次启动会自动下载并验证应用内运行时。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
 </section>
 <section class="card">
 <h2>实时执行日志</h2>
@@ -177,6 +177,7 @@ $("runtimeRetry").addEventListener("click",async()=>{
   try{const response=await fetch("/api/services/retry",{method:"POST"});const result=await response.json();if(result.status)renderRuntime(result.status.runtime||result.status);if(!response.ok||result.accepted===false)throw new Error(result.error||"运行时与 MCP 服务重试请求失败");await refresh();await refreshMcp();}
   catch(e){$("runtimeMessage").textContent=e.message;$("runtimeRetry").disabled=false;}
 });
+let testcaseRevision=null, testcasePath=null;
 $("viewTestcase").addEventListener("click",async()=>{
   const file=$("case").value, panel=$("testcaseSource"), button=$("viewTestcase");
   if(!file){$("hint").textContent="请先选择一个测试用例。";return;}
@@ -184,11 +185,23 @@ $("viewTestcase").addEventListener("click",async()=>{
   try{
     const response=await fetch("/api/testcases/content?path="+encodeURIComponent(file));
     const data=await response.json();if(!response.ok)throw new Error(data.error||"读取用例失败");
-    panel.textContent=data.content;panel.hidden=false;
-    $("hint").textContent="已读取 "+data.path+" · "+data.size+" 字节 · "+data.modifiedAt+"（只读预览，不会修改原文件）。";
-  }catch(error){panel.hidden=true;$("hint").textContent="读取用例失败："+error.message;}
-  finally{button.disabled=false;button.textContent="查看用例源文件";}
+    panel.value=data.content;panel.hidden=false;testcaseRevision=data.sha256;testcasePath=data.path;
+    $("saveTestcase").disabled=false;
+    $("hint").textContent="已打开 "+data.path+" · "+data.size+" 字节 · "+data.modifiedAt+"。编辑后点击保存。";
+  }catch(error){$("hint").textContent="读取用例失败："+error.message;}
+  finally{button.disabled=false;button.textContent="重新载入用例";}
 });
+$("saveTestcase").addEventListener("click",async()=>{
+  const button=$("saveTestcase");if(!testcasePath||!testcaseRevision)return;
+  button.disabled=true;button.textContent="正在保存…";
+  try{
+    const response=await fetch("/api/testcases/content",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({path:testcasePath,content:$("testcaseSource").value,expectedSha256:testcaseRevision})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"保存失败");
+    testcaseRevision=data.sha256;$("hint").textContent="保存成功："+data.path+" · "+data.size+" 字节。现在可以点击“开始执行”运行此用例。";
+  }catch(error){$("hint").textContent="保存失败："+error.message+" 当前编辑内容已保留；如提示文件冲突，请重新载入并合并修改。";}
+  finally{button.disabled=false;button.textContent="保存用例";}
+});
+$("testcaseSource").addEventListener("input",()=>{if(testcasePath)$("hint").textContent="用例有未保存修改。保存前不会影响磁盘文件。";});
 async function refresh(){
   $("hint").textContent="正在读取本地工作区与 hrp 状态…";
   try{
