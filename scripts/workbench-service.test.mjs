@@ -216,7 +216,7 @@ test("recovers from an unexpectedly terminated workbench process and replaces it
     assert.equal(await waitForHealthy(), true);
 
     // Simulate a crash: terminate the managed server without invoking its stop command.
-    process.kill(firstPid, "SIGKILL");
+    process.kill(firstPid, process.platform === "win32" ? "SIGTERM" : "SIGKILL");
     assert.equal(await waitForUnavailable(), true, "crashed workbench still serves health requests");
 
     const recoveredStart = await runService(script, "start", env);
