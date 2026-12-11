@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { readWorkspaceTestcase, validateTestcaseContent, MAX_TESTCASE_BYTES } from "../src/testcase-file.mjs";
+import { readWorkspaceTestcase, saveWorkspaceTestcase, validateTestcaseContent, MAX_TESTCASE_BYTES } from "../src/testcase-file.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "hrh-testcases-"));
@@ -42,4 +42,37 @@ test("rejects symlinks resolving outside the workspace", async t => {
 test("enforces the one megabyte source limit and rejects NUL bytes", async t => {
   await assert.rejects(() => validateTestcaseContent("x".repeat(MAX_TESTCASE_BYTES + 1)), /1 MB limit/);
   assert.throws(() => validateTestcaseContent("bad\0source"), /NUL/);
+});
+
+test("saves valid YAML and returns the new revision", async t => {
+  const root = await fixture(t);
+  const original = "config:\n  name: before\nteststeps: []\n";
+  await writeFile(path.join(root, "smoke.yaml"), original);
+  const opened = await readWorkspaceTestcase(root, "smoke.yaml");
+  const updated = "config:\n  name: after\nteststeps: []\n";
+  const saved = await saveWorkspaceTestcase(root, "smoke.yaml", updated, opened.sha256);
+  assert.equal(saved.content, updated);
+  assert.notEqual(saved.sha256, opened.sha256);
+});
+
+test("rejects stale revisions instead of overwriting external changes", async t => {
+  const root = await fixture(t);
+  await writeFile(path.join(root, "smoke.yaml"), "config: {}\nteststeps: []\n");
+  const opened = await readWorkspaceTestcase(root, "smoke.yaml");
+  await writeFile(path.join(root, "smoke.yaml"), "config:\n  name: external\nteststeps: []\n");
+  await assert.rejects(
+    () => saveWorkspaceTestcase(root, "smoke.yaml", "config: {}\nteststeps: []\n", opened.sha256),
+    error => error.code === "TESTCASE_CONFLICT"
+  );
+  assert.match(await (await import("node:fs/promises")).readFile(path.join(root, "smoke.yaml"), "utf8"), /external/);
+});
+
+test("rejects malformed YAML and JSON before writing", async t => {
+  const root = await fixture(t);
+  await writeFile(path.join(root, "smoke.yaml"), "config: {}\nteststeps: []\n");
+  const yaml = await readWorkspaceTestcase(root, "smoke.yaml");
+  await assert.rejects(() => saveWorkspaceTestcase(root, "smoke.yaml", "config: [\n", yaml.sha256), /Invalid YAML/);
+  await writeFile(path.join(root, "smoke.json"), '{"config":{},"teststeps":[]}');
+  const json = await readWorkspaceTestcase(root, "smoke.json");
+  await assert.rejects(() => saveWorkspaceTestcase(root, "smoke.json", '{"config":', json.sha256), /JSON|Unexpected/);
 });
