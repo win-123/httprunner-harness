@@ -1237,3 +1237,21 @@ test("run history rejects malformed testcase revision hashes", () => {
   assert.equal(run.testcase.sha256, null);
   assert.equal(run.testcase.modifiedAt, null);
 });
+
+test("run history preserves testcase provenance attached to generated reports", () => {
+  const [run] = serializeRunHistory([{
+    id: "run-report-source",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    finishedAt: "2026-12-11T10:00:01.000Z",
+    testcase: { path: "tests/login.yaml", sha256: "b".repeat(64), size: 42, modifiedAt: "2026-12-11T09:59:00.000Z" },
+    reports: [{
+      path: "reports/summary.json",
+      size: 512,
+      modifiedAt: "2026-12-11T10:00:01.000Z",
+      testcase: { path: "tests/login.yaml", sha256: "b".repeat(64) },
+    }],
+  }]);
+  assert.equal(run.reports[0].testcase.path, "tests/login.yaml");
+  assert.equal(run.reports[0].testcase.sha256, "b".repeat(64));
+});
