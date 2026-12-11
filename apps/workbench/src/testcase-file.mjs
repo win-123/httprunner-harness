@@ -42,8 +42,8 @@ export function inspectTestcaseContent(content, extension) {
     if (position) {
       const offset = Number(position[1]);
       const before = content.slice(0, offset);
-      line = before.split("\\n").length;
-      column = offset - before.lastIndexOf("\\n");
+      line = before.split("\n").length;
+      column = offset - before.lastIndexOf("\n");
     }
     return { valid: false, errors: [{ message: error.message, line, column }] };
   }
