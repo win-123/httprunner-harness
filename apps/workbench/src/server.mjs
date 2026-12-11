@@ -1869,7 +1869,7 @@ const server = http.createServer(async (req, res) => {
       if (!associated) return json(res, 404, { error: "Archived report is not associated with this run." });
       try {
         const report = await reportArchiveStore.read(digest);
-        const filename = path.basename(String(associated.path || "report.txt")).replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180) || "report.txt";
+        const filename = path.basename(String(associated.path || "report.txt")).replace(/[\r\n"\\]/g, "_").slice(0, 180) || "report.txt";
         const type = reportContentType(filename);
         const preview = archivedReportDeliveryMatch[3].toLowerCase() === "preview";
         res.writeHead(200, {
