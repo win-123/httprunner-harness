@@ -518,9 +518,11 @@ async function listWorkspaceReports() {
           const resolved = await realpath(full);
           if (!resolved.startsWith(rootReal + path.sep)) continue;
           const info = await stat(resolved);
-          if (info.isFile() && info.size <= 5 * 1024 * 1024) const content = await readFile(resolved);
-          const sha256 = crypto.createHash("sha256").update(content).digest("hex");
-          output.push(summarizeReport(path.relative(WORKSPACE, resolved), info, sha256));
+          if (info.isFile() && info.size <= 5 * 1024 * 1024) {
+            const content = await readFile(resolved);
+            const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+            output.push(summarizeReport(path.relative(WORKSPACE, resolved), info, sha256));
+          }
         } catch {}
       }
     }
