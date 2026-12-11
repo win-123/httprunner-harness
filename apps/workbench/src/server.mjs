@@ -7,7 +7,7 @@ import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } fr
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
-import { readWorkspaceTestcase } from "./testcase-file.mjs";
+import { readWorkspaceTestcase, saveWorkspaceTestcase } from "./testcase-file.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
@@ -1629,6 +1629,16 @@ const server = http.createServer(async (req, res) => {
         }
         return json(res, 200, result);
       }, queuedDevice);
+    }
+    if (req.method === "PUT" && url.pathname === "/api/testcases/content") {
+      try {
+        const body = await readJson(req);
+        const testcase = await saveWorkspaceTestcase(WORKSPACE, body.path, body.content, body.expectedSha256);
+        return json(res, 200, testcase);
+      } catch (error) {
+        const status = error.code === "TESTCASE_CONFLICT" ? 409 : error.code === "ENOENT" ? 404 : 400;
+        return json(res, status, { error: error.message, conflict: error.code === "TESTCASE_CONFLICT" });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/testcases/content") {
       try {
