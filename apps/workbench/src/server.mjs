@@ -959,7 +959,13 @@ async function finishRun(run, code, signal) {
     try {
       run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports()).map(report => ({
         ...report,
-        ...(run.testcase ? { testcase: { path: run.testcase.path, sha256: run.testcase.sha256 } } : {}),
+        runId: run.id,
+        ...(run.testcase ? { testcase: {
+          path: run.testcase.path,
+          sha256: run.testcase.sha256,
+          snapshotSha256: run.testcase.snapshot?.sha256 ?? null,
+          snapshotExtension: run.testcase.snapshot?.extension ?? null,
+        } } : {}),
       }));
       run.reportDiscovery = "completed";
       const summaryReport = run.reports.find(report => /summary\.json$/i.test(report.path));
