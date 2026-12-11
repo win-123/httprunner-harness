@@ -194,6 +194,43 @@ test("step result persistence failures require verification instead of contradic
   assert.ok(persisted.some(workflow => workflow.status === "verification_required"));
 });
 
+test("verification persistence failure leaves the workflow awaiting the same manual decision", async () => {
+  let attempts = 0;
+  let failVerificationSave = true;
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {
+      attempts += 1;
+      const error = new Error("connection lost during action");
+      error.uixtOutcomeAssessment = { requiresVerification: true, outcomeStatus: "verification_required" };
+      throw error;
+    },
+    persist: async workflow => {
+      if (failVerificationSave && workflow.steps[0]?.verification?.decision === "confirmed_succeeded") {
+        throw new Error("disk unavailable");
+      }
+    },
+  });
+  const created = await manager.start({ steps: [step("a")] });
+  await manager.wait(created.id);
+  await assert.rejects(
+    manager.verifyStep(created.id, "a", "confirmed_succeeded", "Checked device state."),
+    /disk unavailable/,
+  );
+  const unchanged = manager.get(created.id);
+  assert.equal(unchanged.status, "verification_required");
+  assert.equal(unchanged.steps[0].status, "verification_required");
+  assert.equal(unchanged.steps[0].verification, undefined);
+  assert.equal(attempts, 1);
+
+  failVerificationSave = false;
+  const verified = await manager.verifyStep(created.id, "a", "confirmed_succeeded", "Checked device state.");
+  assert.equal(verified.steps[0].status, "succeeded");
+  const result = await manager.wait(created.id);
+  assert.equal(result.status, "succeeded");
+  assert.equal(attempts, 1);
+  assert.equal(await manager.verifyStep(created.id, "a", "confirmed_not_applied"), null);
+});
+
 test("redacts secrets from workflow history and API snapshots but passes original args to executor", async () => {
   let executed;
   const persisted = [];

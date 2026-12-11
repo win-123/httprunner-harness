@@ -140,6 +140,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
           await save(workflow);
         } catch (error) {
+          // A failed workflow snapshot is not a device-operation failure. Let the
+          // outer handler preserve the conservative verification-required state.
+          if (error?.uixtWorkflowPersistenceFailure === true) throw error;
           const verificationRequired = error?.uixtOutcomeAssessment?.requiresVerification === true;
           step.status = verificationRequired ? "verification_required" : "failed";
           step.error = String(error?.message || error).slice(0, 2000);
@@ -280,13 +283,18 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return snapshot(workflow);
     },
     async verifyStep(id, stepId, decision, note = "") {
-      const workflow = workflows.get(id);
-      const step = workflow?.steps.find(item => item.id === stepId);
-      if (!workflow || workflow.status !== "verification_required" || step?.status !== "verification_required"
+      const current = workflows.get(id);
+      const currentStep = current?.steps.find(item => item.id === stepId);
+      if (!current || current.status !== "verification_required" || currentStep?.status !== "verification_required"
         || !["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(decision)) return null;
+      // Persist a candidate first. A failed write must leave the in-memory
+      // workflow awaiting verification so the same decision can be retried.
+      const workflow = structuredClone(current);
+      const step = workflow.steps.find(item => item.id === stepId);
       step.verification = { decision, note: String(note).slice(0, 500), verifiedAt: new Date().toISOString() };
       if (decision === "unresolved") {
         await save(workflow);
+        workflows.set(id, workflow);
         return snapshot(workflow);
       }
       if (decision === "confirmed_succeeded") {
@@ -307,6 +315,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.status = "queued";
       workflow.finishedAt = null;
       await save(workflow);
+      workflows.set(id, workflow);
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
     },
