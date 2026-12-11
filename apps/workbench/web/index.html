@@ -295,10 +295,22 @@ async function startWorkflowRerun(run,mode,startNodeId=null){
   line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重跑（前序步骤用于恢复上下文）："+startNodeId,"info");
   active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("stop").disabled=false;watch(active);
 }
-function renderHistory(runs){
+function renderHistory(runs,archiveUsage=null){
   if(failedOnly) runs=runs.filter(run=>run.status==="failed"||run.status==="error"||(run.resultDetails?.cases||[]).some(item=>item.status==="failed"));
   const root=$("history");root.replaceChildren();
-  if(!runs.length){root.textContent="暂无执行记录。";return}
+  if(archiveUsage){
+    const usage=document.createElement("div");usage.className="run-item";
+    const used=Number(archiveUsage.usedBytes)||0,max=Number(archiveUsage.maxBytes)||0,remaining=Number(archiveUsage.remainingBytes)||0;
+    const percent=max>0?Math.min(100,used/max*100):0;
+    const heading=document.createElement("strong");heading.textContent="历史报告归档空间";
+    const detail=document.createElement("div");detail.className="run-meta";
+    const formatBytes=value=>value>=1024*1024?(value/1024/1024).toFixed(1)+" MB":(value/1024).toFixed(1)+" KB";
+    detail.textContent="已使用 "+formatBytes(used)+" / "+formatBytes(max)+" · 剩余 "+formatBytes(remaining);
+    const track=document.createElement("div");track.style.cssText="height:6px;background:#263651;border-radius:6px;overflow:hidden;margin-top:8px";
+    const bar=document.createElement("div");bar.style.cssText="height:100%;width:"+percent+"%;background:"+(percent>=90?"#e59a56":"#68b6a0");
+    track.append(bar);usage.append(heading,detail,track);root.append(usage);
+  }
+  if(!runs.length){const empty=document.createElement("div");empty.className="run-meta";empty.textContent="暂无执行记录。";root.append(empty);return}
   for(const run of runs){
     const item=document.createElement("div");item.className="run-item";item.id="run-"+run.id;
     const head=document.createElement("div");head.className="run-head";
@@ -489,11 +501,22 @@ function renderHistory(runs){
     else if(run.reportDiscovery==="failed")reports.textContent="报告扫描失败，请检查本地 reports 目录。";
     else if(run.reports?.length){
       for(const report of run.reports){
+        const row=document.createElement("div");row.className="run-meta";
         const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
-        link.href="/api/reports/view?path="+encodeURIComponent(report.path);
-        link.textContent=`查看报告：${report.path} · ${report.size} bytes`;
+        const isArchived=report.archiveStatus==="archived"&&report.archiveSha256===report.sha256;
+        if(isArchived){
+          link.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/content";
+          link.textContent="查看历史归档（JSON）："+report.path+" · "+report.archiveSize+" bytes";
+        }else{
+          link.href="/api/reports/view?path="+encodeURIComponent(report.path);
+          link.textContent="查看工作区报告："+report.path+" · "+report.size+" bytes";
+        }
+        row.append(link);
+        const state=document.createElement("span");
+        state.textContent=isArchived?" · 已归档":report.archiveStatus==="quota_exceeded"?" · 归档空间不足（未归档）":report.archiveStatus==="failed"?" · 归档失败":report.archiveError?" · 未归档："+report.archiveError:" · 归档状态未知";
+        row.append(state);
         if(report.testcase?.path)link.title="关联用例："+report.testcase.path+" · SHA-256："+report.testcase.sha256;
-        reports.append(link);
+        reports.append(row);
       }
     }else reports.textContent="本次运行未发现新建或更新的报告。";
     item.append(reports);
@@ -596,8 +619,11 @@ async function refreshRecoveryDiagnostics(){
   }catch(error){status.textContent="诊断读取失败："+error.message}
 }
 async function refreshHistory(){
-  try{const r=await fetch("/api/runs");const data=await r.json();renderQuality(data.quality);renderHistory(data.runs||[]);refreshRecoveryDiagnostics()}
-  catch(e){$("history").textContent="无法读取执行历史："+e.message}
+  try{
+    const [r,archiveResponse]=await Promise.all([fetch("/api/runs"),fetch("/api/reports/archive/status")]);
+    const data=await r.json();const archiveUsage=archiveResponse.ok?await archiveResponse.json():null;
+    renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);refreshRecoveryDiagnostics();
+  }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
 function watch(id){
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
