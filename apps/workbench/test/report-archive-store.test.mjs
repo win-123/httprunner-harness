@@ -166,6 +166,32 @@ test("concurrent stores safely coordinate reclamation of one stale archive lock"
   }
 });
 
+test("archive diagnostics handle hundreds of small report files with exact counts", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-bulk-diagnostics-"));
+  const count = 300;
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 * 1024 });
+    await store.initialize();
+    const references = [];
+    for (let index = 0; index < count; index += 1) {
+      const content = "report-" + String(index).padStart(4, "0");
+      const sha256 = digest(content);
+      await store.save(content, sha256);
+      if (index % 2 === 0) references.push(sha256);
+    }
+    const diagnostics = await store.diagnose(references);
+    assert.equal(diagnostics.checkedFiles, count);
+    assert.equal(diagnostics.missing.length, 0);
+    assert.equal(diagnostics.corrupt.length, 0);
+    assert.equal(diagnostics.orphaned.length, count / 2);
+    assert.equal(diagnostics.invalidFiles.length, 0);
+    assert.equal(diagnostics.usedBytes, count * Buffer.byteLength("report-0000"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("reclaims an archive lock only when its recorded process no longer exists", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-stale-lock-"));
   const content = "recovered after stale lock";
