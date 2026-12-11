@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
+import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
@@ -1059,7 +1060,7 @@ const server = http.createServer(async (req, res) => {
   if (shuttingDown) return json(res, 503, { error: "Workbench is shutting down. Retry after it is available." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
-    if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { status: "ok", service: "httprunner-harness-workbench", timestamp: new Date().toISOString() });
+    if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, createWorkbenchHealthResponse());
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
       return json(res, 200, { capabilities: listWorkflowExecutionCapabilities() });
