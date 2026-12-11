@@ -42,9 +42,9 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
             // unlink the fresh lock created by the other.
             const reclaimPath = lockPath + ".reclaim";
             let reclaimHandle;
+            const reclaimToken = crypto.randomUUID();
             try {
               reclaimHandle = await open(reclaimPath, "wx", 0o600);
-              const reclaimToken = crypto.randomUUID();
               await reclaimHandle.writeFile(JSON.stringify({ pid: process.pid, token: reclaimToken }));
               await reclaimHandle.sync();
               const currentOwner = JSON.parse(await readFile(lockPath, "utf8"));
@@ -58,12 +58,8 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
             } finally {
               if (reclaimHandle) {
                 await reclaimHandle.close().catch(() => {});
-                try {
-                  const reclaimOwner = JSON.parse(await readFile(reclaimPath, "utf8"));
-                  if (reclaimOwner.pid === process.pid) await rm(reclaimPath, { force: true });
-                } catch (cleanupError) {
-                  if (cleanupError.code !== "ENOENT") throw cleanupError;
-                }
+                // Exclusive creation proves this process owns the reclaim path.
+                await rm(reclaimPath, { force: true });
               }
             }
             continue;
