@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { getServicePaths, validateServiceConfig } from "./workbench-service-config.mjs";
 
 test("validates supported Node.js and workbench port values", () => {
@@ -25,4 +27,10 @@ test("supports explicit workspace, data directory, and port overrides", () => {
   assert.equal(paths.dataRoot, "/var/lib/httprunner");
   assert.equal(paths.port, 4400);
   assert.equal(paths.url, "http://127.0.0.1:4400");
+});
+
+test("service command entrypoint has valid Node.js syntax", () => {
+  const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, ["--check", script], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
 });
