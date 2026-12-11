@@ -94,6 +94,14 @@ export function serializeRunHistory(runs) {
     signal: typeof run.signal === "string" ? run.signal.slice(0, 80) : null,
     reports: sanitizeHistoryValue(Array.isArray(run.reports) ? run.reports : []),
     reportDiscovery: typeof run.reportDiscovery === "string" ? run.reportDiscovery.slice(0, 100) : "not_applicable",
+    ...(run.testcase && typeof run.testcase === "object" ? {
+      testcase: {
+        path: typeof run.testcase.path === "string" ? sanitizeRunOutput(run.testcase.path).slice(0, 1024) : null,
+        sha256: typeof run.testcase.sha256 === "string" && /^[a-f0-9]{64}$/.test(run.testcase.sha256) ? run.testcase.sha256 : null,
+        size: Number.isSafeInteger(run.testcase.size) && run.testcase.size >= 0 ? run.testcase.size : null,
+        modifiedAt: typeof run.testcase.modifiedAt === "string" && Number.isFinite(Date.parse(run.testcase.modifiedAt)) ? run.testcase.modifiedAt : null,
+      },
+    } : {}),
     kind: run.kind === "uixt" ? "uixt" : "httprunner",
     ...(typeof run.parentRunId === "string" ? {
       parentRunId: run.parentRunId.slice(0, 64),
