@@ -681,6 +681,7 @@ export function summarizeRun(run) {
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
+    ...(run.testcase ? { testcase: run.testcase } : {}),
     reports: run.reports ?? [],
     reportDiscovery: run.reportDiscovery ?? "not_applicable",
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
@@ -941,7 +942,10 @@ async function finishRun(run, code, signal) {
   run.resultSummary = summarizeExecutionResult(run.output);
   if (run.reportSnapshot) {
     try {
-      run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports());
+      run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports()).map(report => ({
+        ...report,
+        ...(run.testcase ? { testcase: { path: run.testcase.path, sha256: run.testcase.sha256 } } : {}),
+      }));
       run.reportDiscovery = "completed";
       const summaryReport = run.reports.find(report => /summary\.json$/i.test(report.path));
       if (summaryReport) {
@@ -1805,6 +1809,24 @@ const server = http.createServer(async (req, res) => {
       const run = runs.get(detailId);
       if (!run) return json(res, 404, { error: "Run not found." });
       return json(res, 200, { ...summarizeRun(run), output: run.output || "", events: run.events.slice(-200) });
+    }
+    const testcaseStatusMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/testcase-status$/i);
+    if (req.method === "GET" && testcaseStatusMatch) {
+      const run = runs.get(testcaseStatusMatch[1]);
+      if (!run) return json(res, 404, { error: "Run not found." });
+      if (!run.testcase?.path || !run.testcase?.sha256) return json(res, 404, { error: "This run has no testcase revision metadata." });
+      try {
+        const current = await readWorkspaceTestcase(WORKSPACE, run.testcase.path);
+        return json(res, 200, {
+          path: run.testcase.path,
+          executedSha256: run.testcase.sha256,
+          currentSha256: current.sha256,
+          unchanged: current.sha256 === run.testcase.sha256,
+          currentModifiedAt: current.modifiedAt,
+        });
+      } catch (error) {
+        return json(res, 200, { path: run.testcase.path, executedSha256: run.testcase.sha256, unchanged: false, unavailable: true, error: error.message });
+      }
     }
     const eventMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/events$/i);
     if (req.method === "GET" && eventMatch) {
