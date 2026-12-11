@@ -21,7 +21,7 @@ test("report discovery baseline and associated report digests survive a storage 
       { path: "reports/summary.json", size: 40, modifiedAt: "2026-12-11T07:00:00.000Z", sha256: digestBefore },
     ],
     reports: [
-      { path: "reports/summary.json", size: 42, modifiedAt: "2026-12-11T07:00:02.000Z", sha256: digestAfter, runId: "report-restart-run" },
+      { path: "reports/summary.json", size: 42, modifiedAt: "2026-12-11T07:00:02.000Z", sha256: digestAfter, archiveSha256: digestAfter, archiveSize: 42, runId: "report-restart-run" },
     ],
   };
 
@@ -35,6 +35,8 @@ test("report discovery baseline and associated report digests survive a storage 
     assert.equal(restored[0].reports[0].path, "reports/summary.json");
     assert.equal(restored[0].reports[0].sha256, digestAfter);
     assert.equal(restored[0].reports[0].runId, "report-restart-run");
+    assert.equal(restored[0].reports[0].archiveSha256, digestAfter);
+    assert.equal(restored[0].reports[0].archiveSize, 42);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
