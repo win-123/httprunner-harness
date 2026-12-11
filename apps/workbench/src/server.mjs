@@ -139,6 +139,20 @@ if (runHistoryRecovery.status === "unrecoverable") {
   // Persist recovered, sanitized history and conservative interruption decisions before accepting operations.
   await saveRunHistory(RUN_HISTORY_FILE, [...runs.values()]);
 }
+let reportArchiveCleanupState = { status: "not_run", lastError: null, lastRunAt: null };
+if (runHistoryRecovery.status !== "unrecoverable") {
+  try {
+    const referencedArchives = [...runs.values()].flatMap(item =>
+      Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+    await reportArchiveStore.prune(referencedArchives);
+    reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
+  } catch (error) {
+    reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
+    console.error("[HttpRunner Harness] Report archive startup cleanup failed:", error.message);
+  }
+} else {
+  reportArchiveCleanupState = { status: "skipped_history_unrecoverable", lastError: null, lastRunAt: null };
+}
 let activeRunId = null;
 let activeRunCompletion = null;
 let shutdownPromise = null;
@@ -1737,7 +1751,19 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { summary: summarizePerformance(body.samples, { elapsedMs: body.elapsedMs }) });
     }
     if (req.method === "GET" && url.pathname === "/api/reports/archive/status") {
-      return json(res, 200, await reportArchiveStore.getUsage());
+      return json(res, 200, { ...await reportArchiveStore.getUsage(), cleanup: reportArchiveCleanupState });
+    }
+    if (req.method === "POST" && url.pathname === "/api/reports/archive/prune") {
+      const referencedArchives = [...runs.values()].flatMap(item =>
+        Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+      try {
+        const result = await reportArchiveStore.prune(referencedArchives);
+        reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
+        return json(res, 200, { ...result, cleanup: reportArchiveCleanupState });
+      } catch (error) {
+        reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
+        return json(res, 500, { error: "Report archive cleanup failed.", cleanup: reportArchiveCleanupState });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/reports") {
       return json(res, 200, { reports: await listWorkspaceReports() });
@@ -1817,6 +1843,33 @@ const server = http.createServer(async (req, res) => {
       await persistRuns({ strict: true, items: candidateRuns });
       run.uixt.verification = verification;
       return json(res, 200, { id: run.id, verification });
+    }
+    if (req.method === "DELETE" && url.pathname === "/api/runs") {
+      const body = await readJson(req);
+      if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 100
+        || body.ids.some(id => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) {
+        return json(res, 400, { error: "ids must be a non-empty array of at most 100 run UUIDs." });
+      }
+      if (new Set(body.ids).size !== body.ids.length) return json(res, 400, { error: "Duplicate run IDs are not allowed." });
+      const requested = body.ids.map(id => runs.get(id));
+      const blocked = requested.filter(run => run && (!run.finishedAt || activeRunId === run.id));
+      if (blocked.length) return json(res, 409, { error: "Active runs cannot be deleted.", blocked: blocked.map(run => run.id) });
+      const deleted = requested.filter(Boolean);
+      const deletedIds = new Set(deleted.map(run => run.id));
+      const remainingRuns = [...runs.values()].filter(item => !deletedIds.has(item.id));
+      await persistRuns({ strict: true, items: remainingRuns });
+      for (const id of deletedIds) runs.delete(id);
+      const referencedArchives = remainingRuns.flatMap(item =>
+        Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
+      let archiveCleanup = { removed: [], removedBytes: 0 };
+      try {
+        archiveCleanup = await reportArchiveStore.prune(referencedArchives);
+        reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
+      } catch (error) {
+        archiveCleanup = { error: error.message, removed: [], removedBytes: 0 };
+        reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
+      }
+      return json(res, 200, { deleted: [...deletedIds], notFound: body.ids.filter(id => !deletedIds.has(id) && !runs.has(id)), archiveCleanup });
     }
     const deleteRunMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)$/i);
     if (req.method === "DELETE" && deleteRunMatch) {
