@@ -49,8 +49,8 @@ export async function verifyDevelopmentRelease({ directory, publicKeyPem, releas
     const artifact = manifest.artifacts[target];
     assert.ok(artifact && typeof artifact.url === "string", `missing runtime URL for ${target}`);
     const url = new URL(artifact.url);
-    assert.equal(url.pathname.split("/").at(-2), "download");
-    assert.equal(url.pathname.split("/").at(-3), releaseTag,
+    assert.equal(url.pathname.split("/").at(-3), "download");
+    assert.equal(url.pathname.split("/").at(-2), releaseTag,
       `runtime URL for ${target} must use this immutable release tag`);
     const fileName = path.basename(url.pathname);
     assert.ok(names.has(fileName), `missing published runtime binary: ${fileName}`);
