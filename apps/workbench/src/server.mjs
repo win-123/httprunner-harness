@@ -168,10 +168,17 @@ function trackActiveRunCompletion(run) {
   activeRunCompletion = run.completion;
 }
 
+async function pruneTestcaseSnapshots(items = [...runs.values()]) {
+  const referenced = items.map(run => run?.testcase?.snapshot).filter(Boolean);
+  const result = await testcaseSnapshotStore.prune({ referenced });
+  if (result.overQuota) console.warn("[HttpRunner Harness] Testcase snapshots exceed the 100 MB quota; referenced snapshots were retained.");
+  return result;
+}
+
 async function persistRuns({ strict = false, items = [...runs.values()] } = {}) {
   try {
     if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), items);
-    else await saveRunHistory(RUN_HISTORY_FILE, items);
+    else await saveRunHistory(RUN_HISTORY_FILE, items);\n    await pruneTestcaseSnapshots(items);
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
     if (strict) throw error;
