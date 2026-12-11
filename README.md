@@ -1,8 +1,8 @@
 # HttpRunner Harness — AI Desktop OS
 
-A cross-platform AI desktop workspace for Windows and macOS.
+A cross-platform AI desktop workspace for Windows and macOS, with a local web workbench.
 
-HttpRunner Harness preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
+HttpRunner Harness preserves HttpRunner's existing automation capabilities and adds a visual control surface. It does not replace HttpRunner as the execution engine.
 
 ## Product principles
 
@@ -12,18 +12,47 @@ HttpRunner Harness preserves HttpRunner's existing automation capabilities and a
 - Make common tasks discoverable through a visual workspace, testcase editor, workflow builder, live run monitor, screenshots, and reports.
 - Keep Windows/macOS native automation behind a permission-gated, platform-neutral contract.
 
-## Current status
+## Current development build
 
-The Node.js workbench, application-managed HttpRunner runtime manager, engine service, and UIXT MCP adapter are implemented. Automated verification currently covers:
+A development release is now published for all four desktop targets. The latest verified release (development build 13, 2026-12-11) contains:
+
+- Windows x64 installer (NSIS)
+- Windows ARM64 installer (NSIS)
+- macOS universal installer (DMG) and ZIP
+- Four matching HttpRunner runtime binaries and a signed runtime manifest
+
+[Download the latest HttpRunner Harness development release](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-48724426772-1).
+
+The release pipeline successfully ran source checks and tests, built the four platform runtimes, generated and verified the signed runtime manifest and hashes, packaged both Windows architectures and the macOS universal app, and verified the published release assets.
+
+**Development-build limitations:** desktop installers are not code-signed with a production publisher certificate. Windows SmartScreen or macOS Gatekeeper may therefore display security warnings. This is a development build, not a production-certified release. The runtime manifest is signed with a per-build Ed25519 key whose public trust anchor is embedded in that build; it is not the long-lived production signing-key setup.
+
+## Local web workbench
+
+Requirements: Node.js 20+ and npm 10+.
+
+From a checkout of this repository:
+
+```bash
+npm ci
+npm run workbench
+```
+
+Then open http://127.0.0.1:4317 in a browser. The server binds to localhost by default.
+
+## Implemented and verified foundations
+
+The Node.js workbench, application-managed HttpRunner runtime manager, engine service, and UIXT MCP adapter are implemented. Automated verification covers:
 
 - real upstream MCP `initialize`, `tools/list`, and managed shutdown over stdio on Windows and macOS;
 - real HttpRunner CLI execution and workflow integration on Linux, plus native CLI/MCP integration on Windows and macOS;
 - native CLI builds for Windows x64/ARM64 and macOS x64/ARM64;
-- runtime lifecycle, device-state guards, audit records, and explicit high-risk confirmation paths.
+- runtime lifecycle, device-state guards, audit records, and explicit high-risk confirmation paths;
+- signed runtime manifest validation, artifact hashes, and desktop installer architecture verification.
 
-**Not yet release-ready:** the signed runtime release has not been published and production desktop installers have not been generated. The desktop packaging workflow currently validates source and tests, then skips installer creation until the repository variable `HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY` contains an Ed25519 public-key PEM (or a JSON array of up to four PEM strings during key rotation). The runtime release workflow also requires `HTTPRUNNER_MANIFEST_PRIVATE_KEY` to match one key in that trusted set. For a zero-downtime rotation, first add the new public key alongside the old key and build/distribute desktop installers; keep signing with the old private key until those installers are deployed, then switch the signing secret to the new private key. Retain both public keys until the supported installed base has migrated, then remove the old key in a later installer release. Configure trust anchors before attempting a production installer release. See the [runtime signing and key rotation runbook](docs/runtime-signing.md) for the operational steps.
+**Still required before production release:** configure a stable production Ed25519 trust anchor and matching signing secret, configure Windows/macOS code-signing certificates and notarization as applicable, and complete physical-device acceptance for device-dependent UIXT operations. For a zero-downtime signing-key rotation, first add the new public key alongside the old key and distribute installers that trust both; keep signing with the old private key until those installers are deployed, then switch the signing secret. Retain both public keys until the supported installed base has migrated. See the [runtime signing and key rotation runbook](docs/runtime-signing.md).
 
-**Not yet hardware-validated:** device-dependent UIXT actions require a connected Android/iOS device and applicable OS permissions. Passing MCP tool discovery does not mean a physical device is connected or that every upstream capability is exposed in the workbench.
+**Hardware validation remains separate:** UIXT device actions require a connected Android/iOS device and applicable OS permissions. Passing MCP tool discovery does not prove that a physical device is connected or that every upstream capability is exposed in the workbench.
 
 ## Upstream projects
 
@@ -46,9 +75,7 @@ scripts/                    Repository checks
 .github/workflows/          CI
 ```
 
-## Development
-
-Requirements: Node.js 20+ and npm 10+.
+## Development checks
 
 ```bash
 npm test
