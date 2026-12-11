@@ -325,11 +325,15 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(recoveredExecuted.current, editedSource);
     assert.equal(recoveredExecuted.unchanged, false);
 
-    const deleteHistoricalRunResponse = await fetch(
-      child.origin + "/api/runs/00000000-0000-4000-8000-000000000113",
-      { method: "DELETE" },
-    );
+    const [deleteHistoricalRunResponse, concurrentArchiveDiagnosticsResponse] = await Promise.all([
+      fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113", { method: "DELETE" }),
+      fetch(child.origin + "/api/reports/archive/diagnostics"),
+    ]);
     assert.equal(deleteHistoricalRunResponse.status, 200);
+    assert.equal(concurrentArchiveDiagnosticsResponse.status, 200);
+    const concurrentArchiveDiagnostics = await concurrentArchiveDiagnosticsResponse.json();
+    assert.equal(concurrentArchiveDiagnostics.referencedBytes, Buffer.byteLength(historicalReport),
+      "diagnostics must observe a consistent reference snapshot before or after serialized deletion");
     const deletion = await deleteHistoricalRunResponse.json();
     assert.equal(deletion.deleted, "00000000-0000-4000-8000-000000000113");
     assert.equal(deletion.archiveCleanup.removedBytes, 0, "shared archive must remain while another run references it");
