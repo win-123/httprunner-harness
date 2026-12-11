@@ -3,6 +3,9 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+export const DEFAULT_RUNTIME_MANIFEST_URL =
+  "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
+
 function normalizePem(pem) {
   return typeof pem === "string" ? pem.replace(/\\n/g, "\n") : pem;
 }
@@ -44,12 +47,27 @@ export function validatePublicKey(pem) {
   return validatePublicKeys(pem)[0];
 }
 
+export function validateManifestUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Runtime manifest URL must be a valid HTTPS URL.");
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("Runtime manifest URL must use HTTPS and must not contain credentials.");
+  }
+  return url.href;
+}
+
 export async function embedPublicKey({
   pem = publicKeyFromEnvironment(),
+  manifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL || DEFAULT_RUNTIME_MANIFEST_URL,
   output = path.resolve("packages/httprunner-runtime/src/trust-anchor.mjs"),
 } = {}) {
   const keys = validatePublicKeys(pem);
-  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\n`;
+  const trustedManifestUrl = validateManifestUrl(manifestUrl);
+  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\\nexport const BUILT_IN_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedManifestUrl)};\\n`;
   await writeFile(output, source, { encoding: "utf8", mode: 0o600 });
   return output;
 }

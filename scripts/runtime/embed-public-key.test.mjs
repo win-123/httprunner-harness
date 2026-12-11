@@ -42,3 +42,16 @@ test("rejects duplicate keys and oversized trust-anchor lists", async () => {
   assert.throws(() => validatePublicKeys([pem, pem]), /duplicate/);
   assert.throws(() => validatePublicKeys([pem, pem, publicPem(), publicPem(), publicPem()]), /between one and four/);
 });
+
+test("validates and normalizes HTTPS runtime manifest URLs", async () => {
+  const { validateManifestUrl, DEFAULT_RUNTIME_MANIFEST_URL } = await import("./embed-public-key.mjs");
+  assert.equal(validateManifestUrl(DEFAULT_RUNTIME_MANIFEST_URL), DEFAULT_RUNTIME_MANIFEST_URL);
+  assert.equal(validateManifestUrl("https://example.test/runtime/manifest.json"), "https://example.test/runtime/manifest.json");
+});
+
+test("rejects insecure or credential-bearing runtime manifest URLs", async () => {
+  const { validateManifestUrl } = await import("./embed-public-key.mjs");
+  assert.throws(() => validateManifestUrl("http://example.test/manifest.json"), /must use HTTPS/);
+  assert.throws(() => validateManifestUrl("https://user:pass@example.test/manifest.json"), /must use HTTPS/);
+  assert.throws(() => validateManifestUrl("not a URL"), /valid HTTPS URL/);
+});

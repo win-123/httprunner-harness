@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
+import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -83,6 +84,7 @@ app.whenReady().then(async () => {
       process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
     process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
       process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
+      BUILT_IN_RUNTIME_MANIFEST_URL ||
       "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
     const workbench = await import("../../workbench/src/server.mjs");
     const { listen } = workbench;
