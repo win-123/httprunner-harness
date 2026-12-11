@@ -335,6 +335,11 @@ function renderHistory(runs){
     }
     const meta=document.createElement("div");meta.className="run-meta";
     meta.textContent=`开始：${run.startedAt}${run.finishedAt?" · 结束："+run.finishedAt:""}${run.durationMs!==null&&run.durationMs!==undefined?" · 耗时："+run.durationMs+" ms":""}${run.device?" · 设备："+run.device.platform+" · "+run.device.serial:""}`;
+    if(run.testcase?.path){
+      const source=document.createElement("div");source.className="run-meta";
+      source.textContent="执行用例版本："+run.testcase.path+" · SHA-256："+(run.testcase.sha256||"未知")+" · "+(run.testcase.size??"未知")+" 字节";
+      item.append(source);
+    }
     if(run.comparison){
       const comparison=run.comparison,box=document.createElement("div");box.className="run-meta";
       const delta=comparison.durationDeltaMs;
