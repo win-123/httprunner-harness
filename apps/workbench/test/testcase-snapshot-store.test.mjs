@@ -57,8 +57,8 @@ test("quota pruning removes only unreferenced snapshots and reports pinned overa
   try {
     const store = createTestcaseSnapshotStore({ root });
     await store.initialize();
-    const pinned = await store.save({ content: "config: {name: pinned}\\nteststeps: []\\n", extension: ".yaml" });
-    const disposable = await store.save({ content: "config: {name: disposable}\\nteststeps: []\\n", extension: ".json" });
+    const pinned = await store.save({ content: "config: {name: pinned}\nteststeps: []\\n", extension: ".yaml" });
+    const disposable = await store.save({ content: "config: {name: disposable}\nteststeps: []\\n", extension: ".json" });
     const result = await store.prune({ referenced: [pinned], maxBytes: 0 });
     assert.equal(result.removed, 1);
     assert.equal(result.overQuota, true);
