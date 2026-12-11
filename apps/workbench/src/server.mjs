@@ -122,6 +122,8 @@ const runHistoryRecovery = {
 const runs = new Map(sanitizedLoadedRuns.map(run => [run.id, {
   ...run, events: [], clients: new Set(), controller: new AbortController(),
 }]));
+// Do not prune when history is unrecoverable: its missing references are unknown.
+if (runHistoryRecovery.status !== "unrecoverable") await pruneTestcaseSnapshots([...runs.values()]);
 if (runHistoryRecovery.status === "unrecoverable") {
   console.error("[HttpRunner Harness] Run history could not be recovered; the primary and backup files were quarantined.");
 } else if (runHistoryRecovery.recovered || sanitizedUixtHistoryChanged
@@ -178,7 +180,8 @@ async function pruneTestcaseSnapshots(items = [...runs.values()]) {
 async function persistRuns({ strict = false, items = [...runs.values()] } = {}) {
   try {
     if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), items);
-    else await saveRunHistory(RUN_HISTORY_FILE, items);\n    await pruneTestcaseSnapshots(items);
+    else await saveRunHistory(RUN_HISTORY_FILE, items);
+    await pruneTestcaseSnapshots(items);
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
     if (strict) throw error;
