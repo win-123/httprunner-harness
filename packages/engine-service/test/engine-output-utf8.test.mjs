@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { PassThrough } from "node:stream";
 import { HttpRunnerEngineService } from "../src/index.mjs";
 
@@ -13,6 +13,7 @@ test("decodes split UTF-8 characters intact on stdout and stderr", async () => {
     runtimeManager: { spawnHrp: async () => child },
   });
   const output = [];
+  const streamsEnded = Promise.all([once(child.stdout, "end"), once(child.stderr, "end")]);
   const execution = engine.execute(["run", "case.yaml"], {
     onOutput: event => output.push(event),
   });
@@ -25,6 +26,7 @@ test("decodes split UTF-8 characters intact on stdout and stderr", async () => {
   child.stdout.end(stdout.subarray(6));
   child.stderr.write(stderr.subarray(0, 4));
   child.stderr.end(stderr.subarray(4));
+  await streamsEnded;
   child.emit("close", 0, null);
 
   assert.deepEqual(await execution, {
