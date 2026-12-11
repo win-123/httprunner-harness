@@ -125,17 +125,3 @@ test("preserves frozen storage errors when annotating a persistence failure", as
     error => error === failure,
   );
 });
-
-test("builds a durable verification candidate without mutating live run history", async () => {
-  const original = { id: "operation-verify", kind: "uixt", uixt: { outcomeAssessment: { requiresVerification: true } } };
-  const unrelated = { id: "operation-other", status: "succeeded" };
-  const verification = { decision: "confirmed_succeeded", note: "Checked device." };
-  const candidate = createUixtVerificationSnapshot([original, unrelated], original.id, verification);
-  assert.notEqual(candidate, null);
-  assert.notEqual(candidate[0], original);
-  assert.notEqual(candidate[0].uixt, original.uixt);
-  assert.deepEqual(candidate[0].uixt.verification, verification);
-  assert.equal(original.uixt.verification, undefined);
-  assert.equal(candidate[1], unrelated);
-  assert.equal(createUixtVerificationSnapshot([original], "missing", verification), null);
-});

@@ -25,6 +25,7 @@ import { createUixtAuditRecord, createUixtVerificationSnapshot, finalizeUixtAudi
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
+import { prepareInterruptedUixtVerification } from "./uixt-workflow-verification.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
@@ -1398,15 +1399,21 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 2048);
       let workflow = await uixtWorkflowManager.verifyStep(uixtWorkflowVerification[1], uixtWorkflowVerification[2], body.decision, body.note);
       if (!workflow) {
-        const historical = uixtWorkflowHistory.find(item => item.id === uixtWorkflowVerification[1]);
-        const step = historical?.steps.find(item => item.id === uixtWorkflowVerification[2]);
-        if (historical?.status === "interrupted" && step?.status === "verification_required"
-          && ["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(body.decision)) {
-          step.verification = { decision: body.decision, note: String(body.note || "").slice(0, 500), verifiedAt: new Date().toISOString() };
-          if (body.decision === "confirmed_succeeded") step.status = "succeeded";
-          if (body.decision === "confirmed_not_applied") step.status = "verified_not_applied";
-          await uixtWorkflowStore.save(historical);
-          workflow = structuredClone(historical);
+        const historicalIndex = uixtWorkflowHistory.findIndex(item => item.id === uixtWorkflowVerification[1]);
+        const historical = historicalIndex >= 0 ? uixtWorkflowHistory[historicalIndex] : null;
+        const prepared = prepareInterruptedUixtVerification(
+          historical, uixtWorkflowVerification[2], body.decision, body.note,
+        );
+        if (prepared.status === "conflict") {
+          return json(res, 409, { error: "该步骤已有不同的核实决定，不能覆盖。" });
+        }
+        if (prepared.status === "unchanged") {
+          workflow = structuredClone(prepared.workflow);
+        } else if (prepared.status === "prepared") {
+          // Persist a cloned candidate before updating the in-memory history.
+          await uixtWorkflowStore.save(prepared.workflow);
+          uixtWorkflowHistory[historicalIndex] = prepared.workflow;
+          workflow = structuredClone(prepared.workflow);
         }
       }
       return workflow ? json(res, 200, { workflow }) : json(res, 409, { error: "该步骤当前不需要核实，或核实决定无效。" });
