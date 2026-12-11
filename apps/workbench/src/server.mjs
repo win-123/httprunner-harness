@@ -1059,6 +1059,7 @@ const server = http.createServer(async (req, res) => {
   if (shuttingDown) return json(res, 503, { error: "Workbench is shutting down. Retry after it is available." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
+    if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, { status: "ok", service: "httprunner-harness-workbench", timestamp: new Date().toISOString() });
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
       return json(res, 200, { capabilities: listWorkflowExecutionCapabilities() });
