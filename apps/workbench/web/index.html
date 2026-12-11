@@ -508,12 +508,26 @@ function renderHistory(runs){
           const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
           const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\\n"+data.snapshot;panel.append(source);
           if(data.current!==null){
-            const oldLines=data.snapshot.split("\\n"),newLines=data.current.split("\\n"),diff=[];
-            const count=Math.max(oldLines.length,newLines.length);
-            for(let i=0;i<count;i++){
-              if(oldLines[i]===newLines[i])continue;
-              if(oldLines[i]!==undefined)diff.push("- "+String(i+1)+" | "+oldLines[i]);
-              if(newLines[i]!==undefined)diff.push("+ "+String(i+1)+" | "+newLines[i]);
+            const oldLines=data.snapshot.split("\\n"),newLines=data.current.split("\\n");
+            const diff=[];const cells=(oldLines.length+1)*(newLines.length+1);
+            if(cells<=200000){
+              const width=newLines.length+1,dp=new Uint32Array(cells);
+              for(let i=oldLines.length-1;i>=0;i--)for(let j=newLines.length-1;j>=0;j--){
+                const at=i*width+j;dp[at]=oldLines[i]===newLines[j]?1+dp[(i+1)*width+j+1]:Math.max(dp[(i+1)*width+j],dp[i*width+j+1]);
+              }
+              let i=0,j=0;
+              while(i<oldLines.length||j<newLines.length){
+                if(i<oldLines.length&&j<newLines.length&&oldLines[i]===newLines[j]){i++;j++;continue}
+                if(i<oldLines.length&&(j===newLines.length||dp[(i+1)*width+j]>=dp[i*width+j+1])){diff.push("- "+String(i+1)+" | "+oldLines[i]);i++}
+                else{diff.push("+ "+String(j+1)+" | "+newLines[j]);j++}
+              }
+            }else{
+              let start=0;while(start<oldLines.length&&start<newLines.length&&oldLines[start]===newLines[start])start++;
+              let oldEnd=oldLines.length-1,newEnd=newLines.length-1;
+              while(oldEnd>=start&&newEnd>=start&&oldLines[oldEnd]===newLines[newEnd]){oldEnd--;newEnd--}
+              for(let i=start;i<=oldEnd;i++)diff.push("- "+String(i+1)+" | "+oldLines[i]);
+              for(let j=start;j<=newEnd;j++)diff.push("+ "+String(j+1)+" | "+newLines[j]);
+              if(oldEnd-start+newEnd-start>10000)diff.push("差异较大，已采用首尾匹配的简化比较。");
             }
             const comparison=document.createElement("pre");comparison.className="mcp-output";comparison.textContent="【当前版本差异】\\n"+(diff.join("\\n")||"无差异");panel.append(comparison);
           }else{const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="当前用例文件不可读取；仍可查看保存的执行版本。";panel.append(unavailable)}
