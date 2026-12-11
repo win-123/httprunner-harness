@@ -120,3 +120,56 @@ test("starts, reports healthy, stops, and restarts a real workbench process", { 
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("refuses an occupied port without disturbing the existing listener", { timeout: 15000 }, async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-conflict-"));
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => {
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", resolve);
+  });
+  const port = listener.address().port;
+  const env = {
+    ...process.env,
+    HTTPRUNNER_HARNESS_DATA_DIR: path.join(temp, "data"),
+    HTTPRUNNER_HARNESS_WORKSPACE: root,
+    HTTPRUNNER_HARNESS_PORT: String(port),
+  };
+  try {
+    const result = await runService(script, "start", env);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /already in use/i);
+    assert.equal(await new Promise(resolve => listener.listening ? resolve(true) : resolve(false)), true);
+    const pidFile = path.join(temp, "data", "workbench.pid");
+    await assert.rejects(import("node:fs/promises").then(fs => fs.access(pidFile)));
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("stale PID file never signals an unrelated live process", { timeout: 10000 }, async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-stale-pid-"));
+  const port = await reservePort();
+  const dataRoot = path.join(temp, "data");
+  const env = {
+    ...process.env,
+    HTTPRUNNER_HARNESS_DATA_DIR: dataRoot,
+    HTTPRUNNER_HARNESS_WORKSPACE: root,
+    HTTPRUNNER_HARNESS_PORT: String(port),
+  };
+  await (await import("node:fs/promises")).mkdir(dataRoot, { recursive: true });
+  await (await import("node:fs/promises")).writeFile(path.join(dataRoot, "workbench.pid"), JSON.stringify({ pid: process.pid }));
+  try {
+    const result = await runService(script, "stop", env);
+    assert.equal(result.code, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, /not running/i);
+    process.kill(process.pid, 0);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
