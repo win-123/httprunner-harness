@@ -1977,4 +1977,23 @@ export function listen({ port = PORT, host = HOST } = {}) {
   return server;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) listen();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  let signalShutdownStarted = false;
+  const handleShutdownSignal = signal => {
+    if (signalShutdownStarted) return;
+    signalShutdownStarted = true;
+    console.log(`[HttpRunner Harness] Received ${signal}; flushing run history before exit.`);
+    void shutdown().then(result => {
+      if (!result?.stopped) {
+        console.error("[HttpRunner Harness] Graceful shutdown did not complete; service resources remain active.");
+        process.exitCode = 1;
+      }
+    }).catch(error => {
+      console.error("[HttpRunner Harness] Graceful shutdown failed:", error.message);
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGTERM", handleShutdownSignal);
+  process.once("SIGINT", handleShutdownSignal);
+  listen();
+}
