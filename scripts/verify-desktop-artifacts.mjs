@@ -32,6 +32,13 @@ export async function verifyDesktopArtifacts({ directory = path.resolve("release
   if (missing.length) {
     throw new Error(`Desktop build for ${platform} is missing required installer type(s): ${missing.join(", ")}.`);
   }
+  const expectedArchitecture = platform === "windows-x64" ? "x64"
+    : platform === "windows-arm64" ? "arm64"
+      : null;
+  if (expectedArchitecture && !files.some(file =>
+    new RegExp(`(?:^|[-_. ])${expectedArchitecture}(?:[-_. ]|$)`, "i").test(path.basename(file, path.extname(file))))) {
+    throw new Error(`Desktop build for ${platform} must include an installer filename identifying the ${expectedArchitecture} architecture.`);
+  }
   return files.sort();
 }
 
