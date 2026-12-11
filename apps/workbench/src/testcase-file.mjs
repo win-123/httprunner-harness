@@ -38,12 +38,20 @@ export function inspectTestcaseContent(content, extension) {
     return { valid: true, errors: [] };
   } catch (error) {
     const position = /position (\d+)/i.exec(error.message);
+    const coordinates = /line (\d+) column (\d+)/i.exec(error.message);
     let line = null, column = null;
     if (position) {
       const offset = Number(position[1]);
       const before = content.slice(0, offset);
       line = before.split("\n").length;
       column = offset - before.lastIndexOf("\n");
+    } else if (coordinates) {
+      line = Number(coordinates[1]);
+      column = Number(coordinates[2]);
+    } else if (extension === ".json" && error instanceof SyntaxError) {
+      // Some Node versions omit JSON.parse offsets; expose an explicitly approximate fallback.
+      line = 1;
+      column = 1;
     }
     return { valid: false, errors: [{ message: error.message, line, column }] };
   }
