@@ -2,6 +2,7 @@ appId: com.httprunner.harness
 productName: HttpRunner Harness
 asar: true
 npmRebuild: false
+artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
 files:
