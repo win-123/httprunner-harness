@@ -305,7 +305,10 @@ test("archive diagnostics quantify referenced and reclaimable bytes for quota gu
     const store = createReportArchiveStore({ root, maxBytes: Buffer.byteLength(referenced) });
     await store.initialize();
     await store.save(referenced, digest(referenced));
-    await store.save(orphan, digest(orphan));
+    const orphanPath = path.join(root, digest(orphan).slice(0, 2), digest(orphan) + ".report");
+    await mkdir(path.dirname(orphanPath), { recursive: true });
+    // Simulate an archive left behind by an older configuration or interrupted migration.
+    await writeFile(orphanPath, orphan, "utf8");
     const result = await store.diagnose([digest(referenced)]);
     assert.equal(result.referencedBytes, Buffer.byteLength(referenced));
     assert.equal(result.orphanedBytes, Buffer.byteLength(orphan));
