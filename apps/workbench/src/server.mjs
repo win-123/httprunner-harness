@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
+import { readWorkspaceReportContent } from "./report-content.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -517,13 +518,8 @@ async function listWorkspaceReports() {
 
 async function readWorkspaceReport(relativePath) {
   const safe = validateReportPath(relativePath);
-  const candidate = path.resolve(WORKSPACE, safe);
-  const rootReal = await realpath(WORKSPACE);
-  const fileReal = await realpath(candidate);
-  if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("Resolved report is outside the workspace.");
-  const info = await stat(fileReal);
-  if (!info.isFile() || info.size > 5 * 1024 * 1024) throw new Error("Report is not a readable file or exceeds the 5 MB limit.");
-  return { path: safe.split(path.sep).join("/"), content: await readFile(fileReal, "utf8"), size: info.size };
+  const report = await readWorkspaceReportContent(WORKSPACE, safe);
+  return { path: safe.split(path.sep).join("/"), ...report };
 }
 
 
@@ -944,6 +940,9 @@ async function finishRun(run, code, signal) {
       if (summaryReport) {
         try {
           const report = await readWorkspaceReport(summaryReport.path);
+          if (report.sha256 !== summaryReport.sha256) {
+            throw new Error("Report content changed after association; refusing to parse a different revision.");
+          }
           run.resultDetails = summarizeHttpRunnerDetails(report.content);
         } catch (error) {
           run.resultDetailsError = "HttpRunner summary 解析失败：" + error.message;
