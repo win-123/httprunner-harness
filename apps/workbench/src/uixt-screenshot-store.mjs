@@ -197,6 +197,11 @@ export function createUixtScreenshotStore({
         const kept = await prune(consistentItems);
         await saveIndex(kept);
         await removeItems(items, new Set(kept.map(item => item.id)));
+        for (const file of [...orphanFiles, ...staleTemporaryFiles].map(item => item.file)) {
+          await unlink(path.join(imageRoot, file)).catch(error => {
+            if (error.code !== "ENOENT") throw error;
+          });
+        }
         return {
           count: kept.length,
           diagnostics: {

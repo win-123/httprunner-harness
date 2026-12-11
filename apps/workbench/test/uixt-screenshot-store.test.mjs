@@ -129,6 +129,8 @@ test("reports missing, orphaned and incomplete screenshot artifacts at startup",
     assert.deepEqual(result.diagnostics.missingFiles.map(item => item.id), [saved.id]);
     assert.deepEqual(result.diagnostics.orphanFiles.map(item => item.file), ["orphaned.png"]);
     assert.deepEqual(result.diagnostics.staleTemporaryFiles.map(item => item.file), ["interrupted.tmp"]);
+    await assert.rejects(readFile(path.join(root, "images", "orphaned.png")), { code: "ENOENT" });
+    await assert.rejects(readFile(path.join(root, "images", "interrupted.tmp")), { code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
