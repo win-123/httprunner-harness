@@ -111,7 +111,6 @@ jobs:
       contents: write
     outputs:
       public_key: ${{ steps.signing.outputs.public_key }}
-      release_tag: ${{ steps.release.outputs.release_tag }}
     steps:
       - name: Checkout harness
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -167,10 +166,6 @@ jobs:
           prerelease: true
           make_latest: false
           files: dist/manifest.json
-      - name: Export release tag
-        id: release-tag
-        run: echo "release_tag=httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
-
   package-desktop:
     name: Package development installer for ${{ matrix.platform }}
     needs: publish-runtime
