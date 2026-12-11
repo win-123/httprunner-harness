@@ -7,7 +7,7 @@ import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } fr
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
-import { readWorkspaceTestcase, saveWorkspaceTestcase } from "./testcase-file.mjs";
+import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } from "./testcase-file.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
@@ -1629,6 +1629,15 @@ const server = http.createServer(async (req, res) => {
         }
         return json(res, 200, result);
       }, queuedDevice);
+    }
+    if (req.method === "POST" && url.pathname === "/api/testcases/validate") {
+      try {
+        const body = await readJson(req);
+        const extension = path.extname(String(body.path || "")).toLowerCase();
+        return json(res, 200, inspectTestcaseContent(body.content, extension));
+      } catch (error) {
+        return json(res, 400, { valid: false, errors: [{ message: error.message, line: null, column: null }] });
+      }
     }
     if (req.method === "PUT" && url.pathname === "/api/testcases/content") {
       try {
