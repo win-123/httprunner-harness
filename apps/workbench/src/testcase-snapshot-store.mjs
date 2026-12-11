@@ -1,8 +1,8 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile, readdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
-export const MAX_TESTCASE_SNAPSHOT_BYTES = 1024 * 1024;
+export const MAX_TESTCASE_SNAPSHOT_BYTES = 1024 * 1024;\nexport const DEFAULT_TESTCASE_SNAPSHOT_QUOTA_BYTES = 100 * 1024 * 1024;
 const EXTENSIONS = new Set([".yaml", ".yml", ".json"]);
 
 function sha256(content) {
@@ -56,6 +56,31 @@ export function createTestcaseSnapshotStore({ root }) {
     }
     return { ...revision, size: Buffer.byteLength(content, "utf8") };
   }
+  async function prune({ referenced = [], maxBytes = DEFAULT_TESTCASE_SNAPSHOT_QUOTA_BYTES } = {}) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error("Snapshot quota must be a non-negative safe integer.");
+    const keep = new Set(referenced.map(item => {
+      validateRevision(item);
+      return item.sha256 + item.extension;
+    }));
+    const entries = await readdir(storageRoot, { withFileTypes: true });
+    const snapshots = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const match = entry.name.match(/^([a-f0-9]{64})(\\.yaml|\\.yml|\\.json)$/);
+      if (!match) continue;
+      const info = await stat(path.join(storageRoot, entry.name));
+      snapshots.push({ name: entry.name, size: info.size, mtimeMs: info.mtimeMs, referenced: keep.has(entry.name) });
+    }
+    let totalBytes = snapshots.reduce((sum, item) => sum + item.size, 0);
+    let removed = 0;
+    for (const item of snapshots.filter(item => !item.referenced).sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+      if (totalBytes <= maxBytes) break;
+      await rm(path.join(storageRoot, item.name), { force: true });
+      totalBytes -= item.size;
+      removed += 1;
+    }
+    return { totalBytes, maxBytes, removed, overQuota: totalBytes > maxBytes, retainedReferenced: snapshots.filter(item => item.referenced).length };
+  }
   async function read(revision) {
     const target = filePath(revision);
     const info = await stat(target);
@@ -64,5 +89,5 @@ export function createTestcaseSnapshotStore({ root }) {
     if (sha256(content) !== revision.sha256) throw new Error("Testcase snapshot integrity check failed.");
     return { content, sha256: revision.sha256, extension: revision.extension, size: info.size };
   }
-  return { initialize, save, read };
+  return { initialize, save, read, prune };
 }
