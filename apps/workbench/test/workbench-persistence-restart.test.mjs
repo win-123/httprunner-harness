@@ -280,6 +280,19 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(recoveredExecuted.executedSha256, executedSource.executedSha256);
     assert.equal(recoveredExecuted.current, editedSource);
     assert.equal(recoveredExecuted.unchanged, false);
+
+    const deleteHistoricalRunResponse = await fetch(
+      child.origin + "/api/runs/00000000-0000-4000-8000-000000000113",
+      { method: "DELETE" },
+    );
+    assert.equal(deleteHistoricalRunResponse.status, 200);
+    const deletion = await deleteHistoricalRunResponse.json();
+    assert.equal(deletion.deleted, "00000000-0000-4000-8000-000000000113");
+    assert.equal(deletion.archiveCleanup.removedBytes, Buffer.byteLength(historicalReport));
+    const afterDeleteUsage = await (await fetch(child.origin + "/api/reports/archive/status")).json();
+    assert.equal(afterDeleteUsage.usedBytes, 0);
+    const deletedPreview = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/preview");
+    assert.equal(deletedPreview.status, 404);
   } finally {
     if (child?.processHandle) await stopWorkbench(child.processHandle).catch(() => child.processHandle.kill("SIGKILL"));
     await rm(root, { recursive: true, force: true });
