@@ -82,4 +82,4 @@ npm test
 npm run check
 ```
 
-See [docs/architecture.md](docs/architecture.md), [docs/product-ux.md](docs/product-ux.md), and [docs/httprunner-compatibility.md](docs/httprunner-compatibility.md).
+See [docs/manual-acceptance.md](docs/manual-acceptance.md) for the required real-machine installation and runtime acceptance checklist. Also see [docs/architecture.md](docs/architecture.md), [docs/product-ux.md](docs/product-ux.md), and [docs/httprunner-compatibility.md](docs/httprunner-compatibility.md).
