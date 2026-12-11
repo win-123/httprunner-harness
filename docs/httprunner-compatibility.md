@@ -42,3 +42,23 @@ For each supported HttpRunner release:
 - Verify report/artifact discovery.
 
 Do not claim full compatibility until the matrix is executed on Windows and macOS.
+
+## Windows x86 (32-bit) support status
+
+Windows x86 is **not a supported desktop target** in the current release line.
+
+The checked-in build configuration currently targets Windows x64 and ARM64 only:
+- `.github/workflows/desktop-dev-build.yml` builds `win32-x64` and `win32-arm64` HttpRunner runtimes and matching desktop installers.
+- `.github/workflows/desktop-build.yml` packages Windows x64 and ARM64 installers.
+- `electron-builder.yml` declares Windows x64 and ARM64 NSIS architectures.
+- The managed runtime release matrix publishes `win32-x64` and `win32-arm64`, not `windows/386`.
+
+A 32-bit Windows desktop build would require a coordinated, separately tested target:
+- Electron must be pinned to a release that publishes `win32-ia32` binaries (Electron 43.x or earlier); Electron 44 and later do not publish Windows ia32 binaries.
+- The desktop packaging configuration and CI must explicitly request `--ia32`.
+- The HttpRunner Go CLI must be built as `GOOS=windows GOARCH=386 CGO_ENABLED=0` and included in a signed runtime manifest with an unambiguous architecture identifier.
+- The packaged application, runtime manager, updater/download path, and installer must all be tested on a real 32-bit Windows host.
+
+This is not currently a recommended production target: Electron 43.x is the final Electron line with prebuilt Windows ia32 binaries and its support is scheduled to end in January 2027. Do not downgrade or pin the main desktop application to Electron 43 solely to produce an x86 installer without an explicit product decision accepting that short support window.
+
+Until all gates above are met, describe Windows x86 as unsupported; do not label an x64 installer as x86-compatible. The web workbench is a separate deployment mode and must be evaluated against the host OS/runtime architecture independently.
