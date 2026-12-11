@@ -190,6 +190,10 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(executedSource.snapshot, source);
     assert.equal(executedSource.executedSha256, executedRun.testcase.sha256);
 
+    // Editing the workspace after execution must not mutate the historical snapshot.
+    const editedSource = source.replace("persisted-after-restart", "workspace-edited-after-run");
+    await writeFile(testcasePath, editedSource, "utf8");
+
     await stopWorkbench(child.processHandle);
     child = await startWorkbench(port);
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
@@ -205,6 +209,8 @@ test("workbench process restart restores persisted run history and testcase sour
     const recoveredExecuted = await recoveredExecutedResponse.json();
     assert.equal(recoveredExecuted.snapshot, source);
     assert.equal(recoveredExecuted.executedSha256, executedSource.executedSha256);
+    assert.equal(recoveredExecuted.current, editedSource);
+    assert.equal(recoveredExecuted.unchanged, false);
   } finally {
     if (child?.processHandle) await stopWorkbench(child.processHandle).catch(() => child.processHandle.kill("SIGKILL"));
     await rm(root, { recursive: true, force: true });
