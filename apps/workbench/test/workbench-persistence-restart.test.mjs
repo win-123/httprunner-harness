@@ -181,6 +181,13 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(firstArchiveUsage.usedBytes, Buffer.byteLength(historicalReport), "startup reconciliation removes orphan archives");
     assert.equal(firstArchiveUsage.maxBytes, 100 * 1024 * 1024);
     assert.equal(firstArchiveUsage.remainingBytes, firstArchiveUsage.maxBytes - firstArchiveUsage.usedBytes);
+    const archiveDiagnosticsResponse = await fetch(`${child.origin}/api/reports/archive/diagnostics`);
+    assert.equal(archiveDiagnosticsResponse.status, 200);
+    const archiveDiagnostics = await archiveDiagnosticsResponse.json();
+    assert.deepEqual(archiveDiagnostics.missing, []);
+    assert.deepEqual(archiveDiagnostics.corrupt, []);
+    assert.deepEqual(archiveDiagnostics.orphaned, []);
+    assert.deepEqual(archiveDiagnostics.invalidFiles, []);
     const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(firstHistory.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const firstSourceResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
