@@ -70,7 +70,7 @@ test("workbench process restart restores persisted run history and testcase sour
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-process-restart-"));
   const workspace = path.join(root, "workspace");
   const dataRoot = path.join(root, "user-data");
-  const source = "config:\n  name: process-restart-proof\nteststeps: []\n";
+  const source = "config:\n  name: 00000000-0000-4000-8000-000000000113\nteststeps: []\n";
   const testcasePath = path.join(workspace, "tests", "restart.yaml");
   const historyFile = path.join(dataRoot, "run-history.json");
   const snapshotRoot = path.join(dataRoot, "testcase-snapshots");
@@ -137,7 +137,7 @@ test("workbench process restart restores persisted run history and testcase sour
     await snapshots.initialize();
     const revision = await snapshots.save({ content: source, extension: ".yaml" });
     await saveRunHistory(historyFile, [{
-      id: "process-restart-proof",
+      id: "00000000-0000-4000-8000-000000000113",
       command: "hrp",
       status: "succeeded",
       startedAt: "2026-12-11T07:00:00.000Z",
@@ -154,16 +154,16 @@ test("workbench process restart restores persisted run history and testcase sour
     const port = await reservePort();
     child = await startWorkbench(port);
     const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
-    assert.ok(firstHistory.runs.some(run => run.id === "process-restart-proof"));
-    const firstSourceResponse = await fetch(`${child.origin}/api/runs/process-restart-proof/testcase-source`);
+    assert.ok(firstHistory.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
+    const firstSourceResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
     assert.equal(firstSourceResponse.status, 200);
     assert.equal((await firstSourceResponse.json()).snapshot, source);
 
     await stopWorkbench(child.processHandle);
     child = await startWorkbench(port);
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
-    assert.ok(recovered.runs.some(run => run.id === "process-restart-proof"));
-    const restoredResponse = await fetch(`${child.origin}/api/runs/process-restart-proof/testcase-source`);
+    assert.ok(recovered.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
+    const restoredResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
     assert.equal(restoredResponse.status, 200);
     const restored = await restoredResponse.json();
     assert.equal(restored.snapshot, source);
