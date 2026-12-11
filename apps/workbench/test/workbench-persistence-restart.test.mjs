@@ -203,6 +203,19 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.deepEqual(archiveDiagnostics.corrupt, []);
     assert.deepEqual(archiveDiagnostics.orphaned, []);
     assert.deepEqual(archiveDiagnostics.invalidFiles, []);
+    const corruptOrphanContent = "corrupt orphan fixture";
+    const corruptOrphanSha = crypto.createHash("sha256").update(corruptOrphanContent).digest("hex");
+    const corruptOrphanPath = path.join(reportArchiveRoot, corruptOrphanSha.slice(0, 2), corruptOrphanSha + ".report");
+    await mkdir(path.dirname(corruptOrphanPath), { recursive: true });
+    await writeFile(corruptOrphanPath, "tampered bytes", "utf8");
+    const quarantineResponse = await fetch(child.origin + "/api/reports/archive/quarantine", { method: "POST" });
+    assert.equal(quarantineResponse.status, 200);
+    const quarantineResult = await quarantineResponse.json();
+    assert.equal(quarantineResult.quarantined.length, 1);
+    assert.equal(quarantineResult.quarantined[0].sha256, corruptOrphanSha);
+    assert.equal(quarantineResult.quarantined[0].reason, "digest_mismatch");
+    assert.equal(quarantineResult.quarantined[0].moved, true);
+
     const firstHistory = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(firstHistory.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const firstSourceResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
