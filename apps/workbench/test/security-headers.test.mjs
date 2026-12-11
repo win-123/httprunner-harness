@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders } from "../src/security-headers.mjs";
+import { createWorkbenchHealthResponse } from "../src/workbench-health.mjs";
 
 test("creates a restrictive workbench CSP that hashes inline scripts", () => {
   const script = "document.querySelector('main').textContent = 'ready';";
@@ -50,10 +51,12 @@ test("isolates HTML report previews from external network access", async () => {
 });
 
 
-test("workbench health endpoint payload stays minimal and does not expose runtime secrets", async () => {
-  const response = { status: "ok", service: "httprunner-harness-workbench", timestamp: "2026-12-11T00:00:00.000Z" };
-  assert.deepEqual(Object.keys(response).sort(), ["service", "status", "timestamp"]);
-  assert.equal(response.status, "ok");
-  assert.equal(response.service, "httprunner-harness-workbench");
+test("workbench health response is minimal and timestamped", () => {
+  const response = createWorkbenchHealthResponse({ now: () => new Date("2026-12-11T00:00:00.000Z") });
+  assert.deepEqual(response, {
+    status: "ok",
+    service: "httprunner-harness-workbench",
+    timestamp: "2026-12-11T00:00:00.000Z",
+  });
   assert.doesNotMatch(JSON.stringify(response), /token|secret|key|workspace|runtimePath/i);
 });
