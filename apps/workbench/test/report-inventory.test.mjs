@@ -46,7 +46,9 @@ test("report inventory ignores hidden, unsupported, oversized and missing report
     await writeFile(path.join(root, "reports", "visible.log"), "ok");
     const reports = await listWorkspaceReports(root);
     assert.deepEqual(reports.map(report => report.path), ["reports/visible.log"]);
-    assert.equal(await listWorkspaceReports(path.join(root, "does-not-exist")), []);
+    const emptyWorkspace = path.join(root, "empty-workspace");
+    await mkdir(emptyWorkspace);
+    assert.equal(await listWorkspaceReports(emptyWorkspace), []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
