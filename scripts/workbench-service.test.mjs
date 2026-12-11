@@ -173,3 +173,65 @@ test("stale PID file never signals an unrelated live process", { timeout: 10000 
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+
+test("recovers from an unexpectedly terminated workbench process and replaces its stale PID", { timeout: 30000 }, async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const script = fileURLToPath(new URL("./workbench-service.mjs", import.meta.url));
+  const temp = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-crash-recovery-"));
+  const port = await reservePort();
+  const dataRoot = path.join(temp, "data");
+  const pidFile = path.join(dataRoot, "workbench.pid");
+  const env = {
+    ...process.env,
+    HTTPRUNNER_HARNESS_DATA_DIR: dataRoot,
+    HTTPRUNNER_HARNESS_WORKSPACE: root,
+    HTTPRUNNER_HARNESS_PORT: String(port),
+  };
+  const url = "http://127.0.0.1:" + port;
+  async function waitForUnavailable() {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try { await fetch(url + "/api/health", { signal: AbortSignal.timeout(200) }); }
+      catch { return true; }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  }
+  async function waitForHealthy() {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      try {
+        const response = await fetch(url + "/api/health", { signal: AbortSignal.timeout(300) });
+        if (response.ok && (await response.json()).status === "ok") return true;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    return false;
+  }
+  try {
+    const firstStart = await runService(script, "start", env);
+    assert.equal(firstStart.code, 0, firstStart.stderr || firstStart.stdout);
+    const { readFile } = await import("node:fs/promises");
+    const firstPid = JSON.parse(await readFile(pidFile, "utf8")).pid;
+    assert.ok(Number.isInteger(firstPid) && firstPid > 0);
+    assert.equal(await waitForHealthy(), true);
+
+    // Simulate a crash: terminate the managed server without invoking its stop command.
+    process.kill(firstPid, "SIGKILL");
+    assert.equal(await waitForUnavailable(), true, "crashed workbench still serves health requests");
+
+    const recoveredStart = await runService(script, "start", env);
+    assert.equal(recoveredStart.code, 0, recoveredStart.stderr || recoveredStart.stdout);
+    assert.match(recoveredStart.stdout, /Started/);
+    const secondPid = JSON.parse(await readFile(pidFile, "utf8")).pid;
+    assert.notEqual(secondPid, firstPid, "recovery must replace the stale process identity");
+    assert.equal(await waitForHealthy(), true, "workbench did not recover after an unexpected exit");
+
+    const stopped = await runService(script, "stop", env);
+    assert.equal(stopped.code, 0, stopped.stderr || stopped.stdout);
+    assert.equal(await waitForUnavailable(), true);
+  } finally {
+    const pid = await import("node:fs/promises").then(fs => fs.readFile(pidFile, "utf8").then(value => JSON.parse(value).pid).catch(() => null));
+    if (pid) { try { process.kill(pid, "SIGTERM"); } catch {} }
+    await rm(temp, { recursive: true, force: true });
+  }
+});
