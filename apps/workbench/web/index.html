@@ -548,6 +548,7 @@ function watch(id){
     if(item.type==="log") line((item.nodeId?`[${item.nodeId}] `:"")+item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="step-start") line(`[节点开始] ${item.title||item.nodeId} (${item.index+1}/${item.total})`,"info");
     else if(item.type==="step-complete") line(`[节点完成] ${item.title||item.nodeId} · ${item.status}${item.durationMs!==undefined?" · "+item.durationMs+" ms":""}`,item.status==="succeeded"?"info":"err");
+    else if(item.type==="testcase-snapshot") line(`[用例版本] ${item.path} · SHA-256 ${item.sha256} · ${item.size} 字节`,"info");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
     else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("workflowRun").disabled=false;$("stop").disabled=true;refreshHistory();}
@@ -556,9 +557,11 @@ function watch(id){
 }
 $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
+  if(testcaseIsDirty()){$("hint").textContent="当前用例有未保存修改，请先保存或放弃修改，再执行。";return}
+  const expectedSha256=testcasePath===testcase?testcaseRevision:undefined;
   $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
   try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,expectedSha256,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
