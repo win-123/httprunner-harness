@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
+import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -511,37 +512,7 @@ export function reportContentType(relativePath) {
 }
 
 async function listWorkspaceReports() {
-  const reportsRoot = path.join(WORKSPACE, "reports");
-  const rootReal = await realpath(WORKSPACE);
-  const output = [];
-  async function walk(dir, depth = 0) {
-    if (depth > 5) return;
-    let entries;
-    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full, depth + 1);
-      else if (entry.isFile() && [".html", ".htm", ".json", ".log"].includes(path.extname(entry.name).toLowerCase())) {
-        try {
-          const resolved = await realpath(full);
-          if (!resolved.startsWith(rootReal + path.sep)) continue;
-          const info = await stat(resolved);
-          if (!info.isFile() || info.size > 5 * 1024 * 1024) continue;
-          const content = await readFile(resolved);
-          const afterRead = await stat(resolved);
-          // Do not persist a digest paired with metadata from a different file revision.
-          if (info.dev !== afterRead.dev || info.ino !== afterRead.ino
-            || info.size !== afterRead.size || info.mtimeMs !== afterRead.mtimeMs
-            || info.ctimeMs !== afterRead.ctimeMs || content.length !== afterRead.size) continue;
-          const sha256 = crypto.createHash("sha256").update(content).digest("hex");
-          output.push(summarizeReport(path.relative(WORKSPACE, resolved), afterRead, sha256));
-        } catch {}
-      }
-    }
-  }
-  await walk(reportsRoot);
-  return output.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  return scanWorkspaceReports(WORKSPACE);
 }
 
 async function readWorkspaceReport(relativePath) {
