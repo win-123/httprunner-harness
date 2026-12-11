@@ -173,6 +173,27 @@ test("persistence errors cannot downgrade an uncertain step into a retryable fai
   assert.equal(await manager.resume(created.id), null);
 });
 
+test("step result persistence failures require verification instead of contradicting succeeded step state", async () => {
+  let attempts = 0;
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => { attempts += 1; return { ok: true }; },
+    persist: async workflow => {
+      if (workflow.steps[0]?.status === "succeeded") throw new Error("disk unavailable");
+      persisted.push(workflow);
+    },
+  });
+  const created = await manager.start({ steps: [step("a")] });
+  const result = await manager.wait(created.id);
+  assert.equal(attempts, 1);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(result.steps[0].outcomeAssessment.requiresVerification, true);
+  assert.equal(await manager.resume(created.id), null);
+  assert.equal(attempts, 1);
+  assert.ok(persisted.some(workflow => workflow.status === "verification_required"));
+});
+
 test("redacts secrets from workflow history and API snapshots but passes original args to executor", async () => {
   let executed;
   const persisted = [];

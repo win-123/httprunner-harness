@@ -66,7 +66,12 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   async function save(workflow) {
-    await persist(snapshot(workflow));
+    try {
+      await persist(snapshot(workflow));
+    } catch (error) {
+      if (error && typeof error === "object") error.uixtWorkflowPersistenceFailure = true;
+      throw error;
+    }
   }
 
   function drain() {
@@ -161,8 +166,27 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   function handleRunFailure(workflow, error) {
-    const uncertain = workflow.steps.some(step => step.status === "verification_required");
-    workflow.status = uncertain ? "verification_required" : "failed";
+    if (error?.uixtWorkflowPersistenceFailure === true) {
+      const affected = workflow.steps.find(step => step.id === workflow.currentStepId)
+        || [...workflow.steps].reverse().find(step => step.status === "succeeded");
+      if (affected) {
+        affected.status = "verification_required";
+        affected.outcomeAssessment = {
+          outcomeStatus: "verification_required",
+          requiresVerification: true,
+          message: "工作流状态快照写入失败，步骤结果未能可靠持久化。请先核实设备实际状态，不要直接重放。",
+        };
+        affected.error = String(error?.message || error).slice(0, 2000);
+        affected.finishedAt ||= new Date().toISOString();
+        workflow.currentStepId = affected.id;
+        workflow.status = "verification_required";
+      } else {
+        workflow.status = "failed";
+      }
+    } else {
+      const uncertain = workflow.steps.some(step => step.status === "verification_required");
+      workflow.status = uncertain ? "verification_required" : "failed";
+    }
     workflow.error = String(error?.message || error);
     workflow.finishedAt = new Date().toISOString();
     void save(workflow).catch(() => {});
