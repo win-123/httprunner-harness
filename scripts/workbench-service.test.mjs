@@ -8,7 +8,7 @@ import { getServicePaths, validateServiceConfig } from "./workbench-service-conf
 test("validates supported Node.js and workbench port values", () => {
   assert.deepEqual(validateServiceConfig({ nodeMajor: 20, port: 4317 }), { nodeMajor: 20, port: 4317 });
   assert.throws(() => validateServiceConfig({ nodeMajor: 18, port: 4317 }), /Node.js 20/);
-  for (const port of [0, -1, 65536, 1.5, NaN]) assert.throws(() => validateServiceConfig({ nodeMajor: 20, port }), /port/);
+  for (const port of [0, -1, 65536, 1.5, NaN]) assert.throws(() => validateServiceConfig({ nodeMajor: 20, port }), /PORT/);
 });
 
 test("uses platform-specific persistent data directories", () => {
