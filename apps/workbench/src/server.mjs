@@ -145,8 +145,13 @@ if (runHistoryRecovery.status !== "unrecoverable") {
   try {
     const referencedArchives = [...runs.values()].flatMap(item =>
       Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
-    await reportArchiveStore.prune(referencedArchives);
-    reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
+    const cleanup = await reportArchiveStore.prune(referencedArchives);
+    reportArchiveCleanupState = {
+      status: cleanup.status,
+      lastError: cleanup.failed?.length ? `${cleanup.failed.length} archive(s) could not be removed; retry maintenance to recover.` : null,
+      lastRunAt: new Date().toISOString(),
+      failedCount: cleanup.failed?.length || 0,
+    };
   } catch (error) {
     reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
     console.error("[HttpRunner Harness] Report archive startup cleanup failed:", error.message);
@@ -1774,8 +1779,13 @@ const server = http.createServer(async (req, res) => {
         Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
       try {
         const result = await reportArchiveStore.prune(referencedArchives);
-        reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
-        return json(res, 200, { ...result, cleanup: reportArchiveCleanupState });
+        reportArchiveCleanupState = {
+          status: result.status,
+          lastError: result.failed.length ? `${result.failed.length} archive(s) could not be removed; retry maintenance to recover.` : null,
+          lastRunAt: new Date().toISOString(),
+          failedCount: result.failed.length,
+        };
+        return json(res, result.failed.length ? 207 : 200, { ...result, cleanup: reportArchiveCleanupState });
       } catch (error) {
         reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
         return json(res, 500, { error: "Report archive cleanup failed.", cleanup: reportArchiveCleanupState });
