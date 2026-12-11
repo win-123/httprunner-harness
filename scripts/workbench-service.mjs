@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { access, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const paths = getServicePaths({ root: ROOT });
 const command = process.argv[2] || "status";
 async function exists(file) { try { await access(file); return true; } catch { return false; } }
+function isManagedCommand(commandLine) {
+  if (process.platform === "win32") return commandLine.toLowerCase().includes(paths.serverFile.toLowerCase());
+  return commandLine.includes(paths.serverFile);
+}
 function processCommand(pid) {
   if (process.platform === "win32") {
     const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", '(Get-CimInstance Win32_Process -Filter "ProcessId = ' + pid + '").CommandLine'], { encoding: "utf8", windowsHide: true });
@@ -22,7 +26,7 @@ async function readManagedPid() {
   try {
     const data = JSON.parse(await readFile(paths.pidFile, "utf8"));
     if (!Number.isInteger(data.pid) || data.pid <= 0) return null;
-    return processCommand(data.pid).includes(paths.serverFile) ? data.pid : null;
+    return isManagedCommand(processCommand(data.pid)) ? data.pid : null;
   } catch { return null; }
 }
 async function portAvailable(port) {
@@ -43,6 +47,7 @@ async function health() {
 async function preflight() {
   validateServiceConfig({ port: paths.port });
   if (!(await exists(paths.workspace))) throw new Error("Workspace does not exist: " + paths.workspace);
+  if (!(await stat(paths.workspace)).isDirectory()) throw new Error("Workspace path is not a directory: " + paths.workspace);
   if (!(await exists(paths.serverFile))) throw new Error("Workbench server entry was not found: " + paths.serverFile);
   if (!(await exists(path.join(ROOT, "node_modules")))) throw new Error("Dependencies are missing. Run npm ci before starting the workbench.");
   await mkdir(paths.dataRoot, { recursive: true });
@@ -66,7 +71,7 @@ async function start() {
     if (await health()) { console.log("Started (pid " + child.pid + "): " + paths.url); return; }
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  if (processCommand(child.pid).includes(paths.serverFile)) { try { process.kill(child.pid, "SIGTERM"); } catch {} }
+  if (isManagedCommand(processCommand(child.pid))) { try { process.kill(child.pid, "SIGTERM"); } catch {} }
   await rm(paths.pidFile, { force: true });
   throw new Error("Workbench did not become healthy within 15 seconds. Inspect log: " + paths.logFile);
 }
@@ -75,7 +80,7 @@ async function stop() {
   if (!pid) { await rm(paths.pidFile, { force: true }); console.log("Workbench is not running (no verified managed process)."); return; }
   process.kill(pid, "SIGTERM");
   for (let attempt = 0; attempt < 30; attempt++) {
-    if (!processCommand(pid).includes(paths.serverFile)) {
+    if (!isManagedCommand(processCommand(pid))) {
       await rm(paths.pidFile, { force: true });
       console.log("Workbench stopped.");
       return;
