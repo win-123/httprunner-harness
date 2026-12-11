@@ -1,5 +1,7 @@
-import { realpath, stat, readFile } from "node:fs/promises";
+import { realpath, stat, readFile, writeFile, rename, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
+import { parseDocument } from "yaml";
 
 export const MAX_TESTCASE_BYTES = 1024 * 1024;
 
@@ -12,22 +14,72 @@ export function validateTestcaseContent(content) {
   return content;
 }
 
-export async function readWorkspaceTestcase(workspace, relativePath) {
+function digest(content) {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+function validateDocument(content, extension) {
+  validateTestcaseContent(content);
+  if (extension === ".json") {
+    const value = JSON.parse(content);
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("JSON testcase root must be an object.");
+    return;
+  }
+  const document = parseDocument(content, { uniqueKeys: true, maxAliasCount: 100 });
+  if (document.errors.length) throw new Error("Invalid YAML: " + document.errors[0].message);
+  const value = document.toJS({ maxAliasCount: 100 });
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("YAML testcase root must be an object.");
+}
+
+async function resolveWorkspaceFile(workspace, relativePath) {
   if (typeof relativePath !== "string" || !relativePath.trim() || relativePath.includes("\0") || path.isAbsolute(relativePath)) {
     throw new Error("Use a relative testcase path inside the workspace.");
   }
   const normalized = path.normalize(relativePath);
-  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) {
-    throw new Error("Path escapes the workspace.");
-  }
-  if (![".yaml", ".yml", ".json"].includes(path.extname(normalized).toLowerCase())) {
-    throw new Error("Only YAML and JSON HttpRunner testcase files can be opened.");
-  }
+  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) throw new Error("Path escapes the workspace.");
+  const extension = path.extname(normalized).toLowerCase();
+  if (![".yaml", ".yml", ".json"].includes(extension)) throw new Error("Only YAML and JSON HttpRunner testcase files can be opened.");
   const rootReal = await realpath(workspace);
   const fileReal = await realpath(path.resolve(rootReal, normalized));
   if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("Resolved testcase is outside the workspace.");
   const info = await stat(fileReal);
   if (!info.isFile() || info.size > MAX_TESTCASE_BYTES) throw new Error("Testcase is not a regular file or exceeds the 1 MB limit.");
+  return { normalized, fileReal, extension, info };
+}
+
+export async function readWorkspaceTestcase(workspace, relativePath) {
+  const { normalized, fileReal, extension, info } = await resolveWorkspaceFile(workspace, relativePath);
   const content = validateTestcaseContent(await readFile(fileReal, "utf8"));
-  return { path: normalized.split(path.sep).join("/"), content, size: info.size, modifiedAt: info.mtime.toISOString() };
+  return { path: normalized.split(path.sep).join("/"), content, size: info.size, modifiedAt: info.mtime.toISOString(), sha256: digest(content) };
+}
+
+export async function saveWorkspaceTestcase(workspace, relativePath, content, expectedSha256) {
+  if (typeof expectedSha256 !== "string" || !/^[a-f0-9]{64}$/.test(expectedSha256)) {
+    throw new Error("A valid source revision is required before saving.");
+  }
+  validateDocument(content, path.extname(String(relativePath || "")).toLowerCase());
+  const { normalized, fileReal, extension, info } = await resolveWorkspaceFile(workspace, relativePath);
+  validateDocument(content, extension);
+  const current = await readFile(fileReal, "utf8");
+  if (digest(current) !== expectedSha256) {
+    const error = new Error("Testcase changed on disk. Reload it before saving to avoid overwriting newer content.");
+    error.code = "TESTCASE_CONFLICT";
+    throw error;
+  }
+  const tempPath = path.join(path.dirname(fileReal), ".harness-save-" + randomUUID() + extension);
+  try {
+    await writeFile(tempPath, content, { encoding: "utf8", mode: info.mode & 0o777, flag: "wx" });
+    const latest = await readFile(fileReal, "utf8");
+    if (digest(latest) !== expectedSha256) {
+      const error = new Error("Testcase changed while saving. Reload it before trying again.");
+      error.code = "TESTCASE_CONFLICT";
+      throw error;
+    }
+    await rename(tempPath, fileReal);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => {});
+    throw error;
+  }
+  const saved = await readWorkspaceTestcase(workspace, normalized);
+  return saved;
 }
