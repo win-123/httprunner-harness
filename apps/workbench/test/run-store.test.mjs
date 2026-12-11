@@ -1254,6 +1254,33 @@ test("run history preserves testcase provenance attached to generated reports", 
   }]);
   assert.equal(run.reports[0].testcase.path, "tests/login.yaml");
   assert.equal(run.reports[0].testcase.sha256, "b".repeat(64));
+  assert.equal(run.reports[0].runId, "run-report-source");
+  assert.equal(run.reports[0].testcase.snapshotSha256, null);
+  assert.equal(run.reports[0].testcase.snapshotExtension, null);
+});
+
+test("run history binds report provenance to its owning testcase snapshot", () => {
+  const [run] = serializeRunHistory([{
+    id: "run-report-snapshot",
+    status: "succeeded",
+    startedAt: "2026-12-11T10:00:00.000Z",
+    finishedAt: "2026-12-11T10:00:01.000Z",
+    testcase: {
+      path: "tests/payment.yaml",
+      sha256: "c".repeat(64),
+      snapshot: { sha256: "d".repeat(64), extension: ".yaml" },
+    },
+    reports: [{
+      path: "reports/summary.json",
+      runId: "another-run",
+      testcase: { path: "wrong.yaml", sha256: "e".repeat(64) },
+    }],
+  }]);
+  assert.equal(run.reports[0].runId, "run-report-snapshot");
+  assert.equal(run.reports[0].testcase.path, "tests/payment.yaml");
+  assert.equal(run.reports[0].testcase.sha256, "c".repeat(64));
+  assert.equal(run.reports[0].testcase.snapshotSha256, "d".repeat(64));
+  assert.equal(run.reports[0].testcase.snapshotExtension, ".yaml");
 });
 
 
