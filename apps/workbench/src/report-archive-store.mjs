@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -102,7 +102,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
           if (entry.name === ".quarantine") continue;
           await visit(fullPath);
         } else if (entry.isFile() && entry.name.endsWith(".report")) {
-          const bytes = (await readFile(fullPath)).length;
+          const bytes = (await stat(fullPath)).size;
           usedBytes += bytes;
           if (!Number.isSafeInteger(usedBytes)) throw new Error("Report archive usage exceeds the safe integer range.");
         }
