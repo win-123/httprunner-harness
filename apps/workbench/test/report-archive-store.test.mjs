@@ -164,6 +164,36 @@ test("prunes only unreferenced report archives and restores quota", async () => 
   }
 });
 
+test("diagnoses missing, corrupt, orphaned, and malformed report archive files", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-diagnostics-"));
+  const referencedContent = "referenced but corrupted";
+  const orphanContent = "valid orphan archive";
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const referencedSha = digest(referencedContent);
+  const orphanSha = digest(orphanContent);
+  const missingSha = "f".repeat(64);
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 4096 });
+    await store.initialize();
+    await store.save(referencedContent, referencedSha);
+    await store.save(orphanContent, orphanSha);
+    await writeFile(path.join(root, referencedSha.slice(0, 2), referencedSha + ".report"), "tampered bytes");
+    await writeFile(path.join(root, "broken.report"), "not content addressed");
+
+    const result = await store.diagnose([referencedSha, missingSha]);
+    assert.equal(result.checkedFiles, 2);
+    assert.deepEqual(result.missing, [missingSha]);
+    assert.deepEqual(result.corrupt.map(item => ({ sha256: item.sha256, reason: item.reason })), [
+      { sha256: referencedSha, reason: "digest_mismatch" },
+    ]);
+    assert.deepEqual(result.orphaned.map(item => item.sha256), [orphanSha]);
+    assert.deepEqual(result.invalidFiles.map(item => item.reason), ["invalid_filename"]);
+    assert.equal(result.usedBytes, Buffer.byteLength("tampered bytes") + Buffer.byteLength(orphanContent));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("serializes pruning with concurrent archive writes", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-prune-race-"));
   const content = "new concurrent report";
