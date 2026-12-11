@@ -506,12 +506,15 @@ function renderHistory(runs,archiveUsage=null){
         const isArchived=report.archiveStatus==="archived"&&report.archiveSha256===report.sha256;
         if(isArchived){
           link.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/content";
-          link.textContent="查看历史归档（JSON）："+report.path+" · "+report.archiveSize+" bytes";
+          link.textContent="查看历史归档："+report.path+" · "+report.archiveSize+" bytes";
+          const download=document.createElement("a");download.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/download";
+          download.textContent="下载";download.style.marginLeft="10px";download.setAttribute("download","");
+          row.append(link,download);
         }else{
           link.href="/api/reports/view?path="+encodeURIComponent(report.path);
           link.textContent="查看工作区报告："+report.path+" · "+report.size+" bytes";
         }
-        row.append(link);
+        if(!isArchived)row.append(link);
         const state=document.createElement("span");
         state.textContent=isArchived?" · 已归档":report.archiveStatus==="quota_exceeded"?" · 归档空间不足（未归档）":report.archiveStatus==="failed"?" · 归档失败":report.archiveError?" · 未归档："+report.archiveError:" · 归档状态未知";
         row.append(state);
