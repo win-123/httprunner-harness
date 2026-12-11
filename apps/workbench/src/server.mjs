@@ -1891,7 +1891,12 @@ const server = http.createServer(async (req, res) => {
       let archiveCleanup = { removed: [], removedBytes: 0 };
       try {
         archiveCleanup = await reportArchiveStore.prune(referencedArchives);
-        reportArchiveCleanupState = { status: "completed", lastError: null, lastRunAt: new Date().toISOString() };
+        reportArchiveCleanupState = {
+          status: archiveCleanup.status,
+          lastError: archiveCleanup.failed.length ? `${archiveCleanup.failed.length} archive(s) could not be removed; retry maintenance to recover.` : null,
+          lastRunAt: new Date().toISOString(),
+          failedCount: archiveCleanup.failed.length,
+        };
       } catch (error) {
         archiveCleanup = { error: error.message, removed: [], removedBytes: 0 };
         reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
