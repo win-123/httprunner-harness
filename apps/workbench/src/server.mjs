@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
+import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -55,6 +56,9 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
 const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
+const REPORT_ARCHIVE_ROOT = path.join(USER_DATA_ROOT, "report-archives");
+const reportArchiveStore = createReportArchiveStore({ root: REPORT_ARCHIVE_ROOT });
+await reportArchiveStore.initialize();
 const testcaseSnapshotStore = createTestcaseSnapshotStore({ root: TESTCASE_SNAPSHOT_ROOT });
 await testcaseSnapshotStore.initialize();
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
@@ -936,10 +940,26 @@ async function finishRun(run, code, signal) {
         } } : {}),
       }));
       run.reportDiscovery = "completed";
+      for (const reportEntry of run.reports) {
+        try {
+          const reportContent = await readWorkspaceReport(reportEntry.path);
+          if (reportContent.sha256 !== reportEntry.sha256) {
+            reportEntry.archiveError = "Report changed after discovery; this revision was not archived.";
+            continue;
+          }
+          const archived = await reportArchiveStore.save(reportContent.content, reportEntry.sha256);
+          reportEntry.archiveSha256 = archived.sha256;
+          reportEntry.archiveSize = archived.size;
+        } catch (error) {
+          reportEntry.archiveError = "Report archive failed: " + error.message;
+        }
+      }
       const summaryReport = run.reports.find(report => /summary\.json$/i.test(report.path));
       if (summaryReport) {
         try {
-          const report = await readWorkspaceReport(summaryReport.path);
+          const report = summaryReport.archiveSha256
+            ? await reportArchiveStore.read(summaryReport.archiveSha256)
+            : await readWorkspaceReport(summaryReport.path);
           if (report.sha256 !== summaryReport.sha256) {
             throw new Error("Report content changed after association; refusing to parse a different revision.");
           }
