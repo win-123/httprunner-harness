@@ -191,7 +191,8 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(executedSource.executedSha256, executedRun.testcase.sha256);
 
     // Editing the workspace after execution must not mutate the historical snapshot.
-    const editedSource = source.replace("persisted-after-restart", "workspace-edited-after-run");
+    const editedSource = source.replace("00000000-0000-4000-8000-000000000113", "00000000-0000-4000-8000-000000000115");
+    assert.notEqual(editedSource, source);
     await writeFile(testcasePath, editedSource, "utf8");
 
     await stopWorkbench(child.processHandle);
