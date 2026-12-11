@@ -499,24 +499,7 @@ export function validateReportPath(input) {
   return normalized;
 }
 
-export function summarizeReport(relativePath, fileStat) {
-  return { path: relativePath.split(path.sep).join("/"), size: fileStat.size, modifiedAt: fileStat.mtime.toISOString() };
-}
-
-export function reportContentType(relativePath) {
-  const extension = path.extname(relativePath).toLowerCase();
-  return extension === ".html" || extension === ".htm" ? "text/html; charset=utf-8"
-    : extension === ".json" ? "application/json; charset=utf-8"
-    : "text/plain; charset=utf-8";
-}
-
-export function associateRunReports(before = [], after = []) {
-  const previous = new Map(before.map(report => [report.path, report]));
-  return after.filter(report => {
-    const old = previous.get(report.path);
-    return !old || old.size !== report.size || old.modifiedAt !== report.modifiedAt;
-  }).sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
-}
+import { summarizeReport, associateRunReports } from "./report-association.mjs";
 
 async function listWorkspaceReports() {
   const reportsRoot = path.join(WORKSPACE, "reports");
@@ -535,7 +518,9 @@ async function listWorkspaceReports() {
           const resolved = await realpath(full);
           if (!resolved.startsWith(rootReal + path.sep)) continue;
           const info = await stat(resolved);
-          if (info.isFile() && info.size <= 5 * 1024 * 1024) output.push(summarizeReport(path.relative(WORKSPACE, resolved), info));
+          if (info.isFile() && info.size <= 5 * 1024 * 1024) const content = await readFile(resolved);
+          const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+          output.push(summarizeReport(path.relative(WORKSPACE, resolved), info, sha256));
         } catch {}
       }
     }
