@@ -159,6 +159,37 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(firstSourceResponse.status, 200);
     assert.equal((await firstSourceResponse.json()).snapshot, source);
 
+    // Exercise the real HTTP execution route. The runtime may be unavailable in
+    // CI, but testcase snapshotting must complete before engine startup is attempted.
+    const createRunResponse = await fetch(`${child.origin}/api/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ testcase: "tests/restart.yaml" }),
+    });
+    assert.equal(createRunResponse.status, 202);
+    const createdRun = await createRunResponse.json();
+    assert.match(createdRun.id, /^[0-9a-f-]{36}$/i);
+
+    let executedRun = null;
+    const executionDeadline = Date.now() + 20000;
+    while (Date.now() < executionDeadline) {
+      const detailResponse = await fetch(`${child.origin}/api/runs/${createdRun.id}`);
+      if (detailResponse.ok) {
+        const detail = await detailResponse.json();
+        if (detail.finishedAt) {
+          executedRun = detail;
+          break;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(executedRun, "HTTP-created run should reach a terminal state");
+    const executedSourceResponse = await fetch(`${child.origin}/api/runs/${createdRun.id}/testcase-source`);
+    assert.equal(executedSourceResponse.status, 200);
+    const executedSource = await executedSourceResponse.json();
+    assert.equal(executedSource.snapshot, source);
+    assert.equal(executedSource.executedSha256, executedRun.testcase.sha256);
+
     await stopWorkbench(child.processHandle);
     child = await startWorkbench(port);
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
@@ -168,6 +199,12 @@ test("workbench process restart restores persisted run history and testcase sour
     const restored = await restoredResponse.json();
     assert.equal(restored.snapshot, source);
     assert.equal(restored.executedSha256, revision.sha256);
+
+    const recoveredExecutedResponse = await fetch(`${child.origin}/api/runs/${createdRun.id}/testcase-source`);
+    assert.equal(recoveredExecutedResponse.status, 200);
+    const recoveredExecuted = await recoveredExecutedResponse.json();
+    assert.equal(recoveredExecuted.snapshot, source);
+    assert.equal(recoveredExecuted.executedSha256, executedSource.executedSha256);
   } finally {
     if (child?.processHandle) await stopWorkbench(child.processHandle).catch(() => child.processHandle.kill("SIGKILL"));
     await rm(root, { recursive: true, force: true });
