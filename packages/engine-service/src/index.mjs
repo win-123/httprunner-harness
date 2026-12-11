@@ -59,7 +59,18 @@ export class HttpRunnerEngineService {
         }
       };
       onState({ status: "running", pid: child.pid ?? null });
-      for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) source?.on("data", chunk => onOutput({ stream, text: chunk.toString("utf8") }));
+      for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
+        if (!source) continue;
+        const decoder = new StringDecoder("utf8");
+        source.on("data", chunk => {
+          const text = decoder.write(chunk);
+          if (text) onOutput({ stream, text });
+        });
+        source.once("end", () => {
+          const text = decoder.end();
+          if (text) onOutput({ stream, text });
+        });
+      }
       child.once("error", fail);
       child.once("close", (code, childSignal) => { const status = timedOut ? "timed_out" : signal?.aborted ? "cancelled" : code === 0 ? "succeeded" : "failed"; finish({ status, exitCode: code, signal: childSignal }); });
       abortListener = stop; signal?.addEventListener("abort", abortListener, { once: true }); if (signal?.aborted) stop();
