@@ -1,0 +1,91 @@
+# HttpRunner compatibility acceptance plan
+
+This plan is the release gate for claims that HttpRunner Harness is compatible with the pinned upstream HttpRunner CLI. A UI control, adapter stub, successful compile, or MCP tool listing is not evidence that an upstream capability works end to end.
+
+## Status vocabulary
+
+- **IMPLEMENTED**: code path exists; not a compatibility pass.
+- **CI VERIFIED**: automated test passed in a named workflow on a named commit.
+- **MANUAL VERIFIED**: completed on a real target machine/device with retained evidence.
+- **BLOCKED**: a documented dependency prevents execution.
+- **NOT VERIFIED**: no sufficient evidence yet.
+
+Every result must record the upstream HttpRunner commit/version, Harness commit, OS/architecture, test fixture, command or UI steps, exit status, report artifact, and sanitized logs. A capability is production-accepted only when its required CI and manual evidence are both present.
+
+## Compatibility matrix
+
+| Area | Required behavior / acceptance scenario | Evidence required | Current status |
+|---|---|---|---|
+| Upstream version contract | Pin and display exact HttpRunner version/commit; detect unsupported or mismatched runtime | Runtime version probe and manifest integration test on each supported OS | IMPLEMENTED; full matrix NOT VERIFIED |
+| CLI parity | Preserve upstream CLI commands, flags, exit codes, working-directory behavior and CI usage | Golden command matrix against pinned upstream binary; compare stdout/stderr and exit status | NOT VERIFIED |
+| Testcase formats | Import, validate, edit, save, export YAML and JSON; preserve unknown fields and comments where promised | Round-trip fixtures including anchors, aliases, nested steps, custom fields and malformed input | NOT VERIFIED |
+| API request execution | HTTP/HTTPS methods, URL, query, headers, cookies, body, auth, multipart and file upload | Local mock-server end-to-end tests for each request shape and failure path | NOT VERIFIED |
+| Protocol coverage | HTTP/2, WebSocket, RPC and any protocol exposed by the pinned release | Protocol-specific integration fixtures; do not infer support from generic HTTP tests | NOT VERIFIED |
+| Variables and environments | Environment selection, variable precedence, secrets, environment files and runtime overrides | Precedence tests, secret-redaction tests, cross-run isolation | NOT VERIFIED |
+| Extraction and correlation | Extract response values, pass variables between steps and referenced testcases | Multi-step local API workflow with positive and missing-variable cases | NOT VERIFIED |
+| Assertions | Status, headers, body, JSONPath/expressions and supported custom assertions | Passing and deliberately failing assertion fixtures; correct non-zero exit and report detail | NOT VERIFIED |
+| Hooks and functions | Setup/teardown, setup hooks, teardown hooks, custom functions and plugin loading | Hook ordering, failure propagation, cleanup-on-failure and plugin fixture tests | NOT VERIFIED |
+| Parameterization | CSV/JSON/YAML datasets, Cartesian or supported parameter expansion, iteration reporting | Deterministic dataset fixtures and exact expected iteration count/results | NOT VERIFIED |
+| Testcase reuse and layering | Referenced testcase, step reuse, project conventions and dependency resolution | Multi-file project fixture with relative paths and nested references | NOT VERIFIED |
+| Browser automation | Browser launch, supported browser selection, actions, waits, screenshots and artifacts | Real browser integration on supported OS images; record optional dependency versions | NOT VERIFIED |
+| Mobile automation | Android/iOS/Harmony capabilities exposed by pinned runtime and installed tools | Physical-device tests, OS/tool versions, permissions, one safe action and recovery tests | BLOCKED pending device/tooling evidence |
+| Performance testing | Load profile, concurrency, duration, metrics, thresholds and report output | Controlled load run against disposable local service; compare upstream CLI metrics | NOT VERIFIED |
+| Reports and artifacts | Preserve native HTML/JSON/log outputs, attachments, screenshots and report links | Artifact inventory, content/hash checks and sensitive-data redaction tests | IMPLEMENTED foundations; end-to-end parity NOT VERIFIED |
+| MCP lifecycle | initialize, tools/list, dynamic schema discovery, invocation, cancellation, shutdown and reconnect | Protocol integration tests against actual upstream MCP process on Windows/macOS | CI COVERAGE EXISTS; full capability parity NOT VERIFIED |
+| Error and process lifecycle | Timeout, cancellation, crash, stale process, non-zero exit and partial output | Fault-injection tests on each supported OS | PARTIALLY IMPLEMENTED; matrix NOT VERIFIED |
+| Concurrency and isolation | Parallel runs do not share mutable variables, output paths or history state | Concurrent multi-run stress test and artifact integrity checks | NOT VERIFIED |
+| Security | No shell interpolation; safe paths; redaction; bounded output; runtime signature/hash verification | Security tests, malformed-input tests, manifest tamper tests and threat review | PARTIALLY IMPLEMENTED; production review NOT VERIFIED |
+| Desktop packaging | Install, launch, upgrade, uninstall and data retention on Windows x64/ARM64 and macOS universal | Real-machine manual acceptance with installer SHA-256 and logs | CI packaging exists; real-machine acceptance NOT VERIFIED |
+| Web workbench | Localhost binding, browser access, session lifecycle and documented deployment boundaries | Browser smoke test and deployment security review | IMPLEMENTED foundations; production deployment NOT VERIFIED |
+| Extensibility | Upstream plugin/custom-function discovery and compatibility with documented extension API | Install and execute representative third-party/custom extension fixtures | NOT VERIFIED |
+
+## Platform acceptance matrix
+
+| Target | Automated build/integration | Real installation and smoke test | Current release decision |
+|---|---|---|---|
+| Windows x64 | Required | Required | Development preview only until evidence is attached |
+| Windows ARM64 | Required on native build/runtime path | Required on native ARM64 device | Development preview only until evidence is attached |
+| macOS Apple Silicon | Universal package and arm64 runtime required | Required on Apple Silicon Mac | Development preview only until evidence is attached |
+| macOS Intel | Universal package and x64 runtime required | Required on Intel Mac | Development preview only until evidence is attached |
+| Windows x86 (32-bit) | Not in current target matrix | Not applicable | Unsupported; do not advertise compatibility |
+
+## Execution plan and exit gates
+
+### Phase 1 — Unblock repeatable delivery
+- [ ] Fix the serial task queue test's startup race using an explicit started signal rather than assuming a queued promise runs synchronously.
+- [ ] Require CI and desktop development build validation to pass on the same commit.
+- [ ] Build macOS universal DMG and ZIP; verify both files, architectures, runtime manifest signature and runtime hashes.
+- [ ] Attach the exact installer SHA-256 values and release URL.
+- Exit gate: CI green and release contains verified macOS DMG/ZIP. This proves packaging, not end-user installation.
+
+### Phase 2 — API automation parity
+- [ ] Build a local mock API fixture suite covering requests, variables, extraction, assertions, hooks, parameterization, references and environments.
+- [ ] Execute each fixture through the upstream CLI and Harness UI/adapter; compare status, exit code and report data.
+- [ ] Verify YAML/JSON import-export round trips and unknown-field preservation.
+- Exit gate: all mandatory API fixtures pass on Windows x64 and macOS arm64; Intel macOS and Windows ARM64 are also required before claiming full desktop parity.
+
+### Phase 3 — Protocols, browser and performance
+- [ ] Add protocol-specific fixtures for every protocol supported by the pinned upstream version.
+- [ ] Add browser automation smoke suites on supported browser/OS combinations.
+- [ ] Add a controlled performance run and compare metrics with upstream CLI.
+- Exit gate: report supported/unsupported capabilities precisely; no feature is marked compatible based only on a menu or command being present.
+
+### Phase 4 — Mobile and extension compatibility
+- [ ] Validate Android, iOS and Harmony separately where supported by upstream runtime and available host tooling.
+- [ ] Execute representative custom function and plugin fixtures.
+- [ ] Record device models, OS versions, toolchain versions, permissions and sanitized logs.
+- Exit gate: hardware-dependent features remain BLOCKED until tested on actual devices; plugin compatibility requires at least one real extension fixture.
+
+### Phase 5 — Production hardening
+- [ ] Configure a stable production Ed25519 trust anchor and protected signing secret; test key rotation.
+- [ ] Configure Windows code signing and macOS Developer ID signing/notarization.
+- [ ] Complete install/upgrade/uninstall, offline runtime, tampered download, crash recovery and concurrency tests.
+- [ ] Complete security review, privacy/log-redaction review, backup/restore and release rollback procedure.
+- Exit gate: every mandatory platform row has CI and manual evidence, all release blockers are closed, and the supported feature matrix is published.
+
+## Immediate next engineering tasks
+
+1. Repair the failing asynchronous queue test and rerun CI.
+2. Confirm macOS packaging starts only after validation succeeds; inspect the DMG/ZIP artifacts and architecture metadata.
+3. Add API parity fixtures for the highest-value workflow: request -> extract -> variable reuse -> assertion -> report.
+4. Convert each passing fixture into a versioned compatibility regression test.
