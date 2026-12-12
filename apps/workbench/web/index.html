@@ -150,6 +150,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
     <a class="secondary" href="/api/quality/report" style="display:inline-block;margin:0 0 12px;text-decoration:none">导出质量报告 HTML</a>
     <a class="secondary" href="/api/quality/report.csv" style="display:inline-block;margin:0 0 12px 8px;text-decoration:none">导出质量数据 CSV</a>
 <div class="actions" style="margin:8px 0;gap:8px;flex-wrap:wrap"><button class="secondary" id="failedOnly">只看失败执行</button><input id="historySearch" type="search" placeholder="搜索工具、设备、错误或记录 ID" style="max-width:280px"><select id="historyFailureCategory" style="max-width:220px"><option value="all">全部失败类型</option><option value="device_disconnected">设备断开</option><option value="timeout">操作超时</option><option value="mcp_error">MCP 错误</option><option value="user_cancelled">用户取消</option><option value="unknown">原因未知</option></select></div>
+<div id="runQueue" class="run-item" aria-live="polite"><strong>执行队列</strong><div class="run-meta">正在读取队列状态…</div></div>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
 </section>
 <footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
@@ -316,7 +317,14 @@ function renderHistory(runs,archiveUsage=null){
     const head=document.createElement("div");head.className="run-head";
     const name=document.createElement("strong");name.textContent=run.workflow?"工作流 · "+(run.workflow.name||run.workflow.id):run.kind==="uixt"?"UIXT · "+(run.toolName||run.command):run.args.join(" ");
     const tools=document.createElement("div");tools.className="run-tools";
-    const status=document.createElement("span");status.textContent=run.status;tools.append(status);
+    const status=document.createElement("span");
+    const runStatusLabels={queued:"排队中",starting:"准备执行",running:"执行中",cancelling:"正在取消",succeeded:"成功",failed:"失败",error:"错误",cancelled:"已取消",interrupted:"已中断"};
+    status.textContent=(runStatusLabels[run.status]||run.status)+(run.status==="queued"&&run.queuePosition? " · 第 "+run.queuePosition+" 位":"");tools.append(status);
+    if(!run.finishedAt&&["queued","starting","running","cancelling"].includes(run.status)){
+      const cancelRunButton=document.createElement("button");cancelRunButton.className="secondary";cancelRunButton.textContent=run.status==="queued"?"取消排队":"停止执行";
+      cancelRunButton.onclick=async()=>{cancelRunButton.disabled=true;try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/cancel",{method:"POST"});const result=await response.json();if(!response.ok)throw new Error(result.error||"停止请求失败");await refreshHistory()}catch(error){alert(error.message);cancelRunButton.disabled=false}};
+      tools.append(cancelRunButton);
+    }
     if(run.workflow&&run.finishedAt){
       const rerun=document.createElement("button");rerun.className="secondary";rerun.textContent="重跑整个工作流";
       rerun.title="使用当前已保存版本，不包含未保存的编辑器内容";
@@ -621,10 +629,26 @@ async function refreshRecoveryDiagnostics(){
     }
   }catch(error){status.textContent="诊断读取失败："+error.message}
 }
+function renderRunQueue(queue){
+  const root=$("runQueue");root.replaceChildren();
+  const heading=document.createElement("strong");heading.textContent="执行队列 · "+(queue.size||0)+" 项待处理/执行";root.append(heading);
+  const detail=document.createElement("div");detail.className="run-meta";
+  detail.textContent=queue.accepting===false?"调度器正在关闭，暂不接收新任务。":queue.active?"当前执行："+(queue.active.command||queue.active.id):"当前没有执行中的任务。";
+  root.append(detail);
+  for(const run of queue.queued||[]){
+    const row=document.createElement("div");row.className="run-meta";
+    row.textContent="第 "+run.queuePosition+" 位 · "+(run.command||run.id)+" · 排队于 "+(run.queuedAt||"未知时间");
+    const cancel=document.createElement("button");cancel.className="secondary";cancel.textContent="取消排队";
+    cancel.onclick=async()=>{cancel.disabled=true;try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/cancel",{method:"POST"});const result=await response.json();if(!response.ok)throw new Error(result.error||"取消失败");await refreshHistory()}catch(error){cancel.disabled=false;alert(error.message)}};
+    row.append(cancel);root.append(row);
+  }
+  if(!(queue.queued||[]).length){const empty=document.createElement("div");empty.className="run-meta";empty.textContent="当前没有等待中的任务。";root.append(empty)}
+}
 async function refreshHistory(){
   try{
-    const [r,archiveResponse]=await Promise.all([fetch("/api/runs"),fetch("/api/reports/archive/status")]);
+    const [r,archiveResponse,queueResponse]=await Promise.all([fetch("/api/runs"),fetch("/api/reports/archive/status"),fetch("/api/runs/queue")]);
     const data=await r.json();const archiveUsage=archiveResponse.ok?await archiveResponse.json():null;
+    if(queueResponse.ok)renderRunQueue(await queueResponse.json());
     renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
