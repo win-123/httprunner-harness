@@ -51,6 +51,15 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     await writeFile(runnerPath, runner, "utf8");
   }
 
+  if (runner.includes(iterationMarker) && !/^[ \\t]*"reflect"$/m.test(runner)) {
+    const importBlock = runner.match(/import \\([\\s\\S]*?\\n\\)/);
+    if (!importBlock) {
+      throw new Error("Pinned HttpRunner runner.go import block changed; cannot add reflect safely.");
+    }
+    runner = runner.replace(importBlock[0], importBlock[0].replace(/\\n\\)/, '\\n\\t"reflect"\\n)'));
+    await writeFile(runnerPath, runner, "utf8");
+  }
+
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
   const tzdataMarker = '_ "time/tzdata"';
