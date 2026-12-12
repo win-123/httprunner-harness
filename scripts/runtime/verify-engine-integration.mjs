@@ -293,7 +293,7 @@ teststeps:
     "/dataset/101|tenant-b",
     "/dataset/202|tenant-a",
     "/dataset/202|tenant-b",
-  ], `parameterization must execute every Cartesian-product combination exactly once and override config variables; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
+  ], `parameterization must execute every Cartesian-product combination exactly once and override config variables; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
   assert.deepEqual(parameterRequests.filter(item => item.pathname === "/priority"),
     Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
     "step variables must override parameter variables for each iteration");
