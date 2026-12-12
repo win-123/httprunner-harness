@@ -513,3 +513,59 @@ test("retains engine and overlay cleanup diagnostics when both fail", async () =
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("uses a fresh HttpRunner summary to recover extracted values when JSON logs omit them", async () => {
+  const { mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-extract-"));
+  const summaryPath = path.join(root, "hrp_summary.json");
+  const summary = {
+    success: true,
+    details: [{
+      success: true,
+      records: [{
+        name: "login",
+        step_type: "request",
+        success: true,
+        export_vars: { access_token: "summary-token", account: { id: 42 } },
+      }],
+      in_out: { export_vars: { refresh_token: "summary-refresh-token" } },
+    }],
+  };
+  const engine = {
+    async executeCommand(command, args, options) {
+      await writeFile(summaryPath, JSON.stringify(summary), "utf8");
+      const future = new Date(Date.now() + 2000);
+      await utimes(summaryPath, future, future);
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully", path: "hrp_summary.json",
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.yaml", "--log-json"] },
+        { nodeId: "extract", type: "extract", title: "Extract summary values", config: { mappings: [
+          { name: "access_token", fromNodeId: "login", path: "access_token" },
+          { name: "account_id", fromNodeId: "login", path: "account.id" },
+          { name: "refresh_token", fromNodeId: "login", path: "refresh_token" },
+        ] } },
+        { nodeId: "assert", type: "assert", title: "Assert recovered token", config: {
+          variable: "access_token", operator: "equals", expected: "summary-token",
+        } },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative }),
+      cwd: root,
+    });
+    assert.equal(result.status, "succeeded");
+    assert.deepEqual(result.contextNames, ["access_token", "account_id", "refresh_token"]);
+    assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
