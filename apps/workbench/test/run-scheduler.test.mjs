@@ -226,8 +226,13 @@ test("repeated cancellation of an active run remains idempotent until execution 
 });
 
 
-test("an escaped task failure is recorded and does not block later queued runs", async () => {
-  const scheduler = createRunScheduler();
+test("an escaped task failure is recorded, reported, and does not block later queued runs", async () => {
+  const reportedFailures = [];
+  const scheduler = createRunScheduler({
+    onTaskError: async (run, error) => {
+      reportedFailures.push({ id: run.id, message: error.message });
+    },
+  });
   const failed = makeRun("escaped-failure");
   const next = makeRun("after-escaped-failure");
   const nextStarted = deferred();
@@ -244,6 +249,7 @@ test("an escaped task failure is recorded and does not block later queued runs",
 
   assert.equal(failed.status, "failed");
   assert.equal(failed.error, "unexpected executor failure");
+  assert.deepEqual(reportedFailures, [{ id: failed.id, message: "unexpected executor failure" }]);
   assert.equal(next.status, "starting");
   assert.equal(scheduler.activeRunId, null);
   assert.equal(scheduler.getSnapshot().size, 0);
