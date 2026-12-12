@@ -13,15 +13,14 @@ async function fixture(extension, source) {
   return { root, testcase, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
-test("normalizes JSON workflow overlays to YAML and injects variables without modifying the source", async () => {
+test("injects JSON workflow variables without modifying the source testcase", async () => {
   const f = await fixture(".json", JSON.stringify({ config: { name: "case", variables: { existing: 1, token: "old" } }, teststeps: [] }, null, 2));
   try {
     const original = await readFile(f.testcase, "utf8");
     const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "secret", userId: 42 } });
     assert.ok(overlay);
     assert.match(path.basename(overlay.absolute), /^harness-workflow-/ , "HttpRunner overlays must not use hidden dot-prefixed filenames");
-    assert.equal(path.extname(overlay.absolute), ".yaml");
-    const data = parse(await readFile(overlay.absolute, "utf8"));
+    const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
     assert.deepEqual(data.config.variables, { existing: 1, token: "secret", userId: 42 });
     assert.equal(await readFile(f.testcase, "utf8"), original);
     assert.equal((await stat(overlay.absolute)).mode & 0o777, 0o600);
@@ -42,14 +41,10 @@ test("injects YAML workflow variables and preserves unrelated testcase data", as
   } finally { await f.cleanup(); }
 });
 
-test("normalizes JSON testcases even when workflow context is empty", async () => {
+test("does not create an overlay when there is no workflow context", async () => {
   const f = await fixture(".json", '{"config":{"variables":{}}}');
   try {
-    const overlay = await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: {} });
-    assert.ok(overlay);
-    assert.equal(path.extname(overlay.absolute), ".yaml");
-    assert.deepEqual(parse(await readFile(overlay.absolute, "utf8")), { config: { variables: {} } });
-    await overlay.cleanup();
+    assert.equal(await createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: {} }), null);
   } finally { await f.cleanup(); }
 });
 
@@ -93,8 +88,7 @@ test("preserves nested objects and arrays during workflow variable injection", a
       variables: { payload: nested, identifiers: [10, 20, { active: false }] },
     });
     try {
-      assert.equal(path.extname(overlay.absolute), ".yaml");
-      const data = parse(await readFile(overlay.absolute, "utf8"));
+      const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
       assert.deepEqual(data.config.variables.payload, nested);
       assert.deepEqual(data.config.variables.identifiers, [10, 20, { active: false }]);
       assert.deepEqual(data.config.variables.existing, { nested: [1, { keep: true }] });
