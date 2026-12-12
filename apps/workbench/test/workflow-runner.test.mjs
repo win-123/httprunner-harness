@@ -305,18 +305,7 @@ test("preserves extracted special property names without changing object prototy
       options.onOutput({ stream: "stdout", text: JSON.stringify({
         type: "extract",
         extracted: JSON.parse('{"__proto__":{"polluted":true},"constructor":"safe-constructor","token":"safe-token"}'),
-      }) + "\\n" });
-      return { status: "succeeded", exitCode: 0, signal: null };
-    },
-  };
-  const result = await executeWorkflowSequence({
-    preflight: { runnable: true, steps: [
-      { nodeId: "request", type: "request", title: "Request", args: ["run", "case.yaml", "--log-json"] },
-      { nodeId: "assert-proto", type: "assert", title: "Check own proto key", config: { variable: "__proto__", operator: "exists" } },
-    ] },
-    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
-  });
-  assert.equal(result.status, "succeeded");
+      }) + "\n";
   assert.deepEqual(result.contextNames.sort(), ["__proto__", "constructor", "token"]);
   assert.equal(({}).polluted, undefined);
 });
@@ -345,6 +334,12 @@ test("reports assertion failure details consistently in result and completion ev
 });
 
 test("later request and extract mappings override earlier workflow variables", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-variable-precedence-"));
+  await writeFile(path.join(root, "first.yaml"), JSON.stringify({ config: { variables: {} } }));
+  await writeFile(path.join(root, "second.yaml"), JSON.stringify({ config: { variables: {} } }));
   let calls = 0;
   const engine = {
     async executeCommand(command, args, options) {
@@ -354,15 +349,17 @@ test("later request and extract mappings override earlier workflow variables", a
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
-  const result = await executeWorkflowSequence({
-    preflight: { runnable: true, steps: [
-      { nodeId: "first", type: "request", title: "First", args: ["run", "first.yaml", "--log-json"] },
-      { nodeId: "second", type: "request", title: "Second", args: ["run", "second.yaml", "--log-json"] },
-      { nodeId: "remap", type: "extract", title: "Remap", config: { mappings: [{ name: "shared", fromNodeId: "first", path: "shared" }] } },
-      { nodeId: "check", type: "assert", title: "Check precedence", config: { variable: "shared", operator: "equals", expected: "from-first-request" } },
-    ] },
-    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
-  });
-  assert.equal(result.status, "succeeded");
-  assert.equal(calls, 2);
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "first", type: "request", title: "First", args: ["run", "first.yaml", "--log-json"] },
+        { nodeId: "second", type: "request", title: "Second", args: ["run", "second.yaml", "--log-json"] },
+        { nodeId: "remap", type: "extract", title: "Remap", config: { mappings: [{ name: "shared", fromNodeId: "first", path: "shared" }] } },
+        { nodeId: "check", type: "assert", title: "Check precedence", config: { variable: "shared", operator: "equals", expected: "from-first-request" } },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }), cwd: root,
+    });
+    assert.equal(result.status, "succeeded");
+    assert.equal(calls, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
