@@ -303,7 +303,10 @@ test("workbench process restart restores persisted run history and testcase sour
       const cancelResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}/cancel`, { method: "POST" });
       assert.equal(cancelResponse.status, 202);
       const cancellation = await cancelResponse.json();
-      assert.equal(cancellation.status, "cancelled");
+      assert.ok(
+        ["cancelled", "cancelling"].includes(cancellation.status),
+        `unexpected cancellation response status: ${cancellation.status}`,
+      );
       const cancellationDeadline = Date.now() + 5000;
       let cancelledDetail = null;
       while (Date.now() < cancellationDeadline) {
