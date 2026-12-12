@@ -689,7 +689,7 @@ export function summarizeRun(run) {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
     ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null, outcomeAssessment: run.uixt?.outcomeAssessment ?? null, verification: run.uixt?.verification ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
-    queuedAt: run.queuedAt ?? null, queuePosition: run.finishedAt ? null : runScheduler.getQueuePosition(run.id),
+    ...(run.queuedAt ? { queuedAt: run.queuedAt, queuePosition: run.finishedAt ? null : runScheduler.getQueuePosition(run.id) } : {}),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     ...(run.testcase ? { testcase: run.testcase } : {}),
