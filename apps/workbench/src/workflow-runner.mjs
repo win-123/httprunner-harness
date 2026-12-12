@@ -40,7 +40,7 @@ function evaluateWorkflowAssertion(config, context) {
 function collectExtractedValues(output) {
   if (!output) return {};
   const parsed = parseHttpRunnerOutput(output);
-  const extracted = {};
+  const extracted = Object.create(null);
   for (const record of parsed.records) {
     if (record.extracted && typeof record.extracted === "object" && !Array.isArray(record.extracted)) {
       Object.assign(extracted, record.extracted);
@@ -73,7 +73,7 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot, executio
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
   if (!Number.isFinite(executionStartedAt) || info.mtimeMs <= executionStartedAt) return null;
   const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
-  const extracted = {};
+  const extracted = Object.create(null);
   for (const testcase of parsed.cases) {
     for (const step of testcase.steps) {
       if (step.extracted && typeof step.extracted === "object" && !Array.isArray(step.extracted)) {
