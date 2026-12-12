@@ -314,6 +314,21 @@ test("workbench process restart restores persisted run history and testcase sour
       assert.notEqual(afterCancelQueue.active?.id, queuedToCancel.id);
     }
 
+    const burstDeadline = Date.now() + 20000;
+    const burstTerminal = new Set();
+    while (Date.now() < burstDeadline && burstTerminal.size < burstIds.length) {
+      for (const id of burstIds) {
+        if (burstTerminal.has(id)) continue;
+        const response = await fetch(`${child.origin}/api/runs/${id}`);
+        if (response.status === 200) {
+          const detail = await response.json();
+          if (detail.finishedAt) burstTerminal.add(id);
+        }
+      }
+      if (burstTerminal.size < burstIds.length) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(burstTerminal.size, burstIds.length, "all burst runs should settle before process restart");
+
     let executedRun = null;
     const executionDeadline = Date.now() + 20000;
     while (Date.now() < executionDeadline) {
