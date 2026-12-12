@@ -34,6 +34,8 @@ test("run scheduler executes accepted runs in FIFO order without overlap", async
   while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(events, ["first:start", "first:end", "second:start"]);
   assert.equal(scheduler.activeRunId, null);
+  scheduler.reopen();
+  assert.equal(scheduler.size, 0);
 });
 
 test("queued run cancellation removes it without starting its task", async () => {
