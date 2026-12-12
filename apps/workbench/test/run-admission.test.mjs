@@ -15,21 +15,21 @@ test("run admission returns a conflict for an active run without mutating it", (
   );
 });
 
-test("ordinary test runs enter the scheduler while workflow and command retain admission guards", async () => {
+test("all execution entry points submit work to the shared serial scheduler", async () => {
   const { readFile } = await import("node:fs/promises");
   const { fileURLToPath } = await import("node:url");
   const serverPath = fileURLToPath(new URL("../src/server.mjs", import.meta.url));
   const server = await readFile(serverPath, "utf8");
-  const ordinaryStart = server.slice(server.indexOf("function startRun("), server.indexOf("\nfunction startWorkflowRun("));
-  assert.ok(ordinaryStart.includes("runScheduler.enqueue(run, async () =>"));
-  assert.ok(ordinaryStart.includes('status: "queued"'));
-  assert.equal(ordinaryStart.includes("assertRunAdmission(activeRunId)"), false);
-
-  for (const entryPoint of ["function startWorkflowRun(", "function startCommand("]) {
+  for (const entryPoint of ["function startRun(", "function startWorkflowRun(", "function startCommand("]) {
     const start = server.indexOf(entryPoint);
     assert.notEqual(start, -1, entryPoint + " exists");
     const end = server.indexOf("\nfunction ", start + 1);
     assert.notEqual(end, -1, entryPoint + " has a following function");
-    assert.ok(server.slice(start, end).includes("assertRunAdmission(activeRunId);"), entryPoint + " keeps admission guard");
+    const body = server.slice(start, end);
+    assert.ok(body.includes("runScheduler.enqueue(run, async () =>"), entryPoint + " queues execution");
+    assert.ok(body.includes('status: "queued"'), entryPoint + " creates a queued run");
+    assert.equal(body.includes("assertRunAdmission(activeRunId)"), false);
   }
+  assert.ok(server.includes('url.pathname === "/api/runs/queue"'));
+  assert.ok(server.includes("queuePosition: run.finishedAt ? null : runScheduler.getQueuePosition(run.id)"));
 });
