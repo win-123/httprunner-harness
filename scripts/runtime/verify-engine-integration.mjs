@@ -76,7 +76,7 @@ const server = http.createServer((req, res) => {
   const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
   const statusCode = pathname === "/missing" ? 404 : 200;
   const datasetMatch = pathname.match(/^\/dataset\/(\d+)$/);
-  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : datasetMatch ? { id: Number(datasetMatch[1]), tenant: req.headers["x-tenant"] || null } : pathname === "/missing" ? { error: "not_found" } : { token });
+  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : datasetMatch ? { id: Number(datasetMatch[1]), tenant: req.headers["x-tenant"] || null } : pathname === "/missing" ? { error: "not_found" } : { token, tenant: req.headers["x-tenant"] || null });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
@@ -261,7 +261,7 @@ teststeps:
       - check: status_code
         assert: equals
         expect: 200
-      - check: body.token
+      - check: body.tenant
         assert: equals
         expect: step-local
 `);
