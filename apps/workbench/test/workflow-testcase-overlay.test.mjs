@@ -74,3 +74,43 @@ test("rejects unsafe variable names and excessive context", async () => {
     await assert.rejects(() => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: values }), /100-variable limit/);
   } finally { await f.cleanup(); }
 });
+
+test("preserves nested objects and arrays during workflow variable injection", async () => {
+  const source = JSON.stringify({
+    config: { variables: { existing: { nested: [1, { keep: true }] } } },
+    teststeps: [{ name: "unchanged", request: { params: { ids: [3, 5, 8] } } }],
+  }, null, 2);
+  const f = await fixture(".json", source);
+  const nested = JSON.parse('{"profile":{"roles":["reader","writer"],"settings":{"enabled":true}},"items":[1,{"key":"value"}],"__proto__":{"polluted":true}}');
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root,
+      variables: { payload: nested, identifiers: [10, 20, { active: false }] },
+    });
+    try {
+      const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
+      assert.deepEqual(data.config.variables.payload, nested);
+      assert.deepEqual(data.config.variables.identifiers, [10, 20, { active: false }]);
+      assert.deepEqual(data.config.variables.existing, { nested: [1, { keep: true }] });
+      assert.deepEqual(data.teststeps[0].request.params.ids, [3, 5, 8]);
+      assert.equal(({}).polluted, undefined);
+      assert.equal(await readFile(f.testcase, "utf8"), source);
+    } finally {
+      await overlay.cleanup();
+    }
+  } finally { await f.cleanup(); }
+});
+
+test("rejects prototype-sensitive top-level workflow variable names", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    for (const name of ["__proto__", "constructor", "prototype"]) {
+      const variables = Object.create(null);
+      variables[name] = "blocked";
+      await assert.rejects(
+        () => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables }),
+        /invalid variable name/,
+      );
+    }
+  } finally { await f.cleanup(); }
+});
