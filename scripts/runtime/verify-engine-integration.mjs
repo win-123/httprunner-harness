@@ -58,6 +58,7 @@ const receivedTokens = [];
 const resourceRequests = [];
 const parameterRequests = [];
 const environmentRequests = [];
+const requestShapeCaptures = [];
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
@@ -67,6 +68,26 @@ const server = http.createServer((req, res) => {
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   const statusCode = pathname === "/missing" ? 404 : 200;
+  if (pathname === "/request-shapes") {
+    const chunks = [];
+    req.on("data", chunk => chunks.push(chunk));
+    req.on("end", () => {
+      let requestBody = {};
+      try { requestBody = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
+      const capture = {
+        method: req.method,
+        query: Object.fromEntries(new URL(req.url, baseUrl).searchParams.entries()),
+        header: req.headers["x-harness-test"] || null,
+        cookie: req.headers.cookie || null,
+        body: requestBody,
+      };
+      requestShapeCaptures.push(capture);
+      const body = JSON.stringify(capture);
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    });
+    return;
+  }
   if (pathname === "/slow") {
     const timer = setTimeout(() => {
       if (res.destroyed) return;
@@ -257,6 +278,60 @@ teststeps:
         expect: not_found
 `);
   await executeOverlay(notFoundPath, {}, true);
+
+  // Exercise real upstream HTTP request serialization across method, query,
+  // custom headers, cookies and JSON body, then validate the echoed payload.
+  const requestShapesPath = path.join(workspace, "api-request-shapes.yaml");
+  await writeFile(requestShapesPath, `config:
+  name: real HttpRunner HTTP request shape coverage
+  base_url: ${baseUrl}
+  variables:
+    payload_name: harness-api
+teststeps:
+  - name: post query headers cookie and JSON body
+    request:
+      method: POST
+      url: /request-shapes
+      params:
+        source: integration
+        page: 3
+      headers:
+        X-Harness-Test: request-shape
+        Cookie: session=fixture-cookie
+      json:
+        name: $payload_name
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.method
+        assert: equals
+        expect: POST
+      - check: body.query.source
+        assert: equals
+        expect: integration
+      - check: body.query.page
+        assert: equals
+        expect: "3"
+      - check: body.header
+        assert: equals
+        expect: request-shape
+      - check: body.cookie
+        assert: equals
+        expect: session=fixture-cookie
+      - check: body.body.name
+        assert: equals
+        expect: harness-api
+`);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(requestShapesPath, {}, true);
+  assert.deepEqual(requestShapeCaptures, [{
+    method: "POST",
+    query: { source: "integration", page: "3" },
+    header: "request-shape",
+    cookie: "session=fixture-cookie",
+    body: { name: "harness-api" },
+  }], "real HttpRunner must preserve HTTP method, query, custom header, cookie and JSON body");
 
   // Native config.parameters data-driven execution and variable precedence:
   // parameter variables override config variables; step variables override parameters.
