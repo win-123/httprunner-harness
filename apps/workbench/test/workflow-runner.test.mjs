@@ -220,6 +220,32 @@ test("fails extraction explicitly when HttpRunner stdout exceeds the capture lim
 });
 
 
+test("fails extraction when captured output is truncated even if the requested value was already seen", async () => {
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stdout", text: JSON.stringify({
+        type: "extract", extracted: { access_token: "captured-before-truncation" },
+      }) + "\\n" });
+      options.onOutput({ stream: "stdout", text: "x".repeat(1024 * 1024 + 1) });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const preflight = { runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+    { nodeId: "extract", type: "extract", title: "Extract", config: { mappings: [
+      { name: "token", fromNodeId: "login", path: "access_token" },
+    ] } },
+    { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+  ] };
+  const result = await executeWorkflowSequence({
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "failed", "skipped"]);
+  assert.match(result.steps[1].error, /exceeded the 1 MiB capture limit/);
+  assert.equal(engine.calls?.length ?? 0, 0);
+});
+
 test("ignores a stale workspace summary when child output only forges the saved message", async () => {
   const { mkdtemp, readFile, rm, utimes, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
