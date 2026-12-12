@@ -90,7 +90,7 @@ export function serializeRunHistory(runs) {
     args: Array.isArray(run.args) ? sanitizeRunEventPayload(run.args.slice(0, 50).filter(value => typeof value === "string").map(value => value.slice(0, 1000))) : [],
     startedAt: run.startedAt,
     ...(typeof run.queuedAt === "string" && Number.isFinite(Date.parse(run.queuedAt)) ? { queuedAt: run.queuedAt } : {}),
-    wasQueuedAtShutdown: !run.finishedAt && run.status === "queued",
+    ...(!run.finishedAt && (run.status === "queued" || run.wasQueuedAtShutdown === true) ? { wasQueuedAtShutdown: true } : {}),
     finishedAt: run.finishedAt || null,
     exitCode: Number.isInteger(run.exitCode) ? run.exitCode : null,
     signal: typeof run.signal === "string" ? run.signal.slice(0, 80) : null,
