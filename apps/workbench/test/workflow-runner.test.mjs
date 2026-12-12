@@ -227,7 +227,7 @@ test("fails extraction when captured output is truncated even if the requested v
       executions += 1;
       options.onOutput({ stream: "stdout", text: JSON.stringify({
         type: "extract", extracted: { access_token: "captured-before-truncation" },
-      }) + "\\n" });
+      }) + "\n" });
       options.onOutput({ stream: "stdout", text: "x".repeat(1024 * 1024 + 1) });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
@@ -342,4 +342,27 @@ test("reports assertion failure details consistently in result and completion ev
   assert.deepEqual(completion.assertion, step.assertion);
   assert.equal(completion.error, step.error);
   assert.equal(result.steps[1].status, "skipped");
+});
+
+test("later request and extract mappings override earlier workflow variables", async () => {
+  let calls = 0;
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls += 1;
+      const value = calls === 1 ? "from-first-request" : "from-second-request";
+      options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { shared: value } }) + "\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const result = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "first", type: "request", title: "First", args: ["run", "first.yaml", "--log-json"] },
+      { nodeId: "second", type: "request", title: "Second", args: ["run", "second.yaml", "--log-json"] },
+      { nodeId: "remap", type: "extract", title: "Remap", config: { mappings: [{ name: "shared", fromNodeId: "first", path: "shared" }] } },
+      { nodeId: "check", type: "assert", title: "Check precedence", config: { variable: "shared", operator: "equals", expected: "from-first-request" } },
+    ] },
+    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(calls, 2);
 });
