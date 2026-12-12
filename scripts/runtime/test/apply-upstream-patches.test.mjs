@@ -31,6 +31,11 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     assert.match(response, /assertFunc\(reporter, checkValue, expectValue\)/);
     assert.match(response, /if v\.t != nil \{ v\.t\.Fail\(\) \}/);
     await applyUpstreamCompatibilityPatches(root);
+    const runnerAfterSecondPass = await readFile(path.join(root, "runner.go"), "utf8");
+    assert.equal(runnerAfterSecondPass.match(/HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/g)?.length, 1,
+      "parameter iteration isolation marker must be inserted exactly once");
+    assert.equal(runnerAfterSecondPass.match(/originalTestSteps := caseRunner\.TestSteps/g)?.length, 1,
+      "the pristine testcase steps must be captured exactly once");
     assert.equal((await readFile(path.join(root, "step_request_response.go"), "utf8")).match(/type validationReporter struct\{\}/g).length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
