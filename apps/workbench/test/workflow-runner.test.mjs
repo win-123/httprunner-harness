@@ -374,3 +374,52 @@ test("later request and extract mappings override earlier workflow variables", a
     assert.equal(calls, 2);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("cleans temporary testcase overlays after engine errors, failures, and cancellation", async () => {
+  const { mkdtemp, readdir, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  for (const mode of ["throw", "failed", "cancelled"]) {
+    const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-cleanup-"));
+    await writeFile(path.join(root, "login.json"), JSON.stringify({ config: { variables: {} } }));
+    await writeFile(path.join(root, "next.json"), JSON.stringify({ config: { variables: {} } }));
+    const controller = new AbortController();
+    let calls = 0;
+    const engine = {
+      async executeCommand(command, args, options) {
+        calls += 1;
+        if (calls === 1) {
+          options.onOutput({ stream: "stdout", text: JSON.stringify({
+            type: "extract", extracted: { access_token: "cleanup-secret" },
+          }) + "\\n" });
+          return { status: "succeeded", exitCode: 0, signal: null };
+        }
+        if (mode === "throw") throw new Error("engine transport failed");
+        if (mode === "cancelled") {
+          controller.abort();
+          return { status: "cancelled", exitCode: null, signal: "SIGTERM" };
+        }
+        return { status: "failed", exitCode: 17, signal: null };
+      },
+    };
+    try {
+      const result = await executeWorkflowSequence({
+        preflight: { runnable: true, steps: [
+          { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+          { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+        ] },
+        engineService: engine,
+        resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+        cwd: root,
+        signal: controller.signal,
+      });
+      assert.equal(result.status, mode === "cancelled" ? "cancelled" : "failed", mode);
+      assert.equal(calls, 2, mode);
+      assert.deepEqual((await readdir(root)).filter(name => name.startsWith("harness-workflow-")), [], mode);
+      assert.equal((await readdir(root)).sort().join(","), "login.json,next.json", mode);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
