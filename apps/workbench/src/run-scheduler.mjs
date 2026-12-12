@@ -68,10 +68,16 @@ export function createRunScheduler() {
     return { cancelled, activeRun: active?.run ?? null };
   }
 
+  function reopen() {
+    if (active || queue.length) throw new Error("Cannot reopen a scheduler while work is still active.");
+    closed = false;
+  }
+
   return {
     enqueue,
     cancel,
     close,
+    reopen,
     get size() { return entries.size; },
     get activeRunId() { return active?.run.id ?? null; },
     get queuedRunIds() { return queue.map(entry => entry.run.id); },
