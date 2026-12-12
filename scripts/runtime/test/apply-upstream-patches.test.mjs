@@ -11,7 +11,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
     await writeFile(path.join(root, "runner.go"),
       "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
-      "func runParameters(caseRunner *CaseRunner) error {\r\n\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\tif err != nil { return err }\r\n\t}\r\n\treturn nil\r\n}\r\n");
+      "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n");
     await writeFile(path.join(root, "logger.go"),
       "package hrp\nimport (\n\t\"time\"\n)\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
     const responseFixture = "package hrp\ntype responseObject struct { t *testing.T }\n" +
