@@ -51,12 +51,17 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     await writeFile(runnerPath, runner, "utf8");
   }
 
-  if (runner.includes(iterationMarker) && !/^[ \\t]*"reflect"$/m.test(runner)) {
-    const importBlock = runner.match(/import \\([\\s\\S]*?\\n\\)/);
-    if (!importBlock) {
-      throw new Error("Pinned HttpRunner runner.go import block changed; cannot add reflect safely.");
+  if (runner.includes(iterationMarker) && !/^[ \t]*"reflect"$/m.test(runner)) {
+    const importBlock = runner.match(/import \([\s\S]*?\n\)/);
+    if (importBlock) {
+      runner = runner.replace(importBlock[0], importBlock[0].replace(/\n\)/, '\n\t"reflect"\n)'));
+    } else {
+      const singleImport = runner.match(/^import "([^"]+)"$/m);
+      if (!singleImport) {
+        throw new Error("Pinned HttpRunner runner.go import declaration changed; cannot add reflect safely.");
+      }
+      runner = runner.replace(singleImport[0], 'import (\n\t"' + singleImport[1] + '"\n\t"reflect"\n)');
     }
-    runner = runner.replace(importBlock[0], importBlock[0].replace(/\\n\\)/, '\\n\\t"reflect"\\n)'));
     await writeFile(runnerPath, runner, "utf8");
   }
 
