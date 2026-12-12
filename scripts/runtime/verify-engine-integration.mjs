@@ -113,6 +113,26 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
   const original = await readFile(testcasePath, "utf8");
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
   const executionPath = overlay?.relative ?? path.relative(workspace, testcasePath).split(path.sep).join("/");
+  // Validate the exact temporary artifact passed to hrp, not just the source
+  // fixture. This distinguishes overlay serialization defects from upstream
+  // testcase decoding defects (which can otherwise yield a green zero-step run).
+  let overlayShape = null;
+  if (overlay && path.extname(testcasePath).toLowerCase() === ".json") {
+    const serializedOverlay = JSON.parse(await readFile(overlay.absolute, "utf8"));
+    assert.ok(Array.isArray(serializedOverlay.teststeps),
+      "JSON workflow overlay must retain the teststeps array");
+    assert.ok(serializedOverlay.teststeps.length > 0,
+      "JSON workflow overlay must retain at least one testcase step");
+    assert.ok(serializedOverlay.teststeps.every(step =>
+      step && step.request && typeof step.request === "object" && !Array.isArray(step.request)),
+    "JSON workflow overlay must retain every request action");
+    overlayShape = {
+      format: "json",
+      teststeps: serializedOverlay.teststeps.length,
+      requestSteps: serializedOverlay.teststeps.filter(step => step?.request && typeof step.request === "object").length,
+      topLevelKeys: Object.keys(serializedOverlay).sort(),
+    };
+  }
   let output = "";
   try {
     // Empty workflow context is a valid no-op: execute the original testcase
@@ -140,7 +160,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
     assert.equal(summary.totals.testcases.total, expectedTestcases, `HttpRunner must execute ${expectedTestcases} testcase(s) for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
     assert.ok(summary.totals.teststeps.total > 0,
-      `HttpRunner reported a testcase without executing any steps for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
+      `HttpRunner reported a testcase without executing any steps for ${path.basename(testcasePath)}; overlay shape: ${JSON.stringify(overlayShape)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
