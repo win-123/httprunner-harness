@@ -192,3 +192,35 @@ test("multiple queued cancellations preserve FIFO order and promote remaining wo
   assert.equal(scheduler.getSnapshot().size, 0);
   assert.equal(scheduler.activeRunId, null);
 });
+
+
+test("repeated cancellation of an active run remains idempotent until execution settles", async () => {
+  const scheduler = createRunScheduler();
+  const gate = deferred();
+  const started = deferred();
+  const active = makeRun("repeat-active-cancel");
+  let executions = 0;
+
+  scheduler.enqueue(active, async () => {
+    executions += 1;
+    started.resolve();
+    await gate.promise;
+  });
+  await started.promise;
+
+  const first = scheduler.cancel(active.id);
+  const second = scheduler.cancel(active.id);
+  assert.deepEqual(first, { cancelled: true, status: "running" });
+  assert.deepEqual(second, { cancelled: true, status: "running" });
+  assert.equal(active.controller.signal.aborted, true);
+  assert.equal(scheduler.activeRunId, active.id);
+  assert.equal(scheduler.getSnapshot().size, 1);
+  assert.equal(scheduler.getQueuePosition(active.id), 0);
+  assert.equal(executions, 1);
+
+  gate.resolve();
+  while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scheduler.activeRunId, null);
+  assert.equal(scheduler.cancel(active.id).status, "not_found");
+  assert.equal(executions, 1);
+});
