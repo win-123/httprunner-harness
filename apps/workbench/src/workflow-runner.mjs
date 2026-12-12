@@ -207,7 +207,7 @@ export async function executeWorkflowSequence({
         cleanupError = error;
       }
       if (executionError && cleanupError) {
-        throw new AggregateError([executionError, cleanupError], "HttpRunner execution and temporary testcase cleanup both failed.");
+        throw new AggregateError([executionError, cleanupError], "HttpRunner execution failed: " + executionError.message + "; temporary testcase cleanup failed: " + cleanupError.message);
       }
       if (executionError) throw executionError;
       if (cleanupError) {
