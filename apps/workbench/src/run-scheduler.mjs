@@ -81,5 +81,13 @@ export function createRunScheduler() {
     get size() { return entries.size; },
     get activeRunId() { return active?.run.id ?? null; },
     get queuedRunIds() { return queue.map(entry => entry.run.id); },
+    getQueuePosition(id) {
+      if (active?.run.id === id) return 0;
+      const index = queue.findIndex(entry => entry.run.id === id);
+      return index < 0 ? null : index + 1 + (active ? 1 : 0);
+    },
+    getSnapshot() {
+      return { activeRunId: active?.run.id ?? null, queuedRunIds: queue.map(entry => entry.run.id), size: entries.size, closed };
+    },
   };
 }
