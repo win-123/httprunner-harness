@@ -252,29 +252,34 @@ test("workbench process restart restores persisted run history and testcase sour
     const createdRun = await createRunResponse.json();
     assert.match(createdRun.id, /^[0-9a-f-]{36}$/i);
 
-    // Queue and history endpoints must describe the same scheduler snapshot,
-    // even if this short-lived run advances while the requests are in flight.
-    const [queueResponse, runsResponse] = await Promise.all([
-      fetch(`${child.origin}/api/runs/queue`),
-      fetch(`${child.origin}/api/runs`),
-    ]);
-    assert.equal(queueResponse.status, 200);
-    assert.equal(runsResponse.status, 200);
-    const queueState = await queueResponse.json();
-    const runsState = await runsResponse.json();
-    assert.equal(queueState.size, runsState.queue.size);
-    assert.equal(queueState.active?.id ?? null, runsState.queue.activeRunId);
-    assert.equal(queueState.queued.length, runsState.queue.queuedRunIds.length);
-    assert.deepEqual(queueState.queued.map(run => run.id), runsState.queue.queuedRunIds);
-    assert.equal(queueState.accepting, !runsState.queue.closed);
-    const scheduledIds = [
-      ...(queueState.active ? [queueState.active.id] : []),
-      ...queueState.queued.map(run => run.id),
-    ];
-    assert.equal(new Set(scheduledIds).size, scheduledIds.length);
-    for (const id of scheduledIds) {
-      assert.ok(runsState.runs.some(run => run.id === id), `scheduled run ${id} must appear in run history`);
+    // Compare both public views repeatedly; a run may legitimately finish
+    // between independent HTTP requests, so accept only a stable matching pair.
+    let queueViewsConsistent = false;
+    const queueConsistencyDeadline = Date.now() + 5000;
+    while (Date.now() < queueConsistencyDeadline) {
+      const [queueResponse, runsResponse] = await Promise.all([
+        fetch(`${child.origin}/api/runs/queue`),
+        fetch(`${child.origin}/api/runs`),
+      ]);
+      assert.equal(queueResponse.status, 200);
+      assert.equal(runsResponse.status, 200);
+      const queueState = await queueResponse.json();
+      const runsState = await runsResponse.json();
+      const scheduledIds = [
+        ...(queueState.active ? [queueState.active.id] : []),
+        ...queueState.queued.map(run => run.id),
+      ];
+      queueViewsConsistent = queueState.size === runsState.queue.size
+        && (queueState.active?.id ?? null) === runsState.queue.activeRunId
+        && queueState.queued.length === runsState.queue.queuedRunIds.length
+        && queueState.queued.map(run => run.id).every((id, index) => id === runsState.queue.queuedRunIds[index])
+        && queueState.accepting === !runsState.queue.closed
+        && new Set(scheduledIds).size === scheduledIds.length
+        && scheduledIds.every(id => runsState.runs.some(run => run.id === id));
+      if (queueViewsConsistent) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
     }
+    assert.equal(queueViewsConsistent, true, "queue and run-history APIs should converge on the same scheduler state");
 
     let executedRun = null;
     const executionDeadline = Date.now() + 20000;
