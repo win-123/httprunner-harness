@@ -14,3 +14,18 @@ test("run admission returns a conflict for an active run without mutating it", (
       && /already active/.test(error.message),
   );
 });
+
+test("all execution entry points use the shared admission contract", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { fileURLToPath } = await import("node:url");
+  const serverPath = fileURLToPath(new URL("../src/server.mjs", import.meta.url));
+  const server = await readFile(serverPath, "utf8");
+  assert.equal((server.match(/assertRunAdmission\\(activeRunId\\);/g) || []).length, 3);
+  assert.doesNotMatch(server, /if \\(activeRunId\\) throw new Error\\("A run is already active/);
+  for (const entryPoint of ["function startRun(", "function startWorkflowRun(", "function startCommand("]) {
+    const start = server.indexOf(entryPoint);
+    assert.notEqual(start, -1, entryPoint + " exists");
+    const body = server.slice(start, server.indexOf("\\n}", start) + 2);
+    assert.match(body, /assertRunAdmission\\(activeRunId\\);/);
+  }
+});
