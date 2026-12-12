@@ -29,6 +29,9 @@ test("run scheduler executes accepted runs in FIFO order without overlap", async
   await started.promise;
   assert.equal(first.status, "starting");
   assert.equal(second.status, "queued");
+  assert.equal(scheduler.getQueuePosition("first"), 0);
+  assert.equal(scheduler.getQueuePosition("second"), 2);
+  assert.deepEqual(scheduler.getSnapshot().queuedRunIds, ["second"]);
   assert.deepEqual(events, ["first:start"]);
   firstGate.resolve();
   while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
@@ -51,6 +54,7 @@ test("queued run cancellation removes it without starting its task", async () =>
   assert.equal(result.cancelled, true);
   assert.equal(result.status, "queued");
   assert.equal(queued.controller.signal.aborted, true);
+  assert.equal(scheduler.getQueuePosition("queued"), null);
   gate.resolve();
   while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
   assert.equal(scheduler.size, 0);
