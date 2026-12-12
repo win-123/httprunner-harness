@@ -9,6 +9,7 @@ import { readWorkspaceReportContent } from "./report-content.mjs";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
+import { assertRunAdmission } from "./run-admission.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -813,7 +814,7 @@ function publish(run, type, payload = {}) {
 }
 
 function startRun(input) {
-  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  assertRunAdmission(activeRunId);
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
   const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
