@@ -392,7 +392,7 @@ test("cleans temporary testcase overlays after engine errors, failures, and canc
         if (calls === 1) {
           options.onOutput({ stream: "stdout", text: JSON.stringify({
             type: "extract", extracted: { access_token: "cleanup-secret" },
-          }) + "\\n" });
+          }) + "\n" });
           return { status: "succeeded", exitCode: 0, signal: null };
         }
         if (mode === "throw") throw new Error("engine transport failed");
