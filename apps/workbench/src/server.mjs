@@ -690,6 +690,7 @@ export function summarizeRun(run) {
     id: run.id, command: run.command || "run", status: run.status, args: [...run.args], retryOf: run.retryOf ?? null, retryAttempt: run.retryAttempt ?? 0,
     ...(run.kind === "uixt" ? { operationId: run.operationId || run.id, kind: "uixt", toolName: run.toolName, device: run.device ?? null, failureCategory: run.uixt?.failureCategory ?? null, recoveryHint: run.uixt?.recoveryHint ?? null, outcomeAssessment: run.uixt?.outcomeAssessment ?? null, verification: run.uixt?.verification ?? null } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, rerunMode: run.rerunMode ?? null, startNodeId: run.startNodeId ?? null } : {}),
+    queuedAt: run.queuedAt ?? null, queuePosition: run.finishedAt ? null : runScheduler.getQueuePosition(run.id),
     startedAt: run.startedAt, finishedAt: run.finishedAt || null,
     exitCode: run.exitCode ?? null, signal: run.signal ?? null,
     ...(run.testcase ? { testcase: run.testcase } : {}),
@@ -1855,6 +1856,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/history/recovery") {
       return json(res, 200, { ...runHistoryRecovery });
     }
+    if (req.method === "GET" && url.pathname === "/api/runs/queue") {
+      const snapshot = runScheduler.getSnapshot();
+      const queued = snapshot.queuedRunIds.map((id, index) => {
+        const run = runs.get(id);
+        return run ? { ...summarizeRun(run), queuePosition: index + (snapshot.activeRunId ? 1 : 0) + 1 } : null;
+      }).filter(Boolean);
+      const active = snapshot.activeRunId ? runs.get(snapshot.activeRunId) : null;
+      return json(res, 200, {
+        active: active ? summarizeRun(active) : null,
+        queued,
+        size: snapshot.size,
+        accepting: !snapshot.closed,
+      });
+    }
     if (req.method === "GET" && url.pathname === "/api/runs") {
       const allItems = [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
       const items = allItems.slice(0, 100);
@@ -1865,7 +1880,7 @@ const server = http.createServer(async (req, res) => {
             && JSON.stringify(candidate.args || []) === JSON.stringify(run.args || []));
         return { ...summarizeRun(run), comparison: previous ? sanitizeRunEventPayload(compareRunHistory(run, previous)) : null };
       });
-      return json(res, 200, { runs: summaries, activeRunId, quality: summarizeHistoryQuality(allItems), retryOutcomes: summarizeRetryOutcomes(allItems) });
+      return json(res, 200, { runs: summaries, activeRunId: runScheduler.activeRunId, queue: runScheduler.getSnapshot(), quality: summarizeHistoryQuality(allItems), retryOutcomes: summarizeRetryOutcomes(allItems) });
     }
     const verificationMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/verification$/i);
     if (req.method === "POST" && verificationMatch) {
