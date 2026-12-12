@@ -10,7 +10,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
   try {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
     await writeFile(path.join(root, "runner.go"),
-      "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
+      "package hrp\r\nimport (\"testing\"; \"reflect\")\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
       "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n");
     await writeFile(path.join(root, "logger.go"),
       "package hrp\nimport (\n\t\"time\"\n)\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
@@ -26,7 +26,10 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
       "the native HttpRunner binary must carry IANA timezone data on Windows");
     assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
     assert.match(runner, /HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/);
-    assert.match(runner, /copier\.Copy\(&iterationTestSteps, originalTestSteps\)/);
+    assert.match(runner, /reflect\.New\(stepValue\.Elem\(\)\.Type\(\)\)/);
+    assert.match(runner, /copier\.CopyWithOption\(clonedStep\.Interface\(\), originalStep, copier\.Option\{DeepCopy: true\}\)/);
+    assert.match(runner, /iterationTestSteps = append\(iterationTestSteps, clonedStep\.Interface\(\)\.\(IStep\)\)/);
+    assert.doesNotMatch(runner, /copier\.Copy\(&iterationTestSteps, originalTestSteps\)/);
     assert.match(response, /type validationReporter struct\{\}/);
     assert.match(response, /assertFunc\(reporter, checkValue, expectValue\)/);
     assert.match(response, /if v\.t != nil \{ v\.t\.Fail\(\) \}/);
