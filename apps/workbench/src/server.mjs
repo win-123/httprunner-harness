@@ -10,6 +10,7 @@ import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { assertRunAdmission } from "./run-admission.mjs";
+import { createRunScheduler } from "./run-scheduler.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -62,6 +63,7 @@ const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
 const REPORT_ARCHIVE_ROOT = path.join(USER_DATA_ROOT, "report-archives");
 const reportArchiveStore = createReportArchiveStore({ root: REPORT_ARCHIVE_ROOT });
 const runHistoryMutationQueue = createSerialTaskQueue();
+const runScheduler = createRunScheduler();
 await reportArchiveStore.initialize();
 const testcaseSnapshotStore = createTestcaseSnapshotStore({ root: TESTCASE_SNAPSHOT_ROOT });
 await testcaseSnapshotStore.initialize();
@@ -814,16 +816,17 @@ function publish(run, type, payload = {}) {
 }
 
 function startRun(input) {
-  assertRunAdmission(activeRunId);
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
-  const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  const run = { id, status: "queued", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
   void persistRuns();
-  activeRunId = id;
-  trackActiveRunCompletion(run);
-  publish(run, "status", { status: "starting", args });
-  (async () => {
+  publish(run, "status", { status: "queued", args });
+  runScheduler.enqueue(run, async () => {
+    activeRunId = id;
+    trackActiveRunCompletion(run);
+    run.status = "starting";
+    publish(run, "status", { status: "starting", args });
     try {
       const { absolute } = await workspaceFile(input.testcase);
       const source = await readWorkspaceTestcase(WORKSPACE, input.testcase);
@@ -849,14 +852,14 @@ function startRun(input) {
       });
       run.status = result.status;
       publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
-      finishRun(run, result.exitCode, result.signal);
+      await finishRun(run, result.exitCode, result.signal);
     } catch (error) {
-      run.status = "failed";
+      run.status = run.controller.signal.aborted ? "cancelled" : "failed";
       run.error = error.message;
       publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
-      finishRun(run, null, error.message);
+      await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
-  })();
+  });
   return run;
 }
 
@@ -2043,10 +2046,19 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && cancelMatch) {
       const run = runs.get(cancelMatch[1]);
       if (!run || run.finishedAt) return json(res, 404, { error: "Active run not found." });
-      run.status = "cancelling";
-      publish(run, "status", { status: "cancelling" });
-      run.controller.abort();
-      return json(res, 202, { id: run.id, status: run.status });
+      const cancellation = runScheduler.cancel(run.id);
+      if (cancellation.status === "queued") {
+        run.status = "cancelled";
+        run.error = "Run cancelled before execution.";
+        await finishRun(run, null, "cancelled");
+        return json(res, 202, { id: run.id, status: run.status });
+      }
+      if (cancellation.status === "running") {
+        run.status = "cancelling";
+        publish(run, "status", { status: "cancelling" });
+        return json(res, 202, { id: run.id, status: run.status });
+      }
+      return json(res, 404, { error: "Run is not scheduled." });
     }
     if (req.method === "GET" && url.pathname === "/") {
       const html = await readFile(path.join(WEB_ROOT, "index.html"), "utf8");
@@ -2108,6 +2120,12 @@ export function shutdown() {
         mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
         workflowShutdownWarnings,
       };
+    }
+    const schedulerShutdown = runScheduler.close();
+    for (const queuedRun of schedulerShutdown.cancelled) {
+      queuedRun.status = "cancelled";
+      queuedRun.error = "Run cancelled because the Workbench is shutting down.";
+      await finishRun(queuedRun, null, "application-shutdown");
     }
     if (runtimeInitializationController?.promise) await runtimeInitializationController.promise;
     if (server.listening) {
