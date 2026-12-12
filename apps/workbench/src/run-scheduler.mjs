@@ -17,6 +17,11 @@ export function createRunScheduler() {
           entry.run.status = "starting";
           try {
             await entry.execute();
+          } catch (error) {
+            // A task failure must not escape the scheduler's drain microtask or
+            // prevent later accepted runs from being promoted.
+            entry.run.status = "failed";
+            entry.run.error = error instanceof Error ? error.message : String(error);
           } finally {
             entries.delete(entry.run.id);
             if (active === entry) active = null;
