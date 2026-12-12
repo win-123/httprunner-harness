@@ -284,7 +284,7 @@ teststeps:
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
   // over config.variables. Keep this fixture isolated from the host process.
-  await writeFile(path.join(workspace, ".env"), "tenant=from-dotenv\\n");
+  await writeFile(path.join(workspace, ".env"), "tenant=from-dotenv\n");
   const environmentPath = path.join(workspace, "env-loading.yaml");
   const environmentFixture = await readFile(
     path.resolve("tests/compatibility/env-loading.yaml"), "utf8",
