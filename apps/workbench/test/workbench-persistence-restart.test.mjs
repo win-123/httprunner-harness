@@ -295,8 +295,9 @@ test("workbench process restart restores persisted run history and testcase sour
     const burstQueueResponse = await fetch(`${child.origin}/api/runs/queue`);
     assert.equal(burstQueueResponse.status, 200);
     const burstQueue = await burstQueueResponse.json();
-    assert.ok(burstQueue.size >= 0);
-    assert.ok(burstQueue.queued.every(run => burstIds.includes(run.id) || typeof run.id === "string"));
+    assert.equal(burstQueue.size, burstQueue.queued.length + (burstQueue.active ? 1 : 0));
+    assert.ok(burstQueue.queued.every(run => typeof run.id === "string" && run.status === "queued"));
+    assert.ok(burstIds.every(id => typeof id === "string"));
     if (burstQueue.queued.length) {
       const queuedToCancel = burstQueue.queued[0];
       const cancelResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}/cancel`, { method: "POST" });
