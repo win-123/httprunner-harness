@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadRunHistory, saveRunHistory } from "../src/run-store.mjs";
+import { createReportArchiveStore } from "../src/report-archive-store.mjs";
 
 test("report discovery baseline and associated report digests survive a storage restart", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-history-"));
@@ -57,6 +58,64 @@ test("report snapshot history is bounded and redacts sensitive report metadata",
     const [restored] = await loadRunHistory(historyFile);
     assert.equal(restored.reportSnapshot.length, 40, "report baseline entries must not inherit the generic 25-item array cap");
     assert.equal(restored.reportSnapshot[0].token, "[REDACTED]");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("same report filename retains immutable content-addressed revisions for separate run IDs", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-revision-isolation-"));
+  const archive = createReportArchiveStore({ root: path.join(root, "archive") });
+  const historyFile = path.join(root, "run-history.json");
+  const contents = [
+    JSON.stringify({ status: "failed", run: "failed-run" }),
+    JSON.stringify({ status: "passed", run: "passed-run" }),
+  ];
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  try {
+    await archive.initialize();
+    const [failedArchive, passedArchive] = await Promise.all(
+      contents.map(content => archive.save(content, digest(content))),
+    );
+    assert.equal(failedArchive.status, "archived");
+    assert.equal(passedArchive.status, "archived");
+    await saveRunHistory(historyFile, [
+      {
+        id: "failed-run", command: "hrp run failed.yaml", status: "failed",
+        startedAt: "2026-12-12T09:00:00.000Z", finishedAt: "2026-12-12T09:00:01.000Z",
+        exitCode: 1, reports: [{
+          path: "reports/summary.json", sha256: digest(contents[0]),
+          archiveSha256: failedArchive.sha256, archiveStatus: failedArchive.status,
+        }],
+      },
+      {
+        id: "passed-run", command: "hrp run passed.yaml", status: "succeeded",
+        startedAt: "2026-12-12T09:00:02.000Z", finishedAt: "2026-12-12T09:00:03.000Z",
+        exitCode: 0, reports: [{
+          path: "reports/summary.json", sha256: digest(contents[1]),
+          archiveSha256: passedArchive.sha256, archiveStatus: passedArchive.status,
+        }],
+      },
+    ]);
+    const restored = await loadRunHistory(historyFile);
+    const byId = new Map(restored.map(run => [run.id, run]));
+    for (const [id, index, status, exitCode] of [
+      ["failed-run", 0, "failed", 1],
+      ["passed-run", 1, "succeeded", 0],
+    ]) {
+      const run = byId.get(id);
+      assert.equal(run.status, status);
+      assert.equal(run.exitCode, exitCode);
+      assert.equal(run.reports[0].path, "reports/summary.json");
+      assert.equal(run.reports[0].runId, id);
+      assert.equal(run.reports[0].sha256, digest(contents[index]));
+      const restoredReport = await archive.read(run.reports[0].archiveSha256);
+      assert.equal(restoredReport.content, contents[index]);
+      assert.equal(restoredReport.sha256, run.reports[0].sha256);
+    }
+    assert.notEqual(byId.get("failed-run").reports[0].archiveSha256,
+      byId.get("passed-run").reports[0].archiveSha256);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
