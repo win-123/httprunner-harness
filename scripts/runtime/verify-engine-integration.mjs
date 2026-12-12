@@ -79,7 +79,7 @@ const server = http.createServer((req, res) => {
   const statusCode = pathname === "/missing" ? 404 : 200;
   const datasetMatch = pathname.match(/^\/dataset\/(\d+)$/);
   const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : datasetMatch ? { id: Number(datasetMatch[1]), tenant: req.headers["x-tenant"] || null } : pathname === "/missing" ? { error: "not_found" } : { token, tenant: req.headers["x-tenant"] || null });
-  res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  res.writeHead(statusCode, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
 await new Promise((resolve, reject) => {
