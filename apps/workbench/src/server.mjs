@@ -826,6 +826,7 @@ function startRun(input) {
     activeRunId = id;
     trackActiveRunCompletion(run);
     run.status = "starting";
+    run.startedAt = new Date().toISOString();
     publish(run, "status", { status: "starting", args });
     try {
       const { absolute } = await workspaceFile(input.testcase);
@@ -1725,7 +1726,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/status") {
       startRuntimeInitialization();
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
-      return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId });
+      return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId: runScheduler.activeRunId, queue: runScheduler.getSnapshot() });
     }
     if (req.method === "GET" && url.pathname === "/api/runtime/status") {
       startRuntimeInitialization();
