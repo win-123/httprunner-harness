@@ -147,10 +147,11 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
         lastEngineOutput = output;
       },
     });
-    // HttpRunner CLI can finish with exit code 0 even when a testcase
-    // contains failed validations. The authoritative testcase outcome is the
-    // structured hrp_summary.json parsed below, not the process exit status.
-    assert.equal(result.status, "succeeded",
+    // A deliberately failing testcase may make HttpRunner return exit 1
+    // under failfast. Accept that process result only for negative fixtures;
+    // the structured summary below remains authoritative and must prove that
+    // the expected validation failure actually occurred.
+    assert.ok(result.status === "succeeded" || (!expectedSuccess && result.status === "failed"),
       `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
