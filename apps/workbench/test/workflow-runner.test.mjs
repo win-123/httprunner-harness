@@ -305,7 +305,18 @@ test("preserves extracted special property names without changing object prototy
       options.onOutput({ stream: "stdout", text: JSON.stringify({
         type: "extract",
         extracted: JSON.parse('{"__proto__":{"polluted":true},"constructor":"safe-constructor","token":"safe-token"}'),
-      }) + "\n";
+      }) + "\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const result = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "request", type: "request", title: "Request", args: ["run", "case.yaml", "--log-json"] },
+      { nodeId: "assert-proto", type: "assert", title: "Check own proto key", config: { variable: "__proto__", operator: "exists" } },
+    ] },
+    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "succeeded");
   assert.deepEqual(result.contextNames.sort(), ["__proto__", "constructor", "token"]);
   assert.equal(({}).polluted, undefined);
 });
