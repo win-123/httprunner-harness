@@ -644,6 +644,10 @@ function renderRunQueue(queue){
   }
   if(!(queue.queued||[]).length){const empty=document.createElement("div");empty.className="run-meta";empty.textContent="当前没有等待中的任务。";root.append(empty)}
 }
+async function pollRunQueue(){
+  try{const response=await fetch("/api/runs/queue",{cache:"no-store"});if(response.ok)renderRunQueue(await response.json())}
+  catch(error){const root=$("runQueue");if(root)root.dataset.stale="true"}
+}
 async function refreshHistory(){
   try{
     const [r,archiveResponse,queueResponse]=await Promise.all([fetch("/api/runs"),fetch("/api/reports/archive/status"),fetch("/api/runs/queue")]);
@@ -991,6 +995,7 @@ async function pollRuntime(){
   catch(error){$("runtimeMessage").textContent="无法读取运行时状态："+error.message;}
 }
 $("refresh").onclick=()=>{refresh();refreshHistory();refreshMcp();refreshDevices()};refresh();refreshHistory();refreshMcp();refreshDevices();
+setInterval(pollRunQueue,2000);
 setInterval(pollRuntime,1200);
 setInterval(()=>{refreshMcp()},2000);
 let deviceRefreshInFlight=false;
