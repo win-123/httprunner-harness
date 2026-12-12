@@ -35,7 +35,7 @@ test("managed engine forwards API fixture execution and preserves output and exi
     runtimeManager: {
       spawnHrp: async (args, options) => {
         invocation = { args, options };
-        queueMicrotask(() => {
+        setImmediate(() => {
           child.stdout.end("2 teststeps completed\n");
           child.stderr.end();
           child.emit("close", 0, null);
