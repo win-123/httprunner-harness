@@ -78,3 +78,45 @@ test("scheduler shutdown rejects new work, cancels queued work, and aborts activ
   while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
   assert.equal(scheduler.activeRunId, null);
 });
+
+test("queue positions stay contiguous after cancellation and promote the next run to active", async () => {
+  const scheduler = createRunScheduler();
+  const firstGate = deferred();
+  const secondGate = deferred();
+  const firstStarted = deferred();
+  const secondStarted = deferred();
+  const first = makeRun("position-first");
+  const removed = makeRun("position-removed");
+  const second = makeRun("position-second");
+  const third = makeRun("position-third");
+
+  scheduler.enqueue(first, async () => { firstStarted.resolve(); await firstGate.promise; });
+  scheduler.enqueue(removed, async () => assert.fail("removed queue entry must never execute"));
+  scheduler.enqueue(second, async () => { secondStarted.resolve(); await secondGate.promise; });
+  scheduler.enqueue(third, async () => {});
+
+  await firstStarted.promise;
+  assert.equal(scheduler.getQueuePosition(first.id), 0);
+  assert.equal(scheduler.getQueuePosition(removed.id), 2);
+  assert.equal(scheduler.getQueuePosition(second.id), 3);
+  assert.equal(scheduler.getQueuePosition(third.id), 4);
+  assert.equal(scheduler.getSnapshot().size, 4);
+
+  assert.equal(scheduler.cancel(removed.id).status, "queued");
+  assert.equal(scheduler.getQueuePosition(removed.id), null);
+  assert.equal(scheduler.getQueuePosition(second.id), 2);
+  assert.equal(scheduler.getQueuePosition(third.id), 3);
+  assert.deepEqual(scheduler.getSnapshot().queuedRunIds, [second.id, third.id]);
+  assert.equal(scheduler.getSnapshot().size, 3);
+
+  firstGate.resolve();
+  await secondStarted.promise;
+  assert.equal(scheduler.activeRunId, second.id);
+  assert.equal(scheduler.getQueuePosition(second.id), 0);
+  assert.equal(scheduler.getQueuePosition(third.id), 2);
+
+  secondGate.resolve();
+  while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scheduler.getQueuePosition(third.id), null);
+  assert.equal(scheduler.getSnapshot().size, 0);
+});
