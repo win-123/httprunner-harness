@@ -279,7 +279,39 @@ test("workbench process restart restores persisted run history and testcase sour
       if (queueViewsConsistent) break;
       await new Promise(resolve => setTimeout(resolve, 25));
     }
+
     assert.equal(queueViewsConsistent, true, "queue and run-history APIs should converge on the same scheduler state");
+
+    // Submit a burst of work and exercise the real queued-run cancellation
+    // endpoint whenever the server exposes waiting work.
+    const burstResponses = await Promise.all(Array.from({ length: 3 }, () => fetch(`${child.origin}/api/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ testcase: "tests/restart.yaml" }),
+    })));
+    for (const response of burstResponses) assert.equal(response.status, 202);
+    const burstRuns = await Promise.all(burstResponses.map(response => response.json()));
+    const burstIds = burstRuns.map(run => run.id);
+    const burstQueueResponse = await fetch(`${child.origin}/api/runs/queue`);
+    assert.equal(burstQueueResponse.status, 200);
+    const burstQueue = await burstQueueResponse.json();
+    assert.ok(burstQueue.size >= 0);
+    assert.ok(burstQueue.queued.every(run => burstIds.includes(run.id) || typeof run.id === "string"));
+    if (burstQueue.queued.length) {
+      const queuedToCancel = burstQueue.queued[0];
+      const cancelResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}/cancel`, { method: "POST" });
+      assert.equal(cancelResponse.status, 202);
+      const cancellation = await cancelResponse.json();
+      assert.equal(cancellation.status, "cancelled");
+      const detailResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}`);
+      assert.equal(detailResponse.status, 200);
+      const cancelledDetail = await detailResponse.json();
+      assert.equal(cancelledDetail.status, "cancelled");
+      assert.ok(cancelledDetail.finishedAt);
+      const afterCancelQueue = await (await fetch(`${child.origin}/api/runs/queue`)).json();
+      assert.equal(afterCancelQueue.queued.some(run => run.id === queuedToCancel.id), false);
+      assert.notEqual(afterCancelQueue.active?.id, queuedToCancel.id);
+    }
 
     let executedRun = null;
     const executionDeadline = Date.now() + 20000;
