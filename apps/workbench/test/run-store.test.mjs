@@ -1404,3 +1404,37 @@ test("startup recovery distinguishes queued work from interrupted execution with
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("unexpected scheduler failures survive history serialization and process restart", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "httprunner-scheduler-failure-restart-"));
+  const filePath = path.join(directory, "run-history.json");
+  const finishedAt = "2026-12-12T12:30:02.000Z";
+  const failure = {
+    id: "scheduler-failure-restart",
+    command: "hrp",
+    status: "failed",
+    startedAt: "2026-12-12T12:30:00.000Z",
+    finishedAt,
+    durationMs: 2000,
+    exitCode: 1,
+    signal: "unexpected executor failure",
+    error: "unexpected executor failure",
+    output: "",
+  };
+
+  try {
+    await saveRunHistory(filePath, [failure]);
+    const restored = await loadRunHistory(filePath);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].id, failure.id);
+    assert.equal(restored[0].status, "failed");
+    assert.equal(restored[0].error, "unexpected executor failure");
+    assert.equal(restored[0].exitCode, 1);
+    assert.equal(restored[0].finishedAt, finishedAt);
+    assert.equal(restored[0].durationMs, 2000);
+    assert.equal(restored[0].recoveredFromInterruption, undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
