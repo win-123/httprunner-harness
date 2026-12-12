@@ -234,7 +234,7 @@ teststeps:
     case_id: [101, 202]
     tenant: [tenant-a, tenant-b]
   parameters_setting:
-    strategy: sequential
+    pick_order: sequential
     strategies:
       case_id:
         name: case-id
@@ -285,7 +285,7 @@ teststeps:
     { pathname: "/dataset/101", tenant: "tenant-b" },
     { pathname: "/dataset/202", tenant: "tenant-a" },
     { pathname: "/dataset/202", tenant: "tenant-b" },
-  ], "parameter combinations must follow sequential Cartesian-product order and override config variables");
+  ], `parameter combinations must follow sequential Cartesian-product order and override config variables; captured HttpRunner output: ${output.slice(-12000)}`);
   assert.deepEqual(parameterRequests.filter(item => item.pathname === "/priority"),
     Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
     "step variables must override parameter variables for each iteration");
