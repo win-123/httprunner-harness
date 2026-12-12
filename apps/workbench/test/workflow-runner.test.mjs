@@ -423,3 +423,49 @@ test("cleans temporary testcase overlays after engine errors, failures, and canc
     }
   }
 });
+
+
+test("fails the workflow with an explicit diagnostic when overlay cleanup fails", async () => {
+  const { mkdir, mkdtemp, readdir, rm, unlink, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-cleanup-error-"));
+  await writeFile(path.join(root, "login.json"), JSON.stringify({ config: { variables: {} } }));
+  await writeFile(path.join(root, "next.json"), JSON.stringify({ config: { variables: {} } }));
+  let calls = 0;
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls += 1;
+      if (calls === 1) {
+        options.onOutput({ stream: "stdout", text: JSON.stringify({
+          type: "extract", extracted: { access_token: "cleanup-secret" },
+        }) + "\\n" });
+      } else {
+        const overlayPath = path.join(root, args[0]);
+        await unlink(overlayPath);
+        await mkdir(overlayPath);
+        await writeFile(path.join(overlayPath, "blocker"), "prevent non-recursive removal");
+      }
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+        { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+        { nodeId: "later", type: "request", title: "Later", args: ["run", "next.json", "--log-json"] },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+      cwd: root,
+    });
+    assert.equal(result.status, "failed");
+    assert.match(result.steps[1].error, /temporary testcase overlay cleanup failed/i);
+    assert.equal(calls, 2);
+    assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "failed", "skipped"]);
+    assert.equal((await readdir(root)).some(name => name.startsWith("harness-workflow-")), true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
