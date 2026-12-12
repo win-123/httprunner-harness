@@ -864,22 +864,24 @@ function startRun(input) {
 }
 
 function startWorkflowRun(workflow, preflight, options = {}) {
-  assertRunAdmission(activeRunId);
   const id = crypto.randomUUID();
   const run = {
-    id, command: "workflow", status: "starting",
+    id, command: "workflow", status: "queued",
     args: preflight.steps.flatMap(step => Array.isArray(step.args) ? step.args : []),
     workflow: { id: workflow.id, name: workflow.name },
     workflowResults: [], events: [], clients: new Set(),
     ...(options.parentRunId ? { parentRunId: options.parentRunId, rerunMode: options.rerunMode, startNodeId: options.startNodeId ?? null } : {}),
-    startedAt: new Date().toISOString(), controller: new AbortController(),
+    queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController(),
   };
   runs.set(id, run);
-  activeRunId = id;
-  trackActiveRunCompletion(run);
-  publish(run, "status", { status: "starting", workflow: run.workflow, totalSteps: preflight.steps.length });
+  publish(run, "status", { status: "queued", workflow: run.workflow, totalSteps: preflight.steps.length });
   void persistRuns();
-  (async () => {
+  runScheduler.enqueue(run, async () => {
+    activeRunId = id;
+    trackActiveRunCompletion(run);
+    run.status = "starting";
+    run.startedAt = new Date().toISOString();
+    publish(run, "status", { status: "starting", workflow: run.workflow, totalSteps: preflight.steps.length });
     try {
       run.reportDiscovery = "scanning";
       run.reportSnapshot = await listWorkspaceReports();
@@ -894,15 +896,12 @@ function startWorkflowRun(workflow, preflight, options = {}) {
           return { relative: path.relative(WORKSPACE, resolved.absolute).split(path.sep).join("/"), absolute: resolved.absolute };
         },
         onEvent: event => {
-          if (event.type === "log") {
-            publish(run, "log", event);
-          } else if (event.type === "step-complete") {
+          if (event.type === "log") publish(run, "log", event);
+          else if (event.type === "step-complete") {
             run.workflowResults.push(event);
             publish(run, event.type, event);
             void persistRuns();
-          } else {
-            publish(run, event.type, event);
-          }
+          } else publish(run, event.type, event);
         },
       });
       run.workflowResults = result.steps;
@@ -915,20 +914,23 @@ function startWorkflowRun(workflow, preflight, options = {}) {
       publish(run, "error", { message: error.message, code: "WORKFLOW_EXECUTION_FAILED" });
       await finishRun(run, run.status === "failed" ? 1 : null, null);
     }
-  })();
+  });
   return run;
 }
 
 function startCommand(input) {
-  assertRunAdmission(activeRunId);
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
-  const run = { id, command: input.command, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
-  activeRunId = id;
-  trackActiveRunCompletion(run);
-  publish(run, "status", { status: "starting", command: run.command, args });
-  (async () => {
+  publish(run, "status", { status: "queued", command: run.command, args });
+  void persistRuns();
+  runScheduler.enqueue(run, async () => {
+    activeRunId = id;
+    trackActiveRunCompletion(run);
+    run.status = "starting";
+    run.startedAt = new Date().toISOString();
+    publish(run, "status", { status: "starting", command: run.command, args });
     try {
       const result = await getEngineService().executeCommand(run.command, input.args ?? [], {
         cwd: WORKSPACE,
@@ -938,14 +940,14 @@ function startCommand(input) {
       });
       run.status = result.status;
       publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
-      finishRun(run, result.exitCode, result.signal);
+      await finishRun(run, result.exitCode, result.signal);
     } catch (error) {
-      run.status = "failed";
+      run.status = run.controller.signal.aborted ? "cancelled" : "failed";
       run.error = error.message;
       publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
-      finishRun(run, null, error.message);
+      await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
-  })();
+  });
   return run;
 }
 
