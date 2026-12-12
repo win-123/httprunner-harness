@@ -23,7 +23,10 @@ test("all execution entry points submit work to the shared serial scheduler", as
   for (const entryPoint of ["function startRun(", "function startWorkflowRun(", "function startCommand("]) {
     const start = server.indexOf(entryPoint);
     assert.notEqual(start, -1, entryPoint + " exists");
-    const end = server.indexOf("\nfunction ", start + 1);
+    const nextStarts = ["function startRun(", "function startWorkflowRun(", "function startCommand(", "async function finishRun("]
+      .map(name => server.indexOf(name, start + entryPoint.length))
+      .filter(index => index > start);
+    const end = Math.min(...nextStarts);
     assert.notEqual(end, -1, entryPoint + " has a following function");
     const body = server.slice(start, end);
     assert.ok(body.includes("runScheduler.enqueue(run, async () =>"), entryPoint + " queues execution");
