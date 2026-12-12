@@ -1304,3 +1304,61 @@ test("run history preserves only validated testcase snapshot references", () => 
   }]);
   assert.equal(invalid.testcase.snapshot, undefined);
 });
+
+
+test("concurrent history persistence keeps failed and successful run results and report ownership isolated", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "httprunner-run-result-isolation-"));
+  const filePath = path.join(directory, "run-history.json");
+  const runs = [
+    {
+      id: "run-failed-isolated",
+      command: "hrp run failing.yaml",
+      status: "failed",
+      startedAt: "2026-12-12T10:00:00.000Z",
+      finishedAt: "2026-12-12T10:00:02.000Z",
+      exitCode: 1,
+      reports: [{
+        path: "artifacts/run-failed-isolated/summary.json",
+        sha256: "a".repeat(64),
+        archiveSha256: "a".repeat(64),
+        archiveStatus: "archived",
+      }],
+    },
+    {
+      id: "run-succeeded-isolated",
+      command: "hrp run passing.yaml",
+      status: "succeeded",
+      startedAt: "2026-12-12T10:00:01.000Z",
+      finishedAt: "2026-12-12T10:00:03.000Z",
+      exitCode: 0,
+      reports: [{
+        path: "artifacts/run-succeeded-isolated/summary.json",
+        sha256: "b".repeat(64),
+        archiveSha256: "b".repeat(64),
+        archiveStatus: "archived",
+      }],
+    },
+  ];
+
+  try {
+    await Promise.all([
+      saveRunHistory(filePath, runs),
+      saveRunHistory(filePath, runs),
+    ]);
+    const restored = await loadRunHistory(filePath);
+    assert.equal(restored.length, 2);
+    const byId = new Map(restored.map(run => [run.id, run]));
+    assert.equal(byId.get("run-failed-isolated").status, "failed");
+    assert.equal(byId.get("run-failed-isolated").exitCode, 1);
+    assert.equal(byId.get("run-failed-isolated").reports[0].runId, "run-failed-isolated");
+    assert.equal(byId.get("run-failed-isolated").reports[0].path, "artifacts/run-failed-isolated/summary.json");
+    assert.equal(byId.get("run-succeeded-isolated").status, "succeeded");
+    assert.equal(byId.get("run-succeeded-isolated").exitCode, 0);
+    assert.equal(byId.get("run-succeeded-isolated").reports[0].runId, "run-succeeded-isolated");
+    assert.equal(byId.get("run-succeeded-isolated").reports[0].path, "artifacts/run-succeeded-isolated/summary.json");
+    assert.notEqual(byId.get("run-failed-isolated").reports[0].archiveSha256,
+      byId.get("run-succeeded-isolated").reports[0].archiveSha256);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
