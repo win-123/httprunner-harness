@@ -178,6 +178,7 @@ export async function executeWorkflowSequence({
       let stdoutTruncated = false;
       let stderrTruncated = false;
       let execution;
+      let executionError = null;
       try {
         execution = await engineService.executeCommand("run", args, {
           cwd,
@@ -196,8 +197,21 @@ export async function executeWorkflowSequence({
           },
           onState: state => onEvent({ type: "step-status", nodeId: step.nodeId, ...state }),
         });
-      } finally {
+      } catch (error) {
+        executionError = error;
+      }
+      let cleanupError = null;
+      try {
         await overlay?.cleanup();
+      } catch (error) {
+        cleanupError = error;
+      }
+      if (executionError && cleanupError) {
+        throw new AggregateError([executionError, cleanupError], "HttpRunner execution and temporary testcase cleanup both failed.");
+      }
+      if (executionError) throw executionError;
+      if (cleanupError) {
+        throw new Error("Temporary testcase overlay cleanup failed: " + cleanupError.message, { cause: cleanupError });
       }
       let extracted = {};
       let summaryAvailable = false;
