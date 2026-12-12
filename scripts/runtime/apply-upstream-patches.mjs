@@ -35,9 +35,17 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
       "\t\t" + iterationMarker + "\n" +
       "\t\toriginalTestSteps := caseRunner.TestSteps\n" +
       iterationLoop + "\n" +
-      "\t\t\tvar iterationTestSteps []IStep\n" +
-      "\t\t\tif err := copier.Copy(&iterationTestSteps, originalTestSteps); err != nil {\n" +
-      "\t\t\t\treturn errors.Wrap(err, \"copy testcase steps for parameter iteration failed\")\n" +
+      "\t\t\titerationTestSteps := make([]IStep, 0, len(originalTestSteps))\n" +
+      "\t\t\tfor _, originalStep := range originalTestSteps {\n" +
+      "\t\t\t\tstepValue := reflect.ValueOf(originalStep)\n" +
+      "\t\t\t\tif !stepValue.IsValid() || stepValue.Kind() != reflect.Ptr || stepValue.IsNil() {\n" +
+      "\t\t\t\t\treturn errors.New(\"invalid testcase step while isolating parameter iteration\")\n" +
+      "\t\t\t\t}\n" +
+      "\t\t\t\tclonedStep := reflect.New(stepValue.Elem().Type())\n" +
+      "\t\t\t\tif err := copier.CopyWithOption(clonedStep.Interface(), originalStep, copier.Option{DeepCopy: true}); err != nil {\n" +
+      "\t\t\t\t\treturn errors.Wrap(err, \"copy testcase step for parameter iteration failed\")\n" +
+      "\t\t\t\t}\n" +
+      "\t\t\t\titerationTestSteps = append(iterationTestSteps, clonedStep.Interface().(IStep))\n" +
       "\t\t\t}\n" +
       "\t\t\tcaseRunner.TestSteps = iterationTestSteps");
     await writeFile(runnerPath, runner, "utf8");
