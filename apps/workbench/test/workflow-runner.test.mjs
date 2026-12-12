@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parse as parseYaml } from "yaml";
 import { executeWorkflowSequence } from "../src/workflow-runner.mjs";
 
 function plan(count = 3) {
@@ -170,7 +169,7 @@ test("injects extracted workflow context into the next testcase using a temporar
       calls.push(args[0]);
       if (calls.length === 1) options.onOutput({ stream: "stdout", text: JSON.stringify({ type: "extract", extracted: { access_token: "private-token" } }) + "\n" });
       else {
-        const injected = parseYaml(await readFile(path.join(root, args[0]), "utf8"));
+        const injected = JSON.parse(await readFile(path.join(root, args[0]), "utf8"));
         assert.deepEqual(injected.config.variables, { tenant: "demo", access_token: "private-token", token: "private-token" });
       }
       return { status: "succeeded", exitCode: 0, signal: null };
