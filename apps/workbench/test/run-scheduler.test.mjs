@@ -120,3 +120,20 @@ test("queue positions stay contiguous after cancellation and promote the next ru
   assert.equal(scheduler.getQueuePosition(third.id), null);
   assert.equal(scheduler.getSnapshot().size, 0);
 });
+
+test("a run cancelled before the scheduled drain starts never enters execution", async () => {
+  const scheduler = createRunScheduler();
+  const run = makeRun("cancel-before-drain");
+  let executions = 0;
+
+  scheduler.enqueue(run, async () => { executions += 1; });
+  assert.equal(run.status, "queued");
+  assert.equal(scheduler.cancel(run.id).status, "queued");
+  assert.equal(run.controller.signal.aborted, true);
+  assert.equal(scheduler.getSnapshot().size, 0);
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(executions, 0);
+  assert.equal(scheduler.activeRunId, null);
+  assert.deepEqual(scheduler.getSnapshot().queuedRunIds, []);
+});
