@@ -114,3 +114,56 @@ test("rejects prototype-sensitive top-level workflow variable names", async () =
     }
   } finally { await f.cleanup(); }
 });
+
+test("preserves YAML anchors and aliases when injecting workflow context", async () => {
+  const source = [
+    "config:",
+    "  name: anchored",
+    "  variables:",
+    "    defaults: &defaults",
+    "      retries: 3",
+    "      headers:",
+    "        accept: application/json",
+    "    inherited: *defaults",
+    "teststeps:",
+    "  - name: anchored-step",
+    "    request:",
+    "      headers: *defaults",
+    "",
+  ].join("\n");
+  const f = await fixture(".yaml", source);
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root, variables: { workflowToken: "injected" },
+    });
+    try {
+      const data = parse(await readFile(overlay.absolute, "utf8"));
+      assert.deepEqual(data.config.variables.defaults, {
+        retries: 3, headers: { accept: "application/json" },
+      });
+      assert.deepEqual(data.config.variables.inherited, data.config.variables.defaults);
+      assert.deepEqual(data.teststeps[0].request.headers, data.config.variables.defaults);
+      assert.equal(data.config.variables.workflowToken, "injected");
+    } finally { await overlay.cleanup(); }
+  } finally { await f.cleanup(); }
+});
+
+test("rejects circular and oversized workflow context before creating an overlay", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const circular = {};
+    circular.self = circular;
+    await assert.rejects(
+      () => createWorkflowTestcaseOverlay({ testcasePath: f.testcase, workspaceRoot: f.root, variables: { circular } }),
+      /circular|cyclic/i,
+    );
+    await assert.rejects(
+      () => createWorkflowTestcaseOverlay({
+        testcasePath: f.testcase, workspaceRoot: f.root, variables: { payload: "x".repeat(1024 * 1024) },
+      }),
+      /1 MB overlay limit/,
+    );
+    const names = (await import("node:fs/promises")).readdir;
+    assert.deepEqual((await names(f.root)).sort(), ["case.json"]);
+  } finally { await f.cleanup(); }
+});
