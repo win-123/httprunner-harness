@@ -252,6 +252,49 @@ test("workbench process restart restores persisted run history and testcase sour
     const createdRun = await createRunResponse.json();
     assert.match(createdRun.id, /^[0-9a-f-]{36}$/i);
 
+    // A valid HTTP request with a missing testcase fails inside the scheduled task,
+    // exercising the scheduler's task-error callback and durable completion path.
+    const failureResponse = await fetch(`${child.origin}/api/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ testcase: "tests/does-not-exist-scheduler-failure.yaml" }),
+    });
+    assert.equal(failureResponse.status, 202);
+    const failureRun = await failureResponse.json();
+    const failureDeadline = Date.now() + 10000;
+    let failedRun = null;
+    while (Date.now() < failureDeadline) {
+      const response = await fetch(`${child.origin}/api/runs/${failureRun.id}`);
+      assert.equal(response.status, 200);
+      const detail = await response.json();
+      if (detail.finishedAt) {
+        failedRun = detail;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(failedRun, "missing testcase should fail and finish through the scheduler");
+    assert.equal(failedRun.status, "failed");
+    assert.match(failedRun.error, /does-not-exist-scheduler-failure/);
+    assert.ok(failedRun.finishedAt);
+    assert.equal(failedRun.exitCode, 1);
+
+    let failurePersisted = false;
+    const failurePersistenceDeadline = Date.now() + 5000;
+    while (Date.now() < failurePersistenceDeadline) {
+      try {
+        const history = JSON.parse(await readFile(historyFile, "utf8"));
+        const persisted = history.runs?.find(run => run.id === failureRun.id);
+        failurePersisted = persisted?.status === "failed"
+          && persisted?.error === failedRun.error
+          && persisted?.finishedAt === failedRun.finishedAt
+          && persisted?.exitCode === 1;
+        if (failurePersisted) break;
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(failurePersisted, true, "scheduler failure details should be durable before restart");
+
     // Compare both public views repeatedly; a run may legitimately finish
     // between independent HTTP requests, so accept only a stable matching pair.
     let queueViewsConsistent = false;
@@ -391,6 +434,15 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(recoveredArchiveUsage.maxBytes, firstArchiveUsage.maxBytes);
     assert.equal(recoveredArchiveUsage.remainingBytes, firstArchiveUsage.remainingBytes);
     assert.equal(recoveredArchiveUsage.cleanup.status, "completed");
+
+    const recoveredFailureResponse = await fetch(`${child.origin}/api/runs/${failureRun.id}`);
+    assert.equal(recoveredFailureResponse.status, 200);
+    const recoveredFailure = await recoveredFailureResponse.json();
+    assert.equal(recoveredFailure.status, "failed");
+    assert.equal(recoveredFailure.error, failedRun.error);
+    assert.equal(recoveredFailure.finishedAt, failedRun.finishedAt);
+    assert.equal(recoveredFailure.exitCode, 1);
+    assert.equal(recoveredFailure.recoveredFromInterruption, undefined);
     const recovered = await (await fetch(`${child.origin}/api/runs`)).json();
     assert.ok(recovered.runs.some(run => run.id === "00000000-0000-4000-8000-000000000113"));
     const restoredResponse = await fetch(`${child.origin}/api/runs/00000000-0000-4000-8000-000000000113/testcase-source`);
