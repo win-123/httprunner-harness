@@ -2079,6 +2079,12 @@ export function shutdown() {
   if (shutdownPromise) return shutdownPromise;
   shuttingDown = true;
   shutdownPromise = (async () => {
+    const schedulerShutdown = runScheduler.close();
+    for (const queuedRun of schedulerShutdown.cancelled) {
+      queuedRun.status = "cancelled";
+      queuedRun.error = "Run cancelled because the Workbench is shutting down.";
+      await finishRun(queuedRun, null, "application-shutdown");
+    }
     const activeRun = activeRunId ? runs.get(activeRunId) : null;
     const activeRunCancelled = Boolean(activeRun && !activeRun.finishedAt);
     const completion = activeRunCompletion;
@@ -2112,6 +2118,7 @@ export function shutdown() {
     // so the final operation remains inside its originating session timeline.
     if (mcpShutdown && !mcpShutdown.running) await uixtDeviceSessionStore.closeActive({ reason: "application-shutdown" });
     if (mcpShutdown?.running) {
+      runScheduler.reopen();
       shuttingDown = false;
       await persistRuns();
       return {
@@ -2120,12 +2127,6 @@ export function shutdown() {
         mcp: { state: mcpShutdown.state, running: true, error: mcpShutdown.error || "MCP child process did not exit." },
         workflowShutdownWarnings,
       };
-    }
-    const schedulerShutdown = runScheduler.close();
-    for (const queuedRun of schedulerShutdown.cancelled) {
-      queuedRun.status = "cancelled";
-      queuedRun.error = "Run cancelled because the Workbench is shutting down.";
-      await finishRun(queuedRun, null, "application-shutdown");
     }
     if (runtimeInitializationController?.promise) await runtimeInitializationController.promise;
     if (server.listening) {
