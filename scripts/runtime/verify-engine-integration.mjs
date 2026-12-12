@@ -235,6 +235,13 @@ teststeps:
     tenant: [tenant-a, tenant-b]
   parameters_setting:
     pick_order: sequential
+    strategies:
+      case_id:
+        name: case-id
+        pick_order: sequential
+      tenant:
+        name: tenant
+        pick_order: sequential
     limit: 4
 teststeps:
   - name: parameter values override config variables
