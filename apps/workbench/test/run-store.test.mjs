@@ -1362,3 +1362,45 @@ test("concurrent history persistence keeps failed and successful run results and
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("startup recovery distinguishes queued work from interrupted execution without replaying either", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "run-queue-recovery-"));
+  const filePath = path.join(directory, "run-history.json");
+  try {
+    await saveRunHistory(filePath, [
+      {
+        id: "queued-run",
+        command: "run",
+        status: "queued",
+        queuedAt: "2026-12-12T01:00:00.000Z",
+        startedAt: "2026-12-12T01:00:00.000Z",
+        finishedAt: null,
+        args: ["run", "queued.yaml"],
+      },
+      {
+        id: "active-run",
+        command: "run",
+        status: "running",
+        queuedAt: "2026-12-12T00:59:00.000Z",
+        startedAt: "2026-12-12T00:59:01.000Z",
+        finishedAt: null,
+        args: ["run", "active.yaml"],
+      },
+    ]);
+    const recovered = await loadRunHistory(filePath);
+    const queued = recovered.find(run => run.id === "queued-run");
+    const active = recovered.find(run => run.id === "active-run");
+    assert.equal(queued.status, "interrupted");
+    assert.equal(queued.recoveryReason, "queued_not_started");
+    assert.equal(queued.queuedAt, "2026-12-12T01:00:00.000Z");
+    assert.equal(active.status, "interrupted");
+    assert.equal(active.recoveryReason, "execution_interrupted");
+    assert.equal(queued.finishedAt !== null, true);
+    assert.equal(active.finishedAt !== null, true);
+    assert.equal(queued.controller.signal.aborted, false);
+    assert.equal(active.controller.signal.aborted, false);
+    assert.equal(queued.automaticReplay, undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
