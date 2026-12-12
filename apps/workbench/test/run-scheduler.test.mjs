@@ -137,3 +137,58 @@ test("a run cancelled before the scheduled drain starts never enters execution",
   assert.equal(scheduler.activeRunId, null);
   assert.deepEqual(scheduler.getSnapshot().queuedRunIds, []);
 });
+
+
+test("multiple queued cancellations preserve FIFO order and promote remaining work", async () => {
+  const scheduler = createRunScheduler();
+  const activeGate = deferred();
+  const keptGate = deferred();
+  const activeStarted = deferred();
+  const keptStarted = deferred();
+  const events = [];
+  const active = makeRun("multi-active");
+  const cancelledFirst = makeRun("multi-cancel-first");
+  const kept = makeRun("multi-kept");
+  const cancelledLast = makeRun("multi-cancel-last");
+  const final = makeRun("multi-final");
+
+  scheduler.enqueue(active, async () => {
+    events.push("active");
+    activeStarted.resolve();
+    await activeGate.promise;
+  });
+  scheduler.enqueue(cancelledFirst, async () => { events.push("cancelled-first"); });
+  scheduler.enqueue(kept, async () => {
+    events.push("kept");
+    keptStarted.resolve();
+    await keptGate.promise;
+  });
+  scheduler.enqueue(cancelledLast, async () => { events.push("cancelled-last"); });
+  scheduler.enqueue(final, async () => { events.push("final"); });
+
+  await activeStarted.promise;
+  assert.deepEqual(scheduler.getSnapshot().queuedRunIds, [
+    cancelledFirst.id, kept.id, cancelledLast.id, final.id,
+  ]);
+  assert.equal(scheduler.cancel(cancelledFirst.id).status, "queued");
+  assert.equal(scheduler.cancel(cancelledLast.id).status, "queued");
+  assert.equal(cancelledFirst.controller.signal.aborted, true);
+  assert.equal(cancelledLast.controller.signal.aborted, true);
+  assert.deepEqual(scheduler.getSnapshot().queuedRunIds, [kept.id, final.id]);
+  assert.equal(scheduler.getQueuePosition(kept.id), 2);
+  assert.equal(scheduler.getQueuePosition(final.id), 3);
+  assert.equal(scheduler.getSnapshot().size, 3);
+
+  activeGate.resolve();
+  await keptStarted.promise;
+  assert.equal(scheduler.activeRunId, kept.id);
+  assert.equal(scheduler.getQueuePosition(kept.id), 0);
+  assert.equal(scheduler.getQueuePosition(final.id), 2);
+  assert.deepEqual(events, ["active", "kept"]);
+
+  keptGate.resolve();
+  while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["active", "kept", "final"]);
+  assert.equal(scheduler.getSnapshot().size, 0);
+  assert.equal(scheduler.activeRunId, null);
+});
