@@ -111,13 +111,15 @@ async function findSummaryFiles(directory, found = []) {
 async function executeOverlay(testcasePath, variables, expectedSuccess, expectedTestcases = 1) {
   const original = await readFile(testcasePath, "utf8");
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
-  assert.ok(overlay, "workflow variables must produce an overlay");
+  const executionPath = overlay?.relative ?? path.relative(workspace, testcasePath).split(path.sep).join("/");
   let output = "";
   try {
+    // Empty workflow context is a valid no-op: execute the original testcase
+    // instead of requiring an overlay that the overlay service correctly omits.
     // Each invocation gets an isolated summary selection; stale reports from
     // earlier testcase runs must never determine this testcase's outcome.
     for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
-    const result = await engine.executeCommand("run", [overlay.relative, "--log-json", "--save-tests"], {
+    const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests"], {
       cwd: workspace, timeoutMs: 120000,
       onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
     });
@@ -135,10 +137,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
     await rm(summaryPath, { force: true });
   } finally {
-    await overlay.cleanup();
+    await overlay?.cleanup();
   }
   assert.equal(await readFile(testcasePath, "utf8"), original, "the source testcase must remain unchanged");
-  await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
+  if (overlay) await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
 }
 
 try {
