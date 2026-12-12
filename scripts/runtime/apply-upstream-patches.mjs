@@ -22,6 +22,26 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     throw new Error("Pinned HttpRunner NewRunner implementation changed; refusing an unreviewed patch.");
   }
 
+  // Each testcase-level parameter iteration must start from pristine step
+  // definitions. ParseStep mutates request fields while resolving variables;
+  // reusing those objects leaks the first iteration's values into later runs.
+  const iterationMarker = "// HttpRunner Harness: isolate mutable testcase steps for each parameter iteration.";
+  const iterationLoop = "\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {";
+  if (!runner.includes(iterationMarker)) {
+    if (!runner.includes(iterationLoop)) {
+      throw new Error("Pinned HttpRunner testcase parameter loop changed; refusing an unreviewed isolation patch.");
+    }
+    runner = runner.replace(iterationLoop,
+      "\t\toriginalTestSteps := caseRunner.TestSteps\n" +
+      iterationLoop + "\n" +
+      "\t\t\tvar iterationTestSteps []IStep\n" +
+      "\t\t\tif err := copier.Copy(&iterationTestSteps, originalTestSteps); err != nil {\n" +
+      "\t\t\t\treturn errors.Wrap(err, \"copy testcase steps for parameter iteration failed\")\n" +
+      "\t\t\t}\n" +
+      "\t\t\tcaseRunner.TestSteps = iterationTestSteps");
+    await writeFile(runnerPath, runner, "utf8");
+  }
+
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
   const tzdataMarker = '_ "time/tzdata"';
