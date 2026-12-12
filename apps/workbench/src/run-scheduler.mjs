@@ -1,4 +1,4 @@
-export function createRunScheduler() {
+export function createRunScheduler({ onTaskError } = {}) {
   const queue = [];
   const entries = new Map();
   let active = null;
@@ -22,6 +22,13 @@ export function createRunScheduler() {
             // prevent later accepted runs from being promoted.
             entry.run.status = "failed";
             entry.run.error = error instanceof Error ? error.message : String(error);
+            if (typeof onTaskError === "function") {
+              try {
+                await onTaskError(entry.run, error);
+              } catch (handlingError) {
+                entry.run.errorHandlingError = handlingError instanceof Error ? handlingError.message : String(handlingError);
+              }
+            }
           } finally {
             entries.delete(entry.run.id);
             if (active === entry) active = null;
