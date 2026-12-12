@@ -66,6 +66,7 @@ const server = http.createServer((req, res) => {
   if (pathname.startsWith("/dataset/") || pathname === "/priority") parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
+  const statusCode = pathname === "/missing" ? 404 : 200;
   if (pathname === "/slow") {
     const timer = setTimeout(() => {
       if (res.destroyed) return;
@@ -77,7 +78,6 @@ const server = http.createServer((req, res) => {
     return;
   }
   const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
-  const statusCode = pathname === "/missing" ? 404 : 200;
   const datasetMatch = pathname.match(/^\/dataset\/(\d+)$/);
   const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : datasetMatch ? { id: Number(datasetMatch[1]), tenant: req.headers["x-tenant"] || null } : pathname === "/missing" ? { error: "not_found" } : { token, tenant: req.headers["x-tenant"] || null });
   res.writeHead(statusCode, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
