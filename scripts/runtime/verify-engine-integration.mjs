@@ -55,10 +55,12 @@ const fetchImpl = async url => {
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"));
 const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
+const resourceRequests = [];
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
+  if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   if (pathname === "/slow") {
     const timer = setTimeout(() => {
       if (res.destroyed) return;
@@ -69,7 +71,8 @@ const server = http.createServer((req, res) => {
     res.once("close", () => clearTimeout(timer));
     return;
   }
-  const body = JSON.stringify({ token });
+  const resourceMatch = pathname.match(/^\\/resources\\/(\\d+)$/);
+  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : { token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
@@ -177,6 +180,19 @@ teststeps:
   await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
   await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
+
+  // Real upstream two-step correlation: extract body.id from the first
+  // response, then interpolate it into the second request URL.
+  const correlationPath = path.join(workspace, "api-extract-reuse.yaml");
+  const correlationFixture = await readFile(
+    path.resolve("tests/compatibility/api-extract-reuse.yaml"), "utf8",
+  );
+  await writeFile(correlationPath, correlationFixture.replace(
+    "http://127.0.0.1:18080", baseUrl,
+  ));
+  await executeOverlay(correlationPath, {}, true);
+  assert.deepEqual(resourceRequests, ["/resources/42", "/resources/42"],
+    "the extracted body.id must be reused in the second real HttpRunner request");
 
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
@@ -322,6 +338,7 @@ teststeps:
       "real hrp -v health check",
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
+      "real two-step extraction and URL variable reuse against local HTTP server",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
