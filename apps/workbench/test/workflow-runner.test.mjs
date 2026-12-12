@@ -20,7 +20,7 @@ test("executes request nodes sequentially and records each result", async () => 
   const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace", onEvent: event => events.push(event) });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/0.yaml", "tests/1.yaml", "tests/2.yaml"]);
-  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded", "succeeded"]);
+  assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
   assert.equal(events.filter(event => event.type === "step-start").length, 3);
   assert.equal(events.filter(event => event.type === "step-complete").length, 3);
 });
@@ -567,7 +567,7 @@ test("uses a fresh HttpRunner summary to recover extracted values when JSON logs
     });
     assert.equal(result.status, "succeeded");
     assert.deepEqual(result.contextNames, ["access_token", "account", "refresh_token", "account_id"]);
-    assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+    assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded", "succeeded"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
