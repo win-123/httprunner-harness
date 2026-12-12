@@ -469,3 +469,47 @@ test("fails the workflow with an explicit diagnostic when overlay cleanup fails"
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("retains engine and overlay cleanup diagnostics when both fail", async () => {
+  const { mkdir, mkdtemp, rm, unlink, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-dual-error-"));
+  await writeFile(path.join(root, "login.json"), JSON.stringify({ config: { variables: {} } }));
+  await writeFile(path.join(root, "next.json"), JSON.stringify({ config: { variables: {} } }));
+  let calls = 0;
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls += 1;
+      if (calls === 1) {
+        options.onOutput({ stream: "stdout", text: JSON.stringify({
+          type: "extract", extracted: { access_token: "cleanup-secret" },
+        }) + "\\n" });
+        return { status: "succeeded", exitCode: 0, signal: null };
+      }
+      const overlayPath = path.join(root, args[0]);
+      await unlink(overlayPath);
+      await mkdir(overlayPath);
+      await writeFile(path.join(overlayPath, "blocker"), "prevent removal");
+      throw new Error("engine crashed before cleanup");
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+        { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+      cwd: root,
+    });
+    assert.equal(result.status, "failed");
+    assert.match(result.steps[1].error, /engine crashed before cleanup/);
+    assert.match(result.steps[1].error, /temporary testcase cleanup failed/);
+    assert.equal(calls, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
