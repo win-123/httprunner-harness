@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { loadRunHistory, saveRunHistory } from "../src/run-store.mjs";
 import { createReportArchiveStore } from "../src/report-archive-store.mjs";
 
