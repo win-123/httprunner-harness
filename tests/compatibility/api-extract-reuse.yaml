@@ -1,0 +1,22 @@
+config:
+  name: compatibility api flow
+  base_url: http://127.0.0.1:18080
+  variables:
+    resource_id: "42"
+teststeps:
+  - name: fetch resource
+    request:
+      method: GET
+      url: /resources/42
+    extract:
+      extracted_id: body.id
+    validate:
+      - eq: ["status_code", 200]
+      - eq: ["body.id", "42"]
+  - name: reuse extracted variable
+    request:
+      method: GET
+      url: /resources/$extracted_id
+    validate:
+      - eq: ["status_code", 200]
+      - eq: ["body.id", "42"]
