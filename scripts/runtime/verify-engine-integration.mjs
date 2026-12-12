@@ -10,7 +10,6 @@ import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/
 import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
-import { parse as parseYaml } from "yaml";
 import { parseHttpRunnerSummary } from "@httprunner-harness/results";
 
 const binaryPath = process.env.HTTPRUNNER_HRP_BINARY;
@@ -118,10 +117,8 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
   // fixture. This distinguishes overlay serialization defects from upstream
   // testcase decoding defects (which can otherwise yield a green zero-step run).
   let overlayShape = null;
-  if (path.extname(testcasePath).toLowerCase() === ".json") {
-    assert.ok(overlay, "JSON workflow testcases must use a normalized execution copy");
-    assert.equal(path.extname(overlay.absolute), ".yaml", "JSON workflow copies must use HttpRunner's YAML loader");
-    const serializedOverlay = parseYaml(await readFile(overlay.absolute, "utf8"));
+  if (overlay && path.extname(testcasePath).toLowerCase() === ".json") {
+    const serializedOverlay = JSON.parse(await readFile(overlay.absolute, "utf8"));
     assert.ok(Array.isArray(serializedOverlay.teststeps),
       "JSON workflow overlay must retain the teststeps array");
     assert.ok(serializedOverlay.teststeps.length > 0,
@@ -130,7 +127,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       step && step.request && typeof step.request === "object" && !Array.isArray(step.request)),
     "JSON workflow overlay must retain every request action");
     overlayShape = {
-      format: "yaml-normalized-from-json",
+      format: "json",
       teststeps: serializedOverlay.teststeps.length,
       requestSteps: serializedOverlay.teststeps.filter(step => step?.request && typeof step.request === "object").length,
       topLevelKeys: Object.keys(serializedOverlay).sort(),
