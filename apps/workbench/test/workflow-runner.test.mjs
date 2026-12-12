@@ -439,7 +439,7 @@ test("fails the workflow with an explicit diagnostic when overlay cleanup fails"
       if (calls === 1) {
         options.onOutput({ stream: "stdout", text: JSON.stringify({
           type: "extract", extracted: { access_token: "cleanup-secret" },
-        }) + "\\n" });
+        }) + "\n" });
       } else {
         const overlayPath = path.join(root, args[0]);
         await unlink(overlayPath);
