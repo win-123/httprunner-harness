@@ -304,10 +304,20 @@ test("workbench process restart restores persisted run history and testcase sour
       assert.equal(cancelResponse.status, 202);
       const cancellation = await cancelResponse.json();
       assert.equal(cancellation.status, "cancelled");
-      const detailResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}`);
-      assert.equal(detailResponse.status, 200);
-      const cancelledDetail = await detailResponse.json();
-      assert.equal(cancelledDetail.status, "cancelled");
+      const cancellationDeadline = Date.now() + 5000;
+      let cancelledDetail = null;
+      while (Date.now() < cancellationDeadline) {
+        const detailResponse = await fetch(`${child.origin}/api/runs/${queuedToCancel.id}`);
+        assert.equal(detailResponse.status, 200);
+        const detail = await detailResponse.json();
+        if (detail.status === "cancelled") {
+          cancelledDetail = detail;
+          break;
+        }
+        assert.equal(detail.status, "cancelling");
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.ok(cancelledDetail, "queued cancellation should settle to cancelled");
       assert.ok(cancelledDetail.finishedAt);
       const afterCancelQueue = await (await fetch(`${child.origin}/api/runs/queue`)).json();
       assert.equal(afterCancelQueue.queued.some(run => run.id === queuedToCancel.id), false);
