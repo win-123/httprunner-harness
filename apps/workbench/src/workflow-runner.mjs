@@ -137,14 +137,16 @@ export async function executeWorkflowSequence({
         if (!found.found) missing.push(mapping.fromNodeId + "." + mapping.path);
         else context[mapping.name] = found.value;
       }
+      const extractionIncomplete = incompleteSources.size > 0;
+      const extractionFailed = missing.length > 0 || extractionIncomplete;
       const finishedAt = new Date().toISOString();
-      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: missing.length ? "failed" : "succeeded", ...(contextRebuilt ? { contextRebuilt: true } : {}),
-        exitCode: missing.length ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
-        ...(incompleteSources.size ? { error: "HttpRunner output exceeded the 1 MiB capture limit; extraction may be incomplete for: " + [...incompleteSources].join(", ") }
+      const stepResult = { nodeId: step.nodeId, nodeType: step.type, title: step.title, status: extractionFailed ? "failed" : "succeeded", ...(contextRebuilt ? { contextRebuilt: true } : {}),
+        exitCode: extractionFailed ? 1 : 0, signal: null, extractedNames: (step.config?.mappings || []).filter(item => Object.hasOwn(context, item.name)).map(item => item.name),
+        ...(extractionIncomplete ? { error: "HttpRunner output exceeded the 1 MiB capture limit; extraction may be incomplete for: " + [...incompleteSources].join(", ") }
           : missing.length ? { error: "Extraction source path not found: " + missing.join(", ") } : {}),
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)) };
       results.push(stepResult); onEvent({ type: "step-complete", ...stepResult });
-      if (missing.length) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
+      if (extractionFailed) { status = "failed"; exitCode = 1; for (const pending of preflight.steps.slice(absoluteIndex + 1)) results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null }); break; }
       continue;
     }
     if (step.type === "assert") {
