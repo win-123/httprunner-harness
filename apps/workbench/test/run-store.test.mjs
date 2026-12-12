@@ -529,7 +529,14 @@ test("new history locks publish complete owner metadata as an atomic file", asyn
         finishedAt: "2026-12-09T10:00:01.000Z",
       }]);
     });
-    const allWriters = Promise.all(writers).finally(() => { finished = true; });
+    // Wait for every writer even if one fails: Promise.all rejects early and
+    // would let this test remove the shared directory while sibling writers
+    // are still publishing their claim files on Windows.
+    const allWriters = Promise.allSettled(writers).then(results => {
+      finished = true;
+      const failures = results.filter(result => result.status === "rejected");
+      assert.deepEqual(failures, [], "every concurrent history writer must settle successfully");
+    });
 
     while (!finished) {
       try {
