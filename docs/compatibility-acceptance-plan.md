@@ -21,11 +21,11 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 | Testcase formats | Import, validate, edit, save, export YAML and JSON; preserve unknown fields and comments where promised | Round-trip fixtures including anchors, aliases, nested steps, custom fields and malformed input | NOT VERIFIED |
 | API request execution | HTTP/HTTPS methods, URL, query, headers, cookies, body, auth, multipart and file upload | Local mock-server end-to-end tests for each request shape and failure path | NOT VERIFIED |
 | Protocol coverage | HTTP/2, WebSocket, RPC and any protocol exposed by the pinned release | Protocol-specific integration fixtures; do not infer support from generic HTTP tests | NOT VERIFIED |
-| Variables and environments | Environment selection, variable precedence, secrets, environment files and runtime overrides | Precedence tests, secret-redaction tests, cross-run isolation | NOT VERIFIED |
-| Extraction and correlation | Extract response values, pass variables between steps and referenced testcases | Multi-step local API workflow with positive and missing-variable cases | NOT VERIFIED |
-| Assertions | Status, headers, body, JSONPath/expressions and supported custom assertions | Passing and deliberately failing assertion fixtures; correct non-zero exit and report detail | NOT VERIFIED |
+| Variables and environments | Environment selection, variable precedence, secrets, environment files and runtime overrides | Precedence tests, secret-redaction tests, cross-run isolation | Linux real-engine CI VERIFIED on `6c0013b` for JSON/YAML injection, `.env` loading and precedence; security/isolation matrix NOT VERIFIED |
+| Extraction and correlation | Extract response values, pass variables between steps and referenced testcases | Multi-step local API workflow with positive and missing-variable cases | Linux real-engine CI VERIFIED on `6c0013b` for two-step extraction and URL variable reuse; broader reference parity NOT VERIFIED |
+| Assertions | Status, headers, body, JSONPath/expressions and supported custom assertions | Passing and deliberately failing assertion fixtures; correct non-zero exit and report detail | Linux real-engine CI VERIFIED on `6c0013b` for HTTP 404 validation and negative fixture summary; full assertion catalog NOT VERIFIED |
 | Hooks and functions | Setup/teardown, setup hooks, teardown hooks, custom functions and plugin loading | Hook ordering, failure propagation, cleanup-on-failure and plugin fixture tests | NOT VERIFIED |
-| Parameterization | CSV/JSON/YAML datasets, Cartesian or supported parameter expansion, iteration reporting | Deterministic dataset fixtures and exact expected iteration count/results | NOT VERIFIED |
+| Parameterization | CSV/JSON/YAML datasets, Cartesian or supported parameter expansion, iteration reporting | Deterministic dataset fixtures and exact expected iteration count/results | Linux real-engine CI VERIFIED on `6c0013b`; Windows/macOS matrix pending; full format parity NOT VERIFIED |
 | Testcase reuse and layering | Referenced testcase, step reuse, project conventions and dependency resolution | Multi-file project fixture with relative paths and nested references | NOT VERIFIED |
 | Browser automation | Browser launch, supported browser selection, actions, waits, screenshots and artifacts | Real browser integration on supported OS images; record optional dependency versions | NOT VERIFIED |
 | Mobile automation | Android/iOS/Harmony capabilities exposed by pinned runtime and installed tools | Physical-device tests, OS/tool versions, permissions, one safe action and recovery tests | BLOCKED pending device/tooling evidence |
@@ -48,6 +48,15 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 | macOS Apple Silicon | Universal package and arm64 runtime required | Required on Apple Silicon Mac | Development preview only until evidence is attached |
 | macOS Intel | Universal package and x64 runtime required | Required on Intel Mac | Development preview only until evidence is attached |
 | Windows x86 (32-bit) | Not in current target matrix | Not applicable | Unsupported; do not advertise compatibility |
+
+## Latest verified evidence
+
+- Harness commit: `6c0013b53bc8ecb006bb56fccd336e1ca0837f24`.
+- Pinned upstream: HttpRunner `v5.0.0-250818`, source commit `47996ed22fb1dd911e382002cceb898a2897f06`.
+- Workflow: **HttpRunner real-engine integration**, run `48951310225`, Linux job `150558959901`, conclusion **success**.
+- The job built the patched upstream CLI and executed the real-engine verification script. Its emitted result was `status: passed`.
+- Verified scenarios include JSON and YAML variable injection; two-step extraction and URL variable reuse; HTTP 404 validation; native parameterization Cartesian product and iteration limit; variable precedence; project-root `.env` loading; failure/cancellation/timeout overlay cleanup; source-file immutability; and real upstream MCP initialize/tools-list/shutdown.
+- This is Linux CI evidence only. Windows and macOS native engine jobs, full feature parity, desktop installation and manual device acceptance are not implied by this result.
 
 ## Execution plan and exit gates
 
