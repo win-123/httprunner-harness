@@ -221,8 +221,10 @@ test("fails extraction explicitly when HttpRunner stdout exceeds the capture lim
 
 
 test("fails extraction when captured output is truncated even if the requested value was already seen", async () => {
+  let executions = 0;
   const engine = {
     async executeCommand(command, args, options) {
+      executions += 1;
       options.onOutput({ stream: "stdout", text: JSON.stringify({
         type: "extract", extracted: { access_token: "captured-before-truncation" },
       }) + "\\n" });
@@ -243,7 +245,7 @@ test("fails extraction when captured output is truncated even if the requested v
   assert.equal(result.status, "failed");
   assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "failed", "skipped"]);
   assert.match(result.steps[1].error, /exceeded the 1 MiB capture limit/);
-  assert.equal(engine.calls?.length ?? 0, 0);
+  assert.equal(executions, 1, "the request after the failed extraction must not execute");
 });
 
 test("ignores a stale workspace summary when child output only forges the saved message", async () => {
