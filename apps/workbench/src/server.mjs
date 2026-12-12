@@ -861,7 +861,7 @@ function startRun(input) {
 }
 
 function startWorkflowRun(workflow, preflight, options = {}) {
-  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  assertRunAdmission(activeRunId);
   const id = crypto.randomUUID();
   const run = {
     id, command: "workflow", status: "starting",
@@ -917,7 +917,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
 }
 
 function startCommand(input) {
-  if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
+  assertRunAdmission(activeRunId);
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
   const run = { id, command: input.command, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
