@@ -252,6 +252,30 @@ test("workbench process restart restores persisted run history and testcase sour
     const createdRun = await createRunResponse.json();
     assert.match(createdRun.id, /^[0-9a-f-]{36}$/i);
 
+    // Queue and history endpoints must describe the same scheduler snapshot,
+    // even if this short-lived run advances while the requests are in flight.
+    const [queueResponse, runsResponse] = await Promise.all([
+      fetch(`${child.origin}/api/runs/queue`),
+      fetch(`${child.origin}/api/runs`),
+    ]);
+    assert.equal(queueResponse.status, 200);
+    assert.equal(runsResponse.status, 200);
+    const queueState = await queueResponse.json();
+    const runsState = await runsResponse.json();
+    assert.equal(queueState.size, runsState.queue.size);
+    assert.equal(queueState.active?.id ?? null, runsState.queue.activeRunId);
+    assert.equal(queueState.queued.length, runsState.queue.queuedRunIds.length);
+    assert.deepEqual(queueState.queued.map(run => run.id), runsState.queue.queuedRunIds);
+    assert.equal(queueState.accepting, !runsState.queue.closed);
+    const scheduledIds = [
+      ...(queueState.active ? [queueState.active.id] : []),
+      ...queueState.queued.map(run => run.id),
+    ];
+    assert.equal(new Set(scheduledIds).size, scheduledIds.length);
+    for (const id of scheduledIds) {
+      assert.ok(runsState.runs.some(run => run.id === id), `scheduled run ${id} must appear in run history`);
+    }
+
     let executedRun = null;
     const executionDeadline = Date.now() + 20000;
     while (Date.now() < executionDeadline) {
