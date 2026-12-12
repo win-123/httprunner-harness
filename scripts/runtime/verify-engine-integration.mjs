@@ -127,8 +127,11 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
         lastEngineOutput = output;
       },
     });
-    assert.equal(result.status, expectedSuccess ? "succeeded" : "failed",
-      `Unexpected HttpRunner process status for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
+    // HttpRunner CLI can finish with exit code 0 even when a testcase
+    // contains failed validations. The authoritative testcase outcome is the
+    // structured hrp_summary.json parsed below, not the process exit status.
+    assert.equal(result.status, "succeeded",
+      `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
     const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
