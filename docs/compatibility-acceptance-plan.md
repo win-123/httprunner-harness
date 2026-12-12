@@ -52,7 +52,7 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 ## Execution plan and exit gates
 
 ### Phase 1 — Unblock repeatable delivery
-- [ ] Fix the serial task queue test's startup race using an explicit started signal rather than assuming a queued promise runs synchronously.
+- [x] Resolve the serial task queue startup/cancellation race with explicit scheduler-state synchronization and regression coverage (commits `8bf7b6d`, `a1e8cdc`, `416905c`, and subsequent queue lifecycle tests). Keep the cross-platform Runtime platform tests green on the release commit.
 - [ ] Require CI and desktop development build validation to pass on the same commit.
 - [ ] Build macOS universal DMG and ZIP; verify both files, architectures, runtime manifest signature and runtime hashes.
 - [ ] Attach the exact installer SHA-256 values and release URL.
@@ -85,7 +85,7 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 
 ## Immediate next engineering tasks
 
-1. Repair the failing asynchronous queue test and rerun CI.
-2. Confirm macOS packaging starts only after validation succeeds; inspect the DMG/ZIP artifacts and architecture metadata.
+1. Complete Runtime platform tests and desktop development builds on the same release commit; investigate any cross-platform failures before proceeding.
+2. Verify the resulting macOS universal DMG/ZIP and Windows x64/ARM64 development installers, including artifact hashes and architecture metadata; production installers remain blocked until signing configuration is supplied.
 3. Add API parity fixtures for the highest-value workflow: request -> extract -> variable reuse -> assertion -> report.
-4. Convert each passing fixture into a versioned compatibility regression test.
+4. Investigate Windows x86 (32-bit) feasibility as a separate compatibility decision; do not add an Electron ia32 target until the Node/Electron/runtime dependency chain is proven buildable and testable.
