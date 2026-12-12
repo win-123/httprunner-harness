@@ -56,10 +56,12 @@ const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"
 const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
 const resourceRequests = [];
+const parameterRequests = [];
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
+  if (pathname.startsWith("/dataset/") || pathname === "/priority") parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   if (pathname === "/slow") {
     const timer = setTimeout(() => {
@@ -73,7 +75,8 @@ const server = http.createServer((req, res) => {
   }
   const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
   const statusCode = pathname === "/missing" ? 404 : 200;
-  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : pathname === "/missing" ? { error: "not_found" } : { token });
+  const datasetMatch = pathname.match(/^\/dataset\/(\d+)$/);
+  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : datasetMatch ? { id: Number(datasetMatch[1]), tenant: req.headers["x-tenant"] || null } : pathname === "/missing" ? { error: "not_found" } : { token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
@@ -103,7 +106,7 @@ async function findSummaryFiles(directory, found = []) {
   return found;
 }
 
-async function executeOverlay(testcasePath, variables, expectedSuccess) {
+async function executeOverlay(testcasePath, variables, expectedSuccess, expectedTestcases = 1) {
   const original = await readFile(testcasePath, "utf8");
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
   assert.ok(overlay, "workflow variables must produce an overlay");
@@ -124,7 +127,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess) {
     const summaryPath = newest.sort((left, right) => right.modified - left.modified)[0].file;
     assert.ok(summaryPath.startsWith(workspace + path.sep), "HttpRunner summary must remain inside the isolated workspace");
     const summary = parseHttpRunnerSummary(await readFile(summaryPath, "utf8"));
-    assert.equal(summary.totals.testcases.total, 1, `HttpRunner must execute exactly one testcase for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
+    assert.equal(summary.totals.testcases.total, expectedTestcases, `HttpRunner must execute ${expectedTestcases} testcase(s) for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
@@ -214,6 +217,67 @@ teststeps:
         expect: not_found
 `);
   await executeOverlay(notFoundPath, {}, true);
+
+  // Native config.parameters data-driven execution and variable precedence:
+  // parameter variables override config variables; step variables override parameters.
+  const parameterPath = path.join(workspace, "parameterized-priority.yaml");
+  await writeFile(parameterPath, `config:
+  name: real HttpRunner parameterization and variable precedence
+  base_url: ${baseUrl}
+  variables:
+    tenant: config-default
+  parameters:
+    case_id: [101, 202]
+    tenant: [tenant-a, tenant-b]
+  parameters_setting:
+    pick_order: sequential
+    limit: 4
+teststeps:
+  - name: parameter values override config variables
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.id
+        assert: equals
+        expect: $case_id
+      - check: body.tenant
+        assert: equals
+        expect: $tenant
+  - name: step variables override parameter variables
+    variables:
+      tenant: step-local
+    request:
+      method: GET
+      url: /priority
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: step-local
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(parameterPath, {}, true, 4);
+  assert.equal(parameterRequests.length, 8,
+    "four parameter combinations must execute both testcase steps");
+  assert.deepEqual(parameterRequests.filter(item => item.pathname.startsWith("/dataset/")), [
+    { pathname: "/dataset/101", tenant: "tenant-a" },
+    { pathname: "/dataset/101", tenant: "tenant-b" },
+    { pathname: "/dataset/202", tenant: "tenant-a" },
+    { pathname: "/dataset/202", tenant: "tenant-b" },
+  ], "parameter combinations must follow sequential Cartesian-product order and override config variables");
+  assert.deepEqual(parameterRequests.filter(item => item.pathname === "/priority"),
+    Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
+    "step variables must override parameter variables for each iteration");
 
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
@@ -361,6 +425,8 @@ teststeps:
       "real hrp run with YAML testcase variable injection",
       "real two-step extraction and URL variable reuse against local HTTP server",
       "real HTTP 404 response validation without treating it as an engine crash",
+      "real native parameterization Cartesian product and sequential iteration limit",
+      "parameter-over-config and step-over-parameter variable precedence",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
