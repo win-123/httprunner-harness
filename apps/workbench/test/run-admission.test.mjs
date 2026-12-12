@@ -20,12 +20,14 @@ test("all execution entry points use the shared admission contract", async () =>
   const { fileURLToPath } = await import("node:url");
   const serverPath = fileURLToPath(new URL("../src/server.mjs", import.meta.url));
   const server = await readFile(serverPath, "utf8");
-  assert.equal((server.match(/assertRunAdmission\\(activeRunId\\);/g) || []).length, 3);
-  assert.doesNotMatch(server, /if \\(activeRunId\\) throw new Error\\("A run is already active/);
+  const admissionCall = "assertRunAdmission(activeRunId);";
+  assert.equal(server.split(admissionCall).length - 1, 3);
+  assert.equal(server.includes('if (activeRunId) throw new Error("A run is already active'), false);
   for (const entryPoint of ["function startRun(", "function startWorkflowRun(", "function startCommand("]) {
     const start = server.indexOf(entryPoint);
     assert.notEqual(start, -1, entryPoint + " exists");
-    const body = server.slice(start, server.indexOf("\\n}", start) + 2);
-    assert.match(body, /assertRunAdmission\\(activeRunId\\);/);
+    const end = server.indexOf("\n}", start);
+    assert.notEqual(end, -1, entryPoint + " has a closing brace");
+    assert.ok(server.slice(start, end).includes(admissionCall), entryPoint + " uses shared admission");
   }
 });
