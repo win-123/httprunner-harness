@@ -62,7 +62,15 @@ const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
 const REPORT_ARCHIVE_ROOT = path.join(USER_DATA_ROOT, "report-archives");
 const reportArchiveStore = createReportArchiveStore({ root: REPORT_ARCHIVE_ROOT });
 const runHistoryMutationQueue = createSerialTaskQueue();
-const runScheduler = createRunScheduler();
+const runScheduler = createRunScheduler({
+  onTaskError: async (run, error) => {
+    if (run.finishedAt) return;
+    run.status = run.controller?.signal.aborted ? "cancelled" : "failed";
+    run.error ??= error instanceof Error ? error.message : String(error);
+    publish(run, "error", { message: run.error, code: "RUN_SCHEDULER_TASK_FAILED" });
+    await finishRun(run, run.status === "failed" ? 1 : null, error?.message ?? "scheduler-task-failed");
+  },
+});
 await reportArchiveStore.initialize();
 const testcaseSnapshotStore = createTestcaseSnapshotStore({ root: TESTCASE_SNAPSHOT_ROOT });
 await testcaseSnapshotStore.initialize();
