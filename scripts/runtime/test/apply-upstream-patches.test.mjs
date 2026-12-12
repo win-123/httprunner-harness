@@ -26,6 +26,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
       "the native HttpRunner binary must carry IANA timezone data on Windows");
     assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
     assert.match(runner, /HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/);
+    assert.match(runner, /"reflect"/, "the patch must add the reflect import required by concrete step cloning");
     assert.match(runner, /reflect\.New\(stepValue\.Elem\(\)\.Type\(\)\)/);
     assert.match(runner, /copier\.CopyWithOption\(clonedStep\.Interface\(\), originalStep, copier\.Option\{DeepCopy: true\}\)/);
     assert.match(runner, /iterationTestSteps = append\(iterationTestSteps, clonedStep\.Interface\(\)\.\(IStep\)\)/);
