@@ -71,7 +71,7 @@ const server = http.createServer((req, res) => {
     res.once("close", () => clearTimeout(timer));
     return;
   }
-  const resourceMatch = pathname.match(/^\\/resources\\/(\\d+)$/);
+  const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
   const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : { token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
