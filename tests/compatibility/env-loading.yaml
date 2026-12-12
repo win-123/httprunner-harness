@@ -1,0 +1,21 @@
+config:
+  name: real HttpRunner project .env loading and precedence
+  base_url: http://127.0.0.1:18080
+  environs:
+    tenant: from-config-environs
+  variables:
+    tenant: from-config-variable
+teststeps:
+  - name: .env overrides config environs and variables
+    request:
+      method: GET
+      url: /environment
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.tenant
+        assert: equals
+        expect: from-dotenv
