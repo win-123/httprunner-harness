@@ -24,7 +24,6 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     throw new TypeError("Workflow variables must be an object.");
   }
   const entries = Object.entries(variables);
-  if (!entries.length) return null;
   if (entries.length > MAX_CONTEXT_VARIABLES) throw new Error("Workflow context exceeds the 100-variable limit.");
 
   const safeVariables = Object.create(null);
@@ -45,6 +44,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   const source = await readFile(fileReal, "utf8");
   if (Buffer.byteLength(source, "utf8") > MAX_TESTCASE_BYTES) throw new Error("Testcase exceeds the 1 MB overlay limit.");
   const extension = path.extname(fileReal).toLowerCase();
+  if (!entries.length && extension !== ".json") return null;
   let document;
   let serialized;
   if (extension === ".json") {
@@ -54,7 +54,10 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     if (document.config.variables === undefined) document.config.variables = {};
     assertPlainObject(document.config.variables, "Testcase config.variables");
     document.config.variables = { ...document.config.variables, ...safeVariables };
-    serialized = JSON.stringify(document, null, 2) + "\n";
+    // The pinned HttpRunner JSON loader can load config while silently dropping
+    // JSON teststeps. Normalize JSON workflow copies to YAML, whose upstream
+    // loader preserves TStep request definitions, without touching source files.
+    serialized = stringify(document, { lineWidth: 0 });
   } else if (extension === ".yaml" || extension === ".yml") {
     const yaml = parseDocument(source, { uniqueKeys: true, maxAliasCount: 100 });
     if (yaml.errors.length) throw new Error("Testcase YAML cannot be safely parsed: " + yaml.errors[0].message);
@@ -70,7 +73,8 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   }
   if (Buffer.byteLength(serialized, "utf8") > MAX_TESTCASE_BYTES) throw new Error("Injected testcase exceeds the 1 MB overlay limit.");
 
-  const overlayPath = path.join(path.dirname(fileReal), "harness-workflow-" + randomUUID() + extension);
+  const outputExtension = extension === ".json" ? ".yaml" : extension;
+  const overlayPath = path.join(path.dirname(fileReal), "harness-workflow-" + randomUUID() + outputExtension);
   try {
     await writeFile(overlayPath, serialized, { encoding: "utf8", mode: 0o600, flag: "wx" });
   } catch (error) {
