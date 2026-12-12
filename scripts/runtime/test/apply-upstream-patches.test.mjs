@@ -10,7 +10,8 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
   try {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
     await writeFile(path.join(root, "runner.go"),
-      "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n");
+      "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
+      "func runParameters(caseRunner *CaseRunner) error {\r\n\toriginalTestSteps := caseRunner.TestSteps\r\n\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\tif err != nil { return err }\r\n\t}\r\n\treturn nil\r\n}\r\n");
     await writeFile(path.join(root, "logger.go"),
       "package hrp\nimport (\n\t\"time\"\n)\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
     const responseFixture = "package hrp\ntype responseObject struct { t *testing.T }\n" +
@@ -24,6 +25,8 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     assert.match(logger, /_ "time\/tzdata"/,
       "the native HttpRunner binary must carry IANA timezone data on Windows");
     assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
+    assert.match(runner, /HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/);
+    assert.match(runner, /copier\.Copy\(&iterationTestSteps, originalTestSteps\)/);
     assert.match(response, /type validationReporter struct\{\}/);
     assert.match(response, /assertFunc\(reporter, checkValue, expectValue\)/);
     assert.match(response, /if v\.t != nil \{ v\.t\.Fail\(\) \}/);
