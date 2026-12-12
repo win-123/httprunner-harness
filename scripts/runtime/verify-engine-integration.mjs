@@ -234,7 +234,7 @@ teststeps:
     case_id: [101, 202]
     tenant: [tenant-a, tenant-b]
   parameters_setting:
-    strategy: sequential
+    pick_order: sequential
     strategies:
       case_id:
         name: case-id
