@@ -65,14 +65,15 @@ const server = http.createServer((req, res) => {
     const timer = setTimeout(() => {
       if (res.destroyed) return;
       const body = JSON.stringify({ token: req.headers["x-workflow-token"] || null });
-      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.writeHead(statusCode, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
       res.end(body);
     }, 2500);
     res.once("close", () => clearTimeout(timer));
     return;
   }
   const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
-  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : { token });
+  const statusCode = pathname === "/missing" ? 404 : 200;
+  const body = JSON.stringify(resourceMatch ? { id: resourceMatch[1] } : pathname === "/missing" ? { error: "not_found" } : { token });
   res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
   res.end(body);
 });
@@ -193,6 +194,26 @@ teststeps:
   await executeOverlay(correlationPath, {}, true);
   assert.deepEqual(resourceRequests, ["/resources/42", "/resources/42"],
     "the extracted body.id must be reused in the second real HttpRunner request");
+
+  // An expected HTTP 404 is a valid API response, not an engine crash.
+  const notFoundPath = path.join(workspace, "api-not-found.yaml");
+  await writeFile(notFoundPath, `config:
+  name: real HttpRunner expected 404 response
+  base_url: ${baseUrl}
+teststeps:
+  - name: assert missing resource response
+    request:
+      method: GET
+      url: /missing
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 404
+      - check: body.error
+        assert: equals
+        expect: not_found
+`);
+  await executeOverlay(notFoundPath, {}, true);
 
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
@@ -339,6 +360,7 @@ teststeps:
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
       "real two-step extraction and URL variable reuse against local HTTP server",
+      "real HTTP 404 response validation without treating it as an engine crash",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
