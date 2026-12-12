@@ -541,7 +541,7 @@ test("uses a fresh HttpRunner summary to recover extracted values when JSON logs
       await utimes(summaryPath, future, future);
       options.onOutput({ stream: "stderr", text: JSON.stringify({
         message: "summary saved successfully", path: "hrp_summary.json",
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
