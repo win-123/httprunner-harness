@@ -297,3 +297,49 @@ test("does not delete a workspace summary file based only on child-process outpu
     assert.equal(await readFile(summary, "utf8"), original);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("preserves extracted special property names without changing object prototypes", async () => {
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stdout", text: JSON.stringify({
+        type: "extract",
+        extracted: JSON.parse('{"__proto__":{"polluted":true},"constructor":"safe-constructor","token":"safe-token"}'),
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  const result = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "request", type: "request", title: "Request", args: ["run", "case.yaml", "--log-json"] },
+      { nodeId: "assert-proto", type: "assert", title: "Check own proto key", config: { variable: "__proto__", operator: "exists" } },
+    ] },
+    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
+  });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.contextNames.sort(), ["__proto__", "constructor", "token"]);
+  assert.equal(({}).polluted, undefined);
+});
+
+test("reports assertion failure details consistently in result and completion event", async () => {
+  const events = [];
+  const result = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "check", type: "assert", title: "Check status", config: { variable: "http_status", operator: "equals", expected: 200 } },
+      { nodeId: "later", type: "request", title: "Later", args: ["run", "later.yaml", "--log-json"] },
+    ] },
+    engineService: mockEngine(), resolveTestcase: resolve, cwd: "/workspace",
+    onEvent: event => events.push(event),
+  });
+  const step = result.steps[0];
+  const completion = events.find(event => event.type === "step-complete" && event.nodeId === "check");
+  assert.equal(result.status, "failed");
+  assert.equal(result.exitCode, 1);
+  assert.equal(step.status, "failed");
+  assert.equal(step.exitCode, 1);
+  assert.deepEqual(step.assertion, { variable: "http_status", operator: "equals", passed: false });
+  assert.equal(step.error, "Workflow assertion failed for variable: http_status");
+  assert.deepEqual(completion.assertion, step.assertion);
+  assert.equal(completion.error, step.error);
+  assert.equal(result.steps[1].status, "skipped");
+});
