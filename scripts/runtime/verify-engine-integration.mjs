@@ -57,11 +57,13 @@ const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
 const resourceRequests = [];
 const parameterRequests = [];
+const environmentRequests = [];
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
   if (pathname.startsWith("/dataset/") || pathname === "/priority") parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
+  if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   if (pathname === "/slow") {
     const timer = setTimeout(() => {
@@ -279,6 +281,22 @@ teststeps:
     Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
     "step variables must override parameter variables for each iteration");
 
+  // The pinned upstream loader reads the project-root .env while loading a
+  // testcase, merges it into config.environs, then gives environs precedence
+  // over config.variables. Keep this fixture isolated from the host process.
+  await writeFile(path.join(workspace, ".env"), "tenant=from-dotenv\\n");
+  const environmentPath = path.join(workspace, "env-loading.yaml");
+  const environmentFixture = await readFile(
+    path.resolve("tests/compatibility/env-loading.yaml"), "utf8",
+  );
+  await writeFile(environmentPath, environmentFixture.replace(
+    "http://127.0.0.1:18080", baseUrl,
+  ));
+  environmentRequests.length = 0;
+  await executeOverlay(environmentPath, {}, true);
+  assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
+    ".env values must override testcase environs and config variables in the real upstream runner");
+
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
   const loginTestcase = {
@@ -427,6 +445,7 @@ teststeps:
       "real HTTP 404 response validation without treating it as an engine crash",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
+      "real project-root .env loading and .env-over-environs-over-config variable precedence",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
