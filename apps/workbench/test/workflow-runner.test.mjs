@@ -485,7 +485,7 @@ test("retains engine and overlay cleanup diagnostics when both fail", async () =
       if (calls === 1) {
         options.onOutput({ stream: "stdout", text: JSON.stringify({
           type: "extract", extracted: { access_token: "cleanup-secret" },
-        }) + "\\n" });
+        }) + "\n" });
         return { status: "succeeded", exitCode: 0, signal: null };
       }
       const overlayPath = path.join(root, args[0]);
