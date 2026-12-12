@@ -32,6 +32,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
       throw new Error("Pinned HttpRunner testcase parameter loop changed; refusing an unreviewed isolation patch.");
     }
     runner = runner.replace(iterationLoop,
+      "\t\t" + iterationMarker + "\n" +
       "\t\toriginalTestSteps := caseRunner.TestSteps\n" +
       iterationLoop + "\n" +
       "\t\t\tvar iterationTestSteps []IStep\n" +
