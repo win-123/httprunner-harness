@@ -15,19 +15,21 @@ test("run admission returns a conflict for an active run without mutating it", (
   );
 });
 
-test("all execution entry points use the shared admission contract", async () => {
+test("ordinary test runs enter the scheduler while workflow and command retain admission guards", async () => {
   const { readFile } = await import("node:fs/promises");
   const { fileURLToPath } = await import("node:url");
   const serverPath = fileURLToPath(new URL("../src/server.mjs", import.meta.url));
   const server = await readFile(serverPath, "utf8");
-  const admissionCall = "assertRunAdmission(activeRunId);";
-  assert.equal(server.split(admissionCall).length - 1, 3);
-  assert.equal(server.includes('if (activeRunId) throw new Error("A run is already active'), false);
-  for (const entryPoint of ["function startRun(", "function startWorkflowRun(", "function startCommand("]) {
+  const ordinaryStart = server.slice(server.indexOf("function startRun("), server.indexOf("\nfunction startWorkflowRun("));
+  assert.ok(ordinaryStart.includes("runScheduler.enqueue(run, async () =>"));
+  assert.ok(ordinaryStart.includes('status: "queued"'));
+  assert.equal(ordinaryStart.includes("assertRunAdmission(activeRunId)"), false);
+
+  for (const entryPoint of ["function startWorkflowRun(", "function startCommand("]) {
     const start = server.indexOf(entryPoint);
     assert.notEqual(start, -1, entryPoint + " exists");
-    const end = server.indexOf("\n}", start);
-    assert.notEqual(end, -1, entryPoint + " has a closing brace");
-    assert.ok(server.slice(start, end).includes(admissionCall), entryPoint + " uses shared admission");
+    const end = server.indexOf("\nfunction ", start + 1);
+    assert.notEqual(end, -1, entryPoint + " has a following function");
+    assert.ok(server.slice(start, end).includes("assertRunAdmission(activeRunId);"), entryPoint + " keeps admission guard");
   }
 });
