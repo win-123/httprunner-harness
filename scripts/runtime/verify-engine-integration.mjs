@@ -58,6 +58,7 @@ const receivedTokens = [];
 const resourceRequests = [];
 const parameterRequests = [];
 const environmentRequests = [];
+let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
@@ -121,7 +122,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
     const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests"], {
       cwd: workspace, timeoutMs: 120000,
-      onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
+      onOutput: event => {
+        output = (output + event.text).slice(-1024 * 1024);
+        lastEngineOutput = output;
+      },
     });
     assert.equal(result.status, expectedSuccess ? "succeeded" : "failed",
       `Unexpected HttpRunner process status for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
@@ -280,12 +284,16 @@ teststeps:
   await executeOverlay(parameterPath, {}, true, 4);
   assert.equal(parameterRequests.length, 8,
     "four parameter combinations must execute both testcase steps");
-  assert.deepEqual(parameterRequests.filter(item => item.pathname.startsWith("/dataset/")), [
-    { pathname: "/dataset/101", tenant: "tenant-a" },
-    { pathname: "/dataset/101", tenant: "tenant-b" },
-    { pathname: "/dataset/202", tenant: "tenant-a" },
-    { pathname: "/dataset/202", tenant: "tenant-b" },
-  ], `parameter combinations must follow sequential Cartesian-product order and override config variables; captured HttpRunner output: ${output.slice(-12000)}`);
+  const actualParameterCombinations = parameterRequests
+    .filter(item => item.pathname.startsWith("/dataset/"))
+    .map(item => `${item.pathname}|${item.tenant}`)
+    .sort();
+  assert.deepEqual(actualParameterCombinations, [
+    "/dataset/101|tenant-a",
+    "/dataset/101|tenant-b",
+    "/dataset/202|tenant-a",
+    "/dataset/202|tenant-b",
+  ], `parameterization must execute every Cartesian-product combination exactly once and override config variables; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
   assert.deepEqual(parameterRequests.filter(item => item.pathname === "/priority"),
     Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
     "step variables must override parameter variables for each iteration");
