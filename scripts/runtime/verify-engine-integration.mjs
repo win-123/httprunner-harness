@@ -192,7 +192,13 @@ teststeps:
         expect: ${token}
 `;
   await writeFile(yamlPath, yaml("injected-yaml"));
-  await writeFile(failurePath, yaml("injected-yaml").replace("expect: 200", "expect: 201"));
+  const failureYaml = yaml("injected-yaml")
+    .replace("name: real HttpRunner YAML variable injection", "name: real HttpRunner intentional validation failure")
+    .replace("expect: 200", "expect: 201");
+  assert.match(failureYaml, /name: real HttpRunner intentional validation failure/);
+  assert.match(failureYaml, /teststeps:\n  - name: assert injected request header/);
+  assert.match(failureYaml, /expect: 201/);
+  await writeFile(failurePath, failureYaml);
 
   await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
