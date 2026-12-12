@@ -9,7 +9,6 @@ import { readWorkspaceReportContent } from "./report-content.mjs";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
-import { assertRunAdmission } from "./run-admission.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
@@ -819,7 +818,7 @@ function publish(run, type, payload = {}) {
 function startRun(input) {
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
-  const run = { id, status: "queued", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  const run = { id, status: "queued", args, events: [], clients: new Set(), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
   void persistRuns();
   publish(run, "status", { status: "queued", args });
