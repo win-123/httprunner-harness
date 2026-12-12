@@ -293,7 +293,7 @@ teststeps:
     "http://127.0.0.1:18080", baseUrl,
   ));
   environmentRequests.length = 0;
-  await executeOverlay(environmentPath, {}, true);
+  await executeOverlay(environmentPath, { tenant: "from-workflow-overlay" }, true);
   assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
     ".env values must override testcase environs and config variables in the real upstream runner");
 
