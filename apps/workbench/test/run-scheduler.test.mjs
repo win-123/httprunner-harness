@@ -224,3 +224,27 @@ test("repeated cancellation of an active run remains idempotent until execution 
   assert.equal(scheduler.cancel(active.id).status, "not_found");
   assert.equal(executions, 1);
 });
+
+
+test("an escaped task failure is recorded and does not block later queued runs", async () => {
+  const scheduler = createRunScheduler();
+  const failed = makeRun("escaped-failure");
+  const next = makeRun("after-escaped-failure");
+  const nextStarted = deferred();
+
+  scheduler.enqueue(failed, async () => {
+    throw new Error("unexpected executor failure");
+  });
+  scheduler.enqueue(next, async () => {
+    nextStarted.resolve();
+  });
+
+  await nextStarted.promise;
+  while (scheduler.size) await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error, "unexpected executor failure");
+  assert.equal(next.status, "starting");
+  assert.equal(scheduler.activeRunId, null);
+  assert.equal(scheduler.getSnapshot().size, 0);
+});
