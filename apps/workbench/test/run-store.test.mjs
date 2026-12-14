@@ -542,7 +542,19 @@ test("new history locks publish complete owner metadata as an atomic file", asyn
       try {
         const info = await stat(lockPath);
         assert.equal(info.isFile(), true, "published lock must be a file, not an ownerless directory");
-        const owner = JSON.parse(await readFile(lockPath, "utf8"));
+        let ownerText;
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          try {
+            ownerText = await readFile(lockPath, "utf8");
+            break;
+          } catch (error) {
+            // Windows security scanners can briefly deny opening a newly
+            // published hard-link claim. Retry only transient sharing errors.
+            if (!["EPERM", "EBUSY", "EACCES"].includes(error.code) || attempt === 19) throw error;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+        }
+        const owner = JSON.parse(ownerText);
         assert.equal(owner.pid > 0, true);
         assert.match(owner.token, /^[0-9a-f-]{36}$/);
         assert.equal(Number.isFinite(owner.createdAt), true);
