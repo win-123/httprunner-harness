@@ -572,3 +572,54 @@ test("uses a fresh HttpRunner summary to recover extracted values when JSON logs
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("executes a download node, reports integrity metadata, and continues the workflow", async () => {
+  const { createServer } = await import("node:http");
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { createHash } = await import("node:crypto");
+  const payload = Buffer.from("workflow-download-runner-fixture");
+  const digest = createHash("sha256").update(payload).digest("hex");
+  const server = createServer((req, res) => { res.writeHead(200, { "content-length": String(payload.length) }); res.end(payload); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-download-runner-"));
+  const engine = mockEngine();
+  try {
+    const preflight = { runnable: true, steps: [
+      { nodeId: "download", type: "download", title: "Download", config: {
+        url: "http://127.0.0.1:" + server.address().port + "/artifact",
+        outputPath: "artifacts/report.bin", expectedSha256: digest,
+      } },
+      { nodeId: "after", type: "request", title: "After", args: ["run", "tests/after.yaml", "--log-json"] },
+    ] };
+    const result = await executeWorkflowSequence({ preflight, engineService: engine, resolveTestcase: resolve, cwd: root });
+    assert.equal(result.status, "succeeded");
+    assert.equal(result.steps[0].status, "succeeded");
+    assert.equal(result.steps[0].artifact.sha256, digest);
+    assert.deepEqual(await readFile(path.join(root, "artifacts/report.bin")), payload);
+    assert.equal(engine.calls.length, 1);
+    assert.equal(result.steps[1].status, "succeeded");
+  } finally { server.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("stops the workflow and skips following nodes when artifact download fails", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-download-fail-"));
+  const engine = mockEngine();
+  try {
+    const preflight = { runnable: true, steps: [
+      { nodeId: "download", type: "download", title: "Download", config: {
+        url: "file:///etc/passwd", outputPath: "report.txt",
+      } },
+      { nodeId: "after", type: "request", title: "After", args: ["run", "tests/after.yaml", "--log-json"] },
+    ] };
+    const result = await executeWorkflowSequence({ preflight, engineService: engine, resolveTestcase: resolve, cwd: root });
+    assert.equal(result.status, "failed");
+    assert.equal(result.steps[0].status, "failed");
+    assert.equal(result.steps[1].status, "skipped");
+    assert.equal(engine.calls.length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
