@@ -2,6 +2,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
+import { downloadWorkflowArtifact } from "./workflow-download.mjs";
 
 function readSafePath(value, dottedPath) {
   const parts = dottedPath.split(".");
@@ -127,6 +128,48 @@ export async function executeWorkflowSequence({
     const startedAt = new Date().toISOString();
     const contextRebuilt = startIndex > 0 && absoluteIndex < startIndex;
     onEvent({ type: "step-start", nodeId: step.nodeId, title: step.title, index: absoluteIndex, total: preflight.steps.length, at: startedAt, ...(contextRebuilt ? { contextRebuilt: true } : {}) });
+    if (step.type === "download") {
+      try {
+        const artifact = await downloadWorkflowArtifact({
+          workspaceRoot: cwd,
+          url: step.config.url,
+          outputPath: step.config.outputPath,
+          headers: step.config.headers,
+          expectedSha256: step.config.expectedSha256,
+          maxBytes: step.config.maxBytes,
+          timeoutMs: step.config.timeoutMs,
+          signal,
+        });
+        const finishedAt = new Date().toISOString();
+        const stepResult = {
+          nodeId: step.nodeId, nodeType: step.type, title: step.title,
+          status: "succeeded", exitCode: 0, signal: null,
+          artifact, startedAt, finishedAt,
+          durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+        };
+        results.push(stepResult);
+        onEvent({ type: "step-complete", ...stepResult });
+      } catch (error) {
+        const cancelled = signal?.aborted === true;
+        const finishedAt = new Date().toISOString();
+        const stepResult = {
+          nodeId: step.nodeId, nodeType: step.type, title: step.title,
+          status: cancelled ? "cancelled" : "failed",
+          exitCode: cancelled ? null : 1, signal: null, error: error.message,
+          startedAt, finishedAt,
+          durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+        };
+        results.push(stepResult);
+        onEvent({ type: "step-complete", ...stepResult });
+        status = cancelled ? "cancelled" : "failed";
+        exitCode = cancelled ? null : 1;
+        for (const pending of preflight.steps.slice(absoluteIndex + 1)) {
+          results.push({ nodeId: pending.nodeId, title: pending.title, status: "skipped", exitCode: null, signal: null });
+        }
+        break;
+      }
+      continue;
+    }
     if (step.type === "extract") {
       const missing = [];
       const incompleteSources = new Set();
