@@ -59,6 +59,7 @@ const resourceRequests = [];
 const parameterRequests = [];
 const environmentRequests = [];
 const requestShapeCaptures = [];
+const authenticationCaptures = [];
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
@@ -68,6 +69,14 @@ const server = http.createServer((req, res) => {
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   const statusCode = pathname === "/missing" ? 404 : 200;
+  if (pathname === "/auth-check") {
+    const authorization = req.headers.authorization || null;
+    authenticationCaptures.push(authorization);
+    const body = JSON.stringify({ authorization });
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    res.end(body);
+    return;
+  }
   if (pathname === "/request-shapes") {
     const chunks = [];
     req.on("data", chunk => chunks.push(chunk));
@@ -319,9 +328,43 @@ teststeps:
     query: { source: "integration", page: "3" },
     header: "request-shape",
     cookie: "session=fixture-cookie",
-    contentType: "application/json",
+    contentType: "application/json; charset=utf-8",
     body: { name: "harness-api" },
   }], "real HttpRunner must preserve HTTP method, query, custom header, cookie and JSON body");
+
+  // Exercise real bearer and basic Authorization headers through upstream hrp.
+  const authenticationPath = path.join(workspace, "authentication-headers.json");
+  await writeFile(authenticationPath, JSON.stringify({
+    config: {
+      name: "real HttpRunner authentication header coverage",
+      base_url: baseUrl,
+      variables: { bearer_token: "fixture-bearer-token", basic_value: "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==" },
+    },
+    teststeps: [
+      {
+        name: "send bearer authorization",
+        request: { method: "GET", url: "/auth-check", headers: { Authorization: "Bearer $bearer_token" } },
+        validate: [
+          { check: "status_code", assert: "equals", expect: 200 },
+          { check: "body.authorization", assert: "equals", expect: "Bearer fixture-bearer-token" },
+        ],
+      },
+      {
+        name: "send basic authorization",
+        request: { method: "GET", url: "/auth-check", headers: { Authorization: "$basic_value" } },
+        validate: [
+          { check: "status_code", assert: "equals", expect: 200 },
+          { check: "body.authorization", assert: "equals", expect: "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==" },
+        ],
+      },
+    ],
+  }, null, 2));
+  authenticationCaptures.length = 0;
+  await executeOverlay(authenticationPath, {}, true);
+  assert.deepEqual(authenticationCaptures, [
+    "Bearer fixture-bearer-token",
+    "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==",
+  ], "real HttpRunner must transmit bearer and basic Authorization headers without mutation");
 
   // Native config.parameters data-driven execution and variable precedence:
   // parameter variables override config variables; step variables override parameters.
@@ -558,6 +601,7 @@ teststeps:
       "real two-step extraction and URL variable reuse against local HTTP server",
       "real HTTP 404 response validation without treating it as an engine crash",
       "real POST request serialization with query, custom header, cookie, JSON content type and exact JSON body",
+      "real bearer and basic Authorization header transmission with variable interpolation",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
