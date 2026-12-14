@@ -8,7 +8,8 @@ const EXPECTED_MODULE = "module github.com/httprunner/httprunner/v5";
 export async function applyFunpluginRetryPatch(sourcePath) {
   let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
   const marker = "// HttpRunner Harness: create a fresh exec.Cmd for every plugin startup retry.";
-  if (source.includes(marker)) return { funpluginPatched: true };
+  const stderrMarker = "// HttpRunner Harness: forward Python plugin stderr for startup diagnostics.";
+  if (source.includes(marker) && source.includes(stderrMarker)) return { funpluginPatched: true };
   const start = source.indexOf("func (p *hashicorpPlugin) startPlugin() error {");
   const end = source.indexOf("\nfunc (p *hashicorpPlugin) tryStartPlugin", start);
   if (start < 0 || end < 0) throw new Error("Pinned funplugin startPlugin implementation changed; refusing an unreviewed patch.");
@@ -37,6 +38,15 @@ export async function applyFunpluginRetryPatch(sourcePath) {
 }
 `;
   source = source.slice(0, start) + replacement + source.slice(end);
+  const clientConfigStart = source.indexOf("func (p *hashicorpPlugin) tryStartPlugin");
+  const loggerOption = source.indexOf("\t\tLogger: logger,", clientConfigStart);
+  if (clientConfigStart < 0 || loggerOption < 0) {
+    throw new Error("Pinned funplugin ClientConfig changed; cannot forward Python plugin stderr.");
+  }
+  const loggerLine = "\t\tLogger: logger,";
+  source = source.slice(0, loggerOption) +
+    loggerLine + "\n\t\t" + stderrMarker + "\n\t\tStderr: os.Stderr," +
+    source.slice(loggerOption + loggerLine.length);
   await chmod(sourcePath, 0o644);
   await writeFile(sourcePath, source, "utf8");
   return { funpluginPatched: true };
