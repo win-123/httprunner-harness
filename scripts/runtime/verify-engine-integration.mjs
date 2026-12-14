@@ -89,8 +89,8 @@ const server = http.createServer((req, res) => {
       const marker = boundary?.[1] || boundary?.[2];
       const rawText = raw.toString("latin1");
       const disposition = rawText.match(/Content-Disposition: form-data; name="([^"]+)"; filename="([^"]+)"/i);
-      const separator = rawText.indexOf("\\r\\n\\r\\n");
-      const closing = rawText.lastIndexOf("\\r\\n--");
+      const separator = rawText.indexOf("\r\n\r\n");
+      const closing = rawText.lastIndexOf("\r\n--");
       const fileBytes = separator >= 0 && closing > separator
         ? Buffer.from(rawText.slice(separator + 4, closing), "latin1")
         : Buffer.alloc(0);
@@ -435,7 +435,7 @@ teststeps:
 
   // Verify multipart upload bytes and filename using a real local file fixture.
   const uploadFilePath = path.join(workspace, "upload-fixture.txt");
-  await writeFile(uploadFilePath, "httprunner-harness-upload-fixture\\n", "utf8");
+  await writeFile(uploadFilePath, "httprunner-harness-upload-fixture\n", "utf8");
   const uploadPath = path.join(workspace, "multipart-upload.json");
   await writeFile(uploadPath, JSON.stringify({
     config: { name: "real HttpRunner multipart upload coverage", base_url: baseUrl },
@@ -449,7 +449,7 @@ teststeps:
         { check: "status_code", assert: "equals", expect: 200 },
         { check: "body.fieldName", assert: "equals", expect: "attachment" },
         { check: "body.fileName", assert: "equals", expect: "upload-fixture.txt" },
-        { check: "body.fileContent", assert: "equals", expect: "httprunner-harness-upload-fixture\\n" },
+        { check: "body.fileContent", assert: "equals", expect: "httprunner-harness-upload-fixture\n" },
       ],
     }],
   }, null, 2));
@@ -465,7 +465,7 @@ teststeps:
   }, {
     fieldName: "attachment",
     fileName: "upload-fixture.txt",
-    fileContent: "httprunner-harness-upload-fixture\\n",
+    fileContent: "httprunner-harness-upload-fixture\n",
   }, "real HttpRunner multipart upload must preserve field name, filename and exact file bytes");
 
   // Native config.parameters data-driven execution and variable precedence:
