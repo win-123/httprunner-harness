@@ -58,3 +58,29 @@ test("rejects invalid workflow documents before mapping nodes", () => {
   assert.equal(result.runnable, false);
   assert.ok(result.errors.some(item => item.code === "INVALID_WORKFLOW"));
 });
+
+test("preflights a safe workspace download node", () => {
+  const result = inspectWorkflowExecution(workflow([{
+    id: "download", type: "download", title: "Download report",
+    config: { url: "https://example.test/report.pdf", outputPath: "artifacts/report.pdf", maxBytes: 4096, expectedSha256: "a".repeat(64) },
+  }]));
+  assert.equal(result.runnable, true);
+  assert.equal(result.steps[0].adapter, "workspace-download");
+  assert.equal(result.steps[0].type, "download");
+});
+
+test("rejects unsafe download URLs, paths, limits and hashes", () => {
+  const configs = [
+    { url: "file:///etc/passwd", outputPath: "report.pdf" },
+    { url: "https://user:pass@example.test/report", outputPath: "report.pdf" },
+    { url: "https://example.test/report", outputPath: "../report.pdf" },
+    { url: "https://example.test/report", outputPath: "/tmp/report.pdf" },
+    { url: "https://example.test/report", outputPath: "report.pdf", maxBytes: 0 },
+    { url: "https://example.test/report", outputPath: "report.pdf", expectedSha256: "not-a-hash" },
+  ];
+  for (const config of configs) {
+    const result = inspectWorkflowExecution(workflow([{ id: "download", type: "download", config }]));
+    assert.equal(result.runnable, false, JSON.stringify(config));
+    assert.ok(result.errors.some(item => item.code === "INVALID_DOWNLOAD_CONFIG"));
+  }
+});
