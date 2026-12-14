@@ -58,26 +58,35 @@ test("refuses to patch an unrelated Go module", async () => {
 
 
 
-test("encodes None from Python hooks as JSON null for the Go gRPC client", async () => {
+test("patches the installed funppy package so void Python hooks return JSON null", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-funppy-none-return-"));
+  const myexec = path.join(root, "myexec");
   try {
-    const sourcePath = path.join(root, "plugin.py");
-    await writeFile(sourcePath, `def Call(value):
-    if isinstance(value, (int, float)):
-        v = str(value).encode("utf-8")
-    elif isinstance(value, (str, dict, list)):
-        v = json.dumps(value).encode("utf-8")
-    else:
-        raise Exception(f"Function return type {type(value)} not supported!")
+    await mkdir(myexec, { recursive: true });
+    await writeFile(path.join(myexec, "cmd.go"), `package myexec
+func RunShell(shellString string) (exitCode int, err error) { return 0, nil }
 `);
-    await applyFunppyNoneReturnPatch(sourcePath);
-    const patched = await readFile(sourcePath, "utf8");
-    assert.ok(patched.includes("elif value is None:"));
-    assert.ok(patched.includes('v = b"null"'));
-    assert.ok(patched.includes("encode None as JSON null for void hooks"));
-    assert.ok(!patched.includes("elif value is None:\n        elif"));
-    await applyFunppyNoneReturnPatch(sourcePath);
-    assert.equal((await readFile(sourcePath, "utf8")).split("encode None as JSON null for void hooks").length - 1, 1);
+    for (const file of ["cmd_uixt.go", "cmd_windows.go"]) {
+      await writeFile(path.join(myexec, file), `package myexec
+func ensurePython3Venv(venv string, packages ...string) (python3 string, err error) {
+  for _, pkg := range packages { _ = pkg }
+  return python3, nil
+}
+`);
+    }
+    await applyFunppyNoneReturnPatch(root);
+    const cmd = await readFile(path.join(myexec, "cmd.go"), "utf8");
+    assert.ok(cmd.includes("func patchFunppyNoneReturn(python3 string) error"));
+    assert.ok(cmd.includes("import funppy.plugin"));
+    assert.ok(cmd.includes('v = b"null"'));
+    assert.ok(cmd.includes("patch the installed funppy package to support void hooks"));
+    for (const file of ["cmd_uixt.go", "cmd_windows.go"]) {
+      const source = await readFile(path.join(myexec, file), "utf8");
+      assert.ok(source.includes("patchFunppyNoneReturn(python3)"));
+      assert.ok(source.includes("ensure void Python hooks work with the installed funppy package"));
+    }
+    await applyFunppyNoneReturnPatch(root);
+    assert.equal((await readFile(path.join(myexec, "cmd.go"), "utf8")).split("func patchFunppyNoneReturn").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
