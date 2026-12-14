@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import net from "node:net";
 import os from "node:os";
@@ -118,6 +118,27 @@ test("download workflow survives workbench restart, executes through HTTP, and e
     contentType: "application/octet-stream", contentDisposition: null,
   });
   assert.deepEqual(await readFile(path.join(workspace, "artifacts", "fixture.bin")), payload);
+
+  const workspaceListResponse = await fetch(origin + "/api/workspace/files?path=artifacts");
+  assert.equal(workspaceListResponse.status, 200);
+  const workspaceList = await workspaceListResponse.json();
+  assert.equal(workspaceList.items[0].path, "artifacts/fixture.bin");
+  assert.equal(workspaceList.items[0].bytes, payload.length);
+  const workspaceFileResponse = await fetch(origin + "/api/workspace/file?path=" + encodeURIComponent("artifacts/fixture.bin"));
+  assert.equal(workspaceFileResponse.status, 200);
+  const workspaceFile = await workspaceFileResponse.json();
+  assert.equal(workspaceFile.path, "artifacts/fixture.bin");
+  assert.equal(workspaceFile.sha256, digest);
+  assert.equal(workspaceFile.preview, null, "binary downloads must not be previewed");
+  assert.equal(workspaceFile.contentType, "application/octet-stream");
+  const missingWorkspaceFile = await fetch(origin + "/api/workspace/file?path=artifacts%2Fmissing.bin");
+  assert.equal(missingWorkspaceFile.status, 404);
+  const traversalWorkspaceFile = await fetch(origin + "/api/workspace/file?path=..%2Foutside.txt");
+  assert.equal(traversalWorkspaceFile.status, 400);
+  await writeFile(path.join(root, "outside.txt"), "outside");
+  await symlink(root, path.join(workspace, "escape"), "dir");
+  const symlinkWorkspaceFile = await fetch(origin + "/api/workspace/file?path=escape%2Foutside.txt");
+  assert.equal(symlinkWorkspaceFile.status, 400);
 
   const failedWorkflow = downloadWorkflow("download-e2e-bad-hash", "Download E2E bad digest", assetUrl, "artifacts/rejected.bin", "0".repeat(64));
   const failedSave = await fetch(origin + "/api/workflows", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workflow: failedWorkflow }) });
