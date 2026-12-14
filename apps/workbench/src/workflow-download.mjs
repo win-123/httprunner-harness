@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, realpath, rm, stat } from "node:fs/promises";
+import { link, lstat, mkdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -133,8 +133,8 @@ export async function downloadWorkflowArtifact({
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    const { rename } = await import("node:fs/promises");
-    await rename(temp, output);
+    await link(temp, output);
+    await rm(temp, { force: true });
     committed = true;
     const info = await stat(output);
     return {
