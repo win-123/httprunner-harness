@@ -59,7 +59,10 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - name: Apply HttpRunner CLI compatibility patch
+      - name: Download pinned Python plugin source for compatibility patch
+        working-directory: upstream/httprunner
+        run: go mod download github.com/httprunner/funplugin@v0.5.5
+      - name: Apply HttpRunner CLI and Python plugin compatibility patches
         run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Install workspace dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
