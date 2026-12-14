@@ -86,7 +86,7 @@ export async function downloadWorkflowArtifact({
   const targetUrl = validateUrl(url);
   const safeHeaders = new Headers();
   for (const [name, value] of Object.entries(headers)) {
-    if (typeof value !== "string" || /[\\r\\n]/.test(value)) throw new TypeError("Download header values must be safe strings.");
+    if (typeof value !== "string" || /[\r\n]/.test(value)) throw new TypeError("Download header values must be safe strings.");
     safeHeaders.set(name, value);
   }
   if (signal?.aborted) throw signal.reason || new Error("Download cancelled.");
@@ -102,7 +102,7 @@ export async function downloadWorkflowArtifact({
       throw new Error("Download failed with HTTP status " + response.status + ".");
     }
     const declaredLength = response.headers.get("content-length");
-    if (declaredLength !== null && (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) {
+    if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) {
       await response.body?.cancel().catch(() => {});
       throw new Error("Download Content-Length is invalid or exceeds the configured size limit.");
     }
