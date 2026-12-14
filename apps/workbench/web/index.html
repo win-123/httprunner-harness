@@ -154,6 +154,20 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <div id="uixtAuditStatus" class="run-meta">导出将使用当前筛选条件；默认最多导出 5000 条。</div>
 </section>
+<section class="card mcp-card">
+<h2>工作区文件</h2>
+<p class="muted">浏览工作区中的文件和目录。文本预览以纯文本显示；HTML、脚本、SVG 等主动内容不会在工作台中执行。</p>
+<div class="actions" style="margin:8px 0">
+<input id="workspaceFilePath" type="text" value="" placeholder="工作区相对目录，例如 downloads" style="max-width:360px">
+<button class="secondary" id="workspaceBrowse">打开目录</button>
+<button class="secondary" id="workspaceUp">上级目录</button>
+<button class="secondary" id="workspaceRefresh">刷新</button>
+</div>
+<div class="mcp-tools">
+<div><div class="run-meta" id="workspaceFileStatus">正在读取工作区文件…</div><div class="run-list" id="workspaceFileList" style="margin-top:8px"><span class="empty">正在读取…</span></div></div>
+<div><div class="run-meta" id="workspacePreviewMeta">选择文件以查看元数据。</div><pre class="mcp-output" id="workspacePreview" style="white-space:pre-wrap;max-height:420px;overflow:auto">尚未选择文件。</pre></div>
+</div>
+</section>
 <section class="card history">
 <h2>执行历史与关联报告</h2>
 <div id="quality" class="run-meta" style="margin:10px 0 14px">正在统计最近执行质量…</div>
@@ -170,6 +184,50 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
+async function browseWorkspaceDirectory(directory="."){
+  const params=new URLSearchParams({path:directory});
+  const response=await fetch("/api/workspace/files?"+params);
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取工作区目录失败");
+  $("workspaceFilePath").value=data.path;
+  $("workspaceFileStatus").textContent="目录："+(data.path||"/")+" · "+data.items.length+" 项";
+  const list=$("workspaceFileList");list.replaceChildren();
+  if(!data.items.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="此目录为空。";list.append(empty);}
+  for(const entry of data.items){
+    const row=document.createElement("div");row.className="run-item";
+    const button=document.createElement("button");button.className="secondary";button.style.marginRight="8px";
+    button.textContent=(entry.type==="directory"?"📁 ":"📄 ")+entry.name;
+    button.addEventListener("click",()=>entry.type==="directory"
+      ?browseWorkspaceDirectory(entry.path).catch(error=>$("workspaceFileStatus").textContent=error.message)
+      :showWorkspaceFile(entry.path).catch(error=>$("workspaceFileStatus").textContent=error.message));
+    row.append(button);
+    const meta=document.createElement("span");meta.className="run-meta";
+    meta.textContent=entry.type==="file"?entry.bytes+" 字节 · "+entry.modifiedAt:"目录";
+    row.append(meta);list.append(row);
+  }
+}
+async function showWorkspaceFile(filePath){
+  const response=await fetch("/api/workspace/file?"+new URLSearchParams({path:filePath}));
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"读取文件信息失败");
+  $("workspaceFilePath").value=data.path;
+  $("workspacePreviewMeta").textContent=data.name+" · "+data.bytes+" 字节 · "+data.contentType+
+    (data.sha256?" · SHA-256 "+data.sha256:" · 未计算 SHA-256（文件超过 100 MiB）");
+  $("workspacePreview").textContent=data.preview===null
+    ?"此文件不属于安全文本预览类型，或文件超过 256 KiB。可以在本机文件管理器中查看。"
+    :data.preview+(data.previewTruncated?"\n\n[预览已截断，最多显示 256 KiB]":"");
+  const parent=filePath.includes("/")?filePath.slice(0,filePath.lastIndexOf("/")):".";
+  await browseWorkspaceDirectory(parent);
+}
+$("workspaceBrowse").addEventListener("click",()=>browseWorkspaceDirectory($("workspaceFilePath").value||".").catch(error=>$("workspaceFileStatus").textContent=error.message));
+$("workspaceRefresh").addEventListener("click",()=>browseWorkspaceDirectory($("workspaceFilePath").value||".").catch(error=>$("workspaceFileStatus").textContent=error.message));
+$("workspaceUp").addEventListener("click",()=>{
+  const current=$("workspaceFilePath").value||".";
+  const parent=current.includes("/")?current.slice(0,current.lastIndexOf("/")):".";
+  browseWorkspaceDirectory(parent).catch(error=>$("workspaceFileStatus").textContent=error.message);
+});
+browseWorkspaceDirectory().catch(error=>$("workspaceFileStatus").textContent="读取失败："+error.message);
+
 const runtimePhaseNames={idle:"等待初始化",checking:"检查运行时",manifest:"验证签名清单",download:"下载 HttpRunner",downloading:"下载 HttpRunner",verifying:"校验运行时文件",installing:"安装运行时",ready:"HttpRunner 已就绪",error:"运行时初始化失败"};
 function renderRuntime(state){
   const panel=$("runtimeProgress");
@@ -433,6 +491,11 @@ function renderHistory(runs,archiveUsage=null){
           const artifact=document.createElement("div");artifact.className="run-meta";
           artifact.textContent="下载文件："+step.artifact.path+" · "+step.artifact.bytes+" 字节 · SHA-256 "+step.artifact.sha256+(step.artifact.contentType?" · "+step.artifact.contentType:"");
           section.append(artifact);
+          const locate=document.createElement("button");locate.className="secondary";locate.textContent="在工作区中定位";
+          locate.style.margin="4px 0 8px";locate.addEventListener("click",()=>showWorkspaceFile(step.artifact.path)
+            .then(()=>$("workspacePreviewMeta").scrollIntoView({behavior:"smooth",block:"center"}))
+            .catch(error=>alert("无法定位下载文件："+error.message)));
+          section.append(locate);
         }
         if(run.finishedAt&&step.nodeType==="request"&&["failed","timed_out"].includes(step.status)){
           const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
