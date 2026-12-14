@@ -88,7 +88,8 @@ func (p *hashicorpPlugin) tryStartPlugin(cmd *exec.Cmd, logger hclog.Logger) err
     await applyFunpluginRetryPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
     assert.ok(patched.includes("fresh exec.Cmd for every plugin startup retry"));
-    assert.match(patched, /for i := 0; i < maxRetryCount; i\+\+ \{[\\s\\S]*?var cmd \\*exec\\.Cmd[\\s\\S]*?p\\.tryStartPlugin\\(cmd, logger\\)/);
+    assert.ok(patched.indexOf("for i := 0; i < maxRetryCount; i++ {") < patched.indexOf("var cmd *exec.Cmd"));
+    assert.ok(patched.indexOf("var cmd *exec.Cmd") < patched.indexOf("p.tryStartPlugin(cmd, logger)"));
     assert.ok(patched.indexOf("var cmd *exec.Cmd") > patched.indexOf("for i := 0; i < maxRetryCount; i++ {"));
     await applyFunpluginRetryPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("fresh exec.Cmd for every plugin startup retry").length - 1, 1);
