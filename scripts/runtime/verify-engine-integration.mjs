@@ -453,7 +453,7 @@ teststeps:
         { check: "headers.Content-Type", assert: "equals", expect: "application/pdf" },
         { check: "headers.Content-Disposition", assert: "equals", expect: 'attachment; filename="harness-report.pdf"' },
         { check: "headers.Content-Length", assert: "equals", expect: String(downloadPayload.length) },
-        { check: "headers.X-Content-Sha256", assert: "equals", expect: downloadSha256 },
+        { check: "headers."X-Content-Sha256"", assert: "equals", expect: downloadSha256 },
         { check: "body", assert: "equals", expect: downloadPayload.toString("utf8") },
       ],
     }],
@@ -471,10 +471,10 @@ teststeps:
       {
         name: "receive response header and session cookie",
         request: { method: "GET", url: "/response-metadata" },
-        extract: { response_token: "headers.X-Response-Token" },
+        extract: { response_token: "headers."X-Response-Token"" },
         validate: [
           { check: "status_code", assert: "equals", expect: 200 },
-          { check: "headers.X-Response-Token", assert: "equals", expect: "response-token-42" },
+          { check: "headers."X-Response-Token"", assert: "equals", expect: "response-token-42" },
         ],
       },
       {
