@@ -63,6 +63,8 @@ const authenticationCaptures = [];
 const formCaptures = [];
 const uploadCaptures = [];
 const responseMetadataRequests = [];
+const downloadPayload = Buffer.from("%PDF-1.4\\nhttprunner-harness-download-fixture\\n%%EOF\\n", "utf8");
+const downloadSha256 = crypto.createHash("sha256").update(downloadPayload).digest("hex");
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
@@ -107,6 +109,16 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
       res.end(body);
     });
+    return;
+  }
+  if (pathname === "/download-fixture") {
+    res.writeHead(200, {
+      "content-type": "application/pdf",
+      "content-disposition": 'attachment; filename="harness-report.pdf"',
+      "content-length": String(downloadPayload.length),
+      "x-content-sha256": downloadSha256,
+    });
+    res.end(downloadPayload);
     return;
   }
   if (pathname === "/response-metadata") {
@@ -424,6 +436,29 @@ teststeps:
     "Bearer fixture-bearer-token",
     "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==",
   ], "real HttpRunner must transmit bearer and basic Authorization headers without mutation");
+
+  // Verify the real engine receives a file-download response with exact
+  // payload bytes and trustworthy length, filename and SHA-256 metadata.
+  const downloadPath = path.join(workspace, "file-download-response.json");
+  await writeFile(downloadPath, JSON.stringify({
+    config: {
+      name: "real HttpRunner file download response coverage",
+      base_url: baseUrl,
+    },
+    teststeps: [{
+      name: "download deterministic PDF fixture",
+      request: { method: "GET", url: "/download-fixture" },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "headers.Content-Type", assert: "equals", expect: "application/pdf" },
+        { check: "headers.Content-Disposition", assert: "equals", expect: 'attachment; filename="harness-report.pdf"' },
+        { check: "headers.Content-Length", assert: "equals", expect: String(downloadPayload.length) },
+        { check: "headers.X-Content-Sha256", assert: "equals", expect: downloadSha256 },
+        { check: "body", assert: "equals", expect: downloadPayload.toString("utf8") },
+      ],
+    }],
+  }, null, 2));
+  await executeOverlay(downloadPath, {}, true);
 
   // Extract a response header and reuse it in the next real HttpRunner request.
   const responseMetadataPath = path.join(workspace, "response-header-extraction.json");
@@ -764,6 +799,7 @@ teststeps:
       "real bearer and basic Authorization header transmission with variable interpolation",
       "real application/x-www-form-urlencoded submission with variable interpolation",
       "real multipart/form-data file upload with exact filename and file content",
+      "real file-download response filename, content length, SHA-256 header and exact payload validation",
       "real response-header extraction and cross-step response-cookie persistence",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
