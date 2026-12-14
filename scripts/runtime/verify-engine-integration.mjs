@@ -62,6 +62,7 @@ const requestShapeCaptures = [];
 const authenticationCaptures = [];
 const formCaptures = [];
 const uploadCaptures = [];
+const responseMetadataRequests = [];
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
@@ -106,6 +107,25 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
       res.end(body);
     });
+    return;
+  }
+  if (pathname === "/response-metadata") {
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "x-response-token": "response-token-42",
+      "set-cookie": ["harness_session=session-42; Path=/; HttpOnly"],
+    });
+    res.end(JSON.stringify({ id: 42 }));
+    return;
+  }
+  if (pathname === "/response-metadata-protected") {
+    responseMetadataRequests.push({
+      token: req.headers["x-response-token"] || null,
+      cookie: req.headers.cookie || null,
+    });
+    const body = JSON.stringify({ ok: true });
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    res.end(body);
     return;
   }
   if (pathname === "/auth-check") {
@@ -404,6 +424,44 @@ teststeps:
     "Bearer fixture-bearer-token",
     "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==",
   ], "real HttpRunner must transmit bearer and basic Authorization headers without mutation");
+
+  // Extract a response header and reuse it in the next real HttpRunner request.
+  const responseMetadataPath = path.join(workspace, "response-header-extraction.json");
+  await writeFile(responseMetadataPath, JSON.stringify({
+    config: {
+      name: "real HttpRunner response header extraction and cookie persistence",
+      base_url: baseUrl,
+    },
+    teststeps: [
+      {
+        name: "receive response header and session cookie",
+        request: { method: "GET", url: "/response-metadata" },
+        extract: { response_token: "headers.X-Response-Token" },
+        validate: [
+          { check: "status_code", assert: "equals", expect: 200 },
+          { check: "headers.X-Response-Token", assert: "equals", expect: "response-token-42" },
+        ],
+      },
+      {
+        name: "reuse extracted response header and persisted cookie",
+        request: {
+          method: "GET",
+          url: "/response-metadata-protected",
+          headers: { "X-Response-Token": "$response_token" },
+        },
+        validate: [
+          { check: "status_code", assert: "equals", expect: 200 },
+          { check: "body.ok", assert: "equals", expect: true },
+        ],
+      },
+    ],
+  }, null, 2));
+  responseMetadataRequests.length = 0;
+  await executeOverlay(responseMetadataPath, {}, true);
+  assert.deepEqual(responseMetadataRequests, [{
+    token: "response-token-42",
+    cookie: "harness_session=session-42",
+  }], "HttpRunner must extract response headers and retain response cookies across steps");
 
   // Verify application/x-www-form-urlencoded fields using the real upstream engine.
   const formPath = path.join(workspace, "form-urlencoded.json");
@@ -706,6 +764,7 @@ teststeps:
       "real bearer and basic Authorization header transmission with variable interpolation",
       "real application/x-www-form-urlencoded submission with variable interpolation",
       "real multipart/form-data file upload with exact filename and file content",
+      "real response-header extraction and cross-step response-cookie persistence",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
