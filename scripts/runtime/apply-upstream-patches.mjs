@@ -1,8 +1,53 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const EXPECTED_MODULE = "module github.com/httprunner/httprunner/v5";
+
+export async function applyFunpluginRetryPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\\r\\n/g, "\\n");
+  const marker = "// HttpRunner Harness: create a fresh exec.Cmd for every plugin startup retry.";
+  if (source.includes(marker)) return { funpluginPatched: true };
+  const start = source.indexOf("func (p *hashicorpPlugin) startPlugin() error {");
+  const end = source.indexOf("\\nfunc (p *hashicorpPlugin) tryStartPlugin", start);
+  if (start < 0 || end < 0) throw new Error("Pinned funplugin startPlugin implementation changed; refusing an unreviewed patch.");
+  const replacement = `func (p *hashicorpPlugin) startPlugin() error {
+  var err error
+  maxRetryCount := 3
+  for i := 0; i < maxRetryCount; i++ {
+    // HttpRunner Harness: create a fresh exec.Cmd for every plugin startup retry.
+    var cmd *exec.Cmd
+    if p.option.langType == langTypePython {
+      cmd = exec.Command(p.option.python3, p.path)
+      p.rpcType = rpcTypeGRPC
+    } else {
+      cmd = exec.Command(p.path)
+      p.rpcType = rpcType(os.Getenv(fungo.PluginTypeEnvName))
+      if p.rpcType != rpcTypeRPC { p.rpcType = rpcTypeGRPC }
+    }
+    cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%s", fungo.PluginTypeEnvName, p.rpcType))
+    err = p.tryStartPlugin(cmd, logger)
+    if err == nil { return nil }
+    if p.client != nil { p.client.Kill() }
+    time.Sleep(time.Second * time.Duration(i*i))
+  }
+  logger.Error("failed to start plugin after max retries")
+  return errors.Wrap(err, "failed to start plugin after max retries")
+}
+`;
+  source = source.slice(0, start) + replacement + source.slice(end);
+  await chmod(sourcePath, 0o644);
+  await writeFile(sourcePath, source, "utf8");
+  return { funpluginPatched: true };
+}
+
+async function patchPinnedFunpluginModule() {
+  const moduleCache = process.env.GOMODCACHE || execFileSync("go", ["env", "GOMODCACHE"], { encoding: "utf8" }).trim();
+  const sourcePath = path.join(moduleCache, "github.com", "httprunner", "funplugin@v0.5.5", "hashicorp_plugin.go");
+  await applyFunpluginRetryPatch(sourcePath);
+}
+
 
 export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   const root = path.resolve(sourceRoot);
