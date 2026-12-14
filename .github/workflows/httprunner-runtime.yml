@@ -72,13 +72,16 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - name: Apply HttpRunner CLI compatibility patch
-        run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: upstream/httprunner/go.mod
           cache: false
+      - name: Download pinned Python plugin source for compatibility patch
+        working-directory: upstream/httprunner
+        run: go mod download github.com/httprunner/funplugin
+      - name: Apply HttpRunner CLI compatibility patch
+        run: node scripts/runtime/apply-upstream-patches.mjs
       - name: Build HttpRunner CLI
         working-directory: upstream/httprunner
         env:
