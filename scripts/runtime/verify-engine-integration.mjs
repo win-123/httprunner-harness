@@ -214,6 +214,8 @@ async function findSummaryFiles(directory, found = []) {
 }
 
 async function executeOverlay(testcasePath, variables, expectedSuccess, expectedTestcases = 1, options = {}) {
+  const caseName = path.basename(testcasePath);
+  console.log(JSON.stringify({ integrationStage: "testcase-start", testcase: caseName, expectedSuccess, expectedTestcases }));
   const original = await readFile(testcasePath, "utf8");
   const executionCwd = options.cwd ?? workspace;
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
@@ -276,6 +278,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
   }
   assert.equal(await readFile(testcasePath, "utf8"), original, "the source testcase must remain unchanged");
   if (overlay) await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
+  console.log(JSON.stringify({ integrationStage: "testcase-passed", testcase: caseName }));
 }
 
 try {
@@ -655,6 +658,7 @@ teststeps:
   // Verify the upstream Python function plugin contract, including custom
   // function interpolation and per-step setup/teardown hook ordering. Keep
   // this plugin in an isolated nested project so it cannot affect other cases.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-project-setup" }));
   const pluginProject = path.join(workspace, "plugin-project");
   await (await import("node:fs/promises")).mkdir(pluginProject, { recursive: true });
   const hookEventsPath = path.join(pluginProject, "hook-events.jsonl");
@@ -676,6 +680,7 @@ def teardown_hook_example(name):
 `);
   // Separate Python plugin source generation from subsequent RPC startup.
   let pluginBuildOutput = "";
+  console.log(JSON.stringify({ integrationStage: "python-plugin-build-start" }));
   const pluginBuild = await engine.executeCommand("build", ["debugtalk.py"], {
     cwd: pluginProject, timeoutMs: 120000,
     onOutput: event => { pluginBuildOutput = (pluginBuildOutput + event.text).slice(-32768); },
@@ -714,6 +719,7 @@ teststeps:
         expect: 200
 `);
   hookRequests.length = 0;
+  console.log(JSON.stringify({ integrationStage: "python-plugin-runtime-start" }));
   await executeOverlay(customFunctionPath, {}, true, 1, { cwd: pluginProject });
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "real HttpRunner must evaluate custom Python functions in testcase variables");
@@ -842,6 +848,7 @@ teststeps:
 
   // Exercise the pinned upstream MCP server over its real stdio transport.
   // Listing tools is hardware-independent; no device action is invoked here.
+  console.log(JSON.stringify({ integrationStage: "native-mcp-start" }));
   const mcpService = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
   try {
     const mcpStatus = await mcpService.start();
