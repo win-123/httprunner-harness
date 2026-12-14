@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -56,6 +56,32 @@ test("refuses to patch an unrelated Go module", async () => {
   }
 });
 
+
+
+test("encodes None from Python hooks as JSON null for the Go gRPC client", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-funppy-none-return-"));
+  try {
+    const sourcePath = path.join(root, "plugin.py");
+    await writeFile(sourcePath, `def Call(value):
+    if isinstance(value, (int, float)):
+        v = str(value).encode("utf-8")
+    elif isinstance(value, (str, dict, list)):
+        v = json.dumps(value).encode("utf-8")
+    else:
+        raise Exception(f"Function return type {type(value)} not supported!")
+`);
+    await applyFunppyNoneReturnPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.ok(patched.includes("elif value is None:"));
+    assert.ok(patched.includes('v = b"null"'));
+    assert.ok(patched.includes("encode None as JSON null for void hooks"));
+    assert.ok(!patched.includes("elif value is None:\n        elif"));
+    await applyFunppyNoneReturnPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).split("encode None as JSON null for void hooks").length - 1, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("executes the funplugin Python package import check instead of a quoted string", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-python-check-"));
