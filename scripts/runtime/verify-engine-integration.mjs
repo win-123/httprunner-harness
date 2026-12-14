@@ -213,10 +213,11 @@ async function findSummaryFiles(directory, found = []) {
   return found;
 }
 
-async function executeOverlay(testcasePath, variables, expectedSuccess, expectedTestcases = 1) {
+async function executeOverlay(testcasePath, variables, expectedSuccess, expectedTestcases = 1, options = {}) {
   const original = await readFile(testcasePath, "utf8");
+  const executionCwd = options.cwd ?? workspace;
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
-  const executionPath = overlay?.relative ?? path.relative(workspace, testcasePath).split(path.sep).join("/");
+  const executionPath = path.relative(executionCwd, overlay?.absolute ?? testcasePath).split(path.sep).join("/");
   // Validate the exact temporary artifact passed to hrp, not just the source
   // fixture. This distinguishes overlay serialization defects from upstream
   // testcase decoding defects (which can otherwise yield a green zero-step run).
@@ -245,7 +246,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     // earlier testcase runs must never determine this testcase's outcome.
     for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
     const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests"], {
-      cwd: workspace, timeoutMs: 120000,
+      cwd: executionCwd, timeoutMs: 120000,
       onOutput: event => {
         output = (output + event.text).slice(-1024 * 1024);
         lastEngineOutput = output;
@@ -698,7 +699,7 @@ teststeps:
         expect: 200
 `);
   hookRequests.length = 0;
-  await executeOverlay(customFunctionPath, {}, true);
+  await executeOverlay(customFunctionPath, {}, true, 1, { cwd: pluginProject });
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "real HttpRunner must evaluate custom Python functions in testcase variables");
   const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
