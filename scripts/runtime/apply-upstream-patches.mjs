@@ -39,13 +39,16 @@ export async function applyFunpluginRetryPatch(sourcePath) {
 `;
   source = source.slice(0, start) + replacement + source.slice(end);
   const clientConfigStart = source.indexOf("func (p *hashicorpPlugin) tryStartPlugin");
-  const loggerOption = source.indexOf("\t\tLogger: logger,", clientConfigStart);
-  if (clientConfigStart < 0 || loggerOption < 0) {
+  const clientConfigSource = clientConfigStart >= 0 ? source.slice(clientConfigStart) : "";
+  const loggerMatch = clientConfigSource.match(/^([ \\t]*)Logger: logger,/m);
+  if (clientConfigStart < 0 || !loggerMatch) {
     throw new Error("Pinned funplugin ClientConfig changed; cannot forward Python plugin stderr.");
   }
-  const loggerLine = "\t\tLogger: logger,";
+  const loggerOption = clientConfigStart + loggerMatch.index;
+  const indent = loggerMatch[1];
+  const loggerLine = loggerMatch[0];
   source = source.slice(0, loggerOption) +
-    loggerLine + "\n\t\t" + stderrMarker + "\n\t\tStderr: os.Stderr," +
+    loggerLine + "\\n" + indent + stderrMarker + "\\n" + indent + "Stderr: os.Stderr," +
     source.slice(loggerOption + loggerLine.length);
   await chmod(sourcePath, 0o644);
   await writeFile(sourcePath, source, "utf8");
