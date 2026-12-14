@@ -668,15 +668,15 @@ from pathlib import Path
 def custom_sum(left, right):
     return int(left) + int(right)
 
-def _record_hook(event, name):
+def record_hook(event, name):
     with Path(__file__).with_name("hook-events.jsonl").open("a", encoding="utf-8") as stream:
         stream.write(json.dumps({"event": event, "name": name}) + "\\n")
 
 def setup_hook_example(name):
-    _record_hook("setup", name)
+    record_hook("setup", name)
 
 def teardown_hook_example(name):
-    _record_hook("teardown", name)
+    record_hook("teardown", name)
 `);
   // Separate Python plugin source generation from subsequent RPC startup.
   let pluginBuildOutput = "";
