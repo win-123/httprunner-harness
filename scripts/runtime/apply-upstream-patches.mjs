@@ -69,8 +69,13 @@ export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
   }
   source = source.replace(broken, fixed);
   const fixedIndex = source.indexOf(fixed);
-  const lineStart = source.lastIndexOf("\n", fixedIndex) + 1;
-  const indent = source.slice(lineStart, fixedIndex);
+  const functionStart = source.indexOf("func AssertPythonPackage");
+  const statementIndex = source.indexOf("out, err := Command(", functionStart);
+  if (fixedIndex < 0 || functionStart < 0 || statementIndex < 0) {
+    throw new Error("Pinned funplugin AssertPythonPackage structure changed; cannot annotate the patch.");
+  }
+  const lineStart = source.lastIndexOf("\n", statementIndex) + 1;
+  const indent = source.slice(lineStart, statementIndex);
   source = source.slice(0, lineStart) + indent + marker + "\n" + source.slice(lineStart);
   await chmod(sourcePath, 0o644);
   await writeFile(sourcePath, source, "utf8");
