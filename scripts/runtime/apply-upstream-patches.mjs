@@ -42,9 +42,15 @@ export async function applyFunpluginRetryPatch(sourcePath) {
   return { funpluginPatched: true };
 }
 
-async function patchPinnedFunpluginModule() {
-  const moduleCache = process.env.GOMODCACHE || execFileSync("go", ["env", "GOMODCACHE"], { encoding: "utf8" }).trim();
-  const sourcePath = path.join(moduleCache, "github.com", "httprunner", "funplugin@v0.5.5", "hashicorp_plugin.go");
+async function patchPinnedFunpluginModule(sourceRoot) {
+  // Resolve the module directory through Go itself: module cache paths may be
+  // escaped or use a version selected by HttpRunner's go.mod.
+  const moduleDir = execFileSync("go", ["list", "-m", "-f", "{{.Dir}}", "github.com/httprunner/funplugin"], {
+    cwd: path.resolve(sourceRoot),
+    encoding: "utf8"
+  }).trim();
+  if (!moduleDir) throw new Error("Go did not resolve the pinned funplugin module directory.");
+  const sourcePath = path.join(moduleDir, "hashicorp_plugin.go");
   await applyFunpluginRetryPatch(sourcePath);
 }
 
@@ -151,6 +157,6 @@ const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   const sourceRoot = process.env.HTTPRUNNER_SOURCE_DIR || "upstream/httprunner";
   await applyUpstreamCompatibilityPatches(sourceRoot);
-  await patchPinnedFunpluginModule();
+  await patchPinnedFunpluginModule(sourceRoot);
   process.stdout.write("Applied HttpRunner CLI and Python plugin retry compatibility patches.\n");
 }
