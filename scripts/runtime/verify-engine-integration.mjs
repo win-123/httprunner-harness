@@ -60,6 +60,8 @@ const parameterRequests = [];
 const environmentRequests = [];
 const requestShapeCaptures = [];
 const authenticationCaptures = [];
+const formCaptures = [];
+const uploadCaptures = [];
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
@@ -69,6 +71,43 @@ const server = http.createServer((req, res) => {
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   const statusCode = pathname === "/missing" ? 404 : 200;
+  if (pathname === "/form-check" || pathname === "/upload-check") {
+    const chunks = [];
+    req.on("data", chunk => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      const contentType = req.headers["content-type"] || "";
+      if (pathname === "/form-check") {
+        const fields = Object.fromEntries(new URLSearchParams(raw.toString("utf8")).entries());
+        formCaptures.push({ contentType, fields });
+        const body = JSON.stringify({ fields });
+        res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+        res.end(body);
+        return;
+      }
+      const boundary = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+      const marker = boundary?.[1] || boundary?.[2];
+      const rawText = raw.toString("latin1");
+      const disposition = rawText.match(/Content-Disposition: form-data; name="([^"]+)"; filename="([^"]+)"/i);
+      const separator = rawText.indexOf("\\r\\n\\r\\n");
+      const closing = rawText.lastIndexOf("\\r\\n--");
+      const fileBytes = separator >= 0 && closing > separator
+        ? Buffer.from(rawText.slice(separator + 4, closing), "latin1")
+        : Buffer.alloc(0);
+      const capture = {
+        contentType,
+        boundaryPresent: Boolean(marker),
+        fieldName: disposition?.[1] || null,
+        fileName: disposition?.[2] || null,
+        fileContent: fileBytes.toString("utf8"),
+      };
+      uploadCaptures.push(capture);
+      const body = JSON.stringify(capture);
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    });
+    return;
+  }
   if (pathname === "/auth-check") {
     const authorization = req.headers.authorization || null;
     authenticationCaptures.push(authorization);
@@ -366,6 +405,69 @@ teststeps:
     "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzcw==",
   ], "real HttpRunner must transmit bearer and basic Authorization headers without mutation");
 
+  // Verify application/x-www-form-urlencoded fields using the real upstream engine.
+  const formPath = path.join(workspace, "form-urlencoded.json");
+  await writeFile(formPath, JSON.stringify({
+    config: { name: "real HttpRunner URL encoded form coverage", base_url: baseUrl,
+      variables: { form_user: "harness-user", form_note: "field with spaces" } },
+    teststeps: [{
+      name: "submit URL encoded form",
+      request: {
+        method: "POST", url: "/form-check",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        data: { username: "$form_user", note: "$form_note" },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.fields.username", assert: "equals", expect: "harness-user" },
+        { check: "body.fields.note", assert: "equals", expect: "field with spaces" },
+      ],
+    }],
+  }, null, 2));
+  formCaptures.length = 0;
+  await executeOverlay(formPath, {}, true);
+  assert.equal(formCaptures.length, 1, "real HttpRunner must send one URL encoded form request");
+  assert.match(formCaptures[0].contentType, /^application\\/x-www-form-urlencoded(?:;|$)/i);
+  assert.deepEqual(formCaptures[0].fields, {
+    username: "harness-user",
+    note: "field with spaces",
+  }, "real HttpRunner must preserve URL encoded form fields and variable interpolation");
+
+  // Verify multipart upload bytes and filename using a real local file fixture.
+  const uploadFilePath = path.join(workspace, "upload-fixture.txt");
+  await writeFile(uploadFilePath, "httprunner-harness-upload-fixture\\n", "utf8");
+  const uploadPath = path.join(workspace, "multipart-upload.json");
+  await writeFile(uploadPath, JSON.stringify({
+    config: { name: "real HttpRunner multipart upload coverage", base_url: baseUrl },
+    teststeps: [{
+      name: "upload fixture file",
+      request: {
+        method: "POST", url: "/upload-check",
+        upload: { attachment: uploadFilePath },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.fieldName", assert: "equals", expect: "attachment" },
+        { check: "body.fileName", assert: "equals", expect: "upload-fixture.txt" },
+        { check: "body.fileContent", assert: "equals", expect: "httprunner-harness-upload-fixture\\n" },
+      ],
+    }],
+  }, null, 2));
+  uploadCaptures.length = 0;
+  await executeOverlay(uploadPath, {}, true);
+  assert.equal(uploadCaptures.length, 1, "real HttpRunner must send one multipart upload");
+  assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i);
+  assert.equal(uploadCaptures[0].boundaryPresent, true);
+  assert.deepEqual({
+    fieldName: uploadCaptures[0].fieldName,
+    fileName: uploadCaptures[0].fileName,
+    fileContent: uploadCaptures[0].fileContent,
+  }, {
+    fieldName: "attachment",
+    fileName: "upload-fixture.txt",
+    fileContent: "httprunner-harness-upload-fixture\\n",
+  }, "real HttpRunner multipart upload must preserve field name, filename and exact file bytes");
+
   // Native config.parameters data-driven execution and variable precedence:
   // parameter variables override config variables; step variables override parameters.
   const parameterPath = path.join(workspace, "parameterized-priority.yaml");
@@ -602,6 +704,8 @@ teststeps:
       "real HTTP 404 response validation without treating it as an engine crash",
       "real POST request serialization with query, custom header, cookie, JSON content type and exact JSON body",
       "real bearer and basic Authorization header transmission with variable interpolation",
+      "real application/x-www-form-urlencoded submission with variable interpolation",
+      "real multipart/form-data file upload with exact filename and file content",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
