@@ -8,6 +8,7 @@ const CAPABILITY = Object.freeze({
   assert: { status: "supported", adapter: "workflow-context", description: "Evaluates a bounded assertion against variables extracted by earlier request nodes." },
   extract: { status: "supported", adapter: "workflow-context", description: "Maps extracted values from an earlier request node into workflow variables." },
   reusable: { status: "blocked", adapter: null, description: "Reusable workflow invocation is not connected yet." },
+  download: { status: "supported", adapter: "workspace-download", description: "Downloads a bounded HTTP(S) response into a safe workspace-relative file and verifies its SHA-256." },
 });
 
 export function listWorkflowExecutionCapabilities() {
@@ -43,7 +44,7 @@ export function inspectWorkflowExecution(workflow) {
   if (!normalized.nodes.length) errors.push({ code: "EMPTY_WORKFLOW", message: "Add at least one node before execution." });
 
   for (const node of normalized.nodes) {
-    if (!["request", "extract", "assert"].includes(node.type)) {
+    if (!["request", "extract", "assert", "download"].includes(node.type)) {
       errors.push({ code: "NODE_ADAPTER_UNAVAILABLE", nodeId: node.id, nodeType: node.type,
         message: "Node type \"" + node.type + "\" has no connected execution adapter yet." });
     }
@@ -69,6 +70,27 @@ export function inspectWorkflowExecution(workflow) {
   const seenRequestNodeIds = new Set();
   const steps = orderedNodes.map(node => {
     if (!node) return null;
+    if (node.type === "download") {
+      const config = node.config || {};
+      let url;
+      try { url = new URL(config.url); } catch {}
+      const outputPath = config.outputPath;
+      const segments = typeof outputPath === "string" ? outputPath.replace(/\\\\/g, "/").split("/") : [];
+      if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password
+        || typeof outputPath !== "string" || !outputPath.trim() || outputPath.startsWith("/")
+        || /^[A-Za-z]:/.test(outputPath) || segments.some(part => !part || part === "." || part === "..")
+        || (config.maxBytes !== undefined && (!Number.isInteger(config.maxBytes) || config.maxBytes < 1 || config.maxBytes > 100 * 1024 * 1024))
+        || (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 1 || config.timeoutMs > 300000))
+        || (config.expectedSha256 !== undefined && (typeof config.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(config.expectedSha256)))
+        || (config.headers !== undefined && (!config.headers || typeof config.headers !== "object" || Array.isArray(config.headers)
+          || Object.entries(config.headers).some(([name, value]) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || typeof value !== "string" || /[\\r\\n]/.test(value))))) {
+        errors.push({ code: "INVALID_DOWNLOAD_CONFIG", nodeId: node.id,
+          message: "Download node requires an HTTP(S) URL without credentials, a safe relative outputPath, optional bounded maxBytes/timeoutMs, optional SHA-256, and safe string headers." });
+        return null;
+      }
+      seenNodeIds.add(node.id);
+      return { nodeId: node.id, type: node.type, title: node.title || node.id, adapter: "workspace-download", config };
+    }
     if (node.type === "request") {
       const reference = validateTestcaseReference(node.config?.testcase, node.id);
       if (reference.code) { errors.push(reference); return null; }
