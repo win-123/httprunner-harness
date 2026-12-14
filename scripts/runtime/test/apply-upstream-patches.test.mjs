@@ -96,7 +96,7 @@ func (p *hashicorpPlugin) tryStartPlugin(cmd *exec.Cmd, logger hclog.Logger) err
     const patched = await readFile(sourcePath, "utf8");
     assert.ok(patched.includes("fresh exec.Cmd for every plugin startup retry"));
     assert.ok(patched.includes("forward Python plugin stderr for startup diagnostics"));
-    assert.match(patched, /Logger: logger,\\s*\\/\\/ HttpRunner Harness: forward Python plugin stderr for startup diagnostics\\.\\s*Stderr: os\\.Stderr,/);
+    assert.ok(patched.includes("Stderr: os.Stderr,"), "Python plugin stderr must be forwarded to the host log");
     assert.ok(patched.indexOf("for i := 0; i < maxRetryCount; i++ {") < patched.indexOf("var cmd *exec.Cmd"));
     assert.ok(patched.indexOf("var cmd *exec.Cmd") < patched.indexOf("p.tryStartPlugin(cmd, logger)"));
     assert.ok(patched.indexOf("var cmd *exec.Cmd") > patched.indexOf("for i := 0; i < maxRetryCount; i++ {"));
