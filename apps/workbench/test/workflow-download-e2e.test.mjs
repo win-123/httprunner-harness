@@ -109,7 +109,7 @@ test("download workflow survives workbench restart, executes through HTTP, and e
   assert.equal(runResponse.status, 202);
   const accepted = await runResponse.json();
   const completed = await waitForRun(origin, accepted.id);
-  assert.equal(completed.status, "succeeded");
+  assert.equal(completed.status, "succeeded", "download workflow failed: " + JSON.stringify({ error: completed.error, workflowResults: completed.workflowResults }));
   assert.equal(completed.workflowResults[0].nodeType, "download");
   assert.equal(completed.workflowResults[0].status, "succeeded");
   assert.deepEqual(completed.workflowResults[0].artifact, {
