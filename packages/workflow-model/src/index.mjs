@@ -1,6 +1,6 @@
 export const WORKFLOW_SCHEMA_VERSION = 1;
 export const WORKFLOW_NODE_TYPES = Object.freeze([
-  "request", "browser", "mobile", "wait", "assert", "extract", "reusable"
+  "request", "browser", "mobile", "wait", "assert", "extract", "reusable", "download"
 ]);
 const NODE_TYPE_SET = new Set(WORKFLOW_NODE_TYPES);
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
