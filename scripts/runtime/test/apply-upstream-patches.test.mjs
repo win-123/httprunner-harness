@@ -63,7 +63,7 @@ test("executes the funplugin Python package import check instead of a quoted str
     const sourcePath = path.join(root, "cmd.go");
     await writeFile(sourcePath, String.raw`package myexec
 func AssertPythonPackage(python3 string, pkgName string) {
-  _, err := Command(python3, "-c", fmt.Sprintf("\"import %s; print(%s.__version__)\"", pkgName, pkgName)).Output()
+  out, err := Command(python3, "-c", fmt.Sprintf("\"import %s; print(%s.__version__)\"", pkgName, pkgName)).Output()
   _ = err
 }
 `);
