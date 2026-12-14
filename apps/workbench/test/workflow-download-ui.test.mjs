@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+
+test("workflow editor exposes a selectable download node and dedicated configuration fields", () => {
+  assert.match(html, /<option value="download">下载文件<\/option>/);
+  for (const id of [
+    "workflowDownloadEditor", "workflowDownloadUrl", "workflowDownloadPath",
+    "workflowDownloadHeaders", "workflowDownloadSha256",
+    "workflowDownloadMaxBytes", "workflowDownloadTimeout",
+  ]) assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(html, /workflowDownloadEditor" hidden/);
+});
+
+test("download node editor loads persisted values and applies validated form values to config", () => {
+  assert.match(html, /downloadConfig=node\?\.type==="download"/);
+  assert.match(html, /workflowDownloadEditor"\)\.hidden=node\?\.type!=="download"/);
+  assert.match(html, /config\.url=url;config\.outputPath=outputPath;config\.headers=headers/);
+  assert.match(html, /config\[field\]=number/);
+  assert.match(html, /下载节点必须填写 URL 和工作区保存路径/);
+  assert.match(html, /Headers 必须是 JSON 对象/);
+});
+
+test("workflow run history renders download artifact path, size, digest, and content type", () => {
+  assert.match(html, /step\.nodeType==="download"&&step\.artifact/);
+  assert.match(html, /step\.artifact\.path/);
+  assert.match(html, /step\.artifact\.bytes/);
+  assert.match(html, /step\.artifact\.sha256/);
+  assert.match(html, /step\.artifact\.contentType/);
+});
+
+test("embedded workbench browser script remains syntactically valid", () => {
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1);
+  assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "workbench-inline.js" }));
+});
