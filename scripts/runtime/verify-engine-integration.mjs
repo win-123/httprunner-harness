@@ -674,6 +674,20 @@ def setup_hook_example(name):
 def teardown_hook_example(name):
     _record_hook("teardown", name)
 `);
+  // Separate Python plugin source generation from subsequent RPC startup.
+  let pluginBuildOutput = "";
+  const pluginBuild = await engine.executeCommand("build", ["debugtalk.py"], {
+    cwd: pluginProject, timeoutMs: 120000,
+    onOutput: event => { pluginBuildOutput = (pluginBuildOutput + event.text).slice(-32768); },
+  });
+  assert.equal(pluginBuild.status, "succeeded",
+    "HttpRunner must build the Python plugin before execution: " + JSON.stringify(pluginBuild) + "; output: " + pluginBuildOutput);
+  const generatedPluginPath = path.join(pluginProject, ".debugtalk_gen.py");
+  const generatedPlugin = await readFile(generatedPluginPath, "utf8");
+  for (const functionName of ["custom_sum", "setup_hook_example", "teardown_hook_example"]) {
+    assert.ok(generatedPlugin.includes('funppy.register("' + functionName + '", ' + functionName + ')'),
+      "HttpRunner generated Python plugin must register " + functionName + "; generated source: " + generatedPlugin);
+  }
   const customFunctionPath = path.join(pluginProject, "custom-function-hooks.yaml");
   await writeFile(customFunctionPath, `config:
   name: real HttpRunner custom functions and hooks
