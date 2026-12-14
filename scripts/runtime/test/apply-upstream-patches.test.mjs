@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -51,6 +51,47 @@ test("refuses to patch an unrelated Go module", async () => {
   try {
     await writeFile(path.join(root, "go.mod"), "module example.invalid/other\n");
     await assert.rejects(() => applyUpstreamCompatibilityPatches(root), /unexpected HttpRunner source tree/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("recreates the Python plugin command for each startup retry", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-patch-"));
+  try {
+    const sourcePath = path.join(root, "hashicorp_plugin.go");
+    const source = `package funplugin
+func (p *hashicorpPlugin) startPlugin() error {
+  var cmd *exec.Cmd
+  if p.option.langType == langTypePython {
+    cmd = exec.Command(p.option.python3, p.path)
+    p.rpcType = rpcTypeGRPC
+  } else {
+    cmd = exec.Command(p.path)
+    p.rpcType = rpcType(os.Getenv(fungo.PluginTypeEnvName))
+    if p.rpcType != rpcTypeRPC { p.rpcType = rpcTypeGRPC }
+  }
+  cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%s", fungo.PluginTypeEnvName, p.rpcType))
+  var err error
+  maxRetryCount := 3
+  for i := 0; i < maxRetryCount; i++ {
+    err = p.tryStartPlugin(cmd, logger)
+    if err == nil { return nil }
+    time.Sleep(time.Second * time.Duration(i*i))
+  }
+  logger.Error("failed to start plugin after max retries")
+  return errors.Wrap(err, "failed to start plugin after max retries")
+}
+func (p *hashicorpPlugin) tryStartPlugin(cmd *exec.Cmd, logger hclog.Logger) error { return nil }
+`;
+    await writeFile(sourcePath, source);
+    await applyFunpluginRetryPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.match(patched, /fresh exec\\.Cmd for every plugin startup retry/);
+    assert.match(patched, /for i := 0; i < maxRetryCount; i\+\+ \{[\\s\\S]*?var cmd \\*exec\\.Cmd[\\s\\S]*?p\\.tryStartPlugin\\(cmd, logger\\)/);
+    assert.doesNotMatch(patched, /var cmd \\*exec\\.Cmd[\\s\\S]*?for i := 0; i < maxRetryCount/);
+    await applyFunpluginRetryPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).match(/fresh exec\\.Cmd for every plugin startup retry/g)?.length, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
