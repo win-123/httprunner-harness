@@ -82,17 +82,35 @@ export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
   return { pythonPackageCheckPatched: true };
 }
 
+export async function applyFunppyNoneReturnPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "# HttpRunner Harness: encode None as JSON null for void hooks.";
+  if (source.includes(marker)) return { noneReturnPatched: true };
+  const target = "        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        else:";
+  const replacement = "        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        elif value is None:\n            " + marker + "\n            v = b\"null\"\n        else:";
+  if (!source.includes(target)) {
+    throw new Error("Pinned funppy Call return handling changed; refusing an unreviewed None-return patch.");
+  }
+  source = source.replace(target, replacement);
+  await chmod(sourcePath, 0o644);
+  await writeFile(sourcePath, source, "utf8");
+  return { noneReturnPatched: true };
+}
+
 async function patchPinnedFunpluginModule(sourceRoot) {
-  // Resolve the module directory through Go itself: module cache paths may be
-  // escaped or use a version selected by HttpRunner's go.mod.
-  const moduleDir = execFileSync("go", ["list", "-m", "-f", "{{.Dir}}", "github.com/httprunner/funplugin"], {
+  // Ask Go to download and describe the exact pinned module. Unlike `go list -m`, this
+  // works even when the module is absent from the current platform's build list.
+  const moduleOutput = execFileSync("go", ["mod", "download", "-json", "github.com/httprunner/funplugin@v0.5.5"], {
     cwd: path.resolve(sourceRoot),
     encoding: "utf8"
-  }).trim();
-  if (!moduleDir) throw new Error("Go did not resolve the pinned funplugin module directory.");
+  });
+  const moduleInfo = JSON.parse(moduleOutput);
+  const moduleDir = moduleInfo.Dir;
+  if (!moduleDir) throw new Error("Go did not resolve the pinned funplugin@v0.5.5 module directory: " + moduleOutput);
   const sourcePath = path.join(moduleDir, "hashicorp_plugin.go");
   await applyFunpluginRetryPatch(sourcePath);
   await applyFunpluginPythonPackageCheckPatch(path.join(moduleDir, "myexec", "cmd.go"));
+  await applyFunppyNoneReturnPatch(path.join(moduleDir, "funppy", "plugin.py"));
 }
 
 
