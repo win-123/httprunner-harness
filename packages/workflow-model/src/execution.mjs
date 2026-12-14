@@ -75,7 +75,7 @@ export function inspectWorkflowExecution(workflow) {
       let url;
       try { url = new URL(config.url); } catch {}
       const outputPath = config.outputPath;
-      const segments = typeof outputPath === "string" ? outputPath.replace(/\\\\/g, "/").split("/") : [];
+      const segments = typeof outputPath === "string" ? outputPath.replace(/\\/g, "/").split("/") : [];
       if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password
         || typeof outputPath !== "string" || !outputPath.trim() || outputPath.startsWith("/")
         || /^[A-Za-z]:/.test(outputPath) || segments.some(part => !part || part === "." || part === "..")
@@ -83,7 +83,7 @@ export function inspectWorkflowExecution(workflow) {
         || (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 1 || config.timeoutMs > 300000))
         || (config.expectedSha256 !== undefined && (typeof config.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(config.expectedSha256)))
         || (config.headers !== undefined && (!config.headers || typeof config.headers !== "object" || Array.isArray(config.headers)
-          || Object.entries(config.headers).some(([name, value]) => !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || typeof value !== "string" || /[\\r\\n]/.test(value))))) {
+          || Object.entries(config.headers).some(([name, value]) => !/^[!#$%&'*+.^_\`|~0-9A-Za-z-]+$/.test(name) || typeof value !== "string" || /[\r\n]/.test(value))))) {
         errors.push({ code: "INVALID_DOWNLOAD_CONFIG", nodeId: node.id,
           message: "Download node requires an HTTP(S) URL without credentials, a safe relative outputPath, optional bounded maxBytes/timeoutMs, optional SHA-256, and safe string headers." });
         return null;
