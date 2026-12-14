@@ -82,21 +82,39 @@ export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
   return { pythonPackageCheckPatched: true };
 }
 
-export async function applyFunppyNoneReturnPatch(sourcePath) {
-  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
-  const marker = "# HttpRunner Harness: encode None as JSON null for void hooks.";
-  if (source.includes(marker)) return { noneReturnPatched: true };
-  const target = "        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        else:";
-  const replacement = "        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        elif value is None:\n            " + marker + "\n            v = b\"null\"\n        else:";
-  if (!source.includes(target)) {
-    throw new Error("Pinned funppy Call return handling changed; refusing an unreviewed None-return patch.");
+export async function applyFunppyNoneReturnPatch(moduleDir) {
+  const cmdPath = path.join(moduleDir, "myexec", "cmd.go");
+  let cmdSource = (await readFile(cmdPath, "utf8")).replace(/\r\n/g, "\n");
+  const goMarker = "// HttpRunner Harness: patch the installed funppy package to support void hooks.";
+  if (!cmdSource.includes(goMarker)) {
+    const anchor = "func RunShell(shellString string) (exitCode int, err error) {";
+    if (!cmdSource.includes(anchor)) throw new Error("Pinned funplugin cmd.go changed; cannot add installed funppy compatibility patch.");
+    const goHelper = "func patchFunppyNoneReturn(python3 string) error {\n  script := `import pathlib\nimport funppy.plugin\npackage_file = pathlib.Path(funppy.plugin.__file__)\nsource = package_file.read_text(encoding=\"utf-8\")\nmarker = \"# HttpRunner Harness: encode None as JSON null for void hooks.\"\nif marker not in source:\n    old = '''        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        else:'''\n    new = '''        elif isinstance(value, (str, dict, list)):\n            v = json.dumps(value).encode(\"utf-8\")\n        elif value is None:\n            # HttpRunner Harness: encode None as JSON null for void hooks.\n            v = b\"null\"\n        else:'''\n    if old not in source:\n        raise SystemExit(\"funppy Call return handling changed; refusing compatibility patch\")\n    package_file.write_text(source.replace(old, new, 1), encoding=\"utf-8\")\n`\n  cmd := Command(python3, \"-c\", script)\n  output, err := cmd.CombinedOutput()\n  if err != nil {\n    return fmt.Errorf(\"patch installed funppy None return handling: %w: %s\", err, string(output))\n  }\n  return nil\n}\n";
+    cmdSource = cmdSource.replace(anchor, goHelper + anchor);
+    const helperIndex = cmdSource.indexOf("func patchFunppyNoneReturn");
+    cmdSource = cmdSource.slice(0, helperIndex) + goMarker + "\n" + cmdSource.slice(helperIndex);
+    await chmod(cmdPath, 0o644);
+    await writeFile(cmdPath, cmdSource, "utf8");
   }
-  source = source.replace(target, replacement);
-  await chmod(sourcePath, 0o644);
-  await writeFile(sourcePath, source, "utf8");
+
+  for (const platformFile of ["cmd_uixt.go", "cmd_windows.go"]) {
+    const filePath = path.join(moduleDir, "myexec", platformFile);
+    let source = (await readFile(filePath, "utf8")).replace(/\r\n/g, "\n");
+    const callMarker = "// HttpRunner Harness: ensure void Python hooks work with the installed funppy package.";
+    if (source.includes(callMarker)) continue;
+    const anchor = "\treturn python3, nil";
+    if (!source.includes(anchor)) throw new Error("Pinned funplugin " + platformFile + " changed; cannot patch installed funppy package.");
+    source = source.replace(anchor,
+      "\t" + callMarker + "\n" +
+      "\tif err := patchFunppyNoneReturn(python3); err != nil {\n" +
+      "\t\treturn \"\", err\n" +
+      "\t}\n" +
+      anchor);
+    await chmod(filePath, 0o644);
+    await writeFile(filePath, source, "utf8");
+  }
   return { noneReturnPatched: true };
 }
-
 async function patchPinnedFunpluginModule(sourceRoot) {
   // Ask Go to download and describe the exact pinned module. Unlike `go list -m`, this
   // works even when the module is absent from the current platform's build list.
@@ -110,7 +128,7 @@ async function patchPinnedFunpluginModule(sourceRoot) {
   const sourcePath = path.join(moduleDir, "hashicorp_plugin.go");
   await applyFunpluginRetryPatch(sourcePath);
   await applyFunpluginPythonPackageCheckPatch(path.join(moduleDir, "myexec", "cmd.go"));
-  await applyFunppyNoneReturnPatch(path.join(moduleDir, "funppy", "plugin.py"));
+  await applyFunppyNoneReturnPatch(moduleDir);
 }
 
 
