@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, symlink, writeFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { listWorkspaceFiles, readWorkspaceFile, WORKSPACE_FILE_LIMITS } from "../src/workspace-files.mjs";
+
+test("workspace file inventory lists directories and files without following links", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-files-"));
+  try {
+    await mkdir(path.join(root, "downloads", "nested"), { recursive: true });
+    await writeFile(path.join(root, "downloads", "nested", "payload.json"), '{"ok":true}', "utf8");
+    await writeFile(path.join(root, ".private"), "hidden");
+    await symlink(path.join(root, "downloads", "nested"), path.join(root, "linked"), "dir");
+    const listing = await listWorkspaceFiles(root);
+    assert.deepEqual(listing.items.map(item => [item.name, item.type]), [["downloads", "directory"]]);
+    const nested = await listWorkspaceFiles(root, "downloads/nested");
+    assert.equal(nested.items[0].path, "downloads/nested/payload.json");
+    assert.equal(nested.items[0].bytes, 11);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("workspace file preview returns safe text metadata and a verified SHA-256", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-preview-"));
+  try {
+    const source = '{"status":"downloaded"}';
+    await writeFile(path.join(root, "artifact.json"), source, "utf8");
+    const result = await readWorkspaceFile(root, "artifact.json");
+    assert.equal(result.preview, source);
+    assert.equal(result.contentType, "application/json");
+    assert.equal(result.sha256, crypto.createHash("sha256").update(source).digest("hex"));
+    assert.equal(result.previewTruncated, false);
+    await writeFile(path.join(root, "unsafe.html"), "<script>alert(1)</script>", "utf8");
+    const unsafe = await readWorkspaceFile(root, "unsafe.html");
+    assert.equal(unsafe.preview, null);
+    assert.equal(unsafe.contentType, "application/octet-stream");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("workspace file preview is capped and does not hash oversized files", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-large-"));
+  try {
+    const source = Buffer.alloc(WORKSPACE_FILE_LIMITS.maxHashBytes + 1, 97);
+    await writeFile(path.join(root, "large.txt"), source);
+    const result = await readWorkspaceFile(root, "large.txt");
+    assert.equal(result.sha256, null);
+    assert.equal(result.preview, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("workspace file access rejects traversal, absolute paths, symlink escape and missing files", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-reject-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-outside-"));
+  try {
+    await writeFile(path.join(outside, "secret.txt"), "secret");
+    await symlink(outside, path.join(root, "escape"), "dir");
+    await assert.rejects(listWorkspaceFiles(root, "../outside"), /escapes the workspace/);
+    await assert.rejects(readWorkspaceFile(root, path.join(outside, "secret.txt")), /Absolute paths/);
+    await assert.rejects(readWorkspaceFile(root, "escape/secret.txt"), /Symbolic links/);
+    await assert.rejects(readWorkspaceFile(root, "missing.txt"), error => error.code === "ENOENT");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
