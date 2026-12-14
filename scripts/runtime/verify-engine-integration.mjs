@@ -692,6 +692,7 @@ def teardown_hook_example(name):
   await writeFile(customFunctionPath, `config:
   name: real HttpRunner custom functions and hooks
   base_url: ${baseUrl}
+  plugin: {}
   variables:
     custom_result: "${"${custom_sum(19, 23)}"}"
 teststeps:
