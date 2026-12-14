@@ -37,3 +37,14 @@ test("embedded workbench browser script remains syntactically valid", () => {
   assert.equal(scripts.length, 1);
   assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "workbench-inline.js" }));
 });
+
+test("workspace file browser safely lists files, previews text, and locates download artifacts", () => {
+  for (const id of ["workspaceFilePath", "workspaceBrowse", "workspaceUp", "workspaceRefresh", "workspaceFileList", "workspacePreviewMeta", "workspacePreview"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(html, /\/api\/workspace\/files/);
+  assert.match(html, /\/api\/workspace\/file/);
+  assert.match(html, /此文件不属于安全文本预览类型/);
+  assert.match(html, /在工作区中定位/);
+  assert.match(html, /showWorkspaceFile\(step\.artifact\.path\)/);
+});
