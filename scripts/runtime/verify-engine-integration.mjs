@@ -536,7 +536,7 @@ teststeps:
       name: "upload fixture file",
       request: {
         method: "POST", url: "/upload-check",
-        upload: { attachment: uploadFilePath },
+        upload: { attachment: `@${uploadFilePath}` },
       },
       validate: [
         { check: "status_code", assert: "equals", expect: 200 },
