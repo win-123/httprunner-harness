@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import net from "node:net";
 import os from "node:os";
@@ -72,6 +72,7 @@ test("download workflow survives workbench restart, executes through HTTP, and e
   const assetServer = createServer((req, res) => { res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(payload.length) }); res.end(payload); });
   await new Promise((resolve, reject) => assetServer.listen(0, "127.0.0.1", resolve).once("error", reject));
   const assetUrl = "http://127.0.0.1:" + assetServer.address().port + "/fixture.bin";
+  await mkdir(workspace, { recursive: true });
   const port = await reservePort();
   let processHandle;
   t.after(async () => {
