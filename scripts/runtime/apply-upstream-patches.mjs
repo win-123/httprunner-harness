@@ -60,12 +60,18 @@ export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
   let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
   const marker = "// HttpRunner Harness: execute the Python import check as code, not a string literal.";
   if (source.includes(marker)) return { pythonPackageCheckPatched: true };
-  const broken = 'fmt.Sprintf("\\\\"import %s; print(%s.__version__)\\\\"", pkgName, pkgName)';
+  const quote = String.fromCharCode(34);
+  const slash = String.fromCharCode(92);
+  const broken = 'fmt.Sprintf(' + quote + slash + quote + 'import %s; print(%s.__version__)' + slash + quote + quote + ', pkgName, pkgName)';
   const fixed = 'fmt.Sprintf("import %s; print(%s.__version__)", pkgName, pkgName)';
   if (!source.includes(broken)) {
     throw new Error("Pinned funplugin Python package check changed; refusing an unreviewed patch.");
   }
-  source = source.replace(broken, fixed + "\n\t\t// " + marker.slice(3));
+  source = source.replace(broken, fixed);
+  const fixedIndex = source.indexOf(fixed);
+  const lineStart = source.lastIndexOf("\n", fixedIndex) + 1;
+  const indent = source.slice(lineStart, fixedIndex);
+  source = source.slice(0, lineStart) + indent + marker + "\n" + source.slice(lineStart);
   await chmod(sourcePath, 0o644);
   await writeFile(sourcePath, source, "utf8");
   return { pythonPackageCheckPatched: true };
