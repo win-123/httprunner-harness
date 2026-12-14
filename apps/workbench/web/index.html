@@ -60,7 +60,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <section class="card workflow-card">
 <h2>可视化工作流编辑器</h2>
-<div class="muted">创建、编辑并执行工作流。当前仅支持通过内置运行时顺序执行已通过检查的线性 HTTP 请求节点；其他节点类型仍会被拦截。</div>
+<div class="muted">创建、编辑并执行线性工作流。当前已接入 HTTP 请求、文件下载、变量提取和断言节点；Browser、Mobile 等未接入的节点会在执行前明确拦截。</div>
 <div class="actions">
 <button class="primary" id="workflowNew">新建工作流</button>
 <select id="workflowSaved" style="max-width:280px"><option value="">选择已保存工作流</option></select>
@@ -73,7 +73,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div><label for="workflowId">工作流 ID</label><input id="workflowId" value="workflow-1"></div>
 </div>
 <div class="mcp-tools" style="margin-top:10px">
-<div><label for="workflowNodeType">添加节点类型</label><select id="workflowNodeType"><option value="request">HTTP 请求</option><option value="browser">Browser</option><option value="mobile">Mobile</option><option value="wait">等待</option><option value="assert">断言</option><option value="extract">提取</option><option value="reusable">可复用流程</option></select><button class="secondary" id="workflowAddNode" style="margin-top:8px">添加节点</button></div>
+<div><label for="workflowNodeType">添加节点类型</label><select id="workflowNodeType"><option value="request">HTTP 请求</option><option value="browser">Browser</option><option value="mobile">Mobile</option><option value="wait">等待</option><option value="assert">断言</option><option value="extract">提取</option><option value="reusable">可复用流程</option><option value="download">下载文件</option></select><button class="secondary" id="workflowAddNode" style="margin-top:8px">添加节点</button></div>
 <div><label for="workflowNodeSelect">当前节点</label><select id="workflowNodeSelect"><option value="">无节点</option></select><div class="actions"><button class="secondary" id="workflowMoveUp">上移</button><button class="secondary" id="workflowMoveDown">下移</button><button class="danger" id="workflowRemoveNode">删除节点</button></div></div>
 </div>
 <div class="mcp-tools" style="margin-top:10px">
@@ -82,7 +82,17 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <div class="actions"><button class="secondary" id="workflowConnect">连接节点</button><button class="secondary" id="workflowDisconnect">断开选中连线</button><select id="workflowEdgeSelect" style="max-width:280px"><option value="">选择连线</option></select></div>
 <div class="mcp-tools" style="margin-top:12px">
-<div><h3 style="font-size:14px;margin:0 0 8px">节点参数</h3><label for="workflowNodeTitle">节点名称</label><input id="workflowNodeTitle" placeholder="选择节点后编辑名称"><label for="workflowNodeConfig" style="margin-top:8px">节点配置 JSON</label><textarea id="workflowNodeConfig" rows="8" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea><button class="secondary" id="workflowApplyNode" style="margin-top:8px">应用节点参数</button></div>
+<div><h3 style="font-size:14px;margin:0 0 8px">节点参数</h3><label for="workflowNodeTitle">节点名称</label><input id="workflowNodeTitle" placeholder="选择节点后编辑名称"><label for="workflowNodeConfig" style="margin-top:8px">节点配置 JSON</label><textarea id="workflowNodeConfig" rows="8" spellcheck="false" style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea>
+<div id="workflowDownloadEditor" hidden style="margin-top:12px;padding:12px;border:1px solid #344765;border-radius:9px">
+<strong style="font-size:12px">下载节点配置</strong>
+<label for="workflowDownloadUrl">下载 URL</label><input id="workflowDownloadUrl" type="url" placeholder="https://example.com/archive.zip">
+<label for="workflowDownloadPath">工作区保存路径</label><input id="workflowDownloadPath" placeholder="downloads/archive.zip">
+<label for="workflowDownloadHeaders">请求 Headers（JSON，可留空）</label><textarea id="workflowDownloadHeaders" rows="3" spellcheck="false" placeholder='{"Authorization":"Bearer ..."}' style="width:100%;background:#080d18;color:#dce7f8;border:1px solid #344765;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea>
+<label for="workflowDownloadSha256">预期 SHA-256（可选）</label><input id="workflowDownloadSha256" placeholder="64 位十六进制摘要">
+<div class="mcp-tools" style="margin-top:8px"><div><label for="workflowDownloadMaxBytes">最大文件大小（字节，可选，最多 100 MiB）</label><input id="workflowDownloadMaxBytes" type="number" min="1" max="104857600" step="1" placeholder="104857600"></div><div><label for="workflowDownloadTimeout">超时（毫秒，可选，最多 300000）</label><input id="workflowDownloadTimeout" type="number" min="1" max="300000" step="1" placeholder="30000"></div></div>
+<div class="muted" style="margin-top:8px">仅允许 HTTP/HTTPS；保存路径必须位于工作区内。默认不覆盖已有文件。</div>
+</div>
+<button class="secondary" id="workflowApplyNode" style="margin-top:8px">应用节点参数</button></div>
 <div><h3 style="font-size:14px;margin:0 0 8px">连线条件</h3><label for="workflowEdgeCondition">选中连线的条件（可留空）</label><textarea id="workflowEdgeCondition" rows="8" maxlength="500" placeholder="例如：status == 200"></textarea><button class="secondary" id="workflowApplyEdge" style="margin-top:8px">应用连线条件</button><div class="muted" style="margin-top:8px">条件为流程图元数据；当前不会被执行引擎解释。</div></div>
 </div>
 <h3 style="font-size:14px;margin:16px 0 8px">流程画布</h3>
@@ -419,6 +429,11 @@ function renderHistory(runs,archiveUsage=null){
           (Array.isArray(step.extractedNames)&&step.extractedNames.length?" · 提取变量："+step.extractedNames.join(", "):"")+
           (step.assertion?" · 断言 "+step.assertion.variable+" "+step.assertion.operator+"："+(step.assertion.passed?"通过":"未通过"):"");
         section.append(row);
+        if(step.nodeType==="download"&&step.artifact){
+          const artifact=document.createElement("div");artifact.className="run-meta";
+          artifact.textContent="下载文件："+step.artifact.path+" · "+step.artifact.bytes+" 字节 · SHA-256 "+step.artifact.sha256+(step.artifact.contentType?" · "+step.artifact.contentType:"");
+          section.append(artifact);
+        }
         if(run.finishedAt&&step.nodeType==="request"&&["failed","timed_out"].includes(step.status)){
           const retryNode=document.createElement("button");retryNode.className="secondary";retryNode.textContent="从此节点重新执行";
           retryNode.style.margin="4px 0 8px";retryNode.onclick=async()=>{retryNode.disabled=true;try{await startWorkflowRerun(run,"from-node",step.nodeId)}catch(error){alert(error.message);retryNode.disabled=false}};
@@ -687,7 +702,7 @@ $("stop").onclick=async()=>{
 };
 
 
-const workflowTypes=["request","browser","mobile","wait","assert","extract","reusable"];
+const workflowTypes=["request","browser","mobile","wait","assert","extract","reusable","download"];
 let workflowCurrent=null;
 function workflowId(){return "workflow-"+Date.now().toString(36)}
 function workflowReadEditor(){const value=JSON.parse($("workflowJson").value);if(!value||typeof value!=="object")throw new Error("工作流 JSON 必须是对象");return value}
@@ -726,6 +741,14 @@ function workflowLoadSelectedEditors(){
   const node=workflowCurrent?.nodes?.find(item=>item.id===$("workflowNodeSelect").value);
   $("workflowNodeTitle").value=node?.title||"";
   $("workflowNodeConfig").value=node?JSON.stringify(node.config||{},null,2):"";
+  const downloadConfig=node?.type==="download"?(node.config||{}):{};
+  $("workflowDownloadEditor").hidden=node?.type!=="download";
+  $("workflowDownloadUrl").value=downloadConfig.url||"";
+  $("workflowDownloadPath").value=downloadConfig.outputPath||"";
+  $("workflowDownloadHeaders").value=JSON.stringify(downloadConfig.headers||{},null,2);
+  $("workflowDownloadSha256").value=downloadConfig.expectedSha256||"";
+  $("workflowDownloadMaxBytes").value=downloadConfig.maxBytes??"";
+  $("workflowDownloadTimeout").value=downloadConfig.timeoutMs??"";
   const edge=workflowCurrent?.edges?.find(item=>item.id===$("workflowEdgeSelect").value);
   $("workflowEdgeCondition").value=edge?.condition||"";
 }
@@ -773,7 +796,22 @@ $("workflowEdgeSelect").addEventListener("change",workflowLoadSelectedEditors);
 $("workflowApplyNode").onclick=()=>workflowMutate(value=>{
  const id=$("workflowNodeSelect").value,node=value.nodes.find(item=>item.id===id);if(!node)throw new Error("请先选择节点");
  const config=JSON.parse($("workflowNodeConfig").value||"{}");if(!config||typeof config!=="object"||Array.isArray(config))throw new Error("节点配置必须是 JSON 对象");
- node.title=$("workflowNodeTitle").value.trim()||node.type;node.config=config;
+ node.title=$("workflowNodeTitle").value.trim()||node.type;
+ if(node.type==="download"){
+   const url=$("workflowDownloadUrl").value.trim(),outputPath=$("workflowDownloadPath").value.trim();
+   if(!url||!outputPath)throw new Error("下载节点必须填写 URL 和工作区保存路径。");
+   const headers=JSON.parse($("workflowDownloadHeaders").value||"{}");
+   if(!headers||typeof headers!=="object"||Array.isArray(headers))throw new Error("Headers 必须是 JSON 对象。");
+   config.url=url;config.outputPath=outputPath;config.headers=headers;
+   const sha=$("workflowDownloadSha256").value.trim();
+   if(sha)config.expectedSha256=sha;else delete config.expectedSha256;
+   for(const [field,inputId] of [["maxBytes","workflowDownloadMaxBytes"],["timeoutMs","workflowDownloadTimeout"]]){
+     const raw=$(inputId).value.trim();
+     if(raw){const number=Number(raw);if(!Number.isSafeInteger(number)||number<1)throw new Error(field+" 必须是正整数。");config[field]=number;}
+     else delete config[field];
+   }
+ }
+ node.config=config;
 });
 $("workflowApplyEdge").onclick=()=>workflowMutate(value=>{
  const id=$("workflowEdgeSelect").value,edge=value.edges.find(item=>item.id===id);if(!edge)throw new Error("请先选择连线");
