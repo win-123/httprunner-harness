@@ -21,7 +21,7 @@ function sampleWorkflow() {
 }
 
 test("defines the supported workflow node vocabulary", () => {
-  assert.deepEqual(WORKFLOW_NODE_TYPES, ["request", "browser", "mobile", "wait", "assert", "extract", "reusable"]);
+  assert.deepEqual(WORKFLOW_NODE_TYPES, ["request", "browser", "mobile", "wait", "assert", "extract", "reusable", "download"]);
 });
 
 test("validates a directed acyclic workflow and creates a stable execution plan", () => {
