@@ -13,10 +13,11 @@ const TEXT_TYPES = new Map([
 ]);
 
 function normalizeRelativePath(input) {
-  if (typeof input !== "string" || input.includes("\0") || input.includes("\\")) {
+  if (typeof input !== "string" || input.includes("\0")) {
     throw new Error("A workspace-relative path is required.");
   }
   if (path.isAbsolute(input)) throw new Error("Absolute paths are not allowed.");
+  if (input.includes("\\")) throw new Error("A workspace-relative path is required.");
   const parts = input.split("/");
   if (parts.some(part => part === "..")) throw new Error("Path escapes the workspace.");
   const normalized = path.posix.normalize(input || ".");
