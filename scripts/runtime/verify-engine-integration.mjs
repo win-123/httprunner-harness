@@ -701,7 +701,7 @@ teststeps:
   await executeOverlay(customFunctionPath, {}, true);
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "real HttpRunner must evaluate custom Python functions in testcase variables");
-  const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\\n").map(line => JSON.parse(line));
+  const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(hookEvents, [
     { event: "setup", name: "hook-fixture" },
     { event: "teardown", name: "hook-fixture" },
