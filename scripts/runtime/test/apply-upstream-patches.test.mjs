@@ -82,12 +82,21 @@ func (p *hashicorpPlugin) startPlugin() error {
   logger.Error("failed to start plugin after max retries")
   return errors.Wrap(err, "failed to start plugin after max retries")
 }
-func (p *hashicorpPlugin) tryStartPlugin(cmd *exec.Cmd, logger hclog.Logger) error { return nil }
+func (p *hashicorpPlugin) tryStartPlugin(cmd *exec.Cmd, logger hclog.Logger) error {
+  _ = &plugin.ClientConfig{
+    Cmd: cmd,
+    Logger: logger,
+    AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
+  }
+  return nil
+}
 `;
     await writeFile(sourcePath, source);
     await applyFunpluginRetryPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
     assert.ok(patched.includes("fresh exec.Cmd for every plugin startup retry"));
+    assert.ok(patched.includes("forward Python plugin stderr for startup diagnostics"));
+    assert.match(patched, /Logger: logger,\\s*\\/\\/ HttpRunner Harness: forward Python plugin stderr for startup diagnostics\\.\\s*Stderr: os\\.Stderr,/);
     assert.ok(patched.indexOf("for i := 0; i < maxRetryCount; i++ {") < patched.indexOf("var cmd *exec.Cmd"));
     assert.ok(patched.indexOf("var cmd *exec.Cmd") < patched.indexOf("p.tryStartPlugin(cmd, logger)"));
     assert.ok(patched.indexOf("var cmd *exec.Cmd") > patched.indexOf("for i := 0; i < maxRetryCount; i++ {"));
