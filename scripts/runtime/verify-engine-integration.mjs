@@ -281,48 +281,36 @@ teststeps:
 
   // Exercise real upstream HTTP request serialization across method, query,
   // custom headers, cookies and JSON body, then validate the echoed payload.
-  const requestShapesPath = path.join(workspace, "api-request-shapes.yaml");
-  await writeFile(requestShapesPath, `config:
-  name: real HttpRunner HTTP request shape coverage
-  base_url: ${baseUrl}
-  variables:
-    payload_name: harness-api
-teststeps:
-  - name: post query headers cookie and JSON body
-    request:
-      method: POST
-      url: /request-shapes
-      params:
-        source: integration
-        page: 3
-      headers:
-        X-Harness-Test: request-shape
-        Cookie: session=fixture-cookie
-      json:
-        name: $payload_name
-    validate:
-      - check: status_code
-        assert: equals
-        expect: 200
-      - check: body.method
-        assert: equals
-        expect: POST
-      - check: body.query.source
-        assert: equals
-        expect: integration
-      - check: body.query.page
-        assert: equals
-        expect: "3"
-      - check: body.header
-        assert: equals
-        expect: request-shape
-      - check: body.cookie
-        assert: equals
-        expect: session=fixture-cookie
-      - check: body.body.name
-        assert: equals
-        expect: harness-api
-`);
+  const requestShapesPath = path.join(workspace, "api-request-shapes.json");
+  await writeFile(requestShapesPath, JSON.stringify({
+    config: {
+      name: "real HttpRunner HTTP request shape coverage",
+      base_url: baseUrl,
+      variables: { payload_name: "harness-api" },
+    },
+    teststeps: [{
+      name: "post query headers cookie and JSON body",
+      request: {
+        method: "POST",
+        url: "/request-shapes",
+        params: { source: "integration", page: 3 },
+        headers: {
+          "X-Harness-Test": "request-shape",
+          Cookie: "session=fixture-cookie",
+        },
+        json: { name: "$payload_name" },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.method", assert: "equals", expect: "POST" },
+        { check: "body.query.source", assert: "equals", expect: "integration" },
+        { check: "body.query.page", assert: "equals", expect: "3" },
+        { check: "body.header", assert: "equals", expect: "request-shape" },
+        { check: "body.cookie", assert: "equals", expect: "session=fixture-cookie" },
+        { check: "body.body.name", assert: "equals", expect: "harness-api" },
+      ],
+    }],
+  }, null, 2));
   requestShapeCaptures.length = 0;
   await executeOverlay(requestShapesPath, {}, true);
   assert.deepEqual(requestShapeCaptures, [{
