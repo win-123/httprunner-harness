@@ -63,7 +63,7 @@ const authenticationCaptures = [];
 const formCaptures = [];
 const uploadCaptures = [];
 const responseMetadataRequests = [];
-const downloadPayload = Buffer.from("%PDF-1.4\\nhttprunner-harness-download-fixture\\n%%EOF\\n", "utf8");
+const downloadPayload = Buffer.from("%PDF-1.4\nhttprunner-harness-download-fixture\n%%EOF\n", "utf8");
 const downloadSha256 = crypto.createHash("sha256").update(downloadPayload).digest("hex");
 let lastEngineOutput = "";
 const server = http.createServer((req, res) => {
