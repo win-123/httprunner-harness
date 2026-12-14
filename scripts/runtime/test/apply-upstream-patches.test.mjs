@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -51,6 +51,29 @@ test("refuses to patch an unrelated Go module", async () => {
   try {
     await writeFile(path.join(root, "go.mod"), "module example.invalid/other\n");
     await assert.rejects(() => applyUpstreamCompatibilityPatches(root), /unexpected HttpRunner source tree/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("executes the funplugin Python package import check instead of a quoted string", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-python-check-"));
+  try {
+    const sourcePath = path.join(root, "cmd.go");
+    await writeFile(sourcePath, String.raw`package myexec
+func AssertPythonPackage(python3 string, pkgName string) {
+  _, err := Command(python3, "-c", fmt.Sprintf("\"import %s; print(%s.__version__)\"", pkgName, pkgName)).Output()
+  _ = err
+}
+`);
+    await applyFunpluginPythonPackageCheckPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.ok(patched.includes("fmt.Sprintf(\"import %s; print(%s.__version__)\", pkgName, pkgName)"));
+    assert.ok(patched.includes("execute the Python import check as code, not a string literal"));
+    assert.ok(!patched.includes("fmt.Sprintf(\"\\\"import"));
+    await applyFunpluginPythonPackageCheckPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).split("execute the Python import check as code, not a string literal").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
