@@ -427,7 +427,7 @@ teststeps:
   formCaptures.length = 0;
   await executeOverlay(formPath, {}, true);
   assert.equal(formCaptures.length, 1, "real HttpRunner must send one URL encoded form request");
-  assert.match(formCaptures[0].contentType, /^application\\/x-www-form-urlencoded(?:;|$)/i);
+  assert.match(formCaptures[0].contentType, /^application\/x-www-form-urlencoded(?:;|$)/i);
   assert.deepEqual(formCaptures[0].fields, {
     username: "harness-user",
     note: "field with spaces",
@@ -456,7 +456,7 @@ teststeps:
   uploadCaptures.length = 0;
   await executeOverlay(uploadPath, {}, true);
   assert.equal(uploadCaptures.length, 1, "real HttpRunner must send one multipart upload");
-  assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i);
+  assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\s*boundary=/i);
   assert.equal(uploadCaptures[0].boundaryPresent, true);
   assert.deepEqual({
     fieldName: uploadCaptures[0].fieldName,
