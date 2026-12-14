@@ -58,6 +58,7 @@ const receivedTokens = [];
 const resourceRequests = [];
 const parameterRequests = [];
 const environmentRequests = [];
+const hookRequests = [];
 const requestShapeCaptures = [];
 const authenticationCaptures = [];
 const formCaptures = [];
@@ -72,6 +73,7 @@ const server = http.createServer((req, res) => {
   if (pathname === "/protected") receivedTokens.push(token);
   if (pathname.startsWith("/dataset/") || pathname === "/priority") parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
+  if (pathname === "/hook-check") hookRequests.push({ value: new URL(req.url, baseUrl).searchParams.get("value") });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
   const statusCode = pathname === "/missing" ? 404 : 200;
   if (pathname === "/form-check" || pathname === "/upload-check") {
@@ -649,6 +651,62 @@ teststeps:
   assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
     ".env values must override testcase environs and config variables in the real upstream runner");
 
+  // Verify the upstream Python function plugin contract, including custom
+  // function interpolation and per-step setup/teardown hook ordering. Keep
+  // this plugin in an isolated nested project so it cannot affect other cases.
+  const pluginProject = path.join(workspace, "plugin-project");
+  await (await import("node:fs/promises")).mkdir(pluginProject, { recursive: true });
+  const hookEventsPath = path.join(pluginProject, "hook-events.jsonl");
+  await writeFile(path.join(pluginProject, "debugtalk.py"), `import json
+from pathlib import Path
+
+def custom_sum(left, right):
+    return int(left) + int(right)
+
+def _record_hook(event, name):
+    with Path(__file__).with_name("hook-events.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"event": event, "name": name}) + "\\n")
+
+def setup_hook_example(name):
+    _record_hook("setup", name)
+
+def teardown_hook_example(name):
+    _record_hook("teardown", name)
+`);
+  const customFunctionPath = path.join(pluginProject, "custom-function-hooks.yaml");
+  await writeFile(customFunctionPath, `config:
+  name: real HttpRunner custom functions and hooks
+  base_url: ${baseUrl}
+  variables:
+    custom_result: "${"${custom_sum(19, 23)}"}"
+teststeps:
+  - name: custom function and hook execution
+    variables:
+      name: hook-fixture
+    setup_hooks:
+      - ${"${setup_hook_example($name)}"}
+    request:
+      method: GET
+      url: /hook-check
+      params:
+        value: "$custom_result"
+    teardown_hooks:
+      - ${"${teardown_hook_example($name)}"}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  await executeOverlay(customFunctionPath, {}, true);
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "real HttpRunner must evaluate custom Python functions in testcase variables");
+  const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\\n").map(line => JSON.parse(line));
+  assert.deepEqual(hookEvents, [
+    { event: "setup", name: "hook-fixture" },
+    { event: "teardown", name: "hook-fixture" },
+  ], "real HttpRunner must execute setup_hooks before the request and teardown_hooks after it");
+
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
   const loginTestcase = {
@@ -804,6 +862,8 @@ teststeps:
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
+      "real custom Python function plugin evaluation in testcase variables",
+      "real setup_hooks and teardown_hooks execution with observable ordering",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
       "login token is injected into the next YAML testcase",
