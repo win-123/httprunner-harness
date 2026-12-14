@@ -79,6 +79,7 @@ const server = http.createServer((req, res) => {
         query: Object.fromEntries(new URL(req.url, baseUrl).searchParams.entries()),
         header: req.headers["x-harness-test"] || null,
         cookie: req.headers.cookie || null,
+        contentType: req.headers["content-type"] || null,
         body: requestBody,
       };
       requestShapeCaptures.push(capture);
@@ -318,6 +319,7 @@ teststeps:
     query: { source: "integration", page: "3" },
     header: "request-shape",
     cookie: "session=fixture-cookie",
+    contentType: "application/json",
     body: { name: "harness-api" },
   }], "real HttpRunner must preserve HTTP method, query, custom header, cookie and JSON body");
 
@@ -555,6 +557,7 @@ teststeps:
       "real hrp run with YAML testcase variable injection",
       "real two-step extraction and URL variable reuse against local HTTP server",
       "real HTTP 404 response validation without treating it as an engine crash",
+      "real POST request serialization with query, custom header, cookie, JSON content type and exact JSON body",
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
