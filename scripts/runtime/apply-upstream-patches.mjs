@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 const EXPECTED_MODULE = "module github.com/httprunner/httprunner/v5";
 
 export async function applyFunpluginRetryPatch(sourcePath) {
-  let source = (await readFile(sourcePath, "utf8")).replace(/\\r\\n/g, "\\n");
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
   const marker = "// HttpRunner Harness: create a fresh exec.Cmd for every plugin startup retry.";
   if (source.includes(marker)) return { funpluginPatched: true };
   const start = source.indexOf("func (p *hashicorpPlugin) startPlugin() error {");
-  const end = source.indexOf("\\nfunc (p *hashicorpPlugin) tryStartPlugin", start);
+  const end = source.indexOf("\nfunc (p *hashicorpPlugin) tryStartPlugin", start);
   if (start < 0 || end < 0) throw new Error("Pinned funplugin startPlugin implementation changed; refusing an unreviewed patch.");
   const replacement = `func (p *hashicorpPlugin) startPlugin() error {
   var err error
