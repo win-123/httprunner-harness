@@ -56,6 +56,21 @@ export async function applyFunpluginRetryPatch(sourcePath) {
   return { funpluginPatched: true };
 }
 
+export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "// HttpRunner Harness: execute the Python import check as code, not a string literal.";
+  if (source.includes(marker)) return { pythonPackageCheckPatched: true };
+  const broken = 'fmt.Sprintf("\\\\"import %s; print(%s.__version__)\\\\"", pkgName, pkgName)';
+  const fixed = 'fmt.Sprintf("import %s; print(%s.__version__)", pkgName, pkgName)';
+  if (!source.includes(broken)) {
+    throw new Error("Pinned funplugin Python package check changed; refusing an unreviewed patch.");
+  }
+  source = source.replace(broken, fixed + "\n\t\t// " + marker.slice(3));
+  await chmod(sourcePath, 0o644);
+  await writeFile(sourcePath, source, "utf8");
+  return { pythonPackageCheckPatched: true };
+}
+
 async function patchPinnedFunpluginModule(sourceRoot) {
   // Resolve the module directory through Go itself: module cache paths may be
   // escaped or use a version selected by HttpRunner's go.mod.
@@ -66,6 +81,7 @@ async function patchPinnedFunpluginModule(sourceRoot) {
   if (!moduleDir) throw new Error("Go did not resolve the pinned funplugin module directory.");
   const sourcePath = path.join(moduleDir, "hashicorp_plugin.go");
   await applyFunpluginRetryPatch(sourcePath);
+  await applyFunpluginPythonPackageCheckPatch(path.join(moduleDir, "myexec", "cmd.go"));
 }
 
 
