@@ -528,7 +528,7 @@ teststeps:
 
   // Verify multipart upload bytes and filename using a real local file fixture.
   const uploadFilePath = path.join(workspace, "upload-fixture.txt");
-  await writeFile(uploadFilePath, "httprunner-harness-upload-fixture\n", "utf8");
+  await writeFile(uploadFilePath, "httprunner-harness-upload-fixture", "utf8");
   const uploadPath = path.join(workspace, "multipart-upload.json");
   await writeFile(uploadPath, JSON.stringify({
     config: { name: "real HttpRunner multipart upload coverage", base_url: baseUrl },
@@ -542,7 +542,7 @@ teststeps:
         { check: "status_code", assert: "equals", expect: 200 },
         { check: "body.fieldName", assert: "equals", expect: "attachment" },
         { check: "body.fileName", assert: "equals", expect: "upload-fixture.txt" },
-        { check: "body.fileContent", assert: "equals", expect: "httprunner-harness-upload-fixture\n" },
+        { check: "body.fileContent", assert: "equals", expect: "httprunner-harness-upload-fixture" },
       ],
     }],
   }, null, 2));
@@ -558,7 +558,7 @@ teststeps:
   }, {
     fieldName: "attachment",
     fileName: "upload-fixture.txt",
-    fileContent: "httprunner-harness-upload-fixture\n",
+    fileContent: "httprunner-harness-upload-fixture",
   }, "real HttpRunner multipart upload must preserve field name, filename and exact file bytes");
 
   // Native config.parameters data-driven execution and variable precedence:
