@@ -151,5 +151,6 @@ const scriptPath = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   const sourceRoot = process.env.HTTPRUNNER_SOURCE_DIR || "upstream/httprunner";
   await applyUpstreamCompatibilityPatches(sourceRoot);
-  process.stdout.write("Applied HttpRunner CLI assertion reporter compatibility patch.\n");
+  await patchPinnedFunpluginModule();
+  process.stdout.write("Applied HttpRunner CLI and Python plugin retry compatibility patches.\n");
 }
