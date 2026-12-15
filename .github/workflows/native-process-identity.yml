@@ -44,7 +44,7 @@ jobs:
         run: cmake -S native/desktop-runtime/windows/process-identity -B build/process-identity -A ${{ matrix.cmake_arch }}
       - name: Build helper
         run: cmake --build build/process-identity --config Release --parallel
-      - name: Test live identity, PID reuse mismatch, and fail-closed parsing
+      - name: Test capture/query identity, PID reuse mismatch, and fail-closed parsing
         if: matrix.arch == 'x64'
         shell: pwsh
         run: ./native/desktop-runtime/windows/process-identity/test/smoke-test.ps1 -HelperPath ./build/process-identity/Release/process-identity-helper.exe
@@ -79,7 +79,7 @@ jobs:
         run: cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES=${{ matrix.cmake_arch }}
       - name: Build helper
         run: cmake --build build/process-identity --config Release --parallel
-      - name: Test live identity and fail-closed parsing
+      - name: Test capture/query identity and fail-closed parsing
         run: python3 native/desktop-runtime/darwin/process-identity/test/smoke_test.py ./build/process-identity/process-identity-helper
       - name: Upload helper binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
