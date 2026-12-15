@@ -122,7 +122,8 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
         throw error;
       }
       if (!currentInfo.isFile() || currentInfo.isSymbolicLink()
-        || currentInfo.dev !== createdInfo.dev || currentInfo.ino !== createdInfo.ino) {
+        || currentInfo.dev !== createdInfo.dev || currentInfo.ino !== createdInfo.ino
+        || currentInfo.birthtimeNs !== createdInfo.birthtimeNs) {
         throw new Error("Temporary testcase overlay was replaced; refusing to remove an unrelated file.");
       }
       const currentContent = await readFile(overlayPath);
