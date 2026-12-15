@@ -21,6 +21,28 @@ void write_response(const char* status) {
   std::cout << "{\"protocolVersion\":1,\"status\":\"" << status << "\"}\n";
 }
 
+
+void write_capture_response(const char* status, ULONGLONG identity = 0) {
+  if (identity == 0) { write_response(status); return; }
+  std::cout << "{\"protocolVersion\":1,\"status\":\"" << status
+            << "\",\"startIdentity\":\"win-filetime:" << identity << "\"}\n";
+}
+bool parse_capture_request(const std::string& input, DWORD& pid) {
+  constexpr std::string_view prefix =
+      "{\"protocolVersion\":1,\"operation\":\"capture-process-identity\","
+      "\"platform\":\"win32\",\"pid\":";
+  if (input.size() <= prefix.size() + 1 ||
+      input.compare(0, prefix.size(), prefix) != 0 ||
+      input.compare(input.size() - 1, 1, "}") != 0) return false;
+  const auto value = std::string_view(input).substr(prefix.size(), input.size() - prefix.size() - 1);
+  std::uint64_t parsed = 0;
+  const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+  if (result.ec != std::errc{} || result.ptr != value.data() + value.size() ||
+      parsed == 0 || parsed > std::numeric_limits<DWORD>::max()) return false;
+  pid = static_cast<DWORD>(parsed);
+  return true;
+}
+
 bool parse_request(const std::string& input, DWORD& pid, ULONGLONG& expected_start) {
   constexpr std::string_view prefix =
       "{\"protocolVersion\":1,\"operation\":\"query-process-identity\","
@@ -124,6 +146,25 @@ int main(int argc, char** argv) {
       input.find('\r') != std::string::npos) {
     write_response("UNKNOWN");
     return 2;
+  }
+
+  DWORD capture_pid = 0;
+  if (parse_capture_request(input, capture_pid)) {
+    HANDLE target = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, capture_pid);
+    if (target == nullptr) {
+      write_capture_response(GetLastError() == ERROR_INVALID_PARAMETER ? "DEAD" : "UNKNOWN");
+      return 0;
+    }
+    ULONGLONG captured = 0;
+    const bool ok = query_creation_time(target, captured) && captured != 0;
+    const DWORD wait_result = WaitForSingleObject(target, 0);
+    CloseHandle(target);
+    if (!ok || wait_result != WAIT_TIMEOUT) {
+      write_capture_response(wait_result == WAIT_OBJECT_0 ? "DEAD" : "UNKNOWN");
+      return 0;
+    }
+    write_capture_response("CAPTURED", captured);
+    return 0;
   }
 
   DWORD pid = 0;
