@@ -51,6 +51,10 @@ bool parse_request(const std::string& input, pid_t& pid, std::uint64_t& sec, std
   pid = static_cast<pid_t>(parsed_pid);
   return true;
 }
+bool identity_matches(std::uint64_t actual_sec, std::uint64_t actual_usec,
+                      std::uint64_t expected_sec, std::uint64_t expected_usec) {
+  return actual_sec == expected_sec && actual_usec == expected_usec;
+}
 bool start_identity(pid_t pid, std::uint64_t& sec, std::uint64_t& usec, bool& confirmed_dead) {
   proc_bsdinfo info{};
   errno = 0;
@@ -73,8 +77,9 @@ int self_test() {
     return 1;
   }
   const std::uint64_t wrong_sec = sec == std::numeric_limits<std::uint64_t>::max() ? sec - 1 : sec + 1;
-  if (wrong_sec == sec) {
-    std::cerr << "self-test: unable to construct mismatched identity\n";
+  if (!identity_matches(sec, usec, sec, usec) ||
+      identity_matches(sec, usec, wrong_sec, usec)) {
+    std::cerr << "self-test: identity comparison failed\n";
     return 1;
   }
   std::cout << "macOS process identity self-test passed\n";
@@ -111,6 +116,6 @@ int main(int argc, char** argv) {
     response(confirmed_dead ? "DEAD" : "UNKNOWN");
     return 0;
   }
-  response(actual_sec == expected_sec && actual_usec == expected_usec ? "ALIVE_MATCH" : "DEAD");
+  response(identity_matches(actual_sec, actual_usec, expected_sec, expected_usec) ? "ALIVE_MATCH" : "DEAD");
   return 0;
 }
