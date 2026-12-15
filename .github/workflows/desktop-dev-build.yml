@@ -14,6 +14,8 @@ on:
       - "scripts/verify-desktop-artifacts.mjs"
       - "scripts/verify-development-release.mjs"
       - "scripts/verify-development-release.test.mjs"
+      - "scripts/verify-windows-app-architecture.mjs"
+      - "scripts/verify-windows-app-architecture.test.mjs"
       - "package.json"
       - "package-lock.json"
       - "electron-builder.yml"
