@@ -82,7 +82,12 @@ int self_test() {
     std::cerr << "self-test: identity comparison failed\n";
     return 1;
   }
-  std::cout << "macOS process identity self-test passed\n";
+  // Expose this process as a controlled live target for end-to-end protocol tests.
+  std::cout << "{\\"pid\\":" << getpid()
+            << ",\\"expectedStartIdentity\\":\\"darwin-proc:" << sec << ":" << usec << "\\"}\\n";
+  std::cout.flush();
+  char ignored = 0;
+  while (std::cin.get(ignored)) {}
   return 0;
 }
 }  // namespace
