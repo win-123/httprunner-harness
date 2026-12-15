@@ -241,6 +241,18 @@ test("workbench process restart restores persisted run history and testcase sour
     const unrelatedReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + "f".repeat(64) + "/content");
     assert.equal(unrelatedReportResponse.status, 404);
 
+    // A report associated with a run must still fail closed if its archived
+    // bytes are modified after startup; restore the fixture for restart checks.
+    const archivedReportPath = path.join(reportArchiveRoot, historicalReportSha.slice(0, 2), historicalReportSha + ".report");
+    await writeFile(archivedReportPath, "tampered historical report", "utf8");
+    const tamperedReportResponse = await fetch(firstReportUrl);
+    assert.equal(tamperedReportResponse.status, 409);
+    assert.match((await tamperedReportResponse.json()).error, /integrity verification/i);
+    await writeFile(archivedReportPath, historicalReport, "utf8");
+    const restoredReportResponse = await fetch(firstReportUrl);
+    assert.equal(restoredReportResponse.status, 200);
+    assert.equal((await restoredReportResponse.json()).content, historicalReport);
+
     // Exercise the real HTTP execution route. The runtime may be unavailable in
     // CI, but testcase snapshotting must complete before engine startup is attempted.
     const createRunResponse = await fetch(`${child.origin}/api/runs`, {
