@@ -77,6 +77,50 @@ test("rejects malformed YAML and JSON before writing", async t => {
   await assert.rejects(() => saveWorkspaceTestcase(root, "smoke.json", '{"config":', json.sha256), /JSON|Unexpected/);
 });
 
+test("preserves YAML comments, anchors, aliases, and unknown upstream fields when saving", async t => {
+  const root = await fixture(t);
+  const original = [
+    "# project-specific metadata must survive visual edits",
+    "config: &shared_config",
+    "  name: before",
+    "  vendor_extension:",
+    "    enabled: true",
+    "    options: [alpha, beta]",
+    "teststeps: []",
+    "custom_root_field:",
+    "  source: upstream-plugin",
+    "  defaults: *shared_config",
+    ""
+  ].join("\n");
+  await writeFile(path.join(root, "extended.yaml"), original);
+  const opened = await readWorkspaceTestcase(root, "extended.yaml");
+  const edited = original.replace("name: before", "name: after");
+  const saved = await saveWorkspaceTestcase(root, "extended.yaml", edited, opened.sha256);
+  assert.equal(saved.content, edited);
+  assert.match(saved.content, /^# project-specific metadata must survive visual edits/m);
+  assert.match(saved.content, /config: &shared_config/);
+  assert.match(saved.content, /defaults: \*shared_config/);
+  assert.match(saved.content, /vendor_extension:/);
+  assert.match(saved.content, /custom_root_field:/);
+});
+
+test("preserves unknown JSON fields and nested extension payloads when saving", async t => {
+  const root = await fixture(t);
+  const original = JSON.stringify({
+    config: { name: "before", vendor_extension: { enabled: true, options: ["alpha", "beta"] } },
+    teststeps: [],
+    custom_root_field: { source: "upstream-plugin", revision: 7 }
+  }, null, 2) + "\n";
+  await writeFile(path.join(root, "extended.json"), original);
+  const opened = await readWorkspaceTestcase(root, "extended.json");
+  const edited = original.replace('"name": "before"', '"name": "after"');
+  const saved = await saveWorkspaceTestcase(root, "extended.json", edited, opened.sha256);
+  assert.equal(saved.content, edited);
+  assert.match(saved.content, /"vendor_extension"/);
+  assert.match(saved.content, /"custom_root_field"/);
+  assert.match(saved.content, /"revision": 7/);
+});
+
 test("reports YAML syntax errors with source coordinates", () => {
   const result = inspectTestcaseContent("config: [\nteststeps: []\n", ".yaml");
   assert.equal(result.valid, false);
