@@ -19,8 +19,20 @@ function Assert-QueryStatus {
     [int]$ExpectedExitCode = 0
   )
   $json = $Request | ConvertTo-Json -Compress
-  $output = $json | & $helper
-  $exitCode = $LASTEXITCODE
+  $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+  $startInfo.FileName = $helper
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardInput = $true
+  $startInfo.RedirectStandardOutput = $true
+  $process = [System.Diagnostics.Process]::Start($startInfo)
+  $process.StandardInput.NewLine = "`r`n"
+  $process.StandardInput.WriteLine($json)
+  $process.StandardInput.Close()
+  $output = $process.StandardOutput.ReadToEnd()
+  $process.WaitForExit()
+  $exitCode = $process.ExitCode
+  $process.Dispose()
   if ($exitCode -ne $ExpectedExitCode) {
     throw "Expected helper exit code $ExpectedExitCode, got $exitCode"
   }
