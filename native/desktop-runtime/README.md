@@ -27,13 +27,13 @@ The client launches only the absolute helper path supplied by trusted applicatio
 
 ## Windows process identity helper — initial implementation
 
-A Windows-only C++17 helper source and CMake target now exist at `windows/process-identity/`. It accepts the protocol-v1 request on stdin, validates the exact bounded request shape and `win-filetime:<decimal>` identity, then opens the PID with `PROCESS_QUERY_LIMITED_INFORMATION` and compares the process creation FILETIME from `GetProcessTimes`.
+A Windows-only C++17 helper source and CMake target now exist at `windows/process-identity/`. It accepts the protocol-v1 request on stdin, validates the exact bounded request shape and `win-filetime:<decimal>` identity, then opens the PID with `PROCESS_QUERY_LIMITED_INFORMATION`, compares the process creation FILETIME from `GetProcessTimes`, and uses `WaitForSingleObject(handle, 0)` to distinguish a live process from an exited one. It deliberately does not use `GetExitCodeProcess == STILL_ACTIVE`, because 259 can also be an application's real exit code.
 
 - Matching creation time returns `ALIVE_MATCH`.
 - A confirmed `ERROR_INVALID_PARAMETER` from `OpenProcess` (PID does not identify a process) or a different creation time (PID reuse) returns `DEAD`.
 - Access denied, unexpected Win32 errors, malformed input, and query failures return `UNKNOWN`.
-- The helper accepts both LF and CRLF line endings on stdin, consumes the entire bounded input, and rejects embedded newlines or trailing second-request data. It supports a dedicated `--self-test` switch that reports the current process identity to CI; normal protocol invocation accepts no arguments.
-- A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, malformed and unknown-field requests, and oversized-input fail-closed behavior.
+- The helper accepts both LF and CRLF line endings on stdin, consumes the entire bounded input, and rejects embedded newlines or trailing second-request data. It supports a dedicated `--self-test` switch that reports the current process identity and stays alive until CI closes stdin, plus `--self-test-exit-259` to exercise the exited-process/259 edge case; normal protocol invocation accepts no arguments.
+- A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, a process that exited with code 259, malformed and unknown-field requests, and oversized/trailing-input fail-closed behavior.
 - A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
 
 This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. macOS remains unimplemented. Automatic crash cleanup remains disabled.
