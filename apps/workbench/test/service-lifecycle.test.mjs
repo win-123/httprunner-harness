@@ -9,14 +9,18 @@ function fixtures({ runtimePhase = "ready", mcpStart = async () => ({ state: "re
   let resolveRuntime;
   const runtimeController = {
     start() {
+      if (this.started) return false;
+      this.started = true;
       runtimeStarts += 1;
       if (!this.promise) this.promise = new Promise(resolve => { resolveRuntime = resolve; });
       return true;
     },
+    started: false,
     promise: null,
     getSnapshot: () => ({ phase: runtimePhase }),
     retry() {
       runtimePhase = "checking";
+      this.started = false;
       this.promise = null;
       this.start();
       return { accepted: true, status: { phase: runtimePhase } };
