@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../src/index.mjs";
@@ -469,6 +469,57 @@ test("initialize rejects an interrupted backup with mismatched runtime metadata"
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
     assert.equal(JSON.parse(await readFile(metadataPath, "utf8")).version, "9.9.9");
     assert.equal(recovered.installDir, installed.installDir);
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
+
+
+test("initialize skips a newer invalid backup and restores an older healthy backup", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-backup-fallback-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    let downloads = 0;
+    const createManager = () => {
+      const manager = new HttpRunnerRuntimeManager({
+        appDataDir,
+        platform: "darwin",
+        arch: "arm64",
+        spawnImpl: fakeSpawn,
+        processIdentityImpl: async pid => "test-process:" + pid,
+        fetchImpl: async url => {
+          downloads += 1;
+          return {
+            ok: true,
+            status: 200,
+            url,
+            headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+            body: Readable.toWeb(Readable.from([artifact])),
+          };
+        },
+      });
+      manager.fetchManifest = async () => manifest;
+      return manager;
+    };
+
+    const installed = await createManager().initialize();
+    const runtimeRoot = path.join(appDataDir, "runtime", "httprunner");
+    const healthyBackup = path.join(runtimeRoot, ".backup-1.0.0-healthy");
+    const invalidBackup = path.join(runtimeRoot, ".backup-1.0.0-invalid");
+    await rename(installed.installDir, healthyBackup);
+    await cp(healthyBackup, invalidBackup, { recursive: true });
+    const invalidMetadataPath = path.join(invalidBackup, "runtime.json");
+    const invalidMetadata = JSON.parse(await readFile(invalidMetadataPath, "utf8"));
+    invalidMetadata.sourceCommit = "c".repeat(40);
+    await writeFile(invalidMetadataPath, JSON.stringify(invalidMetadata));
+
+    const recovered = await createManager().initialize();
+    assert.equal(downloads, 1);
+    assert.equal(recovered.installDir, installed.installDir);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+    assert.equal(await readFile(path.join(invalidBackup, "runtime.json"), "utf8"), JSON.stringify(invalidMetadata));
+    await assert.rejects(readFile(healthyBackup), { code: "ENOENT" });
   } finally {
     await rm(appDataDir, { recursive: true, force: true });
   }
