@@ -53,7 +53,10 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       finish(unknown("helper-spawn-failed"));
       return;
     }
-    if (!child?.stdout || !child?.stdin || typeof child.once !== "function") {
+    if (!child?.stdout || typeof child.stdout.on !== "function" ||
+        !child?.stdin || typeof child.stdin.once !== "function" ||
+        typeof child.stdin.end !== "function" || typeof child.once !== "function" ||
+        typeof child.kill !== "function") {
       stop();
       finish(unknown("invalid-helper-process"));
       return;
