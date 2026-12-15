@@ -14,7 +14,7 @@ No native control implementation is included in this scaffold.
 
 ## Process identity sidecar protocol
 
-The first host-side protocol client now lives at `packages/httprunner-runtime/src/process-identity-sidecar.mjs`. It is intentionally not wired into workflow overlay recovery.
+The host-side protocol client lives at `packages/httprunner-runtime/src/process-identity-sidecar.mjs` and is now used by the runtime's Windows/macOS process-identity capture path. The helper is resolved only from Electron's packaged `process.resourcesPath/process-identity-helper` directory.
 
 Protocol v1 uses one JSON request on stdin and one JSON response on stdout:
 
@@ -22,11 +22,10 @@ Protocol v1 uses one JSON request on stdin and one JSON response on stdout:
 - Capture response: `{ "protocolVersion": 1, "status": "CAPTURED", "startIdentity": "win-filetime:..." }` on Windows or `darwin-proc:seconds:microseconds` on macOS. Confirmed missing processes return `DEAD`; permission and query failures return `UNKNOWN`.
 - Query request: `{ "protocolVersion": 1, "operation": "query-process-identity", "platform": "win32|darwin", "pid": 123, "expectedStartIdentity": "..." }`
 - Query response: `{ "protocolVersion": 1, "status": "ALIVE_MATCH|DEAD|UNKNOWN" }`
-- Response: `{ "protocolVersion": 1, "status": "ALIVE_MATCH|DEAD|UNKNOWN" }`
 
 The client exposes separate capture and query operations; capture accepts only a platform-specific kernel identity token, while query returns ALIVE_MATCH/DEAD/UNKNOWN. The client launches only the absolute helper path supplied by trusted application packaging code, with no arguments, `shell: false`, an empty environment, bounded response size (4096 bytes), and a bounded timeout (default 1500 ms; maximum 10000 ms). It rejects unknown response fields and unsupported protocol versions. Spawn failures, non-zero exit, malformed/oversized output, and timeout all map to `UNKNOWN`.
 
-**Important:** the JavaScript transport client is not yet wired into workflow overlay recovery. Windows x64/ARM64 helper builds and the x64 protocol smoke test have passed CI; ARM64 is build-verified but not yet runtime-tested. A macOS helper implementation now has an x64/ARM64 build matrix and a protocol smoke-test step. The macOS workflow is pending runner execution, so neither architecture is yet build- or runtime-verified. No helper is bundled into installers, and no crash-leftover cleanup is enabled.
+**Important:** the runtime now calls the capture operation for Windows/macOS lease and lock identity checks. Electron packaging stages the platform helper into `process.resourcesPath/process-identity-helper`; the desktop build workflows compile and stage the correct Windows architecture or a Universal macOS helper before packaging. This code path is not yet validated by the current CI run or a newly built installer. If the helper is absent, cannot execute, times out, or returns an invalid response, identity is `null` and existing lease/lock handling remains conservative. No automatic crash-leftover cleanup is enabled.
 
 ## Windows process identity helper — initial implementation
 
@@ -37,9 +36,9 @@ A Windows-only C++17 helper source and CMake target now exist at `windows/proces
 - Access denied, unexpected Win32 errors, malformed input, and query failures return `UNKNOWN`.
 - The helper accepts both LF and CRLF line endings on stdin, consumes the entire bounded input, and rejects embedded newlines or trailing second-request data. It supports a dedicated `--self-test` switch that reports the current process identity and stays alive until CI closes stdin, plus `--self-test-exit-259` to exercise the exited-process/259 edge case; normal protocol invocation accepts no arguments.
 - A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, a process that exited with code 259, malformed and unknown-field requests, and oversized/trailing-input fail-closed behavior.
-- A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
+- A dedicated workflow builds x64 and ARM64 CMake helpers on Windows and macOS and runs platform protocol smoke tests. Desktop packaging workflows also build and stage the matching helper before creating installers.
 
-This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. The macOS implementation and its current verification status are documented in the section below. Automatic crash cleanup remains disabled.
+This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover inaccessible processes and packaged-helper execution on each platform. The helper is now included by the desktop packaging configuration and called by the runtime identity capture path, but the updated installers still require CI verification. It is not separately signed for production. Automatic crash cleanup remains disabled.
 
 
 ## macOS process identity helper — initial implementation
