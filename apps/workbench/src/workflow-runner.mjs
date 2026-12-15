@@ -87,6 +87,9 @@ async function readBoundedSummary(filePath) {
     if (total > 10 * 1024 * 1024) {
       throw new Error("HttpRunner summary exceeds the 10 MB limit.");
     }
+    if (total !== info.size) {
+      throw new Error("HttpRunner summary changed while being read.");
+    }
     return { content: Buffer.concat(chunks, total), info };
   } finally {
     await handle.close();

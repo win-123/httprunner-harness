@@ -337,7 +337,7 @@ test("rejects a workspace summary symlink that resolves outside the workspace", 
       async executeCommand(command, args, options) {
         options.onOutput({ stream: "stderr", text: JSON.stringify({
           message: "summary saved successfully", path: "hrp_summary.json",
-        }) + "\\n" });
+        }) + "\n" });
         return { status: "succeeded", exitCode: 0, signal: null };
       },
     };
