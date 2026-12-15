@@ -205,3 +205,22 @@ test("returns UNKNOWN for malformed child stream interfaces", async () => {
     assert.equal(result.reason, "invalid-helper-process");
   }
 });
+
+test("preserves timeout result when kill synchronously emits close", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    timeoutMs: 50,
+    spawnImpl: () => {
+      child = fakeChild();
+      child.kill = () => {
+        child.killCalls++;
+        child.emit("close", null, null);
+      };
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-timeout");
+  assert.equal(child.killCalls, 1);
+});
