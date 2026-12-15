@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { link, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -14,15 +14,35 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   let writeQueue = Promise.resolve();
   const lockPath = path.join(archiveRoot, ".archive.lock");
 
+  // Publish complete lock metadata atomically. A direct open("wx") exposes an
+  // empty lock path before its JSON owner record has been written; a crash in
+  // that window leaves an unreadable lock that must remain fail-closed forever.
+  // A hard link publishes the already-synced temporary inode without replacing
+  // an existing owner, preserving exclusive-create semantics on local filesystems.
+  async function createExclusiveMetadataFile(destination, metadata) {
+    const temporary = destination + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
+    const handle = await open(temporary, "wx", 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(metadata));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      await link(temporary, destination);
+    } finally {
+      await rm(temporary, { force: true }).catch(() => {});
+    }
+    return open(destination, "r");
+  }
+
   async function withFileLock(operation) {
     const deadline = Date.now() + 5000;
     let lockHandle;
     const token = crypto.randomUUID();
     while (!lockHandle) {
       try {
-        lockHandle = await open(lockPath, "wx", 0o600);
-        await lockHandle.writeFile(JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }));
-        await lockHandle.sync();
+        lockHandle = await createExclusiveMetadataFile(lockPath, { pid: process.pid, token, createdAt: Date.now() });
       } catch (error) {
         if (lockHandle) {
           await lockHandle.close().catch(() => {});
@@ -44,9 +64,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
             let reclaimHandle;
             const reclaimToken = crypto.randomUUID();
             try {
-              reclaimHandle = await open(reclaimPath, "wx", 0o600);
-              await reclaimHandle.writeFile(JSON.stringify({ pid: process.pid, token: reclaimToken }));
-              await reclaimHandle.sync();
+              reclaimHandle = await createExclusiveMetadataFile(reclaimPath, { pid: process.pid, token: reclaimToken });
               const currentOwner = JSON.parse(await readFile(lockPath, "utf8"));
               if (currentOwner.token === observedOwner.token && currentOwner.pid === observedOwner.pid) {
                 let currentOwnerAlive = true;
