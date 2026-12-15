@@ -90,3 +90,68 @@ test("spawnHrp refreshes a cached runtime when another installer reclaimed its v
     await rm(appDataDir, { recursive: true, force: true });
   }
 });
+
+
+test("runtime manifest redirects cannot downgrade a signed HTTPS request to HTTP", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-https-redirect-"));
+ try {
+  const requests = [];
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root,
+   manifestUrl: "https://runtime.example.test/manifest",
+   platform: "darwin",
+   arch: "arm64",
+   fetchImpl: async (url, options) => {
+    requests.push({ url, redirect: options.redirect });
+    return {
+     ok: false,
+     status: 302,
+     headers: { get: name => name.toLowerCase() === "location" ? "http://attacker.example.test/manifest" : null },
+     body: { cancel: async () => {} },
+     url,
+    };
+   },
+  });
+  await assert.rejects(manager.fetchManifest(), /redirects must remain on HTTPS/);
+  assert.deepEqual(requests, [{ url: "https://runtime.example.test/manifest", redirect: "manual" }]);
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
+
+test("runtime manifest follows bounded HTTPS redirects", async () => {
+ const root = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-https-redirect-chain-"));
+ try {
+  const requests = [];
+  const keyPair = crypto.generateKeyPairSync("ed25519");
+  const publicKeyPem = keyPair.publicKey.export({ type: "spki", format: "pem" });
+  const manifest = makeManifest("1.0.0", Buffer.from("runtime-one"));
+  const payload = Buffer.from(JSON.stringify(manifest));
+  const envelope = {
+   payload: payload.toString("base64"),
+   signature: crypto.sign(null, payload, keyPair.privateKey).toString("base64"),
+  };
+  const manager = new HttpRunnerRuntimeManager({
+   appDataDir: root,
+   manifestUrl: "https://runtime.example.test/manifest",
+   publicKeyPem,
+   platform: "darwin",
+   arch: "arm64",
+   fetchImpl: async (url, options) => {
+    requests.push(url);
+    if (url === "https://runtime.example.test/manifest") {
+     return { status: 302, ok: false, headers: { get: name => name.toLowerCase() === "location" ? "/v1/manifest" : null }, body: { cancel: async () => {} }, url };
+    }
+    return { status: 200, ok: true, url, headers: { get: () => null }, json: async () => envelope };
+   },
+  });
+  const verified = await manager.fetchManifest();
+  assert.equal(verified.version, "1.0.0");
+  assert.deepEqual(requests, [
+   "https://runtime.example.test/manifest",
+   "https://runtime.example.test/v1/manifest",
+  ]);
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
