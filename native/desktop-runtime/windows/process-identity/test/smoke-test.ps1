@@ -44,12 +44,35 @@ $mismatch = $base.Clone()
 $mismatch.expectedStartIdentity = "win-filetime:1"
 Assert-QueryStatus -Request $mismatch -ExpectedStatus "DEAD"
 
+# A PID outside the system's valid process range must be reported as absent,
+# not as an access-denied or generic query failure.
+$missing = $base.Clone()
+$missing.pid = [uint32]::MaxValue
+Assert-QueryStatus -Request $missing -ExpectedStatus "DEAD"
+
 $malformedOutput = "{not-json" | & $helper
 $malformedExit = $LASTEXITCODE
 $malformedResponse = $malformedOutput | ConvertFrom-Json
 if ($malformedExit -ne 2 -or $malformedResponse.protocolVersion -ne 1 -or
     $malformedResponse.status -ne "UNKNOWN") {
   throw "Malformed request did not fail closed with UNKNOWN."
+}
+
+$unknownField = $base.Clone()
+$unknownField.unexpected = "reject"
+$unknownOutput = ($unknownField | ConvertTo-Json -Compress) | & $helper
+$unknownExit = $LASTEXITCODE
+$unknownResponse = $unknownOutput | ConvertFrom-Json
+if ($unknownExit -ne 2 -or $unknownResponse.status -ne "UNKNOWN") {
+  throw "Request with unknown fields did not fail closed."
+}
+
+$oversizedInput = ('x' * 4096) | & $helper
+$oversizedExit = $LASTEXITCODE
+$oversizedResponse = $oversizedInput | ConvertFrom-Json
+if ($oversizedExit -ne 2 -or $oversizedResponse.protocolVersion -ne 1 -or
+    $oversizedResponse.status -ne "UNKNOWN") {
+  throw "Oversized request did not fail closed with UNKNOWN."
 }
 
 Write-Host "Windows process identity protocol smoke tests passed."
