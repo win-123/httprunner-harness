@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -530,9 +530,7 @@ test("atomically published archive locks serialize many independent store instan
     assert.equal(results.filter(result => result.status === "archived").length, 1);
     assert.equal(results.filter(result => result.status === "quota_exceeded").length, contents.length - 1);
     assert.equal((await stores[0].getUsage()).usedBytes, quota);
-    assert.equal((await import("node:fs/promises")).readdir
-      ? (await (await import("node:fs/promises")).readdir(root)).some(name => name.endsWith(".tmp"))
-      : false, false);
+    assert.equal((await readdir(root)).some(name => name.endsWith(".tmp")), false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
