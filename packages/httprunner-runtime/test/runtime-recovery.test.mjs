@@ -518,7 +518,8 @@ test("initialize skips a newer invalid backup and restores an older healthy back
     assert.equal(downloads, 1);
     assert.equal(recovered.installDir, installed.installDir);
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
-    assert.equal(await readFile(path.join(invalidBackup, "runtime.json"), "utf8"), JSON.stringify(invalidMetadata));
+    // Once a verified runtime is active, cleanup removes obsolete backups of this version.
+    await assert.rejects(readFile(path.join(invalidBackup, "runtime.json")), { code: "ENOENT" });
     await assert.rejects(readFile(healthyBackup), { code: "ENOENT" });
   } finally {
     await rm(appDataDir, { recursive: true, force: true });
