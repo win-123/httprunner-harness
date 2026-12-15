@@ -25,7 +25,14 @@ export async function verifyWindowsAppArchitecture({ directory = "release", arch
   const machine = verifyPeExecutable(await readFile(executable), executable);
   assert.equal(machine, expectedMachine,
     `Windows ${architecture} application executable has the wrong PE machine architecture`);
-  return { executable, architecture, machine };
+  const helperPath = path.join(path.dirname(executable), "resources", "process-identity-helper", "process-identity-helper.exe");
+  const helperBuffer = await readFile(helperPath).catch(error => {
+    throw new Error(`Packaged process identity helper is missing or unreadable: ${helperPath} (${error.message}).`);
+  });
+  const helperMachine = verifyPeExecutable(helperBuffer, helperPath);
+  assert.equal(helperMachine, expectedMachine,
+    `Windows ${architecture} process identity helper has the wrong PE machine architecture`);
+  return { executable, architecture, machine, helperPath, helperMachine };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
