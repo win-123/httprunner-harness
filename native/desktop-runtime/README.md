@@ -27,7 +27,7 @@ The client launches only the absolute helper path supplied by trusted applicatio
 
 ## Windows process identity helper — initial implementation
 
-A Windows-only C++17 helper source and CMake target now exist at `windows/process-identity/`. It accepts the protocol-v1 request on stdin, validates the exact bounded request shape and `win-filetime:<decimal>` identity, then opens the PID with `PROCESS_QUERY_LIMITED_INFORMATION`, compares the process creation FILETIME from `GetProcessTimes`, and uses `WaitForSingleObject(handle, 0)` to distinguish a live process from an exited one. It deliberately does not use `GetExitCodeProcess == STILL_ACTIVE`, because 259 can also be an application's real exit code.
+A Windows-only C++17 helper source and CMake target now exist at `windows/process-identity/`. It accepts the protocol-v1 request on stdin, validates the exact bounded request shape and `win-filetime:<decimal>` identity, then opens the PID with `PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE` (the latter is required for waiting on the process handle), compares the process creation FILETIME from `GetProcessTimes`, and uses `WaitForSingleObject(handle, 0)` to distinguish a live process from an exited one. It deliberately does not use `GetExitCodeProcess == STILL_ACTIVE`, because 259 can also be an application's real exit code.
 
 - Matching creation time returns `ALIVE_MATCH`.
 - A confirmed `ERROR_INVALID_PARAMETER` from `OpenProcess` (PID does not identify a process) or a different creation time (PID reuse) returns `DEAD`.
