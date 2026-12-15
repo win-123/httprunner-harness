@@ -450,7 +450,7 @@ test("releases the workspace execution lock after a failed run", async () => {
     options.onOutput({ stream: "stderr", text: JSON.stringify({
       message: "summary saved successfully",
       path: path.relative(root, summaryPath),
-    }) + "\\n" });
+    }) + "\n" });
     return { status: "succeeded", exitCode: 0, signal: null };
   } };
   try {
