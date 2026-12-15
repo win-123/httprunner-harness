@@ -116,7 +116,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     cleanup: async () => {
       let currentInfo;
       try {
-        currentInfo = await (await import("node:fs/promises")).lstat(overlayPath, { bigint: true });
+        currentInfo = await lstat(overlayPath, { bigint: true });
       } catch (error) {
         if (error?.code === "ENOENT") return;
         throw error;
