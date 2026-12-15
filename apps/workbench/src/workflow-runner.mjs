@@ -94,7 +94,9 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot, executio
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
   const summaryContent = await readFile(fileReal);
   const currentFingerprint = createHash("sha256").update(summaryContent).digest("hex");
-  const changedSinceStart = previousSummaryFingerprint !== null
+  const isDefaultSummary = path.resolve(workspaceRoot, summaryPath) === path.join(workspaceRoot, "hrp_summary.json");
+  const changedSinceStart = isDefaultSummary
+    && previousSummaryFingerprint !== null
     && previousSummaryFingerprint !== undefined
     && currentFingerprint !== previousSummaryFingerprint;
   if (!changedSinceStart && (!Number.isFinite(executionStartedAt) || info.mtimeMs <= executionStartedAt)) return null;
