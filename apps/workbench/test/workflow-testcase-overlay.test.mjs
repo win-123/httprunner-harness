@@ -244,3 +244,34 @@ test("refuses to remove an overlay whose contents changed after creation", async
     assert.equal(await readFile(overlay.absolute, "utf8"), changed);
   } finally { await f.cleanup(); }
 });
+
+
+test("persists a per-run ownership record and removes it after verified cleanup", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "temporary" },
+    });
+    const owner = JSON.parse(await readFile(overlay.ownerPath, "utf8"));
+    assert.equal(owner.schemaVersion, 1);
+    assert.equal(owner.runId, overlay.runId);
+    assert.equal(owner.pid, process.pid);
+    assert.equal(owner.overlay, overlay.absolute);
+    assert.match(owner.file.sha256, /^[a-f0-9]{64}$/);
+    await overlay.cleanup();
+    await assert.rejects(() => readFile(overlay.ownerPath), { code: "ENOENT" });
+  } finally { await f.cleanup(); }
+});
+
+test("refuses to remove a modified ownership record", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "temporary" },
+    });
+    await (await import("node:fs/promises")).writeFile(overlay.ownerPath, '{"owner":"changed"}', "utf8");
+    await assert.rejects(() => overlay.cleanup(), /ownership record was replaced or modified/);
+    assert.equal(await readFile(overlay.absolute, "utf8").then(() => true), true);
+    assert.equal(await readFile(overlay.ownerPath, "utf8"), '{"owner":"changed"}');
+  } finally { await f.cleanup(); }
+});
