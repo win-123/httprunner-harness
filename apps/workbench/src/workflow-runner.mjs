@@ -72,6 +72,7 @@ async function readBoundedSummary(filePath) {
   const handle = await open(filePath, fsConstants.O_RDONLY | noFollow);
   try {
     const info = await handle.stat();
+    const before = await handle.stat({ bigint: true });
     if (!info.isFile() || info.size > 10 * 1024 * 1024) {
       throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
     }
@@ -88,6 +89,14 @@ async function readBoundedSummary(filePath) {
       throw new Error("HttpRunner summary exceeds the 10 MB limit.");
     }
     if (total !== info.size) {
+      throw new Error("HttpRunner summary changed while being read.");
+    }
+    const after = await handle.stat({ bigint: true });
+    if (after.size !== BigInt(info.size)
+      || after.mtimeNs !== before.mtimeNs
+      || after.ctimeNs !== before.ctimeNs
+      || after.ino !== before.ino
+      || after.dev !== before.dev) {
       throw new Error("HttpRunner summary changed while being read.");
     }
     return { content: Buffer.concat(chunks, total), info };
