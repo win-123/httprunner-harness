@@ -312,6 +312,75 @@ test("accepts a changed HttpRunner summary when its filesystem timestamp collide
   }
 });
 
+test("ignores an unchanged stale timestamped HttpRunner result summary", async () => {
+  const { mkdir, mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-results-stale-"));
+  const resultDirectory = path.join(root, "results", "old-run");
+  const summaryPath = path.join(resultDirectory, "hrp_summary.json");
+  await mkdir(resultDirectory, { recursive: true });
+  const original = JSON.stringify({ details: [{ in_out: { export_vars: { token: "stale-token" } } }] });
+  await writeFile(summaryPath, original, "utf8");
+  const old = new Date(Date.now() - 5000);
+  await utimes(summaryPath, old, old);
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully",
+        path: path.relative(root, summaryPath),
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [{ nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] }] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.deepEqual(result.contextNames, []);
+    assert.equal(await readFile(summaryPath, "utf8"), original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("accepts a newly created timestamped HttpRunner result summary", async () => {
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-results-new-"));
+  const resultDirectory = path.join(root, "results", "new-run");
+  const summaryPath = path.join(resultDirectory, "hrp_summary.json");
+  const engine = {
+    async executeCommand(command, args, options) {
+      await mkdir(resultDirectory, { recursive: true });
+      await writeFile(summaryPath, JSON.stringify({
+        details: [{ in_out: { export_vars: { token: "fresh-token" } } }],
+      }), "utf8");
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully",
+        path: path.relative(root, summaryPath),
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+        { nodeId: "assert", type: "assert", title: "Assert fresh token", config: {
+          variable: "token", operator: "equals", expected: "fresh-token",
+        } },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.equal(result.status, "succeeded", JSON.stringify(result.steps));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("accepts a changed timestamped HttpRunner result summary when its mtime collides", async () => {
   const { mkdir, mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
