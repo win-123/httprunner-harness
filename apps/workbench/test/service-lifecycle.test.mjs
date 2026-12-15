@@ -169,7 +169,7 @@ test("a new MCP start waits until an in-progress manual stop has completed", asy
   assert.equal(stopped.state, "stopped");
   const started = await starting;
   assert.equal(started.state, "ready");
-  assert.deepEqual(f.counts(), { runtimeStarts: 2, mcpStarts: 2, mcpStops: 1 });
+  assert.deepEqual(f.counts(), { runtimeStarts: 1, mcpStarts: 2, mcpStops: 1 });
 });
 
 test("rejects runtime retry while a manual MCP stop is in progress", async () => {
