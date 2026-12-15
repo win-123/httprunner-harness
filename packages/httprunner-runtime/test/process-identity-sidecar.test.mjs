@@ -170,3 +170,23 @@ test("rejects malformed captured identities and unexpected response fields", asy
     assert.equal(result.reason, "invalid-helper-response");
   }
 });
+
+test("maps stdin and stdout pipe errors to UNKNOWN without unhandled errors", async () => {
+  for (const [streamName, expectedReason] of [
+    ["stdin", "helper-request-failed"],
+    ["stdout", "helper-output-failed"],
+  ]) {
+    let child;
+    const result = await queryProcessIdentityWithSidecar({
+      ...base,
+      spawnImpl: () => {
+        child = fakeChild();
+        setImmediate(() => child[streamName].emit("error", new Error("simulated pipe failure")));
+        return child;
+      },
+    });
+    assert.equal(result.status, "UNKNOWN");
+    assert.equal(result.reason, expectedReason);
+    assert.ok(child.killCalls > 0);
+  }
+});
