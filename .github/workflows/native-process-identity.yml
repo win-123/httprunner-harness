@@ -79,6 +79,8 @@ jobs:
         run: cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES=${{ matrix.cmake_arch }}
       - name: Build helper
         run: cmake --build build/process-identity --config Release --parallel
+      - name: Test live identity and fail-closed parsing
+        run: python3 native/desktop-runtime/darwin/process-identity/test/smoke_test.py ./build/process-identity/process-identity-helper
       - name: Upload helper binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
