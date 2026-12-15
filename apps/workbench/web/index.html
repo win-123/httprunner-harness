@@ -58,6 +58,22 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
+
+<section class="card" id="apiRequestComposer" style="margin-top:18px">
+<h2>API 请求快速编排</h2>
+<div class="muted">用表单生成原生 HttpRunner YAML/JSON 用例内容；高级配置仍可在下方源码编辑器中继续修改。生成内容会替换当前选中用例的编辑器内容，不会自动覆盖磁盘文件。</div>
+<div class="mcp-tools" style="margin-top:12px">
+<div><label for="apiCaseName">用例名称</label><input id="apiCaseName" value="API 请求用例"></div>
+<div><label for="apiMethod">HTTP 方法</label><select id="apiMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></div>
+<div><label for="apiBaseUrl">Base URL（可选）</label><input id="apiBaseUrl" placeholder="https://api.example.com"></div>
+<div><label for="apiRequestUrl">请求 URL / 路径</label><input id="apiRequestUrl" placeholder="/v1/users"></div>
+<div><label for="apiQueryParams">Query 参数 JSON（可选）</label><textarea id="apiQueryParams" rows="4" placeholder='{"page":1,"keyword":"demo"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
+<div><label for="apiHeaders">Headers JSON（可选）</label><textarea id="apiHeaders" rows="4" placeholder='{"Accept":"application/json"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
+<div style="grid-column:1/-1"><label for="apiBody">请求体（可选；合法 JSON 自动使用 HttpRunner 的 json 字段，否则作为原始 data）</label><textarea id="apiBody" rows="5" placeholder='{"name":"demo"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
+</div>
+<div class="actions"><button class="primary" id="apiGenerateCase">生成到用例编辑器</button><span class="status" id="apiComposerStatus">先选择一个已有 YAML / JSON 用例作为保存目标。</span></div>
+</section>
+
 <section class="card workflow-card">
 <h2>可视化工作流编辑器</h2>
 <div class="muted">创建、编辑并执行线性工作流。当前已接入 HTTP 请求、文件下载、变量提取和断言节点；Browser、Mobile 等未接入的节点会在执行前明确拦截。</div>
@@ -1287,6 +1303,60 @@ $("uixtWorkflowStart").addEventListener("click",async()=>{
 $("uixtWorkflowRefresh").addEventListener("click",()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message));
 refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent="读取工作流历史失败："+error.message);
 setInterval(()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message),2000);
+
+
+$("apiGenerateCase").addEventListener("click",async()=>{
+  const button=$("apiGenerateCase"),status=$("apiComposerStatus");
+  const selectedPath=$("case").value;
+  if(!selectedPath){status.textContent="请先选择一个已有 YAML / JSON 用例。";return}
+  const parseObject=(id,label)=>{
+    const raw=$(id).value.trim();if(!raw)return {};
+    let value;try{value=JSON.parse(raw)}catch(error){throw new Error(label+"必须是合法 JSON："+error.message)}
+    if(!value||typeof value!=="object"||Array.isArray(value))throw new Error(label+"必须是 JSON 对象。");
+    return value;
+  };
+  button.disabled=true;status.textContent="正在生成原生 HttpRunner 用例…";
+  try{
+    const name=$("apiCaseName").value.trim()||"API 请求用例";
+    const baseUrl=$("apiBaseUrl").value.trim();
+    const requestUrl=$("apiRequestUrl").value.trim();
+    if(!requestUrl)throw new Error("请求 URL / 路径不能为空。");
+    if(baseUrl){
+      let parsed;try{parsed=new URL(baseUrl)}catch{throw new Error("Base URL 格式无效。")}
+      if(!["http:","https:"].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error("Base URL 仅支持不含凭据的 HTTP(S) 地址。");
+    }
+    if(/^[a-z][a-z0-9+.-]*:/i.test(requestUrl)){
+      let parsed;try{parsed=new URL(requestUrl)}catch{throw new Error("请求 URL 格式无效。")}
+      if(!["http:","https:"].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error("请求 URL 仅支持不含凭据的 HTTP(S) 地址。");
+    }else if(!requestUrl.startsWith("/"))throw new Error("相对请求路径必须以 / 开头。");
+    const params=parseObject("apiQueryParams","Query 参数");
+    const headers=parseObject("apiHeaders","Headers");
+    for(const [key,value] of Object.entries(headers)){
+      if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)||typeof value!=="string"||/[\r\n]/.test(value))throw new Error("Headers 必须使用合法字段名和不含换行的字符串值。");
+    }
+    const request={method:$("apiMethod").value,url:requestUrl};
+    if(Object.keys(params).length)request.params=params;
+    if(Object.keys(headers).length)request.headers=headers;
+    const body=$("apiBody").value;
+    if(body.trim()){
+      try{request.json=JSON.parse(body)}
+      catch{request.data=body}
+    }
+    const testcase={config:{name},teststeps:[{name:"发送 "+request.method+" 请求",request}]};
+    if(baseUrl)testcase.config.base_url=baseUrl;
+    const response=await fetch("/api/testcases/content?path="+encodeURIComponent(selectedPath));
+    const current=await response.json();if(!response.ok)throw new Error(current.error||"读取目标用例失败。");
+    if(testcasePath&&testcasePath!==selectedPath&&testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成新请求会丢弃这些修改。继续吗？"))return;
+    testcasePath=current.path;testcaseRevision=current.sha256;testcaseSavedContent=current.content;testcaseSelectedBeforeEdit=selectedPath;
+    testcaseEditor.value=JSON.stringify(testcase,null,2)+"\n";testcaseEditor.hidden=false;
+    $("testcaseDiagnostics").hidden=true;updateTestcaseDirtyState();
+    $("validateTestcase").disabled=false;
+    status.textContent="已生成原生 HttpRunner JSON 用例。请检查源码、执行格式校验，再点击“保存用例”写入磁盘。";
+    $("hint").textContent="API 请求已生成到 "+selectedPath+" 的编辑器中；尚未保存。";
+    $("testcaseSource").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }catch(error){status.textContent="生成失败："+error.message}
+  finally{button.disabled=false}
+});
 
 </script>
 </body></html>
