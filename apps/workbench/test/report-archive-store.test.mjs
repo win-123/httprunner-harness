@@ -371,3 +371,41 @@ test("archive usage snapshots coordinate with pruning across store instances", a
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("fails closed when a stale archive lock has an abandoned reclaim marker", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-abandoned-reclaim-"));
+  const content = "must not bypass an abandoned reclaim marker";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  const lockPath = path.join(root, ".archive.lock");
+  const reclaimPath = lockPath + ".reclaim";
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await writeFile(lockPath, JSON.stringify({
+      pid: 2147483647,
+      token: "dead-owner",
+      createdAt: 1,
+    }));
+    await writeFile(reclaimPath, JSON.stringify({
+      pid: 2147483647,
+      token: "abandoned-reclaimer",
+    }));
+
+    await assert.rejects(
+      store.save(content, sha256),
+      error => error.code === "REPORT_ARCHIVE_BUSY",
+    );
+    assert.deepEqual(JSON.parse(await (await import("node:fs/promises")).readFile(lockPath, "utf8")), {
+      pid: 2147483647,
+      token: "dead-owner",
+      createdAt: 1,
+    });
+    assert.deepEqual(JSON.parse(await (await import("node:fs/promises")).readFile(reclaimPath, "utf8")), {
+      pid: 2147483647,
+      token: "abandoned-reclaimer",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
