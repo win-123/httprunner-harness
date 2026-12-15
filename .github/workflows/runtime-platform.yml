@@ -34,6 +34,8 @@ jobs:
           node-version: 22
       - name: Test runtime manager on native filesystem
         run: node --test packages/httprunner-runtime/test/runtime-manager.test.mjs
+      - name: Test process identity sidecar on native platform
+        run: node --test packages/httprunner-runtime/test/process-identity-sidecar.test.mjs
 
   workbench-history-lock:
     name: Workbench history lock tests (${{ matrix.os }})
