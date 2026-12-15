@@ -312,6 +312,34 @@ test("accepts a changed HttpRunner summary when its filesystem timestamp collide
   }
 });
 
+test("rejects an HttpRunner summary larger than the bounded read limit", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-oversize-"));
+  const summaryPath = path.join(root, "hrp_summary.json");
+  const oversized = Buffer.alloc(10 * 1024 * 1024 + 1, 0x20);
+  const engine = {
+    async executeCommand(command, args, options) {
+      await writeFile(summaryPath, oversized);
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully", path: "hrp_summary.json",
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    await assert.rejects(() => executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    }), /exceeds the 10 MB limit/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("does not delete a workspace summary file based only on child-process output", async () => {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
