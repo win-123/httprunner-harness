@@ -16,8 +16,9 @@ function fakeChild(onRequest) {
 }
 
 function response(child, value, code = 0) {
-  child.stdout.end(typeof value === "string" ? value : JSON.stringify(value));
-  child.emit("close", code, null);
+  child.stdout.end(typeof value === "string" ? value : JSON.stringify(value), () => {
+    child.emit("close", code, null);
+  });
 }
 
 const base = {
