@@ -426,3 +426,50 @@ test("initialize refuses an unhealthy interrupted backup and installs a fresh ru
     await rm(appDataDir, { recursive: true, force: true });
   }
 });
+
+
+test("initialize rejects an interrupted backup with mismatched runtime metadata", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-metadata-backup-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    let downloads = 0;
+    const createManager = () => {
+      const manager = new HttpRunnerRuntimeManager({
+        appDataDir,
+        platform: "darwin",
+        arch: "arm64",
+        spawnImpl: fakeSpawn,
+        processIdentityImpl: async pid => "test-process:" + pid,
+        fetchImpl: async url => {
+          downloads += 1;
+          return {
+            ok: true,
+            status: 200,
+            url,
+            headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+            body: Readable.toWeb(Readable.from([artifact])),
+          };
+        },
+      });
+      manager.fetchManifest = async () => manifest;
+      return manager;
+    };
+
+    const installed = await createManager().initialize();
+    const backupDir = path.join(appDataDir, "runtime", "httprunner", ".backup-1.0.0-interrupted");
+    await rename(installed.installDir, backupDir);
+    const metadataPath = path.join(backupDir, "runtime.json");
+    const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+    metadata.version = "9.9.9";
+    await writeFile(metadataPath, JSON.stringify(metadata));
+
+    const recovered = await createManager().initialize();
+    assert.equal(downloads, 2);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+    assert.equal(JSON.parse(await readFile(metadataPath, "utf8")).version, "9.9.9");
+    assert.equal(recovered.installDir, installed.installDir);
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
