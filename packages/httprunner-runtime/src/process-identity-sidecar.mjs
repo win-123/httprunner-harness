@@ -26,7 +26,7 @@ function validateCommon({ helperPath, pid, platform, timeoutMs }) {
   return true;
 }
 
-function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
+function runHelper({ helperPath, body, validateResponse, platform, timeoutMs, spawnImpl }) {
   if (platform !== "win32" && platform !== "darwin") {
     return Promise.resolve(unknown("unsupported-platform"));
   }
@@ -108,7 +108,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       }
       try {
         const response = JSON.parse(stdout.toString("utf8"));
-        finish(request.validateResponse(response));
+        finish(validateResponse(response));
       } catch {
         finish(unknown("invalid-helper-response"));
       }
@@ -117,7 +117,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       terminate("helper-timeout");
     }, timeoutMs);
     try {
-      child.stdin.end(JSON.stringify(request.body));
+      child.stdin.end(JSON.stringify(body));
     } catch {
       terminate("helper-request-failed");
     }

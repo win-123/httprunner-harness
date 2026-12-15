@@ -12,6 +12,7 @@ function makeManifest(version, artifact) {
   return {
     schemaVersion: 1,
     product: "httprunner-harness",
+    engine: "HttpRunner",
     version,
     sourceCommit: "a".repeat(40),
     artifacts: {
