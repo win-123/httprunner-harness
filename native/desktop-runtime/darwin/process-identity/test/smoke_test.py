@@ -35,6 +35,22 @@ try:
     pid = target_identity["pid"]
     identity = target_identity["expectedStartIdentity"]
 
+    capture_request = {
+        "protocolVersion": 1,
+        "operation": "capture-process-identity",
+        "platform": "darwin",
+        "pid": pid,
+    }
+    captured_result = subprocess.run(
+        [helper], input=json.dumps(capture_request, separators=(",", ":")) + "\\n",
+        text=True, capture_output=True
+    )
+    if captured_result.returncode != 0:
+        raise AssertionError(f"capture helper exited {captured_result.returncode}: {captured_result.stderr}")
+    captured = json.loads(captured_result.stdout)
+    if captured.get("protocolVersion") != 1 or captured.get("status") != "CAPTURED" or captured.get("startIdentity") != identity:
+        raise AssertionError(f"capture operation returned unexpected identity: {captured}")
+
     live = query(pid, identity)
     if live.get("status") != "ALIVE_MATCH":
         raise AssertionError(f"live process did not match: {live}")
