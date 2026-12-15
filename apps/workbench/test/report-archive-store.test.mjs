@@ -542,9 +542,10 @@ test("archive lock quota is serialized across independent Node processes", async
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-process-lock-"));
   const contents = ["child process contender A", "child process contender B"];
   const quota = Buffer.byteLength(contents[0]);
+  const storeModuleUrl = new URL("../src/report-archive-store.mjs", import.meta.url).href;
   const script = `
     import crypto from "node:crypto";
-    import { createReportArchiveStore } from ${JSON.stringify(new URL("../src/report-archive-store.mjs", import.meta.url).href)};
+    import { createReportArchiveStore } from ${JSON.stringify(storeModuleUrl)};
     const [root, content, maxBytes] = process.argv.slice(1);
     const store = createReportArchiveStore({ root, maxBytes: Number(maxBytes) });
     await store.initialize();
