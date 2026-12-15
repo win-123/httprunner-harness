@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace {
 constexpr std::size_t kMaxRequestBytes = 2048;
@@ -124,6 +125,16 @@ int main(int argc, char** argv) {
   CloseHandle(process);
   if (!queried || actual_start == 0) {
     write_response("UNKNOWN");
+    return 0;
+  }
+
+  DWORD exit_code = 0;
+  if (!GetExitCodeProcess(process, &exit_code)) {
+    write_response("UNKNOWN");
+    return 0;
+  }
+  if (exit_code != STILL_ACTIVE) {
+    write_response("DEAD");
     return 0;
   }
 
