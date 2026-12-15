@@ -11,6 +11,8 @@ on:
       - "plugins/**"
       - "scripts/runtime/**"
       - "scripts/verify-desktop-artifacts.*"
+      - "native/desktop-runtime/windows/process-identity/**"
+      - "native/desktop-runtime/darwin/process-identity/**"
       - "package.json"
       - "package-lock.json"
       - "electron-builder.yml"
@@ -113,6 +115,22 @@ jobs:
         env:
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
         run: node scripts/runtime/embed-public-key.mjs
+      - name: Build and stage native process identity helper
+        if: startsWith(matrix.platform, 'windows-')
+        shell: pwsh
+        run: |
+          $arch = if ("${{ matrix.platform }}" -eq "windows-x64") { "x64" } else { "ARM64" }
+          cmake -S native/desktop-runtime/windows/process-identity -B build/process-identity -A $arch
+          cmake --build build/process-identity --config Release --parallel
+          New-Item -ItemType Directory -Force native/desktop-runtime/bin | Out-Null
+          Copy-Item build/process-identity/Release/process-identity-helper.exe native/desktop-runtime/bin/process-identity-helper.exe
+      - name: Build universal macOS process identity helper
+        if: matrix.platform == 'macos-universal'
+        run: |
+          cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+          cmake --build build/process-identity --config Release --parallel
+          mkdir -p native/desktop-runtime/bin
+          cp build/process-identity/process-identity-helper native/desktop-runtime/bin/process-identity-helper
       - name: Build desktop installer
         run: ${{ matrix.command }}
       - name: Verify expected installer outputs
