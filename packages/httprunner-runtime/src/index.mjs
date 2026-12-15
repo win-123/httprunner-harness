@@ -280,9 +280,9 @@ export async function getProcessIdentity(pid,platform=process.platform,{helperPa
    const statText=await readFile(`/proc/${pid}/stat`,"utf8");
    const close=statText.lastIndexOf(")");
    if(close<0)return null;
-   const fields=statText.slice(close+1).trim().split(/\\s+/);
+   const fields=statText.slice(close+1).trim().split(/\s+/);
    const startTicks=fields[19];
-   return /^\\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
+   return /^\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
   }catch{return null;}
  }
  if(platform!=="win32"&&platform!=="darwin")return null;
