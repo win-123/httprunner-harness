@@ -9,30 +9,10 @@ function unknown(reason) {
   return { status: "UNKNOWN", reason };
 }
 
-function validateRequest({ pid, expectedStartIdentity }) {
+function validateCommon({ helperPath, pid, platform, timeoutMs }) {
   if (!Number.isSafeInteger(pid) || pid < 1) {
-    throw new TypeError("Process identity query requires a positive safe-integer PID.");
+    throw new TypeError("Process identity operation requires a positive safe-integer PID.");
   }
-  if (typeof expectedStartIdentity !== "string" ||
-      expectedStartIdentity.length < 1 || expectedStartIdentity.length > 256 ||
-      /[\r\n\0]/.test(expectedStartIdentity)) {
-    throw new TypeError("Process start identity must be a non-empty bounded string.");
-  }
-}
-
-/**
- * Query a bundled native process-identity helper.
- * helperPath must come from trusted application packaging code.
- */
-export function queryProcessIdentityWithSidecar({
-  helperPath,
-  pid,
-  expectedStartIdentity,
-  platform = process.platform,
-  timeoutMs = DEFAULT_TIMEOUT_MS,
-  spawnImpl = spawn,
-}) {
-  validateRequest({ pid, expectedStartIdentity });
   if (typeof helperPath !== "string" || !path.isAbsolute(helperPath)) {
     throw new TypeError("Native helper path must be an absolute trusted path.");
   }
@@ -40,25 +20,27 @@ export function queryProcessIdentityWithSidecar({
     throw new TypeError("Native helper timeout must be between 50 and 10000 ms.");
   }
   if (platform !== "win32" && platform !== "darwin") {
+    return false;
+  }
+  return true;
+}
+
+function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
+  if (platform !== "win32" && platform !== "darwin") {
     return Promise.resolve(unknown("unsupported-platform"));
   }
-
   return new Promise(resolve => {
     let child;
     let settled = false;
     let stdout = Buffer.alloc(0);
     let timer;
-
     const finish = result => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(result);
     };
-    const stop = () => {
-      try { child?.kill(); } catch {}
-    };
-
+    const stop = () => { try { child?.kill(); } catch {} };
     try {
       child = spawnImpl(helperPath, [], {
         cwd: path.dirname(helperPath),
@@ -71,13 +53,11 @@ export function queryProcessIdentityWithSidecar({
       finish(unknown("helper-spawn-failed"));
       return;
     }
-
     if (!child?.stdout || !child?.stdin || typeof child.once !== "function") {
       stop();
       finish(unknown("invalid-helper-process"));
       return;
     }
-
     child.stdout.on("data", chunk => {
       if (settled) return;
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -88,7 +68,6 @@ export function queryProcessIdentityWithSidecar({
       }
       stdout = Buffer.concat([stdout, bytes]);
     });
-
     child.once("error", () => finish(unknown("helper-execution-failed")));
     child.once("close", code => {
       if (settled) return;
@@ -98,34 +77,78 @@ export function queryProcessIdentityWithSidecar({
       }
       try {
         const response = JSON.parse(stdout.toString("utf8"));
-        if (!response || response.protocolVersion !== 1 ||
-            !RESULT_STATES.has(response.status) ||
-            Object.keys(response).some(key => !["protocolVersion", "status"].includes(key))) {
-          finish(unknown("invalid-helper-response"));
-          return;
-        }
-        finish({ status: response.status, reason: "native-helper-result" });
+        finish(request.validateResponse(response));
       } catch {
         finish(unknown("invalid-helper-response"));
       }
     });
-
     timer = setTimeout(() => {
       stop();
       finish(unknown("helper-timeout"));
     }, timeoutMs);
-
     try {
-      child.stdin.end(JSON.stringify({
-        protocolVersion: 1,
-        operation: "query-process-identity",
-        platform,
-        pid,
-        expectedStartIdentity,
-      }));
+      child.stdin.end(JSON.stringify(request.body));
     } catch {
       stop();
       finish(unknown("helper-request-failed"));
     }
+  });
+}
+
+/**
+ * Compare a PID's current kernel start identity with a previously captured identity.
+ * UNKNOWN is deliberately fail-closed and must never authorize lease cleanup.
+ */
+export function queryProcessIdentityWithSidecar({
+  helperPath, pid, expectedStartIdentity, platform = process.platform,
+  timeoutMs = DEFAULT_TIMEOUT_MS, spawnImpl = spawn,
+}) {
+  if (typeof expectedStartIdentity !== "string" ||
+      expectedStartIdentity.length < 1 || expectedStartIdentity.length > 256 ||
+      /[\\r\\n\\0]/.test(expectedStartIdentity)) {
+    throw new TypeError("Process start identity must be a non-empty bounded string.");
+  }
+  if (!validateCommon({ helperPath, pid, platform, timeoutMs })) {
+    return Promise.resolve(unknown("unsupported-platform"));
+  }
+  return runHelper({
+    helperPath, platform, timeoutMs, spawnImpl,
+    body: { protocolVersion: 1, operation: "query-process-identity", platform, pid, expectedStartIdentity },
+    validateResponse(response) {
+      if (!response || response.protocolVersion !== 1 ||
+          !RESULT_STATES.has(response.status) ||
+          Object.keys(response).some(key => !["protocolVersion", "status"].includes(key))) {
+        return unknown("invalid-helper-response");
+      }
+      return { status: response.status, reason: "native-helper-result" };
+    },
+  });
+}
+
+/**
+ * Capture the kernel-reported start identity for a PID.
+ * The native helper must return CAPTURED plus a platform-specific identity token.
+ */
+export function captureProcessIdentityWithSidecar({
+  helperPath, pid, platform = process.platform,
+  timeoutMs = DEFAULT_TIMEOUT_MS, spawnImpl = spawn,
+}) {
+  if (!validateCommon({ helperPath, pid, platform, timeoutMs })) {
+    return Promise.resolve(unknown("unsupported-platform"));
+  }
+  return runHelper({
+    helperPath, platform, timeoutMs, spawnImpl,
+    body: { protocolVersion: 1, operation: "capture-process-identity", platform, pid },
+    validateResponse(response) {
+      const validIdentity = platform === "win32"
+        ? typeof response?.startIdentity === "string" && /^win-filetime:[0-9]{1,20}$/.test(response.startIdentity)
+        : typeof response?.startIdentity === "string" && /^darwin-proc:[0-9]{1,20}:[0-9]{1,6}$/.test(response.startIdentity);
+      if (!response || response.protocolVersion !== 1 || response.status !== "CAPTURED" ||
+          !validIdentity ||
+          Object.keys(response).some(key => !["protocolVersion", "status", "startIdentity"].includes(key))) {
+        return unknown("invalid-helper-response");
+      }
+      return { status: "CAPTURED", startIdentity: response.startIdentity, reason: "native-helper-result" };
+    },
   });
 }
