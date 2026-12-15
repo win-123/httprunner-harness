@@ -40,7 +40,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       clearTimeout(timer);
       resolve(result);
     };
-    const stop = () => { try { child?.kill(); } catch {} };
+    const stop = () => { try { child?.kill(); } catch {} };\n    const terminate = reason => {\n      finish(unknown(reason));\n      stop();\n    };
     try {
       child = spawnImpl(helperPath, [], {
         cwd: path.dirname(helperPath),
