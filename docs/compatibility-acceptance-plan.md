@@ -164,3 +164,36 @@ Decision: do not implement automatic crash cleanup in this round. Do not shell o
 Before reclamation can be enabled, the owner record must include a platform-qualified process-start identity (not PID alone); a native helper must return exactly `ALIVE_MATCH`, `DEAD`, or `UNKNOWN`; `UNKNOWN` always preserves files. Recovery also needs an inter-process exclusive claim/lock with tested crash release semantics, followed by a second owner-identity check and the existing overlay identity/content verification immediately before deletion. A PID that exists with a different creation time is a different process and must not keep the old run alive.
 
 Required native acceptance: same-process identity; active owner preserved; terminated owner detected; PID reuse simulated or deterministically mocked; access denied/inspection failure returns UNKNOWN; simultaneous recovery attempts serialize; process termination during claim/recheck; Windows x64/ARM64 and macOS Intel/Apple Silicon; signed packaged helper loads correctly. Until these pass, crash leftovers remain diagnostic and are not automatically removed.
+
+## Cross-platform process identity helper architecture decision — Round 282
+
+**Decision: use a small, separately executed native sidecar helper for process-start identity queries; do not introduce a Node native addon in this phase. This is an architecture decision only. No helper binary, automatic crash cleanup, or new dependency is implemented by this entry.**
+
+### Why sidecar instead of Node-API addon
+
+- The repository currently has no process-identity native implementation or native-addon build pipeline. `native/desktop-runtime/README.md` is a scaffold, not an implementation.
+- A Node-API addon would be loaded into the Electron/Node process. Although Node-API provides ABI stability across supported Node versions, it does not remove the need to build, package, test, and sign each OS/architecture binary. A faulty native call also shares the host process failure boundary.
+- A sidecar keeps Win32/libproc calls out of the Workbench process, can be versioned and smoke-tested independently, and can fail closed through a bounded request/response contract. It still requires explicit per-platform packaging and signing; it is not “write once, run everywhere”.
+- Avoid adding Rust/N-API/FFI dependencies until a minimal helper prototype demonstrates a clear maintenance advantage. The current repository has no Rust/C/C++ toolchain or addon configuration in its desktop build path.
+
+### Proposed helper contract
+
+- Workbench invokes only a fixed, application-bundled executable path; never resolve the helper from PATH, never interpolate a shell command, and never accept a helper path from workspace data.
+- Use a bounded JSON request/response over stdin/stdout, one request per process. Validate schema, protocol version, PID range, platform tag, and process-start identity format. Cap input/output bytes and execution time; terminate the helper on timeout and return UNKNOWN.
+- Result states are exactly `ALIVE_MATCH`, `DEAD`, or `UNKNOWN`. `ALIVE_MATCH` means the current process at that PID has the recorded start identity; `DEAD` means the recorded process instance is positively known not to exist (including a confirmed PID reuse with a different start identity); every permission, API, parsing, helper, or platform ambiguity is `UNKNOWN`.
+- Do not treat `process.kill(pid, 0)`, PID-only checks, process-name matching, shell commands, or task-list parsing as proof that an owner process has exited.
+- Windows implementation candidate: open the PID with the narrowest query permission and compare `GetProcessTimes` creation FILETIME to the recorded value. Access denied, unexpected Win32 errors, or malformed data return UNKNOWN.
+- macOS implementation candidate: use the supported `libproc` process-info API and validate the returned process start time against the recorded value on each supported macOS SDK/architecture. Short/zero results and ambiguous errors return UNKNOWN; validate exact semantics on supported OS versions before mapping an API result to DEAD.
+
+### Build and release requirements before enabling the helper
+
+- Build Windows x64 and ARM64 helper executables on native/verified runners.
+- Build macOS Intel x64 and Apple Silicon ARM64 helpers; decide whether to package two thin executables or a verified universal executable. Do not infer universal support from the Electron app's universal packaging.
+- Package helpers outside `app.asar` as application resources, resolve them relative to Electron's trusted `process.resourcesPath`, and verify expected file type, architecture, and version at startup.
+- Sign nested macOS executables as part of the app signing flow and complete Developer ID notarization. Sign Windows helper executables with the production Authenticode identity. An unsigned development helper must not be represented as production-ready.
+- Add CI that builds and executes each helper on its target OS/architecture, tests PID reuse and permission/error cases, verifies package contents and signatures, and records helper hashes.
+- Keep crash recovery disabled until an inter-process exclusive claim protocol is implemented and tested. Even after helper delivery, UNKNOWN must preserve owner records and overlays; cleanup must revalidate owner-record identity and overlay file identity/content under the claim.
+
+### Acceptance gate
+
+The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is enabled, require native tests for live matching owner, exited owner, PID reuse, inaccessible process, helper timeout/crash, malformed protocol, concurrent Workbench instances, forced termination, and cleanup races on Windows x64/ARM64 and macOS x64/ARM64. Existing installer CI does not cover these new helper binaries.
