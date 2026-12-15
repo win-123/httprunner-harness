@@ -7,9 +7,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { access, chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
-import { execFile, fork, spawn } from "node:child_process";
-import { promisify } from "node:util";
-const execFileAsync=promisify(execFile);
+import { fork, spawn } from "node:child_process";
 
 const MAX_BYTES=1024*1024*1024;
 const VERSION=/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
