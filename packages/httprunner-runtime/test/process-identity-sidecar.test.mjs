@@ -112,7 +112,7 @@ test("times out a hung helper and returns UNKNOWN", async () => {
     },
   });
   assert.equal(result.status, "UNKNOWN");
-  assert.equal(result.reason, "helper-timeout");
+  assert.equal(result.reason, "helper-timeout-termination-unconfirmed");
   assert.ok(child.killCalls > 0);
 });
 
@@ -222,5 +222,29 @@ test("preserves timeout result when kill synchronously emits close", async () =>
   });
   assert.equal(result.status, "UNKNOWN");
   assert.equal(result.reason, "helper-timeout");
+  assert.equal(child.killCalls, 1);
+});
+
+test("waits for the helper close event after requesting termination", async () => {
+  let child;
+  let closeObserved = false;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    timeoutMs: 50,
+    spawnImpl: () => {
+      child = fakeChild();
+      child.kill = () => {
+        child.killCalls++;
+        setTimeout(() => {
+          closeObserved = true;
+          child.emit("close", null, null);
+        }, 30);
+      };
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-timeout");
+  assert.equal(closeObserved, true);
   assert.equal(child.killCalls, 1);
 });
