@@ -22,7 +22,9 @@ function zipArchive() {
   buffer.writeUInt32LE(0x04034b50, 0);
   buffer.writeUInt16LE(fileName.length, 26);
   fileName.copy(buffer, 30);
-  const centralOffset = 30 + fileName.length;
+  // Keep the fixture above the release verifier's 1 MiB minimum without
+  // allocating a malformed, truncated ZIP end record.
+  const centralOffset = 1024 * 1024;
   buffer.writeUInt32LE(0x02014b50, centralOffset);
   buffer.writeUInt16LE(fileName.length, centralOffset + 28);
   fileName.copy(buffer, centralOffset + 46);
