@@ -623,3 +623,58 @@ test("stops the workflow and skips following nodes when artifact download fails"
     assert.equal(engine.calls.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("workflow context overrides testcase defaults without losing nested or unrelated variables", async () => {
+  const { mkdtemp, readFile, readdir, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-context-precedence-"));
+  const login = path.join(root, "login.json");
+  const next = path.join(root, "next.json");
+  await writeFile(login, JSON.stringify({ config: { variables: {} } }));
+  const original = JSON.stringify({
+    config: { variables: { token: "testcase-default", tenant: "tenant-a", nested: { keep: true, mode: "default" } } },
+    teststeps: [],
+  }, null, 2);
+  await writeFile(next, original);
+  const observed = [];
+  const engine = {
+    async executeCommand(command, args, options) {
+      if (args[0] === "login.json") {
+        options.onOutput({ stream: "stdout", text: JSON.stringify({
+          type: "extract",
+          extracted: { token: "workflow-token", nested: { mode: "workflow", roles: ["reader", "writer"] } },
+        }) + "\\n" });
+      } else {
+        const overlayPath = path.join(root, args[0]);
+        const injected = JSON.parse(await readFile(overlayPath, "utf8"));
+        assert.deepEqual(injected.config.variables, {
+          token: "workflow-token",
+          tenant: "tenant-a",
+          nested: { mode: "workflow", roles: ["reader", "writer"] },
+        });
+        observed.push(overlayPath);
+      }
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+        { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+      cwd: root,
+    });
+    assert.equal(result.status, "succeeded");
+    assert.equal(observed.length, 1);
+    await assert.rejects(() => readFile(observed[0], "utf8"), { code: "ENOENT" });
+    assert.equal(await readFile(next, "utf8"), original);
+    assert.deepEqual((await readdir(root)).sort(), ["login.json", "next.json"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
