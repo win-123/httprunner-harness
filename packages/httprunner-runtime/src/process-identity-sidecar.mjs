@@ -134,7 +134,7 @@ export function queryProcessIdentityWithSidecar({
 }) {
   if (typeof expectedStartIdentity !== "string" ||
       expectedStartIdentity.length < 1 || expectedStartIdentity.length > 256 ||
-      /[\\r\\n\\0]/.test(expectedStartIdentity)) {
+       /[\r\n\0]/.test(expectedStartIdentity)) {
     throw new TypeError("Process start identity must be a non-empty bounded string.");
   }
   if (!validateCommon({ helperPath, pid, platform, timeoutMs })) {
