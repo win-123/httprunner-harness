@@ -425,6 +425,47 @@ test("parallel workflow runs consume only their own timestamped result summaries
   }
 });
 
+test("serializes parallel workflow runs that share a timestamped result path", async () => {
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-results-shared-"));
+  const resultDirectory = path.join(root, "results", "shared-run");
+  const summaryPath = path.join(resultDirectory, "hrp_summary.json");
+  const run = token => {
+    const engine = {
+      async executeCommand(command, args, options) {
+        await new Promise(resolve => setImmediate(resolve));
+        await mkdir(resultDirectory, { recursive: true });
+        await writeFile(summaryPath, JSON.stringify({
+          details: [{ in_out: { export_vars: { token } } }],
+        }), "utf8");
+        options.onOutput({ stream: "stderr", text: JSON.stringify({
+          message: "summary saved successfully",
+          path: path.relative(root, summaryPath),
+        }) + "\\n" });
+        return { status: "succeeded", exitCode: 0, signal: null };
+      },
+    };
+    return executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+        { nodeId: "assert", type: "assert", title: "Assert own token", config: {
+          variable: "token", operator: "equals", expected: token,
+        } },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+  };
+  try {
+    const [first, second] = await Promise.all([run("shared-token-a"), run("shared-token-b")]);
+    assert.equal(first.status, "succeeded", JSON.stringify(first.steps));
+    assert.equal(second.status, "succeeded", JSON.stringify(second.steps));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("accepts a changed timestamped HttpRunner result summary when its mtime collides", async () => {
   const { mkdir, mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
