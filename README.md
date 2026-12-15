@@ -14,14 +14,14 @@ HttpRunner Harness preserves HttpRunner's existing automation capabilities and a
 
 ## Current development build
 
-A development release is now published for all four desktop targets. The latest verified release (development build 13, 2026-12-11) contains:
+A development release is now published for all four desktop targets. The latest verified release (development build 411, 2026-12-15) contains:
 
 - Windows x64 installer (NSIS)
 - Windows ARM64 installer (NSIS)
 - macOS universal installer (DMG) and ZIP
 - Four matching HttpRunner runtime binaries and a signed runtime manifest
 
-[Download the latest HttpRunner Harness development release](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-48724426772-1).
+[Download the latest HttpRunner Harness development release](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-49470940034-1).
 
 The release pipeline successfully ran source checks and tests, built the four platform runtimes, generated and verified the signed runtime manifest and hashes, packaged both Windows architectures and the macOS universal app, and verified the published release assets.
 
