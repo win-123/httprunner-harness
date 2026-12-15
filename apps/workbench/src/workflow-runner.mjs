@@ -73,7 +73,7 @@ async function readBoundedSummary(filePath) {
   try {
     const info = await handle.stat();
     const before = await handle.stat({ bigint: true });
-    if (!info.isFile() || info.size > 10 * 1024 * 1024) {
+    if (!info.isFile() || info.size > 10 * 1024 * 1024 || before.size !== BigInt(info.size)) {
       throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
     }
     const chunks = [];
