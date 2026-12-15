@@ -36,7 +36,7 @@ A Windows-only C++17 helper source and CMake target now exist at `windows/proces
 - A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, a process that exited with code 259, malformed and unknown-field requests, and oversized/trailing-input fail-closed behavior.
 - A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
 
-This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. macOS remains unimplemented. Automatic crash cleanup remains disabled.
+This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. The macOS implementation and its current verification status are documented in the section below. Automatic crash cleanup remains disabled.
 
 
 ## macOS process identity helper — initial implementation
