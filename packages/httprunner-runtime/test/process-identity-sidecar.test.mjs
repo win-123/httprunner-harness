@@ -391,3 +391,22 @@ test("handles a real operating-system spawn failure through the close path", asy
   assert.equal(result.reason, "helper-execution-failed");
   assert.equal(closeObserved, true);
 });
+
+test("keeps termination unconfirmed when killing the helper throws", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    timeoutMs: 50,
+    spawnImpl: () => {
+      child = fakeChild();
+      child.kill = () => {
+        child.killCalls++;
+        throw new Error("simulated kill failure");
+      };
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-timeout-termination-unconfirmed");
+  assert.equal(child.killCalls, 1);
+});
