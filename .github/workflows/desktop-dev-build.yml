@@ -282,6 +282,16 @@ jobs:
             app_count=$((app_count + 1))
           done < <(find "$temp_dir" -type f -path '*/Contents/Info.plist' -print0)
           test "$app_count" -gt 0
+          helper_count=0
+          while IFS= read -r -d '' helper; do
+            test -x "$helper"
+            helper_architectures="$(lipo -archs "$helper")"
+            echo "$helper: $helper_architectures"
+            [[ " $helper_architectures " == *" x86_64 "* ]]
+            [[ " $helper_architectures " == *" arm64 "* ]]
+            helper_count=$((helper_count + 1))
+          done < <(find "$temp_dir" -type f -path '*/Contents/Resources/process-identity-helper/process-identity-helper' -print0)
+          test "$helper_count" -eq "$app_count"
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: macos-universal
