@@ -365,7 +365,7 @@ test("rejects an HttpRunner summary larger than the bounded read limit", async (
       await writeFile(summaryPath, oversized);
       options.onOutput({ stream: "stderr", text: JSON.stringify({
         message: "summary saved successfully", path: "hrp_summary.json",
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
