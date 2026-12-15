@@ -431,3 +431,62 @@ test("fails closed and preserves an unreadable archive lock owner record", async
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("fails closed when an archive reclaim marker belongs to a live process", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-live-reclaimer-"));
+  const content = "must not steal a live reclaim marker";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  const lockPath = path.join(root, ".archive.lock");
+  const reclaimPath = lockPath + ".reclaim";
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await writeFile(lockPath, JSON.stringify({
+      pid: 2147483647,
+      token: "dead-owner",
+      createdAt: 1,
+    }));
+    await writeFile(reclaimPath, JSON.stringify({
+      pid: process.pid,
+      token: "live-reclaimer",
+    }));
+
+    await assert.rejects(
+      store.save(content, sha256),
+      error => error.code === "REPORT_ARCHIVE_BUSY",
+    );
+    assert.equal(JSON.parse(await readFile(reclaimPath, "utf8")).pid, process.pid);
+    assert.equal(JSON.parse(await readFile(lockPath, "utf8")).token, "dead-owner");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("fails closed when an archive reclaim marker has incomplete metadata", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-malformed-reclaim-"));
+  const content = "must preserve malformed reclaim metadata";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  const lockPath = path.join(root, ".archive.lock");
+  const reclaimPath = lockPath + ".reclaim";
+  const malformedMarker = "{ interrupted reclaim metadata";
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await writeFile(lockPath, JSON.stringify({
+      pid: 2147483647,
+      token: "dead-owner",
+      createdAt: 1,
+    }));
+    await writeFile(reclaimPath, malformedMarker, "utf8");
+
+    await assert.rejects(
+      store.save(content, sha256),
+      error => error.code === "REPORT_ARCHIVE_BUSY",
+    );
+    assert.equal(await readFile(reclaimPath, "utf8"), malformedMarker);
+    assert.equal(JSON.parse(await readFile(lockPath, "utf8")).token, "dead-owner");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
