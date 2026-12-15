@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { queryProcessIdentityWithSidecar, captureProcessIdentityWithSidecar } from "../src/process-identity-sidecar.mjs";
 
 function fakeChild(onRequest) {
@@ -247,4 +248,27 @@ test("waits for the helper close event after requesting termination", async () =
   assert.equal(result.reason, "helper-timeout");
   assert.equal(closeObserved, true);
   assert.equal(child.killCalls, 1);
+});
+
+
+test("confirms termination of a real operating-system helper subprocess", async () => {
+  let child;
+  let closeObserved = false;
+  const startedAt = Date.now();
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    timeoutMs: 100,
+    spawnImpl: (_helperPath, _args, options) => {
+      child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], options);
+      const originalKill = child.kill.bind(child);
+      child.kill = (...args) => originalKill(...args);
+      child.once("close", () => { closeObserved = true; });
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-timeout");
+  assert.equal(closeObserved, true);
+  assert.ok(Date.now() - startedAt < 2000, "termination should be confirmed before the grace timeout");
+  assert.ok(child.exitCode !== null || child.signalCode !== null);
 });
