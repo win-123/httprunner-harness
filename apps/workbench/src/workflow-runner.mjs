@@ -309,13 +309,14 @@ export async function executeWorkflowSequence({
       continue;
     }
     let resolved;
+    let overlay = null;
     let releaseWorkspaceExecution = null;
     try {
       resolved = await resolveTestcase(step.args?.[1]);
       if (!resolved || typeof resolved.relative !== "string" || !resolved.relative) {
         throw new Error("Workspace testcase resolver returned an invalid relative path.");
       }
-      const overlay = Object.keys(context).length
+      overlay = Object.keys(context).length
         ? await createWorkflowTestcaseOverlay({ testcasePath: resolved.absolute, workspaceRoot: cwd, variables: context })
         : null;
       const testcaseArgument = overlay?.relative || resolved.relative;
@@ -416,13 +417,23 @@ export async function executeWorkflowSequence({
         break;
       }
     } catch (error) {
+      let failure = error;
+      if (overlay) {
+        try {
+          await overlay.cleanup();
+          overlay = null;
+        } catch (cleanupError) {
+          failure = new AggregateError([error, cleanupError],
+            error.message + "; temporary testcase overlay cleanup failed: " + cleanupError.message);
+        }
+      }
       releaseWorkspaceExecution?.();
       releaseWorkspaceExecution = null;
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, status: signal?.aborted ? "cancelled" : "failed",
         ...(contextRebuilt ? { contextRebuilt: true } : {}),
-        exitCode: null, signal: null, error: error.message,
+        exitCode: null, signal: null, error: failure.message,
         startedAt, finishedAt, durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
       };
       results.push(stepResult);
