@@ -103,6 +103,7 @@ async function captureSummaryFingerprint(workspaceRoot) {
     return createHash("sha256").update(content).digest("hex");
   } catch (error) {
     if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return "missing";
+    if (/not a readable file|exceeds the 10 MB limit/.test(error?.message || "")) return null;
     throw error;
   }
 }
