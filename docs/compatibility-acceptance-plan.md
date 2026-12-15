@@ -146,3 +146,6 @@ Until all of these pass, abandoned overlays are a known, bounded disk-cleanup li
 Each newly created testcase overlay now gets a sibling `harness-workflow-<runId>.owner.json` record created with exclusive file creation (`wx`), restrictive permissions, and file sync. The record contains a schema version, run UUID, process PID, creation timestamp, canonical workspace and overlay paths, plus the overlay device/inode/birth-time identity and SHA-256 digest. It does not contain injected variable values or secrets.
 
 Normal cleanup validates both the overlay and ownership-record identity/content before deleting either record. A modified/replaced owner record is preserved and causes cleanup to fail closed. The owner record is diagnostic ownership metadata only: PID and timestamp are not sufficient proof that a process is dead, and this implementation does not yet perform startup reclamation or cross-process liveness checks. Crash-left records remain for explicit future recovery work.
+
+
+The owner-record validator now rejects unsupported schema versions, malformed run IDs, invalid PIDs/timestamps, non-absolute paths, malformed file identity/digest fields, workspace mismatches, overlay mismatches, and overlay paths outside the recorded workspace. This is structural validation only; it does not establish process liveness or authorize crash recovery.
