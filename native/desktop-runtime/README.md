@@ -33,7 +33,7 @@ A Windows-only C++17 helper source and CMake target now exist at `windows/proces
 - A confirmed `ERROR_INVALID_PARAMETER` from `OpenProcess` (PID does not identify a process) or a different creation time (PID reuse) returns `DEAD`.
 - Access denied, unexpected Win32 errors, malformed input, and query failures return `UNKNOWN`.
 - The helper supports a dedicated `--self-test` switch that reports the current process identity to CI; normal protocol invocation accepts no arguments.
-- A PowerShell integration smoke test checks a live identity match, a creation-time mismatch, and malformed-input fail-closed behavior.
+- A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, malformed and unknown-field requests, and oversized-input fail-closed behavior.
 - A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
 
 This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. macOS remains unimplemented. Automatic crash cleanup remains disabled.
