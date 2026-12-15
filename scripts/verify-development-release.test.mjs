@@ -15,6 +15,26 @@ function pe(machine) {
   buffer.writeUInt16LE(machine, 0x84);
   return buffer;
 }
+
+function zipArchive() {
+  const buffer = Buffer.alloc(2 * 1024 * 1024);
+  const fileName = Buffer.from("payload");
+  buffer.writeUInt32LE(0x04034b50, 0);
+  buffer.writeUInt16LE(fileName.length, 26);
+  fileName.copy(buffer, 30);
+  const centralOffset = 30 + fileName.length;
+  buffer.writeUInt32LE(0x02014b50, centralOffset);
+  buffer.writeUInt16LE(fileName.length, centralOffset + 28);
+  fileName.copy(buffer, centralOffset + 46);
+  const centralSize = 46 + fileName.length;
+  const endOffset = centralOffset + centralSize;
+  buffer.writeUInt32LE(0x06054b50, endOffset);
+  buffer.writeUInt16LE(1, endOffset + 8);
+  buffer.writeUInt16LE(1, endOffset + 10);
+  buffer.writeUInt32LE(centralSize, endOffset + 12);
+  buffer.writeUInt32LE(centralOffset, endOffset + 16);
+  return buffer.subarray(0, endOffset + 22);
+}
 test("verifies signed manifest, runtime hashes and all installer architectures", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "harness-release-verify-"));
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
@@ -25,7 +45,7 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
     const dmg = Buffer.alloc(2 * 1024 * 1024);
     dmg.write("koly", dmg.length - 512, "ascii");
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.dmg"), dmg);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.zip"), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(2 * 1024 * 1024)]));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.zip"), zipArchive());
     const targets = ["darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"];
     const artifacts = {};
     for (const target of targets) {
@@ -53,6 +73,12 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x8664));
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x9999));
     await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /unsupported PE machine type/);
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0xaa64));
+    const invalidZip = zipArchive();
+    const centralOffset = invalidZip.readUInt32LE(invalidZip.length - 22 + 16);
+    invalidZip.writeUInt32LE(0, centralOffset);
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.zip"), invalidZip);
+    await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /invalid ZIP central directory signature/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
