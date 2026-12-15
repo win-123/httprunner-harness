@@ -83,6 +83,20 @@ try {
     }
   }
 
+  $captureRequest = [ordered]@{
+    protocolVersion = 1
+    operation = "capture-process-identity"
+    platform = "win32"
+    pid = [int]$probe.pid
+  }
+  $captureResult = Invoke-HelperRequest -InputText ($captureRequest | ConvertTo-Json -Compress)
+  $captureResponse = $captureResult.Output | ConvertFrom-Json
+  if ($captureResult.ExitCode -ne 0 -or $captureResponse.protocolVersion -ne 1 -or
+      $captureResponse.status -ne "CAPTURED" -or
+      $captureResponse.startIdentity -ne $probe.expectedStartIdentity) {
+    throw "Capture operation did not return the probe's Windows start identity."
+  }
+
   Assert-QueryStatus -Request $base -ExpectedStatus "ALIVE_MATCH"
 
   $mismatch = Copy-Request -Request $base
