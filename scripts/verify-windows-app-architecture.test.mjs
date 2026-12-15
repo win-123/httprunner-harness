@@ -20,6 +20,10 @@ test("checks the packaged Windows app executable, not the NSIS bootstrap", async
     const unpacked = path.join(directory, "win-unpacked");
     await mkdir(unpacked);
     const executable = path.join(unpacked, "HttpRunner Harness.exe");
+    const helperDirectory = path.join(unpacked, "resources", "process-identity-helper");
+    await mkdir(helperDirectory, { recursive: true });
+    const helper = path.join(helperDirectory, "process-identity-helper.exe");
+    await writeFile(helper, pe(0x8664));
     await writeFile(executable, pe(0x8664));
     const result = await verifyWindowsAppArchitecture({ directory, architecture: "x64" });
     assert.equal(result.machine, 0x8664);
@@ -28,8 +32,15 @@ test("checks the packaged Windows app executable, not the NSIS bootstrap", async
       /wrong PE machine architecture/,
     );
     await writeFile(executable, pe(0xaa64));
+    await writeFile(helper, pe(0xaa64));
     const arm = await verifyWindowsAppArchitecture({ directory, architecture: "arm64" });
     assert.equal(arm.machine, 0xaa64);
+    assert.equal(arm.helperMachine, 0xaa64);
+    await writeFile(helper, pe(0x8664));
+    await assert.rejects(
+      verifyWindowsAppArchitecture({ directory, architecture: "arm64" }),
+      /process identity helper has the wrong PE machine architecture/,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
