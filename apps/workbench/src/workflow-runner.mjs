@@ -4,6 +4,10 @@ import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harne
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
 import { downloadWorkflowArtifact } from "./workflow-download.mjs";
 
+function retainOutputTail(current, chunk, limit = 64 * 1024) {
+  return (current + chunk).slice(-limit);
+}
+
 function readSafePath(value, dottedPath) {
   const parts = dottedPath.split(".");
   let current = value;
@@ -220,6 +224,10 @@ export async function executeWorkflowSequence({
       let stderrOutput = "";
       let stdoutTruncated = false;
       let stderrTruncated = false;
+      // Keep a bounded tail as well as the initial output window: HttpRunner
+      // writes its summary notice at process completion, after verbose logs.
+      let stdoutTail = "";
+      let stderrTail = "";
       let execution;
       let executionError = null;
       try {
@@ -228,10 +236,12 @@ export async function executeWorkflowSequence({
           signal,
           onOutput: output => {
             if (output.stream === "stdout" && typeof output.text === "string") {
+              stdoutTail = retainOutputTail(stdoutTail, output.text);
               const remaining = 1024 * 1024 - stdoutOutput.length;
               if (output.text.length > remaining) stdoutTruncated = true;
               if (remaining > 0) stdoutOutput += output.text.slice(0, remaining);
             } else if (output.stream === "stderr" && typeof output.text === "string") {
+              stderrTail = retainOutputTail(stderrTail, output.text);
               const remaining = 1024 * 1024 - stderrOutput.length;
               if (output.text.length > remaining) stderrTruncated = true;
               if (remaining > 0) stderrOutput += output.text.slice(0, remaining);
@@ -259,7 +269,8 @@ export async function executeWorkflowSequence({
       let extracted = {};
       let summaryAvailable = false;
       try {
-        const summaryValues = await collectExtractedValuesFromSummary(stdoutOutput + "\n" + stderrOutput, cwd, executionStartedAt);
+        const summaryNoticeOutput = [stdoutOutput, stderrOutput, stdoutTail, stderrTail].join("\n");
+        const summaryValues = await collectExtractedValuesFromSummary(summaryNoticeOutput, cwd, executionStartedAt);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
         else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {
