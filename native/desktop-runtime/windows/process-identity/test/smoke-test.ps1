@@ -87,4 +87,13 @@ if ($oversizedExit -ne 2 -or $oversizedResponse.protocolVersion -ne 1 -or
   throw "Oversized request did not fail closed with UNKNOWN."
 }
 
+$trailingData = ($base | ConvertTo-Json -Compress) + "`r`n" + "{}"
+$trailingOutput = $trailingData | & $helper
+$trailingExit = $LASTEXITCODE
+$trailingResponse = $trailingOutput | ConvertFrom-Json
+if ($trailingExit -ne 2 -or $trailingResponse.protocolVersion -ne 1 -or
+    $trailingResponse.status -ne "UNKNOWN") {
+  throw "Trailing request data did not fail closed with UNKNOWN."
+}
+
 Write-Host "Windows process identity protocol smoke tests passed."
