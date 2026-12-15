@@ -83,8 +83,8 @@ int self_test() {
     return 1;
   }
   // Expose this process as a controlled live target for end-to-end protocol tests.
-  std::cout << "{\\"pid\\":" << getpid()
-            << ",\\"expectedStartIdentity\\":\\"darwin-proc:" << sec << ":" << usec << "\\"}\\n";
+  std::cout << "{\"pid\":" << getpid()
+            << ",\"expectedStartIdentity\":\"darwin-proc:" << sec << ":" << usec << "\"}\n";
   std::cout.flush();
   char ignored = 0;
   while (std::cin.get(ignored)) {}
