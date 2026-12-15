@@ -149,3 +149,18 @@ Normal cleanup validates both the overlay and ownership-record identity/content 
 
 
 The owner-record validator now rejects unsupported schema versions, malformed run IDs, invalid PIDs/timestamps, non-absolute paths, malformed file identity/digest fields, workspace mismatches, overlay mismatches, and overlay paths outside the recorded workspace. This is structural validation only; it does not establish process liveness or authorize crash recovery.
+
+### Cross-process owner liveness: platform decision (Round 281)
+
+Node.js exposes the current process PID but does not provide a portable process-creation identity for an arbitrary PID. A PID-only probe (including `process.kill(pid, 0)`) cannot distinguish a still-running owner from a later process that reused the PID, and permission/inspection failures must not be treated as proof of exit.
+
+Candidate native identity probes:
+
+- **Windows:** open the target process with `PROCESS_QUERY_LIMITED_INFORMATION` and call `GetProcessTimes`; compare the returned creation `FILETIME` with the recorded owner start identity. The API documents that the handle requires query-information rights and returns process creation time. If opening/querying fails for access or policy reasons, the result is `UNKNOWN`, not `DEAD`. Reference: https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes
+- **macOS:** use the public SDK `libproc` interface (`proc_pidinfo` with `PROC_PIDTBSDINFO`) to obtain the process start-time field, after verifying the exact struct layout against the SDK headers used by each supported deployment target. A zero/short result or permission-limited inspection is `UNKNOWN` unless the platform contract proves the PID absent. Apple publishes the XNU `libproc` interface source: https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h
+
+Decision: do not implement automatic crash cleanup in this round. Do not shell out to `ps`, PowerShell, or CIM as a correctness primitive; output formats, localization, permissions, and process races make them unsuitable as a security boundary. Do not add a native dependency until its source, build reproducibility, Windows x64/ARM64 and macOS x64/ARM64 artifacts, signing, packaging, and failure semantics are reviewed.
+
+Before reclamation can be enabled, the owner record must include a platform-qualified process-start identity (not PID alone); a native helper must return exactly `ALIVE_MATCH`, `DEAD`, or `UNKNOWN`; `UNKNOWN` always preserves files. Recovery also needs an inter-process exclusive claim/lock with tested crash release semantics, followed by a second owner-identity check and the existing overlay identity/content verification immediately before deletion. A PID that exists with a different creation time is a different process and must not keep the old run alive.
+
+Required native acceptance: same-process identity; active owner preserved; terminated owner detected; PID reuse simulated or deterministically mocked; access denied/inspection failure returns UNKNOWN; simultaneous recovery attempts serialize; process termination during claim/recheck; Windows x64/ARM64 and macOS Intel/Apple Silicon; signed packaged helper loads correctly. Until these pass, crash leftovers remain diagnostic and are not automatically removed.
