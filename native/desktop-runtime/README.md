@@ -23,7 +23,7 @@ Protocol v1 uses one JSON request on stdin and one JSON response on stdout:
 
 The client launches only the absolute helper path supplied by trusted application packaging code, with no arguments, `shell: false`, an empty environment, bounded response size (4096 bytes), and a bounded timeout (default 1500 ms; maximum 10000 ms). It rejects unknown response fields and unsupported protocol versions. Spawn failures, non-zero exit, malformed/oversized output, and timeout all map to `UNKNOWN`.
 
-**Important:** the JavaScript transport client is not yet wired into workflow overlay recovery. The Windows helper source is implemented and has a CI build/test workflow, but its x64/ARM64 builds are not yet accepted. No macOS helper exists, no helper is bundled into installers, and no crash-leftover cleanup is enabled.
+**Important:** the JavaScript transport client is not yet wired into workflow overlay recovery. Windows x64/ARM64 helper builds and the x64 protocol smoke test have passed CI; ARM64 is build-verified but not yet runtime-tested. A macOS helper implementation and x64/ARM64 build jobs have now been added, but their first CI run is pending. No helper is bundled into installers, and no crash-leftover cleanup is enabled.
 
 ## Windows process identity helper — initial implementation
 
@@ -37,3 +37,10 @@ A Windows-only C++17 helper source and CMake target now exist at `windows/proces
 - A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
 
 This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; further tests must cover exited PID, inaccessible process, oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. macOS remains unimplemented. Automatic crash cleanup remains disabled.
+
+
+## macOS process identity helper — initial implementation
+
+A macOS-only C++17 helper and CMake target now live at `darwin/process-identity/`. It uses `proc_pidinfo(pid, PROC_PIDTBSDINFO, ...)` to read the kernel-reported process start timestamp and emits the protocol-v1 `darwin-proc:<seconds>:<microseconds>` identity. A matching timestamp returns `ALIVE_MATCH`; a different timestamp (PID reuse) returns `DEAD`; a confirmed `ESRCH` result returns `DEAD`; permission and other query failures return `UNKNOWN`. It does not use PID-only signaling or shell utilities.
+
+The native helper workflow now builds macOS x86_64 on an Intel runner and ARM64 on an Apple Silicon runner, and uploads each binary as a separate artifact. These are initial build targets only: protocol runtime tests, packaging integration, signing/notarization, and crash-recovery race tests remain outstanding. Automatic cleanup remains disabled.
