@@ -73,6 +73,9 @@ test("captures Windows and macOS process identities through the native sidecar c
    child.kill=()=>{};
    child.stdin.on("finish",()=>{
     const request=JSON.parse(observed.stdinText);
+    assert.equal(request.operation,"capture-process-identity");
+    assert.equal(request.platform,platform);
+    assert.equal(request.pid,4321);
     setImmediate(()=>{
      child.stdout.end(JSON.stringify({protocolVersion:1,status:"CAPTURED",startIdentity:identity}),()=>{
       child.emit("close",0,null);
