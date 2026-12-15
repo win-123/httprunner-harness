@@ -42,7 +42,7 @@ try:
         "pid": pid,
     }
     captured_result = subprocess.run(
-        [helper], input=json.dumps(capture_request, separators=(",", ":")) + "\\n",
+        [helper], input=json.dumps(capture_request, separators=(",", ":")) + "\n",
         text=True, capture_output=True
     )
     if captured_result.returncode != 0:
