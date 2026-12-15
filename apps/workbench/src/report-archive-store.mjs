@@ -176,12 +176,19 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     if (typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) {
       throw new Error("Invalid report archive digest.");
     }
-    const bytes = await readFile(fileFor(sha256));
-    if (bytes.length > MAX_ARCHIVE_BYTES
-      || crypto.createHash("sha256").update(bytes).digest("hex") !== sha256) {
-      throw new Error("Report archive failed integrity verification.");
-    }
-    return { content: bytes.toString("utf8"), size: bytes.length, sha256 };
+    // Coordinate reads with pruning/quarantine across store instances. Without
+    // the filesystem lock, a cleanup pass could unlink the archive between
+    // lookup and read, turning a valid concurrent read into a spurious 404.
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(async () => {
+      const bytes = await readFile(fileFor(sha256));
+      if (bytes.length > MAX_ARCHIVE_BYTES
+        || crypto.createHash("sha256").update(bytes).digest("hex") !== sha256) {
+        throw new Error("Report archive failed integrity verification.");
+      }
+      return { content: bytes.toString("utf8"), size: bytes.length, sha256 };
+    }));
+    writeQueue = next;
+    return next;
   }
 
   async function pruneUnlocked(referenced = []) {
