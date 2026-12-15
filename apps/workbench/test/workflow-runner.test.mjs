@@ -313,7 +313,7 @@ test("accepts a changed HttpRunner summary when its filesystem timestamp collide
 });
 
 test("ignores an unchanged stale timestamped HttpRunner result summary", async () => {
-  const { mkdir, mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const { mkdir, mkdtemp, readFile, rm, utimes, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
   const path = await import("node:path");
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-results-stale-"));
@@ -329,7 +329,7 @@ test("ignores an unchanged stale timestamped HttpRunner result summary", async (
       options.onOutput({ stream: "stderr", text: JSON.stringify({
         message: "summary saved successfully",
         path: path.relative(root, summaryPath),
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
@@ -361,7 +361,7 @@ test("accepts a newly created timestamped HttpRunner result summary", async () =
       options.onOutput({ stream: "stderr", text: JSON.stringify({
         message: "summary saved successfully",
         path: path.relative(root, summaryPath),
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
