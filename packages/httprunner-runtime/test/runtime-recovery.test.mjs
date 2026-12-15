@@ -301,7 +301,7 @@ test("initialize restores the previous healthy runtime when staged directory pro
     assert.equal(await readFile(restoredExecutable, "utf8"), "runtime-one");
 
     const entries = await readdir(path.join(appDataDir, "runtime", "httprunner"));
-    assert.ok(entries.some(name => name.startsWith(".backup-1.0.0-")));
+    assert.equal(entries.some(name => name.startsWith(".backup-1.0.0-")), false);
     const recovered = await retryManager.initialize();
     assert.equal(recovered.version, "1.0.0");
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
