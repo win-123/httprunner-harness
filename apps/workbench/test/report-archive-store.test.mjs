@@ -490,3 +490,29 @@ test("fails closed when an archive reclaim marker has incomplete metadata", asyn
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("fails closed and preserves an archive lock owned by a live process", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-live-owner-"));
+  const content = "must not replace a live archive lock";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  const lockPath = path.join(root, ".archive.lock");
+  const liveOwner = {
+    pid: process.pid,
+    token: "live-owner-token",
+    createdAt: Date.now(),
+  };
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await writeFile(lockPath, JSON.stringify(liveOwner));
+
+    await assert.rejects(
+      store.save(content, sha256),
+      error => error.code === "REPORT_ARCHIVE_BUSY",
+    );
+    assert.deepEqual(JSON.parse(await readFile(lockPath, "utf8")), liveOwner);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
