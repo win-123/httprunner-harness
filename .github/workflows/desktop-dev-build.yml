@@ -232,6 +232,28 @@ jobs:
         run: node scripts/runtime/embed-public-key.mjs
       - name: Build desktop installer
         run: npm run desktop:dist -- --mac dmg zip --universal --publish never
+      - name: Verify Universal app contains both Mach-O architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip_file="$(find release -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$zip_file"
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          ditto -x -k "$zip_file" "$temp_dir"
+          app_count=0
+          while IFS= read -r -d '' info_plist; do
+            app_dir="$(dirname "$(dirname "$info_plist")")"
+            executable_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info_plist")"
+            executable="$app_dir/MacOS/$executable_name"
+            test -f "$executable"
+            architectures="$(lipo -archs "$executable")"
+            echo "$executable: $architectures"
+            [[ " $architectures " == *" x86_64 "* ]]
+            [[ " $architectures " == *" arm64 "* ]]
+            app_count=$((app_count + 1))
+          done < <(find "$temp_dir" -type f -path '*/Contents/Info.plist' -print0)
+          test "$app_count" -gt 0
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: macos-universal
