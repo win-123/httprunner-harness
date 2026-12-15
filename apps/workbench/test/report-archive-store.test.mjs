@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -530,6 +531,51 @@ test("atomically published archive locks serialize many independent store instan
     assert.equal(results.filter(result => result.status === "archived").length, 1);
     assert.equal(results.filter(result => result.status === "quota_exceeded").length, contents.length - 1);
     assert.equal((await stores[0].getUsage()).usedBytes, quota);
+    assert.equal((await readdir(root)).some(name => name.endsWith(".tmp")), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("archive lock quota is serialized across independent Node processes", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-process-lock-"));
+  const contents = ["child process contender A", "child process contender B"];
+  const quota = Buffer.byteLength(contents[0]);
+  const script = `
+    import crypto from "node:crypto";
+    import { createReportArchiveStore } from ${JSON.stringify(new URL("../src/report-archive-store.mjs", import.meta.url).href)};
+    const [root, content, maxBytes] = process.argv.slice(1);
+    const store = createReportArchiveStore({ root, maxBytes: Number(maxBytes) });
+    await store.initialize();
+    const sha = crypto.createHash("sha256").update(content).digest("hex");
+    const result = await store.save(content, sha);
+    process.stdout.write(JSON.stringify(result));
+  `;
+  function runChild(content) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script, root, content, String(quota)], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+      child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+      child.once("error", reject);
+      child.once("close", code => {
+        if (code !== 0) reject(new Error("archive child process failed: " + stderr));
+        else {
+          try { resolve(JSON.parse(stdout)); } catch (error) { reject(error); }
+        }
+      });
+    });
+  }
+  try {
+    const results = await Promise.all(contents.map(runChild));
+    assert.equal(results.filter(result => result.status === "archived").length, 1);
+    assert.equal(results.filter(result => result.status === "quota_exceeded").length, 1);
+    const observer = createReportArchiveStore({ root, maxBytes: quota });
+    assert.equal((await observer.getUsage()).usedBytes, quota);
     assert.equal((await readdir(root)).some(name => name.endsWith(".tmp")), false);
   } finally {
     await rm(root, { recursive: true, force: true });
