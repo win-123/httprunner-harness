@@ -42,8 +42,8 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
   try {
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x8664));
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0xaa64));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x014c));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x014c));
     const dmg = Buffer.alloc(2 * 1024 * 1024);
     dmg.write("koly", dmg.length - 512, "ascii");
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-universal.dmg"), dmg);
@@ -69,13 +69,14 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
     await writeFile(path.join(directory, "manifest.json"), JSON.stringify(envelope));
     const result = await verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag });
     assert.equal(result.runtimeTargets.length, 4);
+    assert.deepEqual(result.windowsInstallerMachines, [0x014c, 0x014c]);
     assert.equal(result.installers.length, 4);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0xaa64));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x014c));
     await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /matching PE machine architectures/);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x8664));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x014c));
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x9999));
     await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /unsupported PE machine type/);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0xaa64));
+    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x014c));
     const invalidZip = zipArchive();
     const centralOffset = invalidZip.readUInt32LE(invalidZip.length - 22 + 16);
     invalidZip.writeUInt32LE(0, centralOffset);
