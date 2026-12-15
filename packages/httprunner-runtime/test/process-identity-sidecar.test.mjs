@@ -173,8 +173,8 @@ test("rejects malformed captured identities and unexpected response fields", asy
 
 test("maps stdin and stdout pipe errors to UNKNOWN without unhandled errors", async () => {
   for (const [streamName, expectedReason] of [
-    ["stdin", "helper-request-failed"],
-    ["stdout", "helper-output-failed"],
+    ["stdin", "helper-request-failed-termination-unconfirmed"],
+    ["stdout", "helper-output-failed-termination-unconfirmed"],
   ]) {
     let child;
     const result = await queryProcessIdentityWithSidecar({
