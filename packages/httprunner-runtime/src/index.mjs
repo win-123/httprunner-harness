@@ -1,4 +1,5 @@
 import { BUILT_IN_RUNTIME_PUBLIC_KEY, BUILT_IN_RUNTIME_PUBLIC_KEYS } from "./trust-anchor.mjs";
+import { captureProcessIdentityWithSidecar } from "./process-identity-sidecar.mjs";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -266,27 +267,29 @@ async function terminateSpawnedChild(child,graceMs,platform){
  try{child.kill("SIGKILL");}catch{}
  if(!await wait())throw new Error("HttpRunner process could not be confirmed stopped after lease persistence failed.");
 }
-export async function getProcessIdentity(pid,platform=process.platform){
+export function resolveProcessIdentityHelperPath(platform=process.platform,resourcesPath=process.resourcesPath){
+ if(platform!=="win32"&&platform!=="darwin")return null;
+ if(typeof resourcesPath!=="string"||!path.isAbsolute(resourcesPath))return null;
+ const executable=platform==="win32"?"process-identity-helper.exe":"process-identity-helper";
+ return path.join(resourcesPath,"process-identity-helper",executable);
+}
+export async function getProcessIdentity(pid,platform=process.platform,{helperPath=resolveProcessIdentityHelperPath(platform),spawnImpl}={}){
  if(!Number.isSafeInteger(pid)||pid<1)return null;
- try{
-  if(platform==="win32"){
-   const script="(Get-Process -Id "+pid+" -ErrorAction Stop).StartTime.ToUniversalTime().Ticks";
-   const {stdout}=await execFileAsync("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],{timeout:4000,windowsHide:true});
-   const ticks=stdout.trim();
-   return /^\d+$/.test(ticks)?`windows-start:${ticks}`:null;
-  }
-  if(platform==="linux"){
+ if(platform==="linux"){
+  try{
    const statText=await readFile(`/proc/${pid}/stat`,"utf8");
    const close=statText.lastIndexOf(")");
    if(close<0)return null;
-   const fields=statText.slice(close+1).trim().split(/\s+/);
+   const fields=statText.slice(close+1).trim().split(/\\s+/);
    const startTicks=fields[19];
-   return /^\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
-  }
-  // macOS has no sufficiently precise process start-time API in Node core.
-  // ps lstart is only second-precision and cannot rule out same-second PID reuse.
-  // Retain a live PID lease when identity cannot be proven rather than guessing.
-  return null;
+   return /^\\d+$/.test(startTicks||"")?`linux-start:${startTicks}`:null;
+  }catch{return null;}
+ }
+ if(platform!=="win32"&&platform!=="darwin")return null;
+ if(typeof helperPath!=="string"||!path.isAbsolute(helperPath))return null;
+ try{
+  const result=await captureProcessIdentityWithSidecar({helperPath,pid,platform,...(spawnImpl?{spawnImpl}:{})});
+  return result.status==="CAPTURED"?result.startIdentity:null;
  }catch{return null;}
 }
 async function cleanupOldVersions(runtimeRoot,currentVersion,platform,processIdentityImpl){
