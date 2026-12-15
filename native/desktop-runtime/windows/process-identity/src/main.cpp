@@ -122,22 +122,25 @@ int main(int argc, char** argv) {
 
   ULONGLONG actual_start = 0;
   const bool queried = query_creation_time(process, actual_start);
-  CloseHandle(process);
   if (!queried || actual_start == 0) {
+    CloseHandle(process);
     write_response("UNKNOWN");
     return 0;
   }
 
   DWORD exit_code = 0;
   if (!GetExitCodeProcess(process, &exit_code)) {
+    CloseHandle(process);
     write_response("UNKNOWN");
     return 0;
   }
   if (exit_code != STILL_ACTIVE) {
+    CloseHandle(process);
     write_response("DEAD");
     return 0;
   }
 
+  CloseHandle(process);
   write_response(actual_start == expected_start ? "ALIVE_MATCH" : "DEAD");
   return 0;
 }
