@@ -392,6 +392,17 @@ test("handles a real operating-system spawn failure through the close path", asy
   assert.equal(closeObserved, true);
 });
 
+test("returns UNKNOWN when the helper spawn function throws synchronously", async () => {
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: () => {
+      throw new Error("simulated synchronous spawn failure");
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-spawn-failed");
+});
+
 test("keeps termination unconfirmed when killing the helper throws", async () => {
   let child;
   const result = await queryProcessIdentityWithSidecar({
