@@ -350,3 +350,26 @@ test("does not replace a confirmed close result with a later error event", async
   assert.equal(result.reason, "helper-exited-with-error");
   assert.equal(child.killCalls, 0);
 });
+
+
+test("ignores helper stdout arriving after termination has started", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    timeoutMs: 50,
+    spawnImpl: () => {
+      child = fakeChild();
+      child.kill = () => {
+        child.killCalls++;
+        setImmediate(() => {
+          child.stdout.write(JSON.stringify({ protocolVersion: 1, status: "ALIVE_MATCH" }));
+          child.emit("close", null, null);
+        });
+      };
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-timeout");
+  assert.equal(child.killCalls, 1);
+});
