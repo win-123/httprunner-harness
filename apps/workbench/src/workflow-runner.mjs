@@ -76,7 +76,7 @@ async function captureSummaryFingerprint(workspaceRoot) {
     if (!info.isFile() || info.size > 10 * 1024 * 1024) return null;
     return createHash("sha256").update(await readFile(fileReal)).digest("hex");
   } catch (error) {
-    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null;
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return "missing";
     throw error;
   }
 }
