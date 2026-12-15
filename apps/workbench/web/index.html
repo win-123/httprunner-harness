@@ -1346,7 +1346,7 @@ $("apiGenerateCase").addEventListener("click",async()=>{
     if(baseUrl)testcase.config.base_url=baseUrl;
     const response=await fetch("/api/testcases/content?path="+encodeURIComponent(selectedPath));
     const current=await response.json();if(!response.ok)throw new Error(current.error||"读取目标用例失败。");
-    if(testcasePath&&testcasePath!==selectedPath&&testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成新请求会丢弃这些修改。继续吗？"))return;
+    if(testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成新请求会替换这些修改。继续吗？"))return;
     testcasePath=current.path;testcaseRevision=current.sha256;testcaseSavedContent=current.content;testcaseSelectedBeforeEdit=selectedPath;
     testcaseEditor.value=JSON.stringify(testcase,null,2)+"\n";testcaseEditor.hidden=false;
     $("testcaseDiagnostics").hidden=true;updateTestcaseDirtyState();
