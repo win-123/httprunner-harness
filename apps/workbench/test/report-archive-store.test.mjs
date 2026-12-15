@@ -427,7 +427,7 @@ test("fails closed and preserves an unreadable archive lock owner record", async
 
     await assert.rejects(
       store.save(content, sha256),
-      error => error.code === "REPORT_ARCHIVE_BUSY",
+      error => error.code === "REPORT_ARCHIVE_BUSY" && error.recoveryRequired === false,
     );
     assert.equal(await readFile(lockPath, "utf8"), malformedOwner);
   } finally {
@@ -457,7 +457,7 @@ test("fails closed when an archive reclaim marker belongs to a live process", as
 
     await assert.rejects(
       store.save(content, sha256),
-      error => error.code === "REPORT_ARCHIVE_BUSY",
+      error => error.code === "REPORT_ARCHIVE_BUSY" && error.recoveryRequired === true,
     );
     assert.equal(JSON.parse(await readFile(reclaimPath, "utf8")).pid, process.pid);
     assert.equal(JSON.parse(await readFile(lockPath, "utf8")).token, "dead-owner");
@@ -485,7 +485,7 @@ test("fails closed when an archive reclaim marker has incomplete metadata", asyn
 
     await assert.rejects(
       store.save(content, sha256),
-      error => error.code === "REPORT_ARCHIVE_BUSY",
+      error => error.code === "REPORT_ARCHIVE_BUSY" && error.recoveryRequired === true,
     );
     assert.equal(await readFile(reclaimPath, "utf8"), malformedMarker);
     assert.equal(JSON.parse(await readFile(lockPath, "utf8")).token, "dead-owner");
