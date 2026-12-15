@@ -105,6 +105,25 @@ async function readBoundedSummary(filePath) {
   }
 }
 
+const workspaceExecutionLocks = new Map();
+
+async function acquireWorkspaceExecutionLock(workspaceRoot) {
+  const key = await realpath(workspaceRoot);
+  const previous = workspaceExecutionLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  const tail = previous.then(() => current);
+  workspaceExecutionLocks.set(key, tail);
+  await previous;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    release();
+    if (workspaceExecutionLocks.get(key) === tail) workspaceExecutionLocks.delete(key);
+  };
+}
+
 async function captureSummaryFingerprints(workspaceRoot) {
   const rootReal = await realpath(workspaceRoot);
   const fingerprints = new Map();
@@ -290,6 +309,7 @@ export async function executeWorkflowSequence({
       continue;
     }
     let resolved;
+    let releaseWorkspaceExecution = null;
     try {
       resolved = await resolveTestcase(step.args?.[1]);
       if (!resolved || typeof resolved.relative !== "string" || !resolved.relative) {
@@ -301,6 +321,7 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
+      releaseWorkspaceExecution = await acquireWorkspaceExecutionLock(cwd);
       const previousSummaryFingerprints = await captureSummaryFingerprints(cwd);
       const executionStartedAt = Date.now();
       let stdoutOutput = "";
@@ -358,6 +379,9 @@ export async function executeWorkflowSequence({
         else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
+      } finally {
+        releaseWorkspaceExecution?.();
+        releaseWorkspaceExecution = null;
       }
       requestOutputs.set(step.nodeId, extracted);
       const outputTruncated = stdoutTruncated || stderrTruncated;
@@ -392,6 +416,8 @@ export async function executeWorkflowSequence({
         break;
       }
     } catch (error) {
+      releaseWorkspaceExecution?.();
+      releaseWorkspaceExecution = null;
       const finishedAt = new Date().toISOString();
       const stepResult = {
         nodeId: step.nodeId, nodeType: step.type || "request", title: step.title, status: signal?.aborted ? "cancelled" : "failed",
