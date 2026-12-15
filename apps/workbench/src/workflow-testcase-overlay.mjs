@@ -7,6 +7,32 @@ const MAX_TESTCASE_BYTES = 1024 * 1024;
 const MAX_CONTEXT_VARIABLES = 100;
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
+export function validateWorkflowOverlayOwnerRecord(value, { workspaceRoot, overlayPath } = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+    || value.schemaVersion !== 1
+    || typeof value.runId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.runId)
+    || !Number.isSafeInteger(value.pid) || value.pid < 1
+    || typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))
+    || typeof value.workspace !== "string" || !path.isAbsolute(value.workspace)
+    || typeof value.overlay !== "string" || !path.isAbsolute(value.overlay)
+    || !value.file || typeof value.file !== "object" || Array.isArray(value.file)
+    || !["device", "inode", "birthtimeNs"].every((key) => typeof value.file[key] === "string" && /^\\d+$/.test(value.file[key]))
+    || typeof value.file.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.file.sha256)) {
+    throw new Error("Temporary testcase ownership record has an invalid schema.");
+  }
+  if (workspaceRoot !== undefined && value.workspace !== workspaceRoot) {
+    throw new Error("Temporary testcase ownership record belongs to a different workspace.");
+  }
+  if (overlayPath !== undefined && value.overlay !== overlayPath) {
+    throw new Error("Temporary testcase ownership record points to a different overlay.");
+  }
+  const relative = path.relative(value.workspace, value.overlay);
+  if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+    throw new Error("Temporary testcase ownership record points outside its workspace.");
+  }
+  return value;
+}
+
 function cloneJsonValue(value) {
   const ancestors = new Set();
   function validate(item, location) {
@@ -139,6 +165,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   } finally {
     await ownerHandle?.close().catch(() => {});
   }
+  validateWorkflowOverlayOwnerRecord(ownerRecord, { workspaceRoot: rootReal, overlayPath });
   const ownerSerialized = JSON.stringify(ownerRecord) + "\n";
   const ownerInfo = await lstat(ownerPath, { bigint: true });
   const removeOwnerRecord = async () => {
@@ -168,7 +195,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
         currentInfo = await lstat(overlayPath, { bigint: true });
       } catch (error) {
         if (error?.code === "ENOENT") {
-          await rm(ownerPath, { force: true });
+          await removeOwnerRecord();
           return;
         }
         throw error;
@@ -184,7 +211,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
         throw new Error("Temporary testcase overlay was modified; refusing to remove changed content.");
       }
       await rm(overlayPath, { force: true });
-      await rm(ownerPath, { force: true });
+      await removeOwnerRecord();
     },
   };
 }
