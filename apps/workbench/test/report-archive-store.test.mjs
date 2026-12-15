@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -405,6 +405,28 @@ test("fails closed when a stale archive lock has an abandoned reclaim marker", a
       pid: 2147483647,
       token: "abandoned-reclaimer",
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+
+test("fails closed and preserves an unreadable archive lock owner record", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-unreadable-lock-"));
+  const content = "must preserve an unreadable lock";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  const lockPath = path.join(root, ".archive.lock");
+  const malformedOwner = "{ interrupted lock metadata";
+  try {
+    const store = createReportArchiveStore({ root, maxBytes: 1024 });
+    await store.initialize();
+    await writeFile(lockPath, malformedOwner, "utf8");
+
+    await assert.rejects(
+      store.save(content, sha256),
+      error => error.code === "REPORT_ARCHIVE_BUSY",
+    );
+    assert.equal(await readFile(lockPath, "utf8"), malformedOwner);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
