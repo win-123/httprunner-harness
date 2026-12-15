@@ -129,7 +129,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   let ownerHandle;
   try {
     ownerHandle = await open(ownerPath, "wx", 0o600);
-    await ownerHandle.writeFile(JSON.stringify(ownerRecord) + "\\n", "utf8");
+    await ownerHandle.writeFile(JSON.stringify(ownerRecord) + "\n", "utf8");
     await ownerHandle.sync();
   } catch (error) {
     await ownerHandle?.close().catch(() => {});
@@ -139,6 +139,24 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   } finally {
     await ownerHandle?.close().catch(() => {});
   }
+  const ownerSerialized = JSON.stringify(ownerRecord) + "\n";
+  const ownerInfo = await lstat(ownerPath, { bigint: true });
+  const removeOwnerRecord = async () => {
+    let currentOwnerInfo;
+    try {
+      currentOwnerInfo = await lstat(ownerPath, { bigint: true });
+    } catch (error) {
+      if (error?.code === "ENOENT") return;
+      throw error;
+    }
+    if (!currentOwnerInfo.isFile() || currentOwnerInfo.isSymbolicLink()
+      || currentOwnerInfo.dev !== ownerInfo.dev || currentOwnerInfo.ino !== ownerInfo.ino
+      || currentOwnerInfo.birthtimeNs !== ownerInfo.birthtimeNs
+      || await readFile(ownerPath, "utf8") !== ownerSerialized) {
+      throw new Error("Temporary testcase ownership record was replaced or modified; refusing to remove it.");
+    }
+    await rm(ownerPath, { force: true });
+  };
   return {
     relative: path.relative(rootReal, overlayPath).split(path.sep).join("/"),
     absolute: overlayPath,
