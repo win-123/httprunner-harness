@@ -1624,3 +1624,18 @@ test("verifies a runtime manifest against any key in a rotation trust set",()=>{
  assert.equal(verifySignedManifest(envelope,keys).version,manifest.version);
  assert.equal(verifySignedManifest(envelope,JSON.stringify(keys)).version,manifest.version);
 });
+
+test("resolves the bundled process identity helper from Electron resources",()=>{
+ const resourcesPath=path.join(path.sep,"opt","httprunner-harness","resources");
+ assert.equal(
+  resolveProcessIdentityHelperPath("win32",resourcesPath),
+  path.join(resourcesPath,"process-identity-helper","process-identity-helper.exe"),
+ );
+ assert.equal(
+  resolveProcessIdentityHelperPath("darwin",resourcesPath),
+  path.join(resourcesPath,"process-identity-helper","process-identity-helper"),
+ );
+ assert.equal(resolveProcessIdentityHelperPath("linux",resourcesPath),null);
+ assert.equal(resolveProcessIdentityHelperPath("darwin","relative/resources"),null);
+ assert.equal(resolveProcessIdentityHelperPath("win32",undefined),null);
+});
