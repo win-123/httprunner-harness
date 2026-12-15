@@ -190,3 +190,18 @@ test("maps stdin and stdout pipe errors to UNKNOWN without unhandled errors", as
     assert.ok(child.killCalls > 0);
   }
 });
+
+test("returns UNKNOWN for malformed child stream interfaces", async () => {
+  for (const child of [
+    { stdin: {}, stdout: new PassThrough(), once() {}, kill() {} },
+    { stdin: new PassThrough(), stdout: {}, once() {}, kill() {} },
+    { stdin: new PassThrough(), stdout: new PassThrough(), once() {}, kill: "not-callable" },
+  ]) {
+    const result = await queryProcessIdentityWithSidecar({
+      ...base,
+      spawnImpl: () => child,
+    });
+    assert.equal(result.status, "UNKNOWN");
+    assert.equal(result.reason, "invalid-helper-process");
+  }
+});
