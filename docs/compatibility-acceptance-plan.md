@@ -51,15 +51,20 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 
 ## Latest verified evidence
 
-- Harness commit: `b0ee1083b24fd944d4f38635ed481765e5a58b03`.
+- Latest Harness branch commit at this update: `acf43faab129f5794b9cfeb2ff952290738cc50f`.
 - Pinned upstream: HttpRunner `v5.0.0-250818`, source commit `47996ed22fb19dd911e382002cceb898a2897f06`.
-- Real-engine workflows: Linux run `49428620240`; macOS/Windows run `49428620266`; all jobs completed successfully on this exact Harness commit.
-- The three platform jobs emitted `status: passed`. They built and executed the pinned upstream CLI with the Harness compatibility patches.
-- Verified scenarios: JSON/YAML testcase variable injection; two-step extraction and URL reuse; HTTP 404 handling; POST request serialization with query/header/cookie/JSON body; bearer/basic authentication; form-urlencoded and multipart upload; file download integrity; response-header extraction and cookie persistence; Cartesian parameterization and iteration limits; variable precedence and project `.env`; Python custom functions; setup/teardown hook ordering; workflow result extraction; temporary overlay cleanup on failure/cancellation/timeout; testcase immutability; real upstream MCP initialize, tools/list and managed shutdown.
-- Four-platform runtime build verification: run `49428620299`, Windows x64/ARM64 and macOS x64/ARM64 all succeeded.
-- Desktop development build: run `49428620217`; Windows x64/ARM64 and macOS Universal installers were packaged, runtime manifest signature and hashes were verified, and release assets were checked. Development release: `httprunner-dev-49428620217-1`.
-- Main CI: run `49428620575`, success. Runtime platform tests: run `49428620244`, success.
-- This is automated CI and release-asset evidence, not manual installation evidence. Protocol-specific HTTP/2/WebSocket/RPC, browser automation, mobile devices, load testing, full CLI parity, full assertion catalog, extension/plugin discovery, and production signing/notarization remain NOT VERIFIED or BLOCKED as indicated in the matrix.
+- Real-engine integration on the report-tail implementation commit `2901fc2f6a76d816c654b9025fffd94e4519e68d`:
+  - Linux real-engine run `49436096660`: success.
+  - macOS native-engine job `152173470093`: success.
+  - Windows native-engine job `152173470937`: success.
+  - All three platforms emitted `status: passed` and passed the fixture set, including real two-step extraction and URL reuse, response-header extraction, response-cookie persistence, reading workflow values from `hrp_summary.json`, and injecting a login token into the next YAML testcase.
+- Report-tail regression: the workflow runner now retains a bounded 64 KiB tail from stdout and stderr in addition to the initial 1 MiB capture, so a final HttpRunner summary notice is still discoverable after verbose output. Main CI run `49436290366` on commit `acf43faab129f5794b9cfeb2ff952290738cc50f` passed all 608 tests (608 passed, 0 failed), including the regression test for a summary notice emitted after more than 1 MiB of output.
+- Runtime platform tests run `49436290280`: Windows runtime tests and Windows/macOS workspace-file tests passed; macOS runtime tests and macOS history-lock tests were still queued at the time of this update. Do not mark the complete runtime matrix green until those jobs finish.
+- Desktop installer validation run `49436290310`: source validation and signing-configuration checks passed; packaging was skipped because production signing configuration is not supplied.
+- Desktop development build run `49436290711`: runtime builds for Windows x64/ARM64 and macOS x64/ARM64 succeeded; Windows x64 and ARM64 development installers were packaged. The macOS Universal packaging job was still queued at the time of this update. The release workflow published Windows assets, but a macOS DMG/ZIP was not yet present in the release asset list.
+- Development builds are not production releases. Physical installation, launch, upgrade and uninstall are not yet verified.
+- Windows x86 (32-bit) is unsupported; current Windows targets are x64 and ARM64. macOS target is Universal (Intel x64 + Apple Silicon ARM64).
+- Remaining unverified areas include HTTP/2, WebSocket, RPC, browser automation, mobile devices, load testing, full CLI parity, full assertion catalog, extension/plugin discovery, production signing/notarization and manual installation lifecycle tests.
 
 ## Execution plan and exit gates
 
