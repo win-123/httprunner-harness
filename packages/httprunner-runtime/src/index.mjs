@@ -13,6 +13,25 @@ const execFileAsync=promisify(execFile);
 const MAX_BYTES=1024*1024*1024;
 const VERSION=/^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
 const SHA=/^[a-f0-9]{64}$/i;
+const MAX_REDIRECTS=5;
+async function fetchHttpsWithRedirects(initialUrl,options,fetchImpl){
+ let current=new URL(initialUrl);
+ if(current.protocol!=="https:")throw new Error("HttpRunner runtime requests must use HTTPS.");
+ for(let redirects=0;redirects<=MAX_REDIRECTS;redirects++){
+  const response=await fetchImpl(current.href,{...options,redirect:"manual"});
+  if(![301,302,303,307,308].includes(response.status))return response;
+  const location=response.headers?.get?.("location");
+  await response.body?.cancel?.().catch(()=>{});
+  if(!location)throw new Error("HttpRunner runtime redirect is missing Location.");
+  if(redirects===MAX_REDIRECTS)throw new Error("HttpRunner runtime request exceeded the redirect limit.");
+  const next=new URL(location,current);
+  if(next.protocol!=="https:")throw new Error("HttpRunner runtime redirects must remain on HTTPS.");
+  if(next.username||next.password)throw new Error("HttpRunner runtime redirects must not contain credentials.");
+  current=next;
+ }
+ throw new Error("HttpRunner runtime request exceeded the redirect limit.");
+}
+
 export async function renameWithRetry(source,destination,platform=process.platform,renameImpl=rename){
  let attempt=0;
  for(;;){
@@ -333,11 +352,11 @@ function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return n
   return code===0&&out.includes(version)?finish():finish(new Error("Bundled HttpRunner health check failed (exit "+code+"): "+out.trim()));
  });
 });}
-async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchImpl(url,{redirect:"follow",signal:AbortSignal.timeout(120000)});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const contentLength=r.headers.get("content-length");if(contentLength!==null){if(!/^[0-9]+$/.test(contentLength.trim()))throw new Error("HttpRunner download has an invalid content length.");const len=Number(contentLength);if(!Number.isSafeInteger(len)||len!==a.size)throw new Error("HttpRunner download length mismatch.");}let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
+async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchHttpsWithRedirects(url,{signal:AbortSignal.timeout(120000)},fetchImpl);if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const contentLength=r.headers.get("content-length");if(contentLength!==null){if(!/^[0-9]+$/.test(contentLength.trim()))throw new Error("HttpRunner download has an invalid content length.");const len=Number(contentLength);if(!Number.isSafeInteger(len)||len!==a.size)throw new Error("HttpRunner download length mismatch.");}let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
  constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,metadataWriteFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000,renameImpl=rename}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.metadataWriteFileImpl=metadataWriteFileImpl;this.processIdentityImpl=processIdentityImpl;this.renameImpl=renameImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
- async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await this.fetchImpl(this.manifestUrl,{redirect:"follow",signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}});if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
+ async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await fetchHttpsWithRedirects(this.manifestUrl,{signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}},this.fetchImpl);if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
  getSnapshot(){return{available:this.phase==="ready",managed:true,phase:this.phase,progress:this.progress,version:this.result?.version||null,sourceCommit:this.result?.sourceCommit||null,message:this.lastError|| (this.phase==="ready"?"":this.phase==="idle"?"Runtime initialization has not started.":"HttpRunner runtime initialization is in progress.")};}
  async initialize(){if(this.initialization)return this.initialization;this.phase="checking";this.lastError=null;this.progress={phase:"checking",percent:0};this.initialization=this.#initialize().then(result=>{this.result=result;this.phase="ready";this.progress={phase:"ready",percent:100};return result;}).catch(e=>{this.phase="error";this.lastError=e.message;this.initialization=null;throw e;});return this.initialization;}
  async #initialize(){
