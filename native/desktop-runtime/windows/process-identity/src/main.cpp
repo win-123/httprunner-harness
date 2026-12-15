@@ -77,8 +77,8 @@ int self_test() {
 }
 }  // namespace
 
-int main(int argc, char**) {
-  if (argc == 2) return self_test();
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test();
   if (argc != 1) {
     write_response("UNKNOWN");
     return 2;
