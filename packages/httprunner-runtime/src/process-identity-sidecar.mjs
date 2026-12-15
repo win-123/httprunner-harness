@@ -49,10 +49,10 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       if (settled || terminationReason) return;
       terminationReason = reason;
       clearTimeout(timer);
-      stop();
       terminationTimer = setTimeout(() => {
         finish(unknown(`${reason}-termination-unconfirmed`));
       }, TERMINATION_GRACE_MS);
+      stop();
     };
     try {
       child = spawnImpl(helperPath, [], {
