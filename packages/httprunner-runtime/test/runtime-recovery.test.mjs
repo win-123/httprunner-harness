@@ -267,8 +267,8 @@ test("initialize restores the previous healthy runtime when staged directory pro
     const installed = await firstManager.initialize();
     assert.equal(installed.version, "1.0.0");
 
-    // Force a reinstall while retaining the previous executable as a valid backup.
-    await rm(path.join(installed.installDir, "runtime.json"));
+    // A new pinned source commit forces a refresh while preserving the old runtime as backup.
+    const refreshedManifest = { ...manifest, sourceCommit: "b".repeat(40) };
     let failPromotion = true;
     const retryManager = new HttpRunnerRuntimeManager({
       appDataDir,
@@ -294,7 +294,7 @@ test("initialize restores the previous healthy runtime when staged directory pro
         body: Readable.toWeb(Readable.from([artifact])),
       }),
     });
-    retryManager.fetchManifest = async () => manifest;
+    retryManager.fetchManifest = async () => refreshedManifest;
 
     await assert.rejects(retryManager.initialize(), /simulated staged directory promotion failure/);
     const restoredExecutable = path.join(installed.installDir, "hrp");
