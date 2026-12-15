@@ -15,7 +15,7 @@ def query(pid, identity):
         "expectedStartIdentity": identity,
     }
     result = subprocess.run(
-        [helper], input=json.dumps(request) + "\n", text=True, capture_output=True
+        [helper], input=json.dumps(request, separators=(",", ":")) + "\n", text=True, capture_output=True
     )
     if result.returncode != 0:
         raise AssertionError(f"helper exited {result.returncode}: {result.stderr}")
