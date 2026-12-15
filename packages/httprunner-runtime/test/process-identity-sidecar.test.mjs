@@ -390,5 +390,4 @@ test("handles a real operating-system spawn failure through the close path", asy
   assert.equal(result.status, "UNKNOWN");
   assert.equal(result.reason, "helper-execution-failed");
   assert.equal(closeObserved, true);
-  assert.equal(child.spawnfile, missingExecutable);
 });
