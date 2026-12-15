@@ -5,8 +5,8 @@ This checklist separates automated CI evidence from actual end-user installation
 ## Build under test
 
 - Repository: `win-123/httprunner-harness`
-- Harness commit under current automated verification: `67bb84d8a096c6159258ab36291d44818a2685cd`
-- Development release: [httprunner-dev-49446925168-1](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-49446925168-1)
+- Harness commit under current automated verification: `83cc3d507850c4e128b52a2f0b3148e031c70756`
+- Development release: [httprunner-dev-49470940034-1](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-49446925168-1)
 - Version: `0.2.0` (development pre-release; not a production release)
 - Pinned HttpRunner source: `47996ed22fb19dd911e382002cceb898a2897f06`
 - Latest source CI: [run 49450909994](https://github.com/win-123/httprunner-harness/actions/runs/49450909994) completed successfully, including workspace tests and source archive round-trip verification. The new service lifecycle tests cover runtime-ready gating, initialization failure, retry, and shutdown during initialization. This is automated unit-test evidence only; it is not a manual installation or full HttpRunner compatibility acceptance.
@@ -16,10 +16,10 @@ This checklist separates automated CI evidence from actual end-user installation
 
 | Asset | Size (bytes) | SHA-256 |
 |---|---:|---|
-| `HttpRunner.Harness-0.2.0-x64.exe` | 102081883 | `e53171a9521ad25cf8b9552f1c5c936611ac876cfe17be7f343e46b321be4f58` |
-| `HttpRunner.Harness-0.2.0-arm64.exe` | 97795399 | `32465dcee5e87b5ddb2aea367adaf33fa63e2ac2fb91c2bee445e12a43b2a45e` |
-| `HttpRunner.Harness-0.2.0-universal.dmg` | 202358619 | `3bd828751649391167978a618638d7adc8899c8d48341ba9bbec5e74a7d393ef` |
-| `HttpRunner.Harness-0.2.0-universal.zip` | 195995835 | `7ff224c424671f4c8752e0c6f50866d7ef513448a4474fe281faab4622a43b4c` |
+| `HttpRunner.Harness-0.2.0-x64.exe` | 102083131 | `40b5f20bbcb245d62c7001edfbd9a7ed6c502e8d7c3f212fd87b474c7fa6e975` |
+| `HttpRunner.Harness-0.2.0-arm64.exe` | 97796647 | `823f09a74e0d52f1c9af24ea104f56c6caf0d3ae115bd196c9e4ac66907ce771` |
+| `HttpRunner.Harness-0.2.0-universal.dmg` | 202371041 | `d80d7749438640545eb0ca752ae7f3d2efd53f9dbe4f061bded6c7aab98c394e` |
+| `HttpRunner.Harness-0.2.0-universal.zip` | 195997291 | `884300cb03fa68bc33c05f325d669ad6c6bf44cf015e5002967e688629c33e79` |
 
 - Runtime manifest: signed per-build Ed25519 manifest. The desktop build embeds this build's public trust anchor and immutable manifest URL; the verifier checked the manifest signature and runtime hashes.
 - Signing caveat: these are development installers. The workflow does not configure Developer ID signing or Apple notarization, and the Windows installers are not publisher-signed. Gatekeeper/SmartScreen warnings may occur.
