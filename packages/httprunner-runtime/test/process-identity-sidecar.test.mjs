@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import path from "node:path";
-import { queryProcessIdentityWithSidecar } from "../src/process-identity-sidecar.mjs";
+import { queryProcessIdentityWithSidecar, captureProcessIdentityWithSidecar } from "../src/process-identity-sidecar.mjs";
 
 function fakeChild(onRequest) {
   const child = new EventEmitter();
@@ -124,4 +124,45 @@ test("rejects invalid requests and unsupported platforms", async () => {
   const result = await queryProcessIdentityWithSidecar({ ...base, platform: "linux", spawnImpl: () => assert.fail("must not spawn") });
   assert.equal(result.status, "UNKNOWN");
   assert.equal(result.reason, "unsupported-platform");
+});
+
+test("captures a platform-specific process start identity from a versioned helper response", async () => {
+  for (const [platform, startIdentity] of [
+    ["win32", "win-filetime:133700000000000000"],
+    ["darwin", "darwin-proc:1760000000:123456"],
+  ]) {
+    let observedRequest;
+    const result = await captureProcessIdentityWithSidecar({
+      ...base,
+      platform,
+      spawnImpl: (_executable, _args, options) => {
+        const child = fakeChild(c => {
+          c.stdin.on("data", chunk => { observedRequest = JSON.parse(chunk.toString()); });
+          setImmediate(() => response(c, { protocolVersion: 1, status: "CAPTURED", startIdentity }));
+        });
+        return child;
+      },
+    });
+    assert.deepEqual(result, { status: "CAPTURED", startIdentity, reason: "native-helper-result" });
+    assert.equal(observedRequest.operation, "capture-process-identity");
+    assert.equal(observedRequest.platform, platform);
+    assert.equal(observedRequest.pid, base.pid);
+    assert.equal(observedRequest.expectedStartIdentity, undefined);
+  }
+});
+
+test("rejects malformed captured identities and unexpected response fields", async () => {
+  for (const responseValue of [
+    { protocolVersion: 1, status: "CAPTURED", startIdentity: "not-an-os-identity" },
+    { protocolVersion: 1, status: "CAPTURED", startIdentity: "win-filetime:1", extra: true },
+    { protocolVersion: 2, status: "CAPTURED", startIdentity: "win-filetime:1" },
+    { protocolVersion: 1, status: "ALIVE_MATCH", startIdentity: "win-filetime:1" },
+  ]) {
+    const result = await captureProcessIdentityWithSidecar({
+      ...base,
+      spawnImpl: () => fakeChild(child => setImmediate(() => response(child, responseValue))),
+    });
+    assert.equal(result.status, "UNKNOWN");
+    assert.equal(result.reason, "invalid-helper-response");
+  }
 });
