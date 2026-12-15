@@ -6,19 +6,9 @@ param(
 $ErrorActionPreference = "Stop"
 $helper = (Resolve-Path -LiteralPath $HelperPath).Path
 
-$probeText = & $helper --self-test
-if ($LASTEXITCODE -ne 0) {
-  throw "Native process-time self-test failed with exit code $LASTEXITCODE"
-}
-$probe = $probeText | ConvertFrom-Json
+function Invoke-HelperRequest {
+  param([string]$InputText)
 
-function Assert-QueryStatus {
-  param(
-    [System.Collections.IDictionary]$Request,
-    [string]$ExpectedStatus,
-    [int]$ExpectedExitCode = 0
-  )
-  $json = $Request | ConvertTo-Json -Compress
   $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
   $startInfo.FileName = $helper
   $startInfo.UseShellExecute = $false
@@ -26,74 +16,113 @@ function Assert-QueryStatus {
   $startInfo.RedirectStandardInput = $true
   $startInfo.RedirectStandardOutput = $true
   $process = [System.Diagnostics.Process]::Start($startInfo)
-  $process.StandardInput.NewLine = "`r`n"
-  $process.StandardInput.WriteLine($json)
-  $process.StandardInput.Close()
-  $output = $process.StandardOutput.ReadToEnd()
-  $process.WaitForExit()
-  $exitCode = $process.ExitCode
-  $process.Dispose()
-  if ($exitCode -ne $ExpectedExitCode) {
-    throw "Expected helper exit code $ExpectedExitCode, got $exitCode"
+  try {
+    $process.StandardInput.NewLine = "`r`n"
+    $process.StandardInput.WriteLine($InputText)
+    $process.StandardInput.Close()
+    $output = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    return [pscustomobject]@{
+      ExitCode = $process.ExitCode
+      Output = $output
+    }
   }
-  $response = $output | ConvertFrom-Json
-  if ($response.protocolVersion -ne 1 -or $response.status -ne $ExpectedStatus) {
-    throw "Expected status $ExpectedStatus, got $($response | ConvertTo-Json -Compress)"
+  finally {
+    $process.Dispose()
   }
 }
 
-$base = [ordered]@{
-  protocolVersion = 1
-  operation = "query-process-identity"
-  platform = "win32"
-  pid = [int]$probe.pid
-  expectedStartIdentity = [string]$probe.expectedStartIdentity
+# Keep the probe process alive while querying its PID. A one-shot --self-test
+# that exits before the query would correctly be classified as DEAD.
+$probeInfo = [System.Diagnostics.ProcessStartInfo]::new()
+$probeInfo.FileName = $helper
+$probeInfo.ArgumentList.Add("--self-test")
+$probeInfo.UseShellExecute = $false
+$probeInfo.CreateNoWindow = $true
+$probeInfo.RedirectStandardInput = $true
+$probeInfo.RedirectStandardOutput = $true
+$probeProcess = [System.Diagnostics.Process]::Start($probeInfo)
+try {
+  $probeLine = $probeProcess.StandardOutput.ReadLine()
+  if ([string]::IsNullOrWhiteSpace($probeLine)) {
+    throw "Native process-time self-test did not return an identity."
+  }
+  $probe = $probeLine | ConvertFrom-Json
+
+  $base = [ordered]@{
+    protocolVersion = 1
+    operation = "query-process-identity"
+    platform = "win32"
+    pid = [int]$probe.pid
+    expectedStartIdentity = [string]$probe.expectedStartIdentity
+  }
+
+  function Assert-QueryStatus {
+    param(
+      [System.Collections.IDictionary]$Request,
+      [string]$ExpectedStatus,
+      [int]$ExpectedExitCode = 0
+    )
+    $json = $Request | ConvertTo-Json -Compress
+    $result = Invoke-HelperRequest -InputText $json
+    if ($result.ExitCode -ne $ExpectedExitCode) {
+      throw "Expected helper exit code $ExpectedExitCode, got $($result.ExitCode)"
+    }
+    $response = $result.Output | ConvertFrom-Json
+    if ($response.protocolVersion -ne 1 -or $response.status -ne $ExpectedStatus) {
+      throw "Expected status $ExpectedStatus, got $($response | ConvertTo-Json -Compress)"
+    }
+  }
+
+  Assert-QueryStatus -Request $base -ExpectedStatus "ALIVE_MATCH"
+
+  $mismatch = $base.Clone()
+  $mismatch.expectedStartIdentity = "win-filetime:1"
+  Assert-QueryStatus -Request $mismatch -ExpectedStatus "DEAD"
+
+  $missing = $base.Clone()
+  $missing.pid = [uint32]::MaxValue
+  Assert-QueryStatus -Request $missing -ExpectedStatus "DEAD"
+
+  $malformed = Invoke-HelperRequest -InputText "{not-json"
+  $malformedResponse = $malformed.Output | ConvertFrom-Json
+  if ($malformed.ExitCode -ne 2 -or $malformedResponse.protocolVersion -ne 1 -or
+      $malformedResponse.status -ne "UNKNOWN") {
+    throw "Malformed request did not fail closed with UNKNOWN."
+  }
+
+  $unknownField = $base.Clone()
+  $unknownField.unexpected = "reject"
+  $unknown = Invoke-HelperRequest -InputText ($unknownField | ConvertTo-Json -Compress)
+  $unknownResponse = $unknown.Output | ConvertFrom-Json
+  if ($unknown.ExitCode -ne 2 -or $unknownResponse.status -ne "UNKNOWN") {
+    throw "Request with unknown fields did not fail closed."
+  }
+
+  $oversized = Invoke-HelperRequest -InputText ('x' * 4096)
+  $oversizedResponse = $oversized.Output | ConvertFrom-Json
+  if ($oversized.ExitCode -ne 2 -or $oversizedResponse.protocolVersion -ne 1 -or
+      $oversizedResponse.status -ne "UNKNOWN") {
+    throw "Oversized request did not fail closed with UNKNOWN."
+  }
+
+  $trailingText = ($base | ConvertTo-Json -Compress) + "`r`n" + "{}"
+  $trailing = Invoke-HelperRequest -InputText $trailingText
+  $trailingResponse = $trailing.Output | ConvertFrom-Json
+  if ($trailing.ExitCode -ne 2 -or $trailingResponse.protocolVersion -ne 1 -or
+      $trailingResponse.status -ne "UNKNOWN") {
+    throw "Trailing request data did not fail closed with UNKNOWN."
+  }
+
+  Write-Host "Windows process identity protocol smoke tests passed."
 }
-
-Assert-QueryStatus -Request $base -ExpectedStatus "ALIVE_MATCH"
-
-$mismatch = $base.Clone()
-$mismatch.expectedStartIdentity = "win-filetime:1"
-Assert-QueryStatus -Request $mismatch -ExpectedStatus "DEAD"
-
-# A PID outside the system's valid process range must be reported as absent,
-# not as an access-denied or generic query failure.
-$missing = $base.Clone()
-$missing.pid = [uint32]::MaxValue
-Assert-QueryStatus -Request $missing -ExpectedStatus "DEAD"
-
-$malformedOutput = "{not-json" | & $helper
-$malformedExit = $LASTEXITCODE
-$malformedResponse = $malformedOutput | ConvertFrom-Json
-if ($malformedExit -ne 2 -or $malformedResponse.protocolVersion -ne 1 -or
-    $malformedResponse.status -ne "UNKNOWN") {
-  throw "Malformed request did not fail closed with UNKNOWN."
+finally {
+  if (-not $probeProcess.HasExited) {
+    $probeProcess.StandardInput.Close()
+    $probeProcess.WaitForExit()
+  }
+  if ($probeProcess.ExitCode -ne 0) {
+    throw "Native process-time probe exited with code $($probeProcess.ExitCode)"
+  }
+  $probeProcess.Dispose()
 }
-
-$unknownField = $base.Clone()
-$unknownField.unexpected = "reject"
-$unknownOutput = ($unknownField | ConvertTo-Json -Compress) | & $helper
-$unknownExit = $LASTEXITCODE
-$unknownResponse = $unknownOutput | ConvertFrom-Json
-if ($unknownExit -ne 2 -or $unknownResponse.status -ne "UNKNOWN") {
-  throw "Request with unknown fields did not fail closed."
-}
-
-$oversizedInput = ('x' * 4096) | & $helper
-$oversizedExit = $LASTEXITCODE
-$oversizedResponse = $oversizedInput | ConvertFrom-Json
-if ($oversizedExit -ne 2 -or $oversizedResponse.protocolVersion -ne 1 -or
-    $oversizedResponse.status -ne "UNKNOWN") {
-  throw "Oversized request did not fail closed with UNKNOWN."
-}
-
-$trailingData = ($base | ConvertTo-Json -Compress) + "`r`n" + "{}"
-$trailingOutput = $trailingData | & $helper
-$trailingExit = $LASTEXITCODE
-$trailingResponse = $trailingOutput | ConvertFrom-Json
-if ($trailingExit -ne 2 -or $trailingResponse.protocolVersion -ne 1 -or
-    $trailingResponse.status -ne "UNKNOWN") {
-  throw "Trailing request data did not fail closed with UNKNOWN."
-}
-
-Write-Host "Windows process identity protocol smoke tests passed."
