@@ -69,6 +69,16 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       stdout = Buffer.concat([stdout, bytes]);
     });
     child.once("error", () => finish(unknown("helper-execution-failed")));
+    // Pipe failures are distinct from process exit failures. Observe both so
+    // an EPIPE/read error cannot become an unhandled EventEmitter error.
+    child.stdin.once("error", () => {
+      stop();
+      finish(unknown("helper-request-failed"));
+    });
+    child.stdout.once("error", () => {
+      stop();
+      finish(unknown("helper-output-failed"));
+    });
     child.once("close", code => {
       if (settled) return;
       if (code !== 0) {
