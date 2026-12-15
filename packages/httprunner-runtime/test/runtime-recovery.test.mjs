@@ -155,3 +155,44 @@ test("runtime manifest follows bounded HTTPS redirects", async () => {
   await rm(root, { recursive: true, force: true });
  }
 });
+
+
+test("initialize can retry cleanly after a transient runtime download failure", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-download-retry-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    let attempts = 0;
+    const manager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("simulated temporary network outage");
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+          body: Readable.toWeb(Readable.from([artifact])),
+        };
+      },
+    });
+    manager.fetchManifest = async () => manifest;
+
+    await assert.rejects(manager.initialize(), /simulated temporary network outage/);
+    assert.equal(manager.getSnapshot().phase, "error");
+    assert.equal(manager.getSnapshot().available, false);
+
+    const recovered = await manager.initialize();
+    assert.equal(recovered.version, "1.0.0");
+    assert.equal(manager.getSnapshot().phase, "ready");
+    assert.equal(manager.getSnapshot().available, true);
+    assert.equal(attempts, 2);
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
