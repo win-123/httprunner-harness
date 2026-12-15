@@ -312,6 +312,47 @@ test("accepts a changed HttpRunner summary when its filesystem timestamp collide
   }
 });
 
+test("rejects a workspace summary symlink that resolves outside the workspace", async t => {
+  const { mkdtemp, rm, symlink, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-symlink-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "harness-summary-outside-"));
+  const summaryPath = path.join(root, "hrp_summary.json");
+  const outsideSummary = path.join(outside, "hrp_summary.json");
+  await writeFile(outsideSummary, JSON.stringify({
+    details: [{ in_out: { export_vars: { token: "outside-token" } } }],
+  }), "utf8");
+  try {
+    try {
+      await symlink(outsideSummary, summaryPath);
+    } catch (error) {
+      if (["EPERM", "EACCES", "ENOTSUP"].includes(error?.code)) {
+        t.skip("symbolic links are unavailable in this environment");
+        return;
+      }
+      throw error;
+    }
+    const engine = {
+      async executeCommand(command, args, options) {
+        options.onOutput({ stream: "stderr", text: JSON.stringify({
+          message: "summary saved successfully", path: "hrp_summary.json",
+        }) + "\\n" });
+        return { status: "succeeded", exitCode: 0, signal: null };
+      },
+    };
+    await assert.rejects(() => executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    }), /outside the workspace/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
 test("rejects an HttpRunner summary larger than the bounded read limit", async () => {
   const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
