@@ -102,8 +102,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
     try {
       child.stdin.end(JSON.stringify(request.body));
     } catch {
-      stop();
-      finish(unknown("helper-request-failed"));
+      terminate("helper-request-failed");
     }
   });
 }
