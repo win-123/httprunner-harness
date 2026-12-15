@@ -42,8 +42,9 @@ jobs:
         run: cmake -S native/desktop-runtime/windows/process-identity -B build/process-identity -A ${{ matrix.cmake_arch }}
       - name: Build helper
         run: cmake --build build/process-identity --config Release --parallel
-      - name: Smoke test native process-time API
-        run: ./build/process-identity/Release/process-identity-helper.exe --self-test
+      - name: Test live identity, PID reuse mismatch, and fail-closed parsing
+        shell: pwsh
+        run: ./native/desktop-runtime/windows/process-identity/test/smoke-test.ps1 -HelperPath ./build/process-identity/Release/process-identity-helper.exe
       - name: Upload helper binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
