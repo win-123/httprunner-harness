@@ -257,6 +257,7 @@ test("confirms termination of a real operating-system helper subprocess", async 
   const startedAt = Date.now();
   const result = await queryProcessIdentityWithSidecar({
     ...base,
+    helperPath: process.execPath,
     timeoutMs: 100,
     spawnImpl: (_helperPath, _args, options) => {
       child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], options);

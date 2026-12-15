@@ -60,7 +60,7 @@ test("runs a workflow through the real engine service boundary and carries HttpR
     preflight: workflow(),
     engineService: engine,
     resolveTestcase: async testcase => ({ relative: testcase }),
-    cwd: "/workspace",
+    cwd: process.cwd(),
   });
 
   assert.equal(result.status, "succeeded");
@@ -81,7 +81,7 @@ test("propagates a non-zero HttpRunner process exit through workflow failure and
     preflight: workflow(),
     engineService: engine,
     resolveTestcase: async testcase => ({ relative: testcase }),
-    cwd: "/workspace",
+    cwd: process.cwd(),
   });
 
   assert.equal(result.status, "failed");

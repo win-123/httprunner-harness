@@ -17,7 +17,7 @@ const resolve = async testcase => ({ relative: testcase });
 test("executes request nodes sequentially and records each result", async () => {
   const engine = mockEngine();
   const events = [];
-  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd(), onEvent: event => events.push(event) });
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace", onEvent: event => events.push(event) });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(engine.calls.map(call => call[1][0]), ["tests/0.yaml", "tests/1.yaml", "tests/2.yaml"]);
   assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
@@ -27,7 +27,7 @@ test("executes request nodes sequentially and records each result", async () => 
 
 test("stops after first failed request and marks later nodes skipped", async () => {
   const engine = mockEngine(async () => ({ status: "failed", exitCode: 7, signal: null }));
-  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd() });
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace" });
   assert.equal(result.status, "failed");
   assert.equal(result.exitCode, 7);
   assert.equal(engine.calls.length, 1);
@@ -37,7 +37,7 @@ test("stops after first failed request and marks later nodes skipped", async () 
 test("honors cancellation before starting the next request", async () => {
   const controller = new AbortController();
   const engine = mockEngine(async () => { controller.abort(); return { status: "cancelled", exitCode: null, signal: "SIGTERM" }; });
-  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd(), signal: controller.signal });
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace", signal: controller.signal });
   assert.equal(result.status, "cancelled");
   assert.equal(engine.calls.length, 1);
   assert.deepEqual(result.steps.map(step => step.status), ["cancelled", "skipped", "skipped"]);
@@ -45,7 +45,7 @@ test("honors cancellation before starting the next request", async () => {
 
 test("stops safely when testcase resolution fails", async () => {
   const engine = mockEngine();
-  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: async () => { throw new Error("outside workspace"); }, cwd: process.cwd() });
+  const result = await executeWorkflowSequence({ preflight: plan(), engineService: engine, resolveTestcase: async () => { throw new Error("outside workspace"); }, cwd: "/workspace" });
   assert.equal(result.status, "failed");
   assert.equal(engine.calls.length, 0);
   assert.equal(result.steps[0].error, "outside workspace");
@@ -62,7 +62,7 @@ test("reruns the prefix to rebuild context before the selected node", async () =
   const engine = mockEngine();
   const events = [];
   const result = await executeWorkflowSequence({
-    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
     startNodeId: "node-1", onEvent: event => events.push(event),
   });
   assert.equal(result.status, "succeeded");
@@ -87,7 +87,7 @@ test("keeps the remaining suffix skipped when a selected-node rerun fails", asyn
     ? ({ status: "failed", exitCode: 9, signal: null })
     : ({ status: "succeeded", exitCode: 0, signal: null }));
   const result = await executeWorkflowSequence({
-    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
     startNodeId: "node-1",
   });
   assert.equal(result.status, "failed");
@@ -100,7 +100,7 @@ test("keeps the remaining suffix skipped when a selected-node rerun fails", asyn
 test("stops a node rerun when a context-rebuild prefix step fails", async () => {
   const engine = mockEngine(async () => ({ status: "failed", exitCode: 8, signal: null }));
   const result = await executeWorkflowSequence({
-    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight: plan(), engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
     startNodeId: "node-2",
   });
   assert.equal(result.status, "failed");
@@ -127,7 +127,7 @@ test("passes extracted HttpRunner values through extract and assert workflow nod
     { nodeId: "check-status", type: "assert", title: "Check status", config: { variable: "status", operator: "equals", expected: 200 } },
   ] };
   const result = await executeWorkflowSequence({
-    preflight, engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
   });
   assert.equal(result.status, "succeeded");
   assert.equal(calls.length, 1);
@@ -145,7 +145,7 @@ test("fails an assertion and skips following workflow nodes", async () => {
   ] };
   const engine = mockEngine();
   const result = await executeWorkflowSequence({
-    preflight, engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
   });
   assert.equal(result.status, "failed");
   assert.equal(engine.calls.length, 0);
@@ -211,7 +211,7 @@ test("fails extraction explicitly when HttpRunner stdout exceeds the capture lim
     { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
   ] };
   const result = await executeWorkflowSequence({
-    preflight, engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
   });
   assert.equal(result.status, "failed");
   assert.match(result.steps[1].error, /exceeded the 1 MiB capture limit/);
@@ -240,7 +240,7 @@ test("fails extraction when captured output is truncated even if the requested v
     { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
   ] };
   const result = await executeWorkflowSequence({
-    preflight, engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    preflight, engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
   });
   assert.equal(result.status, "failed");
   assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "failed", "skipped"]);
@@ -656,7 +656,7 @@ test("preserves extracted special property names without changing object prototy
       { nodeId: "request", type: "request", title: "Request", args: ["run", "case.yaml", "--log-json"] },
       { nodeId: "assert-proto", type: "assert", title: "Check own proto key", config: { variable: "__proto__", operator: "exists" } },
     ] },
-    engineService: engine, resolveTestcase: resolve, cwd: process.cwd(),
+    engineService: engine, resolveTestcase: resolve, cwd: "/workspace",
   });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(result.contextNames.sort(), ["__proto__", "constructor", "token"]);
@@ -670,7 +670,7 @@ test("reports assertion failure details consistently in result and completion ev
       { nodeId: "check", type: "assert", title: "Check status", config: { variable: "http_status", operator: "equals", expected: 200 } },
       { nodeId: "later", type: "request", title: "Later", args: ["run", "later.yaml", "--log-json"] },
     ] },
-    engineService: mockEngine(), resolveTestcase: resolve, cwd: process.cwd(),
+    engineService: mockEngine(), resolveTestcase: resolve, cwd: "/workspace",
     onEvent: event => events.push(event),
   });
   const step = result.steps[0];
