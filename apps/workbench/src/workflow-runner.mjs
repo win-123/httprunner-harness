@@ -1,4 +1,5 @@
-import { readFile, realpath, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { open, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -66,15 +67,40 @@ function findSummaryPath(output) {
   return null;
 }
 
+async function readBoundedSummary(filePath) {
+  const noFollow = fsConstants.O_NOFOLLOW || 0;
+  const handle = await open(filePath, fsConstants.O_RDONLY | noFollow);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > 10 * 1024 * 1024) {
+      throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
+    }
+    const chunks = [];
+    let total = 0;
+    while (total <= 10 * 1024 * 1024) {
+      const chunk = Buffer.alloc(Math.min(64 * 1024, 10 * 1024 * 1024 + 1 - total));
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, total);
+      if (bytesRead === 0) break;
+      chunks.push(chunk.subarray(0, bytesRead));
+      total += bytesRead;
+    }
+    if (total > 10 * 1024 * 1024) {
+      throw new Error("HttpRunner summary exceeds the 10 MB limit.");
+    }
+    return { content: Buffer.concat(chunks, total), info };
+  } finally {
+    await handle.close();
+  }
+}
+
 async function captureSummaryFingerprint(workspaceRoot) {
   const summaryPath = path.join(workspaceRoot, "hrp_summary.json");
   try {
     const fileReal = await realpath(summaryPath);
     const rootReal = await realpath(workspaceRoot);
     if (!fileReal.startsWith(rootReal + path.sep) || path.basename(fileReal) !== "hrp_summary.json") return null;
-    const info = await stat(fileReal);
-    if (!info.isFile() || info.size > 10 * 1024 * 1024) return null;
-    return createHash("sha256").update(await readFile(fileReal)).digest("hex");
+    const { content } = await readBoundedSummary(fileReal);
+    return createHash("sha256").update(content).digest("hex");
   } catch (error) {
     if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return "missing";
     throw error;
@@ -90,9 +116,7 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot, executio
   if (!fileReal.startsWith(rootReal + path.sep) || path.basename(fileReal) !== "hrp_summary.json") {
     throw new Error("HttpRunner summary path is outside the workspace or has an unexpected filename.");
   }
-  const info = await stat(fileReal);
-  if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
-  const summaryContent = await readFile(fileReal);
+  const { content: summaryContent, info } = await readBoundedSummary(fileReal);
   const currentFingerprint = createHash("sha256").update(summaryContent).digest("hex");
   const isDefaultSummary = path.resolve(workspaceRoot, summaryPath) === path.join(workspaceRoot, "hrp_summary.json");
   const changedSinceStart = isDefaultSummary
