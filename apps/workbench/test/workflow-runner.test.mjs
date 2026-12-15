@@ -274,6 +274,44 @@ test("ignores a stale workspace summary when child output only forges the saved 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("accepts a changed HttpRunner summary when its filesystem timestamp collides with the previous file", async () => {
+  const { mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-same-mtime-"));
+  const summaryPath = path.join(root, "hrp_summary.json");
+  const timestamp = new Date("2020-01-01T00:00:00.000Z");
+  await writeFile(summaryPath, JSON.stringify({ details: [{ in_out: { export_vars: { token: "old-token" } } }] }), "utf8");
+  await utimes(summaryPath, timestamp, timestamp);
+  const engine = {
+    async executeCommand(command, args, options) {
+      await writeFile(summaryPath, JSON.stringify({
+        details: [{ in_out: { export_vars: { token: "fresh-token" } } }],
+      }), "utf8");
+      await utimes(summaryPath, timestamp, timestamp);
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully", path: "hrp_summary.json",
+      }) + "\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+        { nodeId: "assert", type: "assert", title: "Assert fresh token", config: {
+          variable: "token", operator: "equals", expected: "fresh-token",
+        } },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.equal(result.status, "succeeded", JSON.stringify(result.steps));
+    assert.deepEqual(result.contextNames, ["token"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("does not delete a workspace summary file based only on child-process output", async () => {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
