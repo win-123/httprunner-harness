@@ -1,0 +1,53 @@
+name: Native process identity helper
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+    paths:
+      - "native/desktop-runtime/windows/process-identity/**"
+      - ".github/workflows/native-process-identity.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "native/desktop-runtime/windows/process-identity/**"
+      - ".github/workflows/native-process-identity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-process-identity-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-helper:
+    name: Windows helper (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            cmake_arch: x64
+          - arch: arm64
+            cmake_arch: ARM64
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Configure helper
+        run: cmake -S native/desktop-runtime/windows/process-identity -B build/process-identity -A ${{ matrix.cmake_arch }}
+      - name: Build helper
+        run: cmake --build build/process-identity --config Release --parallel
+      - name: Smoke test native process-time API
+        run: ./build/process-identity/Release/process-identity-helper.exe --self-test
+      - name: Upload helper binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: process-identity-windows-${{ matrix.arch }}
+          path: build/process-identity/Release/process-identity-helper.exe
+          if-no-files-found: error
+          retention-days: 14
