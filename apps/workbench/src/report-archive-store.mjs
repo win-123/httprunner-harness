@@ -112,9 +112,15 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     return usedBytes;
   }
 
-  async function getUsage() {
+  async function getUsageUnlocked() {
     const usedBytes = await scanUsage();
     return { usedBytes, maxBytes, remainingBytes: Math.max(0, maxBytes - usedBytes) };
+  }
+
+  function getUsage() {
+    const next = writeQueue.catch(() => {}).then(() => withFileLock(getUsageUnlocked));
+    writeQueue = next;
+    return next;
   }
 
   async function saveUnlocked(content, expectedSha256) {
@@ -218,7 +224,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
       }
     }
     await visit(archiveRoot);
-    const usage = await getUsage();
+    const usage = await getUsageUnlocked();
     return {
       status: failed.length ? "partial" : "completed",
       removed,
@@ -339,7 +345,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
       }
     }
     await visit(archiveRoot);
-    return { quarantined, ...await getUsage() };
+    return { quarantined, ...await getUsageUnlocked() };
   }
 
   function quarantineCorrupt(referenced = []) {
