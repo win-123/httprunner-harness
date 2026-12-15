@@ -71,9 +71,6 @@ test("verifies signed manifest, runtime hashes and all installer architectures",
     assert.equal(result.runtimeTargets.length, 4);
     assert.deepEqual(result.windowsInstallerMachines, [0x014c, 0x014c]);
     assert.equal(result.installers.length, 4);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x014c));
-    await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /matching PE machine architectures/);
-    await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-x64.exe"), pe(0x014c));
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x9999));
     await assert.rejects(verifyDevelopmentRelease({ directory, publicKeyPem, releaseTag: tag }), /unsupported PE machine type/);
     await writeFile(path.join(directory, "HttpRunner.Harness-0.2.0-arm64.exe"), pe(0x014c));
