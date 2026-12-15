@@ -346,3 +346,28 @@ test("archive diagnostics quantify referenced and reclaimable bytes for quota gu
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("archive usage snapshots coordinate with pruning across store instances", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-usage-prune-lock-"));
+  const content = "usage snapshot must not race archive unlink";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  try {
+    const writer = createReportArchiveStore({ root, maxBytes: 1024 });
+    const observer = createReportArchiveStore({ root, maxBytes: 1024 });
+    const cleaner = createReportArchiveStore({ root, maxBytes: 1024 });
+    await Promise.all([writer.initialize(), observer.initialize(), cleaner.initialize()]);
+    await writer.save(content, sha256);
+
+    const [usage, pruned] = await Promise.all([
+      observer.getUsage(),
+      cleaner.prune([]),
+    ]);
+    assert.ok([0, Buffer.byteLength(content)].includes(usage.usedBytes),
+      "usage must reflect a complete pre-cleanup or post-cleanup snapshot");
+    assert.equal(pruned.removedBytes, Buffer.byteLength(content));
+    assert.equal((await observer.getUsage()).usedBytes, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
