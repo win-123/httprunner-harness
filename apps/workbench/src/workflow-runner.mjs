@@ -259,7 +259,7 @@ export async function executeWorkflowSequence({
       let extracted = {};
       let summaryAvailable = false;
       try {
-        const summaryValues = await collectExtractedValuesFromSummary(stderrOutput, cwd, executionStartedAt);
+        const summaryValues = await collectExtractedValuesFromSummary(stdoutOutput + "\n" + stderrOutput, cwd, executionStartedAt);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
         else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {
