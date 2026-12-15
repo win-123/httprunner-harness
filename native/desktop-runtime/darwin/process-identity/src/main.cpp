@@ -22,6 +22,29 @@ bool digits(std::string_view value) {
   for (char c : value) if (c < '0' || c > '9') return false;
   return true;
 }
+
+void capture_response(const char* status, std::uint64_t sec = 0, std::uint64_t usec = 0) {
+  if (sec == 0) { response(status); return; }
+  std::cout << "{\"protocolVersion\":1,\"status\":\"" << status
+            << "\",\"startIdentity\":\"darwin-proc:" << sec << ":" << usec << "\"}\n";
+}
+bool parse_capture_request(const std::string& input, pid_t& pid) {
+  constexpr std::string_view prefix =
+      "{\"protocolVersion\":1,\"operation\":\"capture-process-identity\","
+      "\"platform\":\"darwin\",\"pid\":";
+  if (input.size() <= prefix.size() + 1 ||
+      input.compare(0, prefix.size(), prefix) != 0 ||
+      input.compare(input.size() - 1, 1, "}") != 0) return false;
+  const auto value = std::string_view(input).substr(prefix.size(), input.size() - prefix.size() - 1);
+  std::uint64_t parsed = 0;
+  const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+  if (!digits(value) || result.ec != std::errc{} ||
+      result.ptr != value.data() + value.size() ||
+      parsed == 0 || parsed > static_cast<std::uint64_t>(std::numeric_limits<pid_t>::max())) return false;
+  pid = static_cast<pid_t>(parsed);
+  return true;
+}
+
 bool parse_request(const std::string& input, pid_t& pid, std::uint64_t& sec, std::uint64_t& usec) {
   constexpr std::string_view prefix =
       "{\"protocolVersion\":1,\"operation\":\"query-process-identity\","
@@ -109,6 +132,17 @@ int main(int argc, char** argv) {
   }
   if (input.find('\n') != std::string::npos || input.find('\r') != std::string::npos) {
     response("UNKNOWN"); return 2;
+  }
+  pid_t capture_pid = 0;
+  if (parse_capture_request(input, capture_pid)) {
+    std::uint64_t captured_sec = 0, captured_usec = 0;
+    bool confirmed_dead = false;
+    if (!start_identity(capture_pid, captured_sec, captured_usec, confirmed_dead)) {
+      capture_response(confirmed_dead ? "DEAD" : "UNKNOWN");
+      return 0;
+    }
+    capture_response("CAPTURED", captured_sec, captured_usec);
+    return 0;
   }
   pid_t pid = 0;
   std::uint64_t expected_sec = 0, expected_usec = 0;
