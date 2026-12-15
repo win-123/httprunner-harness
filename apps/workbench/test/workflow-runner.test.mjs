@@ -767,6 +767,48 @@ test("cleans temporary testcase overlays after engine errors, failures, and canc
 });
 
 
+test("cleans a testcase overlay when Summary snapshot fails before engine startup", async () => {
+  const { mkdir, mkdtemp, readdir, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-snapshot-failure-"));
+  const resultsDirectory = path.join(root, "results");
+  await mkdir(resultsDirectory);
+  await writeFile(path.join(root, "login.json"), JSON.stringify({ config: { variables: {} } }));
+  await writeFile(path.join(root, "next.json"), JSON.stringify({ config: { variables: {} } }));
+  let calls = 0;
+  const engine = {
+    async executeCommand(command, args, options) {
+      calls += 1;
+      if (calls === 1) {
+        await Promise.all(Array.from({ length: 5001 }, (_, index) =>
+          writeFile(path.join(resultsDirectory, "entry-" + index), "x")));
+        options.onOutput({ stream: "stdout", text: JSON.stringify({
+          type: "extract", extracted: { access_token: "overlay-cleanup-token" },
+        }) + "\\n" });
+      }
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.json", "--log-json"] },
+        { nodeId: "next", type: "request", title: "Next", args: ["run", "next.json", "--log-json"] },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative, absolute: path.join(root, relative) }),
+      cwd: root,
+    });
+    assert.equal(result.status, "failed");
+    assert.match(result.steps[1].error, /too many entries to safely snapshot/);
+    assert.equal(calls, 1, "the engine must not start after the unsafe snapshot fails");
+    assert.deepEqual((await readdir(root)).filter(name => name.startsWith("harness-workflow-")), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("fails the workflow with an explicit diagnostic when overlay cleanup fails", async () => {
   const { mkdir, mkdtemp, readdir, rm, unlink, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
