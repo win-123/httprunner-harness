@@ -9,7 +9,7 @@ function pe(machine) {
   const buffer = Buffer.alloc(512);
   buffer.write("MZ", 0, "ascii");
   buffer.writeUInt32LE(0x80, 0x3c);
-  buffer.write("PE\\0\\0", 0x80, "ascii");
+  buffer.write("PE\0\0", 0x80, "ascii");
   buffer.writeUInt16LE(machine, 0x84);
   return buffer;
 }
