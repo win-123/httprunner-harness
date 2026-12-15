@@ -645,7 +645,7 @@ test("workflow context overrides testcase defaults without losing nested or unre
         options.onOutput({ stream: "stdout", text: JSON.stringify({
           type: "extract",
           extracted: { token: "workflow-token", nested: { mode: "workflow", roles: ["reader", "writer"] } },
-        }) + "\\n" });
+        }) + "\n" });
       } else {
         const overlayPath = path.join(root, args[0]);
         const injected = JSON.parse(await readFile(overlayPath, "utf8"));
