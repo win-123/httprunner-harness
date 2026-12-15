@@ -5,11 +5,13 @@ on:
     branches: ["main", "feature/**"]
     paths:
       - "native/desktop-runtime/windows/process-identity/**"
+      - "native/desktop-runtime/darwin/process-identity/**"
       - ".github/workflows/native-process-identity.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "native/desktop-runtime/windows/process-identity/**"
+      - "native/desktop-runtime/darwin/process-identity/**"
       - ".github/workflows/native-process-identity.yml"
   workflow_dispatch:
 
@@ -51,5 +53,36 @@ jobs:
         with:
           name: process-identity-windows-${{ matrix.arch }}
           path: build/process-identity/Release/process-identity-helper.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-helper:
+    name: macOS helper (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-13
+            cmake_arch: x86_64
+          - arch: arm64
+            runner: macos-14
+            cmake_arch: arm64
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Configure helper
+        run: cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES=${{ matrix.cmake_arch }}
+      - name: Build helper
+        run: cmake --build build/process-identity --config Release --parallel
+      - name: Upload helper binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: process-identity-darwin-${{ matrix.arch }}
+          path: build/process-identity/process-identity-helper
           if-no-files-found: error
           retention-days: 14
