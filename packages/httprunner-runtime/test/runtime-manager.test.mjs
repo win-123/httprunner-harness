@@ -7,7 +7,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, utimes, 
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
-import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager,getProcessIdentity,renameWithRetry} from "../src/index.mjs";
+import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,HttpRunnerRuntimeManager,getProcessIdentity,resolveProcessIdentityHelperPath,renameWithRetry} from "../src/index.mjs";
 import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
 const artifact={url:"https://downloads.example.invalid/hrp",sha256:"a".repeat(64),size:1234,fileName:"hrp"};
@@ -46,6 +46,56 @@ test("Windows runtime installation retries a transient directory swap lock end t
   assert.equal(await readFile(path.join(installed.installDir,"runtime.json"),"utf8").then(JSON.parse).then(x=>x.target),"win32-x64");
   assert.equal(manager.getSnapshot().phase,"ready");
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test("resolves native process identity helpers only from the packaged resources directory",()=>{
+ const resources="/opt/HttpRunner Harness/resources";
+ assert.equal(resolveProcessIdentityHelperPath("darwin",resources),path.join(resources,"process-identity-helper","process-identity-helper"));
+ assert.equal(resolveProcessIdentityHelperPath("win32",resources),path.join(resources,"process-identity-helper","process-identity-helper.exe"));
+ assert.equal(resolveProcessIdentityHelperPath("linux",resources),null);
+ assert.equal(resolveProcessIdentityHelperPath("darwin",null),null);
+ assert.equal(resolveProcessIdentityHelperPath("darwin","relative/resources"),null);
+});
+
+test("captures Windows and macOS process identities through the native sidecar client",async()=>{
+ for(const [platform,identity] of [
+  ["win32","win-filetime:133700000000000000"],
+  ["darwin","darwin-proc:1760000000:123456"],
+ ]){
+  let observed;
+  const helperPath=path.join(path.sep,"trusted","resources",platform==="win32"?"process-identity-helper.exe":"process-identity-helper");
+  const spawnImpl=(executable,args,options)=>{
+   observed={executable,args,options};
+   const child=new EventEmitter();
+   child.stdin=new PassThrough();
+   child.stdout=new PassThrough();
+   child.kill=()=>{};
+   child.stdin.on("finish",()=>{
+    const request=JSON.parse(observed.stdinText);
+    setImmediate(()=>{
+     child.stdout.end(JSON.stringify({protocolVersion:1,status:"CAPTURED",startIdentity:identity}),()=>{
+      child.emit("close",0,null);
+     });
+    });
+   });
+   const originalEnd=child.stdin.end.bind(child.stdin);
+   child.stdin.end=data=>{observed.stdinText=data;originalEnd();return child.stdin;};
+   return child;
+  };
+  assert.equal(await getProcessIdentity(4321,platform,{helperPath,spawnImpl}),identity);
+  assert.equal(observed.executable,helperPath);
+  assert.deepEqual(observed.args,[]);
+  assert.equal(observed.options.shell,false);
+  assert.deepEqual(observed.options.env,{});
+ }
+});
+
+test("does not invent an identity when native helper capture is unavailable",async()=>{
+ const helperPath=path.join(path.sep,"trusted","resources","process-identity-helper");
+ assert.equal(await getProcessIdentity(4321,"darwin",{helperPath,spawnImpl:()=>{throw new Error("missing helper");}}),null);
+ assert.equal(await getProcessIdentity(0,"darwin",{helperPath}),null);
+ assert.equal(await getProcessIdentity(4321,"win32",{helperPath:"relative-helper"}),null);
 });
 
 test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
