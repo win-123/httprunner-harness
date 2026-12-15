@@ -32,7 +32,7 @@ A Windows-only C++17 helper source and CMake target now exist at `windows/proces
 - Matching creation time returns `ALIVE_MATCH`.
 - A confirmed `ERROR_INVALID_PARAMETER` from `OpenProcess` (PID does not identify a process) or a different creation time (PID reuse) returns `DEAD`.
 - Access denied, unexpected Win32 errors, malformed input, and query failures return `UNKNOWN`.
-- The helper supports a dedicated `--self-test` switch that reports the current process identity to CI; normal protocol invocation accepts no arguments.
+- The helper accepts both LF and CRLF line endings on stdin. It supports a dedicated `--self-test` switch that reports the current process identity to CI; normal protocol invocation accepts no arguments.
 - A PowerShell integration smoke test checks a live identity match, a creation-time mismatch (PID reuse simulation), an absent PID, malformed and unknown-field requests, and oversized-input fail-closed behavior.
 - A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the protocol smoke test.
 
