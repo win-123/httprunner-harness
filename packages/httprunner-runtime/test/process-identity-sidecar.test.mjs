@@ -373,3 +373,22 @@ test("ignores helper stdout arriving after termination has started", async () =>
   assert.equal(result.reason, "helper-timeout");
   assert.equal(child.killCalls, 1);
 });
+
+
+test("handles a real operating-system spawn failure through the close path", async () => {
+  let child;
+  let closeObserved = false;
+  const missingExecutable = path.join(path.dirname(process.execPath), `__missing_process_identity_helper_${process.pid}__`);
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: (_helperPath, _args, options) => {
+      child = spawn(missingExecutable, [], options);
+      child.once("close", () => { closeObserved = true; });
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-execution-failed");
+  assert.equal(closeObserved, true);
+  assert.equal(child.spawnfile, missingExecutable);
+});
