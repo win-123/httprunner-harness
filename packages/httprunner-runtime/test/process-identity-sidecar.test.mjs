@@ -312,3 +312,41 @@ test("marks child process errors unconfirmed when close is never observed", asyn
   assert.equal(result.reason, "helper-execution-failed-termination-unconfirmed");
   assert.equal(child.killCalls, 1);
 });
+
+
+test("keeps the first termination cause when pipe failures race", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: () => {
+      child = fakeChild();
+      setImmediate(() => {
+        child.stdout.emit("error", new Error("first pipe failure"));
+        child.stdin.emit("error", new Error("second pipe failure"));
+        child.emit("close", null, null);
+      });
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-output-failed");
+  assert.equal(child.killCalls, 1);
+});
+
+test("does not replace a confirmed close result with a later error event", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: () => {
+      child = fakeChild();
+      setImmediate(() => {
+        child.emit("close", 7, null);
+        child.emit("error", new Error("late child error"));
+      });
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-exited-with-error");
+  assert.equal(child.killCalls, 0);
+});
