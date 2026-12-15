@@ -352,3 +352,77 @@ test("initialize rejects a corrupted interrupted backup and installs a verified 
     await rm(appDataDir, { recursive: true, force: true });
   }
 });
+
+
+test("initialize refuses an unhealthy interrupted backup and installs a fresh runtime", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-unhealthy-backup-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    let downloads = 0;
+    const backupAwareSpawn = (executable, args) => {
+      if (args[0] !== "-v" || !executable.includes(".backup-")) return fakeSpawn(executable, args);
+      const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.exitCode = null;
+      child.signalCode = null;
+      child.kill = () => true;
+      setImmediate(() => {
+        child.stdout.end("9.9.9\\n", () => {
+          child.exitCode = 0;
+          child.emit("close", 0, null);
+        });
+      });
+      return child;
+    };
+    const manager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: backupAwareSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        downloads += 1;
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+          body: Readable.toWeb(Readable.from([artifact])),
+        };
+      },
+    });
+    manager.fetchManifest = async () => manifest;
+    const installed = await manager.initialize();
+    const backupDir = path.join(appDataDir, "runtime", "httprunner", ".backup-1.0.0-interrupted");
+    await rename(installed.installDir, backupDir);
+
+    // A fresh manager must run the backup health check rather than trust its metadata.
+    const restartedManager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: backupAwareSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        downloads += 1;
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+          body: Readable.toWeb(Readable.from([artifact])),
+        };
+      },
+    });
+    restartedManager.fetchManifest = async () => manifest;
+
+    const recovered = await restartedManager.initialize();
+    assert.equal(downloads, 2);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+    assert.equal(await readFile(path.join(backupDir, "hrp"), "utf8"), "runtime-one");
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
