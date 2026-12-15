@@ -425,6 +425,45 @@ test("parallel workflow runs consume only their own timestamped result summaries
   }
 });
 
+test("releases the workspace execution lock after a failed run", async () => {
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-lock-recovery-"));
+  const resultDirectory = path.join(root, "results", "recovered-run");
+  const summaryPath = path.join(resultDirectory, "hrp_summary.json");
+  const makeRun = engine => executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+      { nodeId: "assert", type: "assert", title: "Assert token", config: {
+        variable: "token", operator: "equals", expected: "recovered-token",
+      } },
+    ] },
+    engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+  });
+  const failingEngine = { async executeCommand() { throw new Error("simulated engine failure"); } };
+  const succeedingEngine = { async executeCommand(command, args, options) {
+    await mkdir(resultDirectory, { recursive: true });
+    await writeFile(summaryPath, JSON.stringify({
+      details: [{ in_out: { export_vars: { token: "recovered-token" } } }],
+    }), "utf8");
+    options.onOutput({ stream: "stderr", text: JSON.stringify({
+      message: "summary saved successfully",
+      path: path.relative(root, summaryPath),
+    }) + "\\n" });
+    return { status: "succeeded", exitCode: 0, signal: null };
+  } };
+  try {
+    const firstPromise = makeRun(failingEngine);
+    const secondPromise = makeRun(succeedingEngine);
+    const [first, second] = await Promise.all([firstPromise, secondPromise]);
+    assert.equal(first.status, "failed");
+    assert.equal(second.status, "succeeded", JSON.stringify(second.steps));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("serializes parallel workflow runs that share a timestamped result path", async () => {
   const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
