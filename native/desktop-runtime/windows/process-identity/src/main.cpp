@@ -90,7 +90,6 @@ int main(int argc, char** argv) {
   input.reserve(256);
   char ch = 0;
   while (std::cin.get(ch)) {
-    if (ch == '\n') break;
     if (input.size() >= kMaxRequestBytes) {
       write_response("UNKNOWN");
       return 2;
@@ -101,8 +100,17 @@ int main(int argc, char** argv) {
     write_response("UNKNOWN");
     return 2;
   }
-  // Accept both LF and CRLF line endings from native-process stdin pipes.
-  if (!input.empty() && input.back() == '\r') input.pop_back();
+  // Consume exactly one request per process. Accept LF or CRLF, but reject
+  // embedded newlines and any trailing second request/data.
+  if (!input.empty() && input.back() == '\n') {
+    input.pop_back();
+    if (!input.empty() && input.back() == '\r') input.pop_back();
+  }
+  if (input.find('\n') != std::string::npos ||
+      input.find('\r') != std::string::npos) {
+    write_response("UNKNOWN");
+    return 2;
+  }
 
   DWORD pid = 0;
   ULONGLONG expected_start = 0;
