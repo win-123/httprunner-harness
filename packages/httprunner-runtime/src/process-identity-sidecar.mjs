@@ -83,7 +83,11 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       }
       stdout = Buffer.concat([stdout, bytes]);
     });
-    child.once("error", () => finish(unknown("helper-execution-failed")));
+    child.once("error", () => {
+      // A ChildProcess error can occur after a process was created. Request
+      // termination and wait for close instead of assuming the child is gone.
+      terminate("helper-execution-failed");
+    });
     // Pipe failures are distinct from process exit failures. Observe both so
     // an EPIPE/read error cannot become an unhandled EventEmitter error.
     child.stdin.once("error", () => {

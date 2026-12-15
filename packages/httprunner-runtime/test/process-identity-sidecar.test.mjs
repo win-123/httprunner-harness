@@ -272,3 +272,43 @@ test("confirms termination of a real operating-system helper subprocess", async 
   assert.ok(Date.now() - startedAt < 2000, "termination should be confirmed before the grace timeout");
   assert.ok(child.exitCode !== null || child.signalCode !== null);
 });
+
+
+test("waits for close after a child process error", async () => {
+  let child;
+  let closeObserved = false;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: () => {
+      child = fakeChild();
+      child.kill = () => {
+        child.killCalls++;
+        setImmediate(() => {
+          closeObserved = true;
+          child.emit("close", null, null);
+        });
+      };
+      setImmediate(() => child.emit("error", new Error("simulated child process error")));
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-execution-failed");
+  assert.equal(closeObserved, true);
+  assert.equal(child.killCalls, 1);
+});
+
+test("marks child process errors unconfirmed when close is never observed", async () => {
+  let child;
+  const result = await queryProcessIdentityWithSidecar({
+    ...base,
+    spawnImpl: () => {
+      child = fakeChild();
+      setImmediate(() => child.emit("error", new Error("simulated child process error")));
+      return child;
+    },
+  });
+  assert.equal(result.status, "UNKNOWN");
+  assert.equal(result.reason, "helper-execution-failed-termination-unconfirmed");
+  assert.equal(child.killCalls, 1);
+});
