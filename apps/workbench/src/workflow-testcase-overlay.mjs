@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, open, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseDocument, stringify } from "yaml";
@@ -110,15 +110,49 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   }
   const createdInfo = await lstat(overlayPath, { bigint: true });
   const createdDigest = createHash("sha256").update(serialized).digest("hex");
+  const runId = randomUUID();
+  const ownerPath = path.join(path.dirname(fileReal), "harness-workflow-" + runId + ".owner.json");
+  const ownerRecord = {
+    schemaVersion: 1,
+    runId,
+    pid: process.pid,
+    createdAt: new Date().toISOString(),
+    workspace: rootReal,
+    overlay: overlayPath,
+    file: {
+      device: createdInfo.dev.toString(),
+      inode: createdInfo.ino.toString(),
+      birthtimeNs: createdInfo.birthtimeNs.toString(),
+      sha256: createdDigest,
+    },
+  };
+  let ownerHandle;
+  try {
+    ownerHandle = await open(ownerPath, "wx", 0o600);
+    await ownerHandle.writeFile(JSON.stringify(ownerRecord) + "\\n", "utf8");
+    await ownerHandle.sync();
+  } catch (error) {
+    await ownerHandle?.close().catch(() => {});
+    await rm(ownerPath, { force: true }).catch(() => {});
+    await rm(overlayPath, { force: true }).catch(() => {});
+    throw error;
+  } finally {
+    await ownerHandle?.close().catch(() => {});
+  }
   return {
     relative: path.relative(rootReal, overlayPath).split(path.sep).join("/"),
     absolute: overlayPath,
+    ownerPath,
+    runId,
     cleanup: async () => {
       let currentInfo;
       try {
         currentInfo = await lstat(overlayPath, { bigint: true });
       } catch (error) {
-        if (error?.code === "ENOENT") return;
+        if (error?.code === "ENOENT") {
+          await rm(ownerPath, { force: true });
+          return;
+        }
         throw error;
       }
       if (!currentInfo.isFile() || currentInfo.isSymbolicLink()
@@ -132,6 +166,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
         throw new Error("Temporary testcase overlay was modified; refusing to remove changed content.");
       }
       await rm(overlayPath, { force: true });
+      await rm(ownerPath, { force: true });
     },
   };
 }
