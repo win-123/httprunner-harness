@@ -1,0 +1,131 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <charconv>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+
+namespace {
+constexpr std::size_t kMaxRequestBytes = 2048;
+
+void write_response(const char* status) {
+  std::cout << "{\"protocolVersion\":1,\"status\":\"" << status << "\"}\n";
+}
+
+bool parse_request(const std::string& input, DWORD& pid, ULONGLONG& expected_start) {
+  constexpr std::string_view prefix =
+      "{\"protocolVersion\":1,\"operation\":\"query-process-identity\","
+      "\"platform\":\"win32\",\"pid\":";
+  constexpr std::string_view identity_prefix =
+      ",\"expectedStartIdentity\":\"win-filetime:";
+  if (input.size() <= prefix.size() + identity_prefix.size() + 3 ||
+      input.compare(0, prefix.size(), prefix) != 0 ||
+      input.compare(input.size() - 2, 2, "\"}") != 0) {
+    return false;
+  }
+
+  const std::size_t pid_start = prefix.size();
+  const std::size_t identity_pos = input.find(identity_prefix, pid_start);
+  if (identity_pos == std::string::npos || identity_pos == pid_start) return false;
+
+  std::uint64_t parsed_pid = 0;
+  const char* pid_begin = input.data() + pid_start;
+  const char* pid_end = input.data() + identity_pos;
+  const auto pid_result = std::from_chars(pid_begin, pid_end, parsed_pid);
+  if (pid_result.ec != std::errc{} || pid_result.ptr != pid_end ||
+      parsed_pid == 0 || parsed_pid > std::numeric_limits<DWORD>::max()) {
+    return false;
+  }
+
+  const std::size_t start_begin = identity_pos + identity_prefix.size();
+  const std::size_t start_end = input.size() - 2;
+  if (start_begin >= start_end || start_end - start_begin > 20) return false;
+  for (std::size_t i = start_begin; i < start_end; ++i) {
+    if (input[i] < '0' || input[i] > '9') return false;
+  }
+
+  ULONGLONG parsed_start = 0;
+  const char* start_ptr = input.data() + start_begin;
+  const char* end_ptr = input.data() + start_end;
+  const auto start_result = std::from_chars(start_ptr, end_ptr, parsed_start);
+  if (start_result.ec != std::errc{} || start_result.ptr != end_ptr) return false;
+
+  pid = static_cast<DWORD>(parsed_pid);
+  expected_start = parsed_start;
+  return true;
+}
+
+bool query_creation_time(HANDLE process, ULONGLONG& creation_time) {
+  FILETIME creation{}, exit{}, kernel{}, user{};
+  if (!GetProcessTimes(process, &creation, &exit, &kernel, &user)) return false;
+  ULARGE_INTEGER value{};
+  value.LowPart = creation.dwLowDateTime;
+  value.HighPart = creation.dwHighDateTime;
+  creation_time = value.QuadPart;
+  return true;
+}
+
+int self_test() {
+  ULONGLONG start = 0;
+  if (!query_creation_time(GetCurrentProcess(), start) || start == 0) return 2;
+  std::cout << "process-identity-helper self-test passed\n";
+  return 0;
+}
+}  // namespace
+
+int main(int argc, char**) {
+  if (argc == 2) return self_test();
+  if (argc != 1) {
+    write_response("UNKNOWN");
+    return 2;
+  }
+
+  std::string input;
+  input.reserve(256);
+  char ch = 0;
+  while (std::cin.get(ch)) {
+    if (ch == '\n') break;
+    if (input.size() >= kMaxRequestBytes) {
+      write_response("UNKNOWN");
+      return 2;
+    }
+    input.push_back(ch);
+  }
+  if (!std::cin.eof() && std::cin.fail()) {
+    write_response("UNKNOWN");
+    return 2;
+  }
+
+  DWORD pid = 0;
+  ULONGLONG expected_start = 0;
+  if (!parse_request(input, pid, expected_start)) {
+    write_response("UNKNOWN");
+    return 2;
+  }
+
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (process == nullptr) {
+    const DWORD error = GetLastError();
+    if (error == ERROR_INVALID_PARAMETER) {
+      write_response("DEAD");
+      return 0;
+    }
+    write_response("UNKNOWN");
+    return 0;
+  }
+
+  ULONGLONG actual_start = 0;
+  const bool queried = query_creation_time(process, actual_start);
+  CloseHandle(process);
+  if (!queried || actual_start == 0) {
+    write_response("UNKNOWN");
+    return 0;
+  }
+
+  write_response(actual_start == expected_start ? "ALIVE_MATCH" : "DEAD");
+  return 0;
+}
