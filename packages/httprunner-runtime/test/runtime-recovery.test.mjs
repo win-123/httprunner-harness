@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../src/index.mjs";
@@ -237,6 +237,73 @@ test("initialize removes a corrupt partial artifact and succeeds on a clean retr
     const runtimeRoot = path.join(appDataDir, "runtime", "httprunner");
     const entries = await (await import("node:fs/promises")).readdir(runtimeRoot);
     assert.equal(entries.some(name => name.startsWith(".staging-")), false);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
+
+
+test("initialize restores the previous healthy runtime when staged directory promotion fails", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-promotion-rollback-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    const firstManager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => ({
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+        body: Readable.toWeb(Readable.from([artifact])),
+      }),
+    });
+    firstManager.fetchManifest = async () => manifest;
+    const installed = await firstManager.initialize();
+    assert.equal(installed.version, "1.0.0");
+
+    // Force a reinstall while retaining the previous executable as a valid backup.
+    await rm(path.join(installed.installDir, "runtime.json"));
+    let failPromotion = true;
+    const retryManager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      renameImpl: async (source, destination) => {
+        if (failPromotion && path.basename(source).startsWith(".staging-") &&
+            path.basename(destination) === "1.0.0") {
+          failPromotion = false;
+          const error = new Error("simulated staged directory promotion failure");
+          error.code = "EIO";
+          throw error;
+        }
+        return rename(source, destination);
+      },
+      fetchImpl: async url => ({
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+        body: Readable.toWeb(Readable.from([artifact])),
+      }),
+    });
+    retryManager.fetchManifest = async () => manifest;
+
+    await assert.rejects(retryManager.initialize(), /simulated staged directory promotion failure/);
+    const restoredExecutable = path.join(installed.installDir, "hrp");
+    assert.equal(await readFile(restoredExecutable, "utf8"), "runtime-one");
+
+    const entries = await readdir(path.join(appDataDir, "runtime", "httprunner"));
+    assert.ok(entries.some(name => name.startsWith(".backup-1.0.0-")));
+    const recovered = await retryManager.initialize();
+    assert.equal(recovered.version, "1.0.0");
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
   } finally {
     await rm(appDataDir, { recursive: true, force: true });
