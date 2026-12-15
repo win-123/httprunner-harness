@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, access, readdir, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
@@ -219,7 +219,12 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
   const original = await readFile(testcasePath, "utf8");
   const executionCwd = options.cwd ?? workspace;
   const overlay = await createWorkflowTestcaseOverlay({ testcasePath, workspaceRoot: workspace, variables });
-  const executionPath = path.relative(executionCwd, overlay?.absolute ?? testcasePath).split(path.sep).join("/");
+  // macOS exposes temporary directories through both /var and /private/var.
+  // Resolve both sides before making a relative path so hrp does not prepend
+  // /private twice when its own path resolver canonicalizes the workspace.
+  const canonicalCwd = await realpath(executionCwd);
+  const canonicalTestcase = await realpath(overlay?.absolute ?? testcasePath);
+  const executionPath = path.relative(canonicalCwd, canonicalTestcase).split(path.sep).join("/");
   // Validate the exact temporary artifact passed to hrp, not just the source
   // fixture. This distinguishes overlay serialization defects from upstream
   // testcase decoding defects (which can otherwise yield a green zero-step run).
