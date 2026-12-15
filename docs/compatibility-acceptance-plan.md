@@ -120,3 +120,22 @@ Workbench now serializes HttpRunner execution and Summary snapshot/collection wi
 This is deliberately not described as a cross-process file lock. Node.js core does not expose a portable Windows/macOS advisory file-lock API; an atomic lock-directory/PID lease would need careful stale-owner recovery, PID-reuse handling and crash testing before it could safely gate production workflows. Separate Workbench processes sharing one workspace therefore remain outside the current guarantee. Do not claim cross-process isolation until a vetted native/advisory-lock implementation or an equivalent OS-level workspace ownership boundary has passed Windows and macOS crash/recovery tests.
 
 Regression coverage now includes parallel runs sharing a Summary path and lock recovery after an engine failure. These tests still require a successful CI run before being counted as verified.
+
+
+## Workflow testcase overlay crash-recovery boundary
+
+Workflow context injection creates uniquely named `harness-workflow-<uuid>.<yaml|json>` files beside the source testcase so HttpRunner can resolve them from the unchanged workspace. Normal completion removes the overlay. Cleanup verifies the file is still a regular file with the recorded device/inode/birth-time identity and expected SHA-256; if it was replaced or modified, cleanup fails closed and preserves the current path contents.
+
+A process crash can leave an overlay behind. Do not implement startup cleanup by deleting every `harness-workflow-*` file: another Workbench process may still be executing it, and a user or external tool may have replaced a path with unrelated content. Filename age alone is not proof of ownership or inactivity. The current implementation does not automatically reclaim crash leftovers.
+
+Before enabling automatic recovery, introduce an explicit per-run ownership record with an unguessable run identifier, canonical workspace identity, overlay path, file identity and content digest. The ownership record must be created atomically before it is relied on, updated/removed with crash-safe ordering, and protected against concurrent Workbench processes. Recovery must prove that the owning process/run is no longer active and revalidate the overlay identity and digest before deletion. If ownership is ambiguous, preserve the file and surface a diagnostic rather than deleting it.
+
+Required acceptance before automatic cleanup:
+- [ ] Two independent Workbench processes can create overlays in one workspace without claiming or deleting each other's files.
+- [ ] Force-terminating one process leaves a recoverable ownership record; restarting Harness can identify only that process's abandoned run.
+- [ ] Restart cleanup preserves an overlay owned by a still-running process.
+- [ ] Replaced, modified, symlinked, or identity-mismatched overlay paths are never deleted.
+- [ ] Windows and macOS tests cover abrupt termination, restart, concurrent startup and cleanup races.
+- [ ] Cleanup failures are visible in diagnostics and do not overwrite the original workflow failure.
+
+Until all of these pass, abandoned overlays are a known, bounded disk-cleanup limitation; safety takes precedence over speculative deletion.
