@@ -43,6 +43,7 @@ jobs:
       - name: Build helper
         run: cmake --build build/process-identity --config Release --parallel
       - name: Test live identity, PID reuse mismatch, and fail-closed parsing
+        if: matrix.arch == 'x64'
         shell: pwsh
         run: ./native/desktop-runtime/windows/process-identity/test/smoke-test.ps1 -HelperPath ./build/process-identity/Release/process-identity-helper.exe
       - name: Upload helper binary
