@@ -102,3 +102,12 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 2. Verify the resulting macOS universal DMG/ZIP and Windows x64/ARM64 development installers, including artifact hashes and architecture metadata; production installers remain blocked until signing configuration is supplied.
 3. Add API parity fixtures for the highest-value workflow: request -> extract -> variable reuse -> assertion -> report.
 4. Investigate Windows x86 (32-bit) feasibility as a separate compatibility decision; do not add an Electron ia32 target until the Node/Electron/runtime dependency chain is proven buildable and testable.
+
+
+## Workflow execution result-directory constraints
+
+The pinned HttpRunner CLI must retain its native working-directory and result-layout behavior. The upstream `hrp report` command expects a result folder containing `summary.json` and optionally `hrp.log`; documented examples use timestamped folders under `results/`. The `hrp run` CLI documents `--save-tests` but does not document a flag for redirecting the result folder. Therefore, do not relocate the entire HttpRunner working directory merely to isolate Summary reads, and do not assume a custom output-directory flag exists.
+
+Harness currently executes each workflow testcase with the workspace as `cwd`, adds `--save-tests`, and resolves the Summary path emitted by HttpRunner. Its pre-execution content fingerprint currently checks only the workspace-root `hrp_summary.json`; timestamped summaries under `results/<timestamp>/` rely on the post-execution modification-time check. A low-resolution filesystem timestamp collision in that native result layout remains a known gap.
+
+Next implementation should preserve the workspace `cwd` and native `results/` layout while snapshotting the relevant result entry before execution, then determine whether the reported Summary belongs to a newly created or changed execution result. The implementation must continue using bounded, no-follow file reads and workspace containment checks. Acceptance must cover an existing timestamped result, a newly created timestamped result with a colliding mtime, a reused/overwritten result path, concurrent workflow runs, and preservation of report/log/download/screenshot artifacts on Windows and macOS.
