@@ -737,3 +737,53 @@ test("recovers extracted variables when the HttpRunner summary notice is written
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("finds the final HttpRunner summary notice after verbose output exceeds the capture limit", async () => {
+  const { mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-output-tail-"));
+  const summaryPath = path.join(root, "hrp_summary.json");
+  const summary = {
+    success: true,
+    details: [{
+      success: true,
+      records: [],
+      in_out: { export_vars: { access_token: "tail-summary-token" } },
+    }],
+  };
+  const engine = {
+    async executeCommand(command, args, options) {
+      options.onOutput({ stream: "stdout", text: "verbose HttpRunner diagnostic\\n".repeat(50000) });
+      await writeFile(summaryPath, JSON.stringify(summary), "utf8");
+      const future = new Date(Date.now() + 2000);
+      await utimes(summaryPath, future, future);
+      options.onOutput({ stream: "stdout", text: JSON.stringify({
+        message: "summary saved successfully", path: "hrp_summary.json",
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "login", type: "request", title: "Login", args: ["run", "login.yaml", "--log-json"] },
+        { nodeId: "extract", type: "extract", title: "Extract summary token", config: { mappings: [
+          { name: "access_token", fromNodeId: "login", path: "access_token" },
+        ] } },
+        { nodeId: "assert", type: "assert", title: "Assert recovered token", config: {
+          variable: "access_token", operator: "equals", expected: "tail-summary-token",
+        } },
+      ] },
+      engineService: engine,
+      resolveTestcase: async relative => ({ relative }),
+      cwd: root,
+    });
+    assert.equal(result.status, "succeeded");
+    assert.equal(result.steps[0].outputTruncated, true);
+    assert.deepEqual(result.steps[0].extractedNames, ["access_token"]);
+    assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
