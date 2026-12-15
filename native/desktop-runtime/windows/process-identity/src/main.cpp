@@ -79,6 +79,11 @@ int self_test() {
   if (!query_creation_time(GetCurrentProcess(), start) || start == 0) return 2;
   std::cout << "{\"pid\":" << GetCurrentProcessId()
             << ",\"expectedStartIdentity\":\"win-filetime:" << start << "\"}\n";
+  std::cout.flush();
+  // Keep this process alive while the smoke test queries its PID and start time.
+  // The parent closes stdin after all identity assertions are complete.
+  char ignored = 0;
+  while (std::cin.get(ignored)) {}
   return 0;
 }
 }  // namespace
