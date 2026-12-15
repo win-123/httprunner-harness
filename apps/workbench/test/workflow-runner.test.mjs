@@ -312,6 +312,48 @@ test("accepts a changed HttpRunner summary when its filesystem timestamp collide
   }
 });
 
+test("accepts a changed timestamped HttpRunner result summary when its mtime collides", async () => {
+  const { mkdir, mkdtemp, rm, utimes, writeFile } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-summary-results-mtime-"));
+  const resultDirectory = path.join(root, "results", "2026-12-15-08-00-00");
+  const summaryPath = path.join(resultDirectory, "hrp_summary.json");
+  const timestamp = new Date("2020-01-01T00:00:00.000Z");
+  await mkdir(resultDirectory, { recursive: true });
+  await writeFile(summaryPath, JSON.stringify({
+    details: [{ in_out: { export_vars: { token: "old-token" } } }],
+  }), "utf8");
+  await utimes(summaryPath, timestamp, timestamp);
+  const engine = {
+    async executeCommand(command, args, options) {
+      await writeFile(summaryPath, JSON.stringify({
+        details: [{ in_out: { export_vars: { token: "fresh-token" } } }],
+      }), "utf8");
+      await utimes(summaryPath, timestamp, timestamp);
+      options.onOutput({ stream: "stderr", text: JSON.stringify({
+        message: "summary saved successfully",
+        path: path.relative(root, summaryPath),
+      }) + "\\n" });
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const result = await executeWorkflowSequence({
+      preflight: { runnable: true, steps: [
+        { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
+        { nodeId: "assert", type: "assert", title: "Assert fresh token", config: {
+          variable: "token", operator: "equals", expected: "fresh-token",
+        } },
+      ] },
+      engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
+    });
+    assert.equal(result.status, "succeeded", JSON.stringify(result.steps));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("rejects a workspace summary symlink that resolves outside the workspace", async t => {
   const { mkdtemp, rm, symlink, writeFile } = await import("node:fs/promises");
   const os = await import("node:os");
