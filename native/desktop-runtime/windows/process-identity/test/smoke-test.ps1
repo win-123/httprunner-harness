@@ -126,3 +126,41 @@ finally {
   }
   $probeProcess.Dispose()
 }
+
+# Exit code 259 equals STILL_ACTIVE, so process liveness must use the process
+# handle's wait state rather than interpreting the exit code.
+$exit259Info = [System.Diagnostics.ProcessStartInfo]::new()
+$exit259Info.FileName = $helper
+$exit259Info.ArgumentList.Add("--self-test-exit-259")
+$exit259Info.UseShellExecute = $false
+$exit259Info.CreateNoWindow = $true
+$exit259Info.RedirectStandardOutput = $true
+$exit259Process = [System.Diagnostics.Process]::Start($exit259Info)
+try {
+  $exit259Line = $exit259Process.StandardOutput.ReadLine()
+  if ([string]::IsNullOrWhiteSpace($exit259Line)) {
+    throw "Exit-code-259 probe did not return an identity."
+  }
+  $exit259Probe = $exit259Line | ConvertFrom-Json
+  $exit259Process.WaitForExit()
+  if ($exit259Process.ExitCode -ne 259) {
+    throw "Expected probe exit code 259, got $($exit259Process.ExitCode)"
+  }
+
+  $exitedRequest = [ordered]@{
+    protocolVersion = 1
+    operation = "query-process-identity"
+    platform = "win32"
+    pid = [int]$exit259Probe.pid
+    expectedStartIdentity = [string]$exit259Probe.expectedStartIdentity
+  }
+  $exitedResult = Invoke-HelperRequest -InputText ($exitedRequest | ConvertTo-Json -Compress)
+  $exitedResponse = $exitedResult.Output | ConvertFrom-Json
+  if ($exitedResult.ExitCode -ne 0 -or $exitedResponse.protocolVersion -ne 1 -or
+      $exitedResponse.status -ne "DEAD") {
+    throw "A process that exited with code 259 was not classified as DEAD."
+  }
+}
+finally {
+  $exit259Process.Dispose()
+}
