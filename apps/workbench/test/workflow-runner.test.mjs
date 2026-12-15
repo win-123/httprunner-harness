@@ -754,13 +754,13 @@ test("finds the final HttpRunner summary notice after verbose output exceeds the
   };
   const engine = {
     async executeCommand(command, args, options) {
-      options.onOutput({ stream: "stdout", text: "verbose HttpRunner diagnostic\\n".repeat(50000) });
+      options.onOutput({ stream: "stdout", text: "verbose HttpRunner diagnostic\n".repeat(50000) });
       await writeFile(summaryPath, JSON.stringify(summary), "utf8");
       const future = new Date(Date.now() + 2000);
       await utimes(summaryPath, future, future);
       options.onOutput({ stream: "stdout", text: JSON.stringify({
         message: "summary saved successfully", path: "hrp_summary.json",
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
