@@ -15,7 +15,7 @@ def query(pid, identity):
         "expectedStartIdentity": identity,
     }
     result = subprocess.run(
-        [helper], input=json.dumps(request) + "\\n", text=True, capture_output=True
+        [helper], input=json.dumps(request) + "\n", text=True, capture_output=True
     )
     if result.returncode != 0:
         raise AssertionError(f"helper exited {result.returncode}: {result.stderr}")
@@ -53,7 +53,7 @@ if dead.get("status") != "DEAD":
     raise AssertionError(f"confirmed exited process was not DEAD: {dead}")
 
 invalid = subprocess.run(
-    [helper], input='{"protocolVersion":1}\\n', text=True, capture_output=True
+    [helper], input='{"protocolVersion":1}\n', text=True, capture_output=True
 )
 if invalid.returncode != 2:
     raise SystemExit(f"invalid request returned {invalid.returncode}, expected 2")
