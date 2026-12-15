@@ -72,8 +72,8 @@ bool query_creation_time(HANDLE process, ULONGLONG& creation_time) {
 int self_test() {
   ULONGLONG start = 0;
   if (!query_creation_time(GetCurrentProcess(), start) || start == 0) return 2;
-  std::cout << "{\\"pid\\":" << GetCurrentProcessId()
-            << ",\\"expectedStartIdentity\\":\\"win-filetime:" << start << "\\"}\\n";
+  std::cout << "{\"pid\":" << GetCurrentProcessId()
+            << ",\"expectedStartIdentity\":\"win-filetime:" << start << "\"}\n";
   return 0;
 }
 }  // namespace
