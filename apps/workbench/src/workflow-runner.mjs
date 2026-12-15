@@ -361,6 +361,7 @@ export async function executeWorkflowSequence({
       let cleanupError = null;
       try {
         await overlay?.cleanup();
+        overlay = null;
       } catch (error) {
         cleanupError = error;
       }
