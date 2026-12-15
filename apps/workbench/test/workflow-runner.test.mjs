@@ -443,7 +443,7 @@ test("serializes parallel workflow runs that share a timestamped result path", a
         options.onOutput({ stream: "stderr", text: JSON.stringify({
           message: "summary saved successfully",
           path: path.relative(root, summaryPath),
-        }) + "\\n" });
+        }) + "\n" });
         return { status: "succeeded", exitCode: 0, signal: null };
       },
     };
