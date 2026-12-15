@@ -399,7 +399,7 @@ test("parallel workflow runs consume only their own timestamped result summaries
         options.onOutput({ stream: "stderr", text: JSON.stringify({
           message: "summary saved successfully",
           path: path.relative(root, summaryPath),
-        }) + "\\n" });
+        }) + "\n" });
         return { status: "succeeded", exitCode: 0, signal: null };
       },
     };
