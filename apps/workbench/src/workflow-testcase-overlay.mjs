@@ -8,6 +8,37 @@ const MAX_CONTEXT_VARIABLES = 100;
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function cloneJsonValue(value) {
+  const ancestors = new Set();
+  function validate(item, location) {
+    if (item === null || typeof item === "string" || typeof item === "boolean") return;
+    if (typeof item === "number") {
+      if (!Number.isFinite(item)) throw new Error("Workflow context contains a non-finite number at " + location + ".");
+      return;
+    }
+    if (typeof item !== "object") throw new Error("Workflow context contains a non-JSON value at " + location + ".");
+    if (ancestors.has(item)) throw new Error("Workflow context contains a circular value at " + location + ".");
+    if (!Array.isArray(item) && ![Object.prototype, null].includes(Object.getPrototypeOf(item))) {
+      throw new Error("Workflow context contains a non-plain object at " + location + ".");
+    }
+    ancestors.add(item);
+    if (Array.isArray(item)) {
+      for (let index = 0; index < item.length; index += 1) {
+        if (!Object.hasOwn(item, index)) throw new Error("Workflow context contains a sparse array at " + location + ".");
+        validate(item[index], location + "[" + index + "]");
+      }
+    } else {
+      for (const key of Reflect.ownKeys(item)) {
+        if (typeof key !== "string") throw new Error("Workflow context contains a symbol key at " + location + ".");
+        const descriptor = Object.getOwnPropertyDescriptor(item, key);
+        if (!descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+          throw new Error("Workflow context contains a non-JSON property at " + location + "." + key + ".");
+        }
+        validate(descriptor.value, location + "." + key);
+      }
+    }
+    ancestors.delete(item);
+  }
+  validate(value, "root");
   const encoded = JSON.stringify(value);
   if (encoded === undefined) throw new Error("Workflow context contains a non-JSON value.");
   return JSON.parse(encoded);
