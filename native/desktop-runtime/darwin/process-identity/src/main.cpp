@@ -2,6 +2,7 @@
 #include <sys/proc.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <charconv>
 #include <cstdint>
 #include <iostream>
