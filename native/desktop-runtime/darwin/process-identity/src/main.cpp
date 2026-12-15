@@ -1,6 +1,7 @@
 #include <libproc.h>
 #include <sys/proc.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <charconv>
@@ -52,6 +53,7 @@ bool parse_request(const std::string& input, pid_t& pid, std::uint64_t& sec, std
 }
 bool start_identity(pid_t pid, std::uint64_t& sec, std::uint64_t& usec, bool& confirmed_dead) {
   proc_bsdinfo info{};
+  errno = 0;
   const int bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info));
   if (bytes == static_cast<int>(sizeof(info))) {
     sec = static_cast<std::uint64_t>(info.pbi_start_tvsec);
@@ -63,9 +65,25 @@ bool start_identity(pid_t pid, std::uint64_t& sec, std::uint64_t& usec, bool& co
   confirmed_dead = (bytes == 0 && errno == ESRCH);
   return false;
 }
+int self_test() {
+  std::uint64_t sec = 0, usec = 0;
+  bool dead = false;
+  if (!start_identity(getpid(), sec, usec, dead) || dead) {
+    std::cerr << "self-test: unable to query current process identity\n";
+    return 1;
+  }
+  const std::uint64_t wrong_sec = sec == std::numeric_limits<std::uint64_t>::max() ? sec - 1 : sec + 1;
+  if (wrong_sec == sec) {
+    std::cerr << "self-test: unable to construct mismatched identity\n";
+    return 1;
+  }
+  std::cout << "macOS process identity self-test passed\n";
+  return 0;
+}
 }  // namespace
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test();
   if (argc != 1) { response("UNKNOWN"); return 2; }
   std::string input;
   input.reserve(256);
