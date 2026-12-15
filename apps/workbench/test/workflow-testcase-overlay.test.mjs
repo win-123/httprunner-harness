@@ -167,3 +167,51 @@ test("rejects circular and oversized workflow context before creating an overlay
     assert.deepEqual((await names(f.root)).sort(), ["case.json"]);
   } finally { await f.cleanup(); }
 });
+
+
+test("rejects values that JSON serialization would silently change", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    for (const [label, value] of [
+      ["undefined", { nested: undefined }],
+      ["NaN", { nested: Number.NaN }],
+      ["infinity", { nested: Number.POSITIVE_INFINITY }],
+      ["date", new Date("2026-01-01T00:00:00.000Z")],
+      ["sparse array", [, "value"]],
+    ]) {
+      await assert.rejects(
+        () => createWorkflowTestcaseOverlay({
+          testcasePath: f.testcase, workspaceRoot: f.root, variables: { payload: value },
+        }),
+        /non-JSON|non-finite|non-plain|sparse array/,
+        label,
+      );
+    }
+    assert.deepEqual(await (await import("node:fs/promises")).readdir(f.root), ["case.json"]);
+  } finally { await f.cleanup(); }
+});
+
+test("allows shared references while rejecting actual cycles", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const shared = { enabled: true };
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root,
+      variables: { first: shared, second: shared },
+    });
+    try {
+      const data = JSON.parse(await readFile(overlay.absolute, "utf8"));
+      assert.deepEqual(data.config.variables.first, shared);
+      assert.deepEqual(data.config.variables.second, shared);
+    } finally { await overlay.cleanup(); }
+
+    const circular = {};
+    circular.self = circular;
+    await assert.rejects(
+      () => createWorkflowTestcaseOverlay({
+        testcasePath: f.testcase, workspaceRoot: f.root, variables: { circular },
+      }),
+      /circular value/,
+    );
+  } finally { await f.cleanup(); }
+});
