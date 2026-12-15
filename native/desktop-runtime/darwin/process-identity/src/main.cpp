@@ -79,18 +79,29 @@ bool identity_matches(std::uint64_t actual_sec, std::uint64_t actual_usec,
   return actual_sec == expected_sec && actual_usec == expected_usec;
 }
 bool start_identity(pid_t pid, std::uint64_t& sec, std::uint64_t& usec, bool& confirmed_dead) {
-  proc_bsdinfo info{};
+  proc_bsdinfo first{}, second{};
   errno = 0;
-  const int bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info));
-  if (bytes == static_cast<int>(sizeof(info))) {
-    sec = static_cast<std::uint64_t>(info.pbi_start_tvsec);
-    usec = static_cast<std::uint64_t>(info.pbi_start_tvusec);
-    return sec != 0;
+  const int first_bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &first, sizeof(first));
+  if (first_bytes != static_cast<int>(sizeof(first))) {
+    confirmed_dead = (first_bytes == 0 && errno == ESRCH);
+    return false;
   }
-  // proc_pidinfo reports ESRCH for a process that no longer exists. All other
-  // failures (including permission restrictions) are deliberately UNKNOWN.
-  confirmed_dead = (bytes == 0 && errno == ESRCH);
-  return false;
+  // Read twice to reject an exit/PID-reuse race during capture. A second
+  // lookup failure is UNKNOWN unless the kernel explicitly reports ESRCH.
+  errno = 0;
+  const int second_bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &second, sizeof(second));
+  if (second_bytes != static_cast<int>(sizeof(second))) {
+    confirmed_dead = (second_bytes == 0 && errno == ESRCH);
+    return false;
+  }
+  const auto first_sec = static_cast<std::uint64_t>(first.pbi_start_tvsec);
+  const auto first_usec = static_cast<std::uint64_t>(first.pbi_start_tvusec);
+  const auto second_sec = static_cast<std::uint64_t>(second.pbi_start_tvsec);
+  const auto second_usec = static_cast<std::uint64_t>(second.pbi_start_tvusec);
+  if (first_sec == 0 || first_sec != second_sec || first_usec != second_usec) return false;
+  sec = first_sec;
+  usec = first_usec;
+  return true;
 }
 int self_test() {
   std::uint64_t sec = 0, usec = 0;
