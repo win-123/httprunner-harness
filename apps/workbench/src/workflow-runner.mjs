@@ -1,4 +1,5 @@
 import { readFile, realpath, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
@@ -65,7 +66,22 @@ function findSummaryPath(output) {
   return null;
 }
 
-async function collectExtractedValuesFromSummary(output, workspaceRoot, executionStartedAt) {
+async function captureSummaryFingerprint(workspaceRoot) {
+  const summaryPath = path.join(workspaceRoot, "hrp_summary.json");
+  try {
+    const fileReal = await realpath(summaryPath);
+    const rootReal = await realpath(workspaceRoot);
+    if (!fileReal.startsWith(rootReal + path.sep) || path.basename(fileReal) !== "hrp_summary.json") return null;
+    const info = await stat(fileReal);
+    if (!info.isFile() || info.size > 10 * 1024 * 1024) return null;
+    return createHash("sha256").update(await readFile(fileReal)).digest("hex");
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+async function collectExtractedValuesFromSummary(output, workspaceRoot, executionStartedAt, previousSummaryFingerprint) {
   const summaryPath = findSummaryPath(output);
   if (!summaryPath) return null;
   const rootReal = await realpath(workspaceRoot);
@@ -76,8 +92,13 @@ async function collectExtractedValuesFromSummary(output, workspaceRoot, executio
   }
   const info = await stat(fileReal);
   if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("HttpRunner summary is not a readable file or exceeds the 10 MB limit.");
-  if (!Number.isFinite(executionStartedAt) || info.mtimeMs <= executionStartedAt) return null;
-  const parsed = parseHttpRunnerSummary(await readFile(fileReal, "utf8"));
+  const summaryContent = await readFile(fileReal);
+  const currentFingerprint = createHash("sha256").update(summaryContent).digest("hex");
+  const changedSinceStart = previousSummaryFingerprint !== null
+    && previousSummaryFingerprint !== undefined
+    && currentFingerprint !== previousSummaryFingerprint;
+  if (!changedSinceStart && (!Number.isFinite(executionStartedAt) || info.mtimeMs <= executionStartedAt)) return null;
+  const parsed = parseHttpRunnerSummary(summaryContent.toString("utf8"));
   const extracted = Object.create(null);
   for (const testcase of parsed.cases) {
     for (const step of testcase.steps) {
@@ -219,6 +240,7 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
+      const previousSummaryFingerprint = await captureSummaryFingerprint(cwd);
       const executionStartedAt = Date.now();
       let stdoutOutput = "";
       let stderrOutput = "";
@@ -270,7 +292,7 @@ export async function executeWorkflowSequence({
       let summaryAvailable = false;
       try {
         const summaryNoticeOutput = [stdoutOutput, stderrOutput, stdoutTail, stderrTail].join("\n");
-        const summaryValues = await collectExtractedValuesFromSummary(summaryNoticeOutput, cwd, executionStartedAt);
+        const summaryValues = await collectExtractedValuesFromSummary(summaryNoticeOutput, cwd, executionStartedAt, previousSummaryFingerprint);
         if (summaryValues) { extracted = summaryValues; summaryAvailable = true; }
         else extracted = collectExtractedValues(stdoutOutput + "\n" + stderrOutput);
       } catch (error) {
