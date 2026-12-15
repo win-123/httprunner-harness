@@ -103,8 +103,19 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
           if (readError.code === "ENOENT") continue;
         }
         if (Date.now() >= deadline) {
-          const busy = new Error("Report archive is busy in another process.");
+          const reclaimPath = lockPath + ".reclaim";
+          let recoveryRequired = false;
+          try {
+            await stat(reclaimPath);
+            recoveryRequired = true;
+          } catch (markerError) {
+            if (markerError.code !== "ENOENT") recoveryRequired = true;
+          }
+          const busy = new Error(recoveryRequired
+            ? "Report archive recovery is required: a reclaim marker exists. Stop all application processes and follow the archive lock recovery runbook."
+            : "Report archive is busy in another process.");
           busy.code = "REPORT_ARCHIVE_BUSY";
+          busy.recoveryRequired = recoveryRequired;
           throw busy;
         }
         await new Promise(resolve => setTimeout(resolve, 25));
