@@ -1,0 +1,97 @@
+#include <libproc.h>
+#include <sys/proc.h>
+#include <sys/types.h>
+
+#include <charconv>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+namespace {
+constexpr std::size_t kMaxRequestBytes = 2048;
+void response(const char* status) {
+  std::cout << "{\"protocolVersion\":1,\"status\":\"" << status << "\"}\n";
+}
+bool digits(std::string_view value) {
+  if (value.empty()) return false;
+  for (char c : value) if (c < '0' || c > '9') return false;
+  return true;
+}
+bool parse_request(const std::string& input, pid_t& pid, std::uint64_t& sec, std::uint64_t& usec) {
+  constexpr std::string_view prefix =
+      "{\"protocolVersion\":1,\"operation\":\"query-process-identity\","
+      "\"platform\":\"darwin\",\"pid\":";
+  constexpr std::string_view identity = ",\"expectedStartIdentity\":\"darwin-proc:";
+  if (input.size() < prefix.size() + identity.size() + 6 ||
+      input.compare(0, prefix.size(), prefix) != 0 ||
+      input.compare(input.size() - 2, 2, "\"}") != 0) return false;
+  const auto split = input.find(identity, prefix.size());
+  if (split == std::string::npos || split == prefix.size()) return false;
+  std::uint64_t parsed_pid = 0;
+  auto p = std::string_view(input).substr(prefix.size(), split - prefix.size());
+  auto pr = std::from_chars(p.data(), p.data() + p.size(), parsed_pid);
+  if (!digits(p) || pr.ec != std::errc{} || pr.ptr != p.data() + p.size() ||
+      parsed_pid == 0 || parsed_pid > std::numeric_limits<pid_t>::max()) return false;
+  auto stamp = std::string_view(input).substr(split + identity.size(),
+                                               input.size() - 2 - split - identity.size());
+  const auto colon = stamp.find(':');
+  if (colon == std::string_view::npos || stamp.find(':', colon + 1) != std::string_view::npos) return false;
+  auto s = stamp.substr(0, colon);
+  auto us = stamp.substr(colon + 1);
+  if (!digits(s) || !digits(us)) return false;
+  auto sr = std::from_chars(s.data(), s.data() + s.size(), sec);
+  auto ur = std::from_chars(us.data(), us.data() + us.size(), usec);
+  if (sr.ec != std::errc{} || sr.ptr != s.data() + s.size() ||
+      ur.ec != std::errc{} || ur.ptr != us.data() + us.size() || usec >= 1000000) return false;
+  pid = static_cast<pid_t>(parsed_pid);
+  return true;
+}
+bool start_identity(pid_t pid, std::uint64_t& sec, std::uint64_t& usec, bool& confirmed_dead) {
+  proc_bsdinfo info{};
+  const int bytes = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info));
+  if (bytes == static_cast<int>(sizeof(info))) {
+    sec = static_cast<std::uint64_t>(info.pbi_start_tvsec);
+    usec = static_cast<std::uint64_t>(info.pbi_start_tvusec);
+    return sec != 0;
+  }
+  // proc_pidinfo reports ESRCH for a process that no longer exists. All other
+  // failures (including permission restrictions) are deliberately UNKNOWN.
+  confirmed_dead = (bytes == 0 && errno == ESRCH);
+  return false;
+}
+}  // namespace
+
+int main(int argc, char**) {
+  if (argc != 1) { response("UNKNOWN"); return 2; }
+  std::string input;
+  input.reserve(256);
+  char c = 0;
+  while (std::cin.get(c)) {
+    if (input.size() >= kMaxRequestBytes) { response("UNKNOWN"); return 2; }
+    input.push_back(c);
+  }
+  if (!std::cin.eof() && std::cin.fail()) { response("UNKNOWN"); return 2; }
+  if (!input.empty() && input.back() == '\n') {
+    input.pop_back();
+    if (!input.empty() && input.back() == '\r') input.pop_back();
+  }
+  if (input.find('\n') != std::string::npos || input.find('\r') != std::string::npos) {
+    response("UNKNOWN"); return 2;
+  }
+  pid_t pid = 0;
+  std::uint64_t expected_sec = 0, expected_usec = 0;
+  if (!parse_request(input, pid, expected_sec, expected_usec)) {
+    response("UNKNOWN"); return 2;
+  }
+  std::uint64_t actual_sec = 0, actual_usec = 0;
+  bool confirmed_dead = false;
+  if (!start_identity(pid, actual_sec, actual_usec, confirmed_dead)) {
+    response(confirmed_dead ? "DEAD" : "UNKNOWN");
+    return 0;
+  }
+  response(actual_sec == expected_sec && actual_usec == expected_usec ? "ALIVE_MATCH" : "DEAD");
+  return 0;
+}
