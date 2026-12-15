@@ -20,6 +20,11 @@ test("checks the packaged Windows app executable, not the NSIS bootstrap", async
     const unpacked = path.join(directory, "win-unpacked");
     await mkdir(unpacked);
     const executable = path.join(unpacked, "HttpRunner Harness.exe");
+    await writeFile(executable, pe(0x8664));
+    await assert.rejects(
+      verifyWindowsAppArchitecture({ directory, architecture: "x64" }),
+      /Packaged process identity helper is missing or unreadable/,
+    );
     const helperDirectory = path.join(unpacked, "resources", "process-identity-helper");
     await mkdir(helperDirectory, { recursive: true });
     const helper = path.join(helperDirectory, "process-identity-helper.exe");
