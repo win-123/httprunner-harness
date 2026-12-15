@@ -277,6 +277,30 @@ test("diagnoses missing, corrupt, orphaned, and malformed report archive files",
   }
 });
 
+test("coordinates archive reads with pruning across independent store instances", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-read-prune-lock-"));
+  const content = "reader must finish before cleanup removes the archive";
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  try {
+    const writer = createReportArchiveStore({ root, maxBytes: 1024 });
+    const reader = createReportArchiveStore({ root, maxBytes: 1024 });
+    const cleaner = createReportArchiveStore({ root, maxBytes: 1024 });
+    await Promise.all([writer.initialize(), reader.initialize(), cleaner.initialize()]);
+    await writer.save(content, sha256);
+
+    // The read is queued first; cleanup in another store must wait on the
+    // shared filesystem lock rather than racing unlink against readFile.
+    const readPromise = reader.read(sha256);
+    const prunePromise = cleaner.prune([]);
+    const [readResult, pruneResult] = await Promise.all([readPromise, prunePromise]);
+    assert.equal(readResult.content, content);
+    assert.deepEqual(pruneResult.removed.map(item => item.sha256), [sha256]);
+    await assert.rejects(reader.read(sha256), { code: "ENOENT" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("serializes pruning with concurrent archive writes", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-prune-race-"));
   const content = "new concurrent report";
