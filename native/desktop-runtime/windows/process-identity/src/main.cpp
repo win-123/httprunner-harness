@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
     return 2;
   }
 
-  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
   if (process == nullptr) {
     const DWORD error = GetLastError();
     if (error == ERROR_INVALID_PARAMETER) {
