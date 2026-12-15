@@ -97,7 +97,10 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
                 await rm(reclaimPath, { force: true });
               }
             }
-            continue;
+            // Only retry immediately after acquiring the reclaim guard. If
+            // another process owns it, fall through to the deadline/backoff
+            // below instead of spinning forever on EEXIST.
+            if (reclaimHandle) continue;
           }
         } catch (readError) {
           if (readError.code === "ENOENT") continue;
