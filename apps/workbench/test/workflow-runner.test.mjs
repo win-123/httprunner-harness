@@ -334,7 +334,7 @@ test("accepts a changed timestamped HttpRunner result summary when its mtime col
       options.onOutput({ stream: "stderr", text: JSON.stringify({
         message: "summary saved successfully",
         path: path.relative(root, summaryPath),
-      }) + "\\n" });
+      }) + "\n" });
       return { status: "succeeded", exitCode: 0, signal: null };
     },
   };
