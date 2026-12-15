@@ -121,3 +121,52 @@ test("same report filename retains immutable content-addressed revisions for sep
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("startup-style archive pruning preserves only report revisions referenced by persisted run history", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-history-prune-restart-"));
+  const archiveRoot = path.join(root, "archive");
+  const historyFile = path.join(root, "run-history.json");
+  const archive = createReportArchiveStore({ root: archiveRoot });
+  const retainedContent = JSON.stringify({ success: false, token: "retained-report-secret" });
+  const orphanContent = JSON.stringify({ success: true, detail: "unreferenced report" });
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const retainedSha = digest(retainedContent);
+  const orphanSha = digest(orphanContent);
+
+  try {
+    await archive.initialize();
+    await archive.save(retainedContent, retainedSha);
+    await archive.save(orphanContent, orphanSha);
+    await saveRunHistory(historyFile, [{
+      id: "retained-run",
+      command: "hrp run testcase.yaml",
+      status: "failed",
+      startedAt: "2026-12-15T08:00:00.000Z",
+      finishedAt: "2026-12-15T08:00:01.000Z",
+      reports: [{
+        path: "reports/summary.json",
+        sha256: retainedSha,
+        archiveSha256: retainedSha,
+        archiveSize: Buffer.byteLength(retainedContent),
+        archiveStatus: "archived",
+      }],
+    }]);
+
+    const restartedArchive = createReportArchiveStore({ root: archiveRoot });
+    await restartedArchive.initialize();
+    const restoredHistory = await loadRunHistory(historyFile);
+    const referenced = restoredHistory.flatMap(run =>
+      run.reports.map(report => report.archiveSha256).filter(Boolean));
+    const cleanup = await restartedArchive.prune(referenced);
+
+    assert.equal(cleanup.status, "completed");
+    assert.deepEqual(cleanup.removed.map(item => item.sha256), [orphanSha]);
+    assert.equal((await restartedArchive.read(retainedSha)).content, retainedContent);
+    await assert.rejects(restartedArchive.read(orphanSha), { code: "ENOENT" });
+    assert.equal((await restartedArchive.getUsage()).usedBytes, Buffer.byteLength(retainedContent));
+    assert.equal(restoredHistory[0].reports[0].runId, "retained-run");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
