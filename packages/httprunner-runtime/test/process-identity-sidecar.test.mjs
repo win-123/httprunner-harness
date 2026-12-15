@@ -135,11 +135,15 @@ test("captures a platform-specific process start identity from a versioned helpe
     const result = await captureProcessIdentityWithSidecar({
       ...base,
       platform,
-      spawnImpl: (_executable, _args, options) => {
-        const child = fakeChild(c => {
-          c.stdin.on("data", chunk => { observedRequest = JSON.parse(chunk.toString()); });
-          setImmediate(() => response(c, { protocolVersion: 1, status: "CAPTURED", startIdentity }));
-        });
+      spawnImpl: () => {
+        const child = fakeChild();
+        const originalEnd = child.stdin.end.bind(child.stdin);
+        child.stdin.end = data => {
+          observedRequest = JSON.parse(data);
+          originalEnd();
+          setImmediate(() => response(child, { protocolVersion: 1, status: "CAPTURED", startIdentity }));
+          return child.stdin;
+        };
         return child;
       },
     });
