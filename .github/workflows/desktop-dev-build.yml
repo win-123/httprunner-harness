@@ -199,6 +199,10 @@ jobs:
         run: node scripts/runtime/embed-public-key.mjs
       - name: Build desktop installer
         run: ${{ matrix.command }}
+      - name: Verify packaged Windows application architecture
+        env:
+          DESKTOP_TARGET_ARCH: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+        run: node scripts/verify-windows-app-architecture.mjs
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
