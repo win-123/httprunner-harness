@@ -340,6 +340,9 @@ test("initialize rejects a corrupted interrupted backup and installs a verified 
     await rename(installed.installDir, backupDir);
     await writeFile(path.join(backupDir, "hrp"), "tampered-runtime");
 
+    // Simulate a fresh application process discovering an interrupted install.
+    manager.initialization = null;
+    manager.result = null;
     const recovered = await manager.initialize();
     assert.equal(downloads, 2);
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
