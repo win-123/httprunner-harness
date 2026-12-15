@@ -24,18 +24,18 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 | Variables and environments | Environment selection, variable precedence, secrets, environment files and runtime overrides | Precedence tests, secret-redaction tests, cross-run isolation | Linux real-engine CI VERIFIED on `6c0013b` for JSON/YAML injection, `.env` loading and precedence; security/isolation matrix NOT VERIFIED |
 | Extraction and correlation | Extract response values, pass variables between steps and referenced testcases | Multi-step local API workflow with positive and missing-variable cases | Linux real-engine CI VERIFIED on `6c0013b` for two-step extraction and URL variable reuse; broader reference parity NOT VERIFIED |
 | Assertions | Status, headers, body, JSONPath/expressions and supported custom assertions | Passing and deliberately failing assertion fixtures; correct non-zero exit and report detail | Linux real-engine CI VERIFIED on `6c0013b` for HTTP 404 validation and negative fixture summary; full assertion catalog NOT VERIFIED |
-| Hooks and functions | Setup/teardown, setup hooks, teardown hooks, custom functions and plugin loading | Hook ordering, failure propagation, cleanup-on-failure and plugin fixture tests | NOT VERIFIED |
-| Parameterization | CSV/JSON/YAML datasets, Cartesian or supported parameter expansion, iteration reporting | Deterministic dataset fixtures and exact expected iteration count/results | Linux real-engine CI VERIFIED on `6c0013b`; Windows/macOS matrix pending; full format parity NOT VERIFIED |
+| Hooks and functions | Setup/teardown, setup hooks, teardown hooks, custom functions and plugin loading | Hook ordering, failure propagation, cleanup-on-failure and plugin fixture tests | CI VERIFIED on Linux, macOS and Windows for Python custom-function evaluation and observable setup/teardown ordering; broader plugin discovery and failure propagation NOT VERIFIED |
+| Parameterization | CSV/JSON/YAML datasets, Cartesian or supported parameter expansion, iteration reporting | Deterministic dataset fixtures and exact expected iteration count/results | CI VERIFIED on Linux, macOS and Windows for Cartesian expansion, sequential iteration limit and expected four iterations; CSV/JSON/YAML format parity NOT VERIFIED |
 | Testcase reuse and layering | Referenced testcase, step reuse, project conventions and dependency resolution | Multi-file project fixture with relative paths and nested references | NOT VERIFIED |
 | Browser automation | Browser launch, supported browser selection, actions, waits, screenshots and artifacts | Real browser integration on supported OS images; record optional dependency versions | NOT VERIFIED |
 | Mobile automation | Android/iOS/Harmony capabilities exposed by pinned runtime and installed tools | Physical-device tests, OS/tool versions, permissions, one safe action and recovery tests | BLOCKED pending device/tooling evidence |
 | Performance testing | Load profile, concurrency, duration, metrics, thresholds and report output | Controlled load run against disposable local service; compare upstream CLI metrics | NOT VERIFIED |
 | Reports and artifacts | Preserve native HTML/JSON/log outputs, attachments, screenshots and report links | Artifact inventory, content/hash checks and sensitive-data redaction tests | IMPLEMENTED foundations; end-to-end parity NOT VERIFIED |
-| MCP lifecycle | initialize, tools/list, dynamic schema discovery, invocation, cancellation, shutdown and reconnect | Protocol integration tests against actual upstream MCP process on Windows/macOS | CI COVERAGE EXISTS; full capability parity NOT VERIFIED |
+| MCP lifecycle | initialize, tools/list, dynamic schema discovery, invocation, cancellation, shutdown and reconnect | Protocol integration tests against actual upstream MCP process on Windows/macOS | CI VERIFIED on Linux, macOS and Windows for real upstream MCP initialize, tools/list and managed shutdown; invocation/cancellation/reconnect NOT VERIFIED |
 | Error and process lifecycle | Timeout, cancellation, crash, stale process, non-zero exit and partial output | Fault-injection tests on each supported OS | PARTIALLY IMPLEMENTED; matrix NOT VERIFIED |
 | Concurrency and isolation | Parallel runs do not share mutable variables, output paths or history state | Concurrent multi-run stress test and artifact integrity checks | NOT VERIFIED |
 | Security | No shell interpolation; safe paths; redaction; bounded output; runtime signature/hash verification | Security tests, malformed-input tests, manifest tamper tests and threat review | PARTIALLY IMPLEMENTED; production review NOT VERIFIED |
-| Desktop packaging | Install, launch, upgrade, uninstall and data retention on Windows x64/ARM64 and macOS universal | Real-machine manual acceptance with installer SHA-256 and logs | CI packaging exists; real-machine acceptance NOT VERIFIED |
+| Desktop packaging | Install, launch, upgrade, uninstall and data retention on Windows x64/ARM64 and macOS universal | Real-machine manual acceptance with installer SHA-256 and logs | CI VERIFIED for Windows x64/ARM64 and macOS universal package generation and signed runtime manifest/hash verification; physical installation, launch, upgrade and uninstall NOT VERIFIED |
 | Web workbench | Localhost binding, browser access, session lifecycle and documented deployment boundaries | Browser smoke test and deployment security review | IMPLEMENTED foundations; production deployment NOT VERIFIED |
 | Extensibility | Upstream plugin/custom-function discovery and compatibility with documented extension API | Install and execute representative third-party/custom extension fixtures | NOT VERIFIED |
 
@@ -51,12 +51,15 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 
 ## Latest verified evidence
 
-- Harness commit: `6c0013b53bc8ecb006bb56fccd336e1ca0837f24`.
-- Pinned upstream: HttpRunner `v5.0.0-250818`, source commit `47996ed22fb1dd911e382002cceb898a2897f06`.
-- Workflow: **HttpRunner real-engine integration**, run `48951310225`, Linux job `150558959901`, conclusion **success**.
-- The job built the patched upstream CLI and executed the real-engine verification script. Its emitted result was `status: passed`.
-- Verified scenarios include JSON and YAML variable injection; two-step extraction and URL variable reuse; HTTP 404 validation; native parameterization Cartesian product and iteration limit; variable precedence; project-root `.env` loading; failure/cancellation/timeout overlay cleanup; source-file immutability; and real upstream MCP initialize/tools-list/shutdown.
-- This is Linux CI evidence only. Windows and macOS native engine jobs, full feature parity, desktop installation and manual device acceptance are not implied by this result.
+- Harness commit: `b0ee1083b24fd944d4f38635ed481765e5a58b03`.
+- Pinned upstream: HttpRunner `v5.0.0-250818`, source commit `47996ed22fb19dd911e382002cceb898a2897f06`.
+- Real-engine workflows: Linux run `49428620240`; macOS/Windows run `49428620266`; all jobs completed successfully on this exact Harness commit.
+- The three platform jobs emitted `status: passed`. They built and executed the pinned upstream CLI with the Harness compatibility patches.
+- Verified scenarios: JSON/YAML testcase variable injection; two-step extraction and URL reuse; HTTP 404 handling; POST request serialization with query/header/cookie/JSON body; bearer/basic authentication; form-urlencoded and multipart upload; file download integrity; response-header extraction and cookie persistence; Cartesian parameterization and iteration limits; variable precedence and project `.env`; Python custom functions; setup/teardown hook ordering; workflow result extraction; temporary overlay cleanup on failure/cancellation/timeout; testcase immutability; real upstream MCP initialize, tools/list and managed shutdown.
+- Four-platform runtime build verification: run `49428620299`, Windows x64/ARM64 and macOS x64/ARM64 all succeeded.
+- Desktop development build: run `49428620217`; Windows x64/ARM64 and macOS Universal installers were packaged, runtime manifest signature and hashes were verified, and release assets were checked. Development release: `httprunner-dev-49428620217-1`.
+- Main CI: run `49428620575`, success. Runtime platform tests: run `49428620244`, success.
+- This is automated CI and release-asset evidence, not manual installation evidence. Protocol-specific HTTP/2/WebSocket/RPC, browser automation, mobile devices, load testing, full CLI parity, full assertion catalog, extension/plugin discovery, and production signing/notarization remain NOT VERIFIED or BLOCKED as indicated in the matrix.
 
 ## Execution plan and exit gates
 
