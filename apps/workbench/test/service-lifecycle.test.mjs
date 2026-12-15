@@ -17,6 +17,7 @@ function fixtures({ runtimePhase = "ready", mcpStart = async () => ({ state: "re
     getSnapshot: () => ({ phase: runtimePhase }),
     retry() {
       runtimePhase = "checking";
+      this.promise = null;
       this.start();
       return { accepted: true, status: { phase: runtimePhase } };
     },
@@ -182,4 +183,30 @@ test("rejects runtime retry while a manual MCP stop is in progress", async () =>
   assert.match(result.error, /MCP is stopping/i);
   resolveStop({ state: "stopped", running: false });
   await stopping;
+});
+
+
+test("recovers from a failed first-launch runtime initialization through the application retry path", async () => {
+  const errors = [];
+  const f = fixtures({ runtimePhase: "checking" });
+  const lifecycle = createApplicationServiceLifecycle({
+    ...f,
+    onError: error => errors.push(error.message),
+  });
+
+  const firstStart = lifecycle.start();
+  f.runtimeController.complete("failed");
+  const failed = await firstStart;
+  assert.equal(failed.state, "failed");
+  assert.equal(f.counts().mcpStarts, 0);
+  assert.match(errors[0], /runtime is not ready/i);
+
+  const retrying = lifecycle.retry();
+  assert.equal(f.counts().runtimeStarts, 2);
+  f.runtimeController.complete("ready");
+  const recovered = await retrying;
+  assert.equal(recovered.accepted, true);
+  assert.equal(recovered.status.state, "ready");
+  assert.deepEqual(f.counts(), { runtimeStarts: 2, mcpStarts: 1, mcpStops: 0 });
+  assert.equal(errors.length, 1);
 });
