@@ -215,3 +215,32 @@ test("allows shared references while rejecting actual cycles", async () => {
     );
   } finally { await f.cleanup(); }
 });
+
+
+test("refuses to remove a replacement file at the temporary overlay path", async () => {
+  const { unlink, writeFile: replaceFile } = await import("node:fs/promises");
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "temporary" },
+    });
+    await unlink(overlay.absolute);
+    const replacement = "user-owned replacement";
+    await replaceFile(overlay.absolute, replacement, { encoding: "utf8", flag: "wx" });
+    await assert.rejects(() => overlay.cleanup(), /was replaced/);
+    assert.equal(await readFile(overlay.absolute, "utf8"), replacement);
+  } finally { await f.cleanup(); }
+});
+
+test("refuses to remove an overlay whose contents changed after creation", async () => {
+  const f = await fixture(".json", '{"config":{"variables":{}}}');
+  try {
+    const overlay = await createWorkflowTestcaseOverlay({
+      testcasePath: f.testcase, workspaceRoot: f.root, variables: { token: "temporary" },
+    });
+    const changed = '{"config":{"variables":{"user":"data"}}}';
+    await (await import("node:fs/promises")).writeFile(overlay.absolute, changed, "utf8");
+    await assert.rejects(() => overlay.cleanup(), /was modified/);
+    assert.equal(await readFile(overlay.absolute, "utf8"), changed);
+  } finally { await f.cleanup(); }
+});
