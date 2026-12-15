@@ -1,5 +1,5 @@
 import { readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseDocument, stringify } from "yaml";
 
@@ -108,9 +108,29 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     await rm(overlayPath, { force: true }).catch(() => {});
     throw error;
   }
+  const createdInfo = await (await import("node:fs/promises")).lstat(overlayPath, { bigint: true });
+  const createdDigest = createHash("sha256").update(serialized).digest("hex");
   return {
     relative: path.relative(rootReal, overlayPath).split(path.sep).join("/"),
     absolute: overlayPath,
-    cleanup: () => rm(overlayPath, { force: true }),
+    cleanup: async () => {
+      let currentInfo;
+      try {
+        currentInfo = await (await import("node:fs/promises")).lstat(overlayPath, { bigint: true });
+      } catch (error) {
+        if (error?.code === "ENOENT") return;
+        throw error;
+      }
+      if (!currentInfo.isFile() || currentInfo.isSymbolicLink()
+        || currentInfo.dev !== createdInfo.dev || currentInfo.ino !== createdInfo.ino) {
+        throw new Error("Temporary testcase overlay was replaced; refusing to remove an unrelated file.");
+      }
+      const currentContent = await readFile(overlayPath);
+      const currentDigest = createHash("sha256").update(currentContent).digest("hex");
+      if (currentDigest !== createdDigest) {
+        throw new Error("Temporary testcase overlay was modified; refusing to remove changed content.");
+      }
+      await rm(overlayPath, { force: true });
+    },
   };
 }
