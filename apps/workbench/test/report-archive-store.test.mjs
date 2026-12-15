@@ -395,7 +395,9 @@ test("fails closed when a stale archive lock has an abandoned reclaim marker", a
 
     await assert.rejects(
       store.save(content, sha256),
-      error => error.code === "REPORT_ARCHIVE_BUSY",
+      error => error.code === "REPORT_ARCHIVE_BUSY"
+        && error.recoveryRequired === true
+        && error.message.includes("archive lock recovery runbook"),
     );
     assert.deepEqual(JSON.parse(await (await import("node:fs/promises")).readFile(lockPath, "utf8")), {
       pid: 2147483647,
