@@ -75,7 +75,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       return;
     }
     child.stdout.on("data", chunk => {
-      if (settled) return;
+      if (settled || terminationReason) return;
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       if (stdout.length + bytes.length > MAX_RESPONSE_BYTES) {
         terminate("response-too-large");
