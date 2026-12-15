@@ -5,6 +5,11 @@ npmRebuild: false
 artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
+extraResources:
+  - from: native/desktop-runtime/bin
+    to: process-identity-helper
+    filter:
+      - process-identity-helper*
 files:
   - apps/desktop/**/*
   - apps/workbench/**/*
