@@ -785,7 +785,7 @@ test("cleans a testcase overlay when Summary snapshot fails before engine startu
           writeFile(path.join(resultsDirectory, "entry-" + index), "x")));
         options.onOutput({ stream: "stdout", text: JSON.stringify({
           type: "extract", extracted: { access_token: "overlay-cleanup-token" },
-        }) + "\\n" });
+        }) + "\n" });
       }
       return { status: "succeeded", exitCode: 0, signal: null };
     },
