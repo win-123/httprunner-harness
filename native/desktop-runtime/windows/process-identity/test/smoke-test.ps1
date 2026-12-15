@@ -14,7 +14,7 @@ $probe = $probeText | ConvertFrom-Json
 
 function Assert-QueryStatus {
   param(
-    [hashtable]$Request,
+    [System.Collections.IDictionary]$Request,
     [string]$ExpectedStatus,
     [int]$ExpectedExitCode = 0
   )
@@ -30,7 +30,7 @@ function Assert-QueryStatus {
   }
 }
 
-$base = @{
+$base = [ordered]@{
   protocolVersion = 1
   operation = "query-process-identity"
   platform = "win32"
