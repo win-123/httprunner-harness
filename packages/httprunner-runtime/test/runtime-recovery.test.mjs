@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../src/index.mjs";
@@ -513,6 +513,10 @@ test("initialize skips a newer invalid backup and restores an older healthy back
     const invalidMetadata = JSON.parse(await readFile(invalidMetadataPath, "utf8"));
     invalidMetadata.sourceCommit = "c".repeat(40);
     await writeFile(invalidMetadataPath, JSON.stringify(invalidMetadata));
+
+    // Make candidate ordering deterministic across filesystems and timestamp resolutions.
+    await utimes(healthyBackup, new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
+    await utimes(invalidBackup, new Date("2021-01-01T00:00:00Z"), new Date("2021-01-01T00:00:00Z"));
 
     const recovered = await createManager().initialize();
     assert.equal(downloads, 1);
