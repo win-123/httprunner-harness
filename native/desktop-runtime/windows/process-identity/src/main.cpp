@@ -74,22 +74,27 @@ bool query_creation_time(HANDLE process, ULONGLONG& creation_time) {
   return true;
 }
 
-int self_test() {
+int self_test(bool wait_for_parent) {
   ULONGLONG start = 0;
   if (!query_creation_time(GetCurrentProcess(), start) || start == 0) return 2;
   std::cout << "{\"pid\":" << GetCurrentProcessId()
             << ",\"expectedStartIdentity\":\"win-filetime:" << start << "\"}\n";
   std::cout.flush();
-  // Keep this process alive while the smoke test queries its PID and start time.
-  // The parent closes stdin after all identity assertions are complete.
-  char ignored = 0;
-  while (std::cin.get(ignored)) {}
-  return 0;
+  if (wait_for_parent) {
+    // Keep this process alive while the smoke test queries its PID and start time.
+    // The parent closes stdin after all identity assertions are complete.
+    char ignored = 0;
+    while (std::cin.get(ignored)) {}
+    return 0;
+  }
+  // Exercise the Windows STILL_ACTIVE (259) exit-code ambiguity.
+  return 259;
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test();
+  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test(true);
+  if (argc == 2 && std::string_view(argv[1]) == "--self-test-exit-259") return self_test(false);
   if (argc != 1) {
     write_response("UNKNOWN");
     return 2;
@@ -147,15 +152,18 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  DWORD exit_code = 0;
-  if (!GetExitCodeProcess(process, &exit_code)) {
-    CloseHandle(process);
-    write_response("UNKNOWN");
-    return 0;
-  }
-  if (exit_code != STILL_ACTIVE) {
+  // WaitForSingleObject distinguishes a signaled process object from a live
+  // process without relying on GetExitCodeProcess's STILL_ACTIVE (259) value,
+  // which can also be an application's actual exit code.
+  const DWORD wait_result = WaitForSingleObject(process, 0);
+  if (wait_result == WAIT_OBJECT_0) {
     CloseHandle(process);
     write_response("DEAD");
+    return 0;
+  }
+  if (wait_result != WAIT_TIMEOUT) {
+    CloseHandle(process);
+    write_response("UNKNOWN");
     return 0;
   }
 
