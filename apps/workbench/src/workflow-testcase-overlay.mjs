@@ -1,4 +1,4 @@
-import { readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { parseDocument, stringify } from "yaml";
@@ -108,7 +108,7 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
     await rm(overlayPath, { force: true }).catch(() => {});
     throw error;
   }
-  const createdInfo = await (await import("node:fs/promises")).lstat(overlayPath, { bigint: true });
+  const createdInfo = await lstat(overlayPath, { bigint: true });
   const createdDigest = createHash("sha256").update(serialized).digest("hex");
   return {
     relative: path.relative(rootReal, overlayPath).split(path.sep).join("/"),
