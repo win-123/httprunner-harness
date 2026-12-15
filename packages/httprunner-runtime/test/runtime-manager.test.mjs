@@ -94,6 +94,32 @@ test("captures Windows and macOS process identities through the native sidecar c
  }
 });
 
+
+test("fails closed for DEAD, UNKNOWN, malformed, and cross-platform native identity responses",async()=>{
+ const helperPath=path.join(path.sep,"trusted","resources","process-identity-helper");
+ const responses=[
+  {protocolVersion:1,status:"DEAD"},
+  {protocolVersion:1,status:"UNKNOWN"},
+  {protocolVersion:1,status:"CAPTURED",startIdentity:"darwin-proc:not-a-timestamp"},
+  {protocolVersion:1,status:"CAPTURED",startIdentity:"win-filetime:123",unexpected:true},
+  {protocolVersion:2,status:"CAPTURED",startIdentity:"darwin-proc:1760000000:123456"},
+ ];
+ for(const response of responses){
+  const spawnImpl=()=>{
+   const child=new EventEmitter();
+   child.stdin=new PassThrough();
+   child.stdout=new PassThrough();
+   child.kill=()=>{};
+   child.stdin.on("finish",()=>setImmediate(()=>{
+    child.stdout.end(JSON.stringify(response),()=>child.emit("close",0,null));
+   }));
+   return child;
+  };
+  assert.equal(await getProcessIdentity(4321,"darwin",{helperPath,spawnImpl}),null,
+   `unexpected identity accepted from response: ${JSON.stringify(response)}`);
+ }
+});
+
 test("does not invent an identity when native helper capture is unavailable",async()=>{
  const helperPath=path.join(path.sep,"trusted","resources","process-identity-helper");
  assert.equal(await getProcessIdentity(4321,"darwin",{helperPath,spawnImpl:()=>{throw new Error("missing helper");}}),null);
