@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "check": "node scripts/check-structure.mjs",
-    "test": "node --test",
+    "test": "node --test --test-reporter=spec",
     "workbench": "node apps/workbench/src/server.mjs",
     "auto-commit": "node scripts/auto-commit.mjs",
     "desktop:dev": "electron apps/desktop/src/main.mjs",
