@@ -36,7 +36,7 @@ function verifyPeExecutable(buffer, fileName) {
 
 
 function verifyZipArchive(buffer, fileName) {
-  assert.ok(buffer.length >= 22, \`\${fileName} is too small to be a ZIP archive\`);
+  assert.ok(buffer.length >= 22, `${fileName} is too small to be a ZIP archive`);
   let endOffset = -1;
   const searchStart = Math.max(0, buffer.length - 22 - 0xffff);
   for (let offset = buffer.length - 22; offset >= searchStart; offset -= 1) {
@@ -45,7 +45,7 @@ function verifyZipArchive(buffer, fileName) {
       break;
     }
   }
-  assert.notEqual(endOffset, -1, \`\${fileName} is missing the ZIP end-of-central-directory record\`);
+  assert.notEqual(endOffset, -1, `${fileName} is missing the ZIP end-of-central-directory record`);
   const diskNumber = buffer.readUInt16LE(endOffset + 4);
   const centralDirectoryDisk = buffer.readUInt16LE(endOffset + 6);
   const entriesOnDisk = buffer.readUInt16LE(endOffset + 8);
@@ -53,26 +53,26 @@ function verifyZipArchive(buffer, fileName) {
   const centralDirectorySize = buffer.readUInt32LE(endOffset + 12);
   const centralDirectoryOffset = buffer.readUInt32LE(endOffset + 16);
   const commentLength = buffer.readUInt16LE(endOffset + 20);
-  assert.equal(diskNumber, 0, \`\${fileName} must be a single-disk ZIP archive\`);
-  assert.equal(centralDirectoryDisk, 0, \`\${fileName} central directory must be on disk zero\`);
-  assert.ok(totalEntries > 0, \`\${fileName} must contain at least one ZIP entry\`);
-  assert.equal(entriesOnDisk, totalEntries, \`\${fileName} has inconsistent ZIP entry counts\`);
+  assert.equal(diskNumber, 0, `${fileName} must be a single-disk ZIP archive`);
+  assert.equal(centralDirectoryDisk, 0, `${fileName} central directory must be on disk zero`);
+  assert.ok(totalEntries > 0, `${fileName} must contain at least one ZIP entry`);
+  assert.equal(entriesOnDisk, totalEntries, `${fileName} has inconsistent ZIP entry counts`);
   assert.equal(endOffset + 22 + commentLength, buffer.length,
-    \`\${fileName} has a truncated or trailing ZIP end record\`);
+    `${fileName} has a truncated or trailing ZIP end record`);
   assert.ok(centralDirectoryOffset + centralDirectorySize <= endOffset,
-    \`\${fileName} has an invalid ZIP central directory range\`);
+    `${fileName} has an invalid ZIP central directory range`);
   let cursor = centralDirectoryOffset;
   const centralDirectoryEnd = centralDirectoryOffset + centralDirectorySize;
   for (let index = 0; index < totalEntries; index += 1) {
     assert.ok(cursor + 46 <= centralDirectoryEnd,
-      \`\${fileName} has a truncated ZIP central directory entry\`);
+      `${fileName} has a truncated ZIP central directory entry`);
     assert.equal(buffer.readUInt32LE(cursor), 0x02014b50,
-      \`\${fileName} has an invalid ZIP central directory signature\`);
+      `${fileName} has an invalid ZIP central directory signature`);
     cursor += 46 + buffer.readUInt16LE(cursor + 28) +
       buffer.readUInt16LE(cursor + 30) + buffer.readUInt16LE(cursor + 32);
   }
   assert.equal(cursor, centralDirectoryEnd,
-    \`\${fileName} ZIP central directory size does not match its entries\`);
+    `${fileName} ZIP central directory size does not match its entries`);
   return { entries: totalEntries };
 }
 
