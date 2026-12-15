@@ -203,13 +203,13 @@ jobs:
       - name: Build and stage native process identity helper
         shell: pwsh
         run: |
-          $arch = if ("\${{ matrix.platform }}" -eq "windows-x64") { "x64" } else { "ARM64" }
+          $arch = if ("${{ matrix.platform }}" -eq "windows-x64") { "x64" } else { "ARM64" }
           cmake -S native/desktop-runtime/windows/process-identity -B build/process-identity -A $arch
           cmake --build build/process-identity --config Release --parallel
           New-Item -ItemType Directory -Force native/desktop-runtime/bin | Out-Null
           Copy-Item build/process-identity/Release/process-identity-helper.exe native/desktop-runtime/bin/process-identity-helper.exe
       - name: Build desktop installer
-        run: \${{ matrix.command }}
+        run: ${{ matrix.command }}
       - name: Verify packaged Windows application architecture
         env:
           DESKTOP_TARGET_ARCH: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
