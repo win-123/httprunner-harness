@@ -478,9 +478,9 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(restored.snapshot, source);
     assert.equal(restored.executedSha256, revision.sha256);
     // The archive remains independent of workspace report files after restart.
-    const recoveredAfterMissingResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content");
-    assert.equal(recoveredAfterMissingResponse.status, 200);
-    assert.deepEqual(await recoveredAfterMissingResponse.json(), {
+    const recoveredAfterRestartResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content");
+    assert.equal(recoveredAfterRestartResponse.status, 200);
+    assert.deepEqual(await recoveredAfterRestartResponse.json(), {
       content: historicalReport,
       size: Buffer.byteLength(historicalReport),
       sha256: historicalReportSha,
