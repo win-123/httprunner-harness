@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
-import { createWorkflowTestcaseOverlay } from "../src/workflow-testcase-overlay.mjs";
+import { createWorkflowTestcaseOverlay, validateWorkflowOverlayOwnerRecord } from "../src/workflow-testcase-overlay.mjs";
 
 async function fixture(extension, source) {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-overlay-test-"));
@@ -274,4 +274,29 @@ test("refuses to remove a modified ownership record", async () => {
     assert.equal(await readFile(overlay.absolute, "utf8").then(() => true), true);
     assert.equal(await readFile(overlay.ownerPath, "utf8"), '{"owner":"changed"}');
   } finally { await f.cleanup(); }
+});
+
+
+test("validates ownership record schema and workspace containment", () => {
+  const record = {
+    schemaVersion: 1,
+    runId: "123e4567-e89b-12d3-a456-426614174000",
+    pid: 123,
+    createdAt: "2026-12-15T00:00:00.000Z",
+    workspace: path.resolve("/tmp/workspace"),
+    overlay: path.resolve("/tmp/workspace/case/harness-workflow-test.json"),
+    file: { device: "1", inode: "2", birthtimeNs: "3", sha256: "a".repeat(64) },
+  };
+  assert.equal(validateWorkflowOverlayOwnerRecord(record), record);
+  assert.throws(() => validateWorkflowOverlayOwnerRecord({ ...record, schemaVersion: 2 }), /invalid schema/);
+  assert.throws(() => validateWorkflowOverlayOwnerRecord({ ...record, pid: 0 }), /invalid schema/);
+  assert.throws(() => validateWorkflowOverlayOwnerRecord({
+    ...record, overlay: path.resolve("/tmp/outside/test.json"),
+  }), /outside its workspace/);
+  assert.throws(() => validateWorkflowOverlayOwnerRecord(record, {
+    workspaceRoot: path.resolve("/tmp/other"),
+  }), /different workspace/);
+  assert.throws(() => validateWorkflowOverlayOwnerRecord(record, {
+    overlayPath: path.resolve("/tmp/workspace/other.json"),
+  }), /different overlay/);
 });
