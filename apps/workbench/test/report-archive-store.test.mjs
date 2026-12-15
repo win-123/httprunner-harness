@@ -516,3 +516,24 @@ test("fails closed and preserves an archive lock owned by a live process", async
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("atomically published archive locks serialize many independent store instances", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-archive-atomic-lock-stress-"));
+  const contents = Array.from({ length: 8 }, (_, index) => "atomic contender " + index);
+  const digest = value => crypto.createHash("sha256").update(value).digest("hex");
+  const quota = Buffer.byteLength(contents[0]);
+  try {
+    const stores = contents.map(() => createReportArchiveStore({ root, maxBytes: quota }));
+    await Promise.all(stores.map(store => store.initialize()));
+    const results = await Promise.all(stores.map((store, index) => store.save(contents[index], digest(contents[index]))));
+    assert.equal(results.filter(result => result.status === "archived").length, 1);
+    assert.equal(results.filter(result => result.status === "quota_exceeded").length, contents.length - 1);
+    assert.equal((await stores[0].getUsage()).usedBytes, quota);
+    assert.equal((await import("node:fs/promises")).readdir
+      ? (await (await import("node:fs/promises")).readdir(root)).some(name => name.endsWith(".tmp"))
+      : false, false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
