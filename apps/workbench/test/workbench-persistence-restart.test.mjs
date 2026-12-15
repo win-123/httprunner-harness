@@ -253,6 +253,21 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(restoredReportResponse.status, 200);
     assert.equal((await restoredReportResponse.json()).content, historicalReport);
 
+    // Missing referenced archives are reported as missing (not silently
+    // treated as orphaned) and the run-scoped content endpoint fails closed.
+    await rm(archivedReportPath, { force: true });
+    const missingArchiveDiagnosticsResponse = await fetch(child.origin + "/api/reports/archive/diagnostics");
+    assert.equal(missingArchiveDiagnosticsResponse.status, 200);
+    const missingArchiveDiagnostics = await missingArchiveDiagnosticsResponse.json();
+    assert.ok(missingArchiveDiagnostics.missing.includes(historicalReportSha));
+    assert.ok(!missingArchiveDiagnostics.orphaned.some(item => item.sha256 === historicalReportSha));
+    const missingArchivedReportResponse = await fetch(firstReportUrl);
+    assert.equal(missingArchivedReportResponse.status, 404);
+    await writeFile(archivedReportPath, historicalReport, "utf8");
+    const recoveredReportResponse = await fetch(firstReportUrl);
+    assert.equal(recoveredReportResponse.status, 200);
+    assert.equal((await recoveredReportResponse.json()).content, historicalReport);
+
     // Exercise the real HTTP execution route. The runtime may be unavailable in
     // CI, but testcase snapshotting must complete before engine startup is attempted.
     const createRunResponse = await fetch(`${child.origin}/api/runs`, {
