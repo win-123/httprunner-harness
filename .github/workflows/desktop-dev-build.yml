@@ -9,6 +9,8 @@ on:
       - "apps/desktop/**"
       - "apps/workbench/**"
       - "packages/**"
+      - "native/desktop-runtime/windows/process-identity/**"
+      - "native/desktop-runtime/darwin/process-identity/**"
       - "plugins/**"
       - "scripts/runtime/**"
       - "scripts/verify-desktop-artifacts.mjs"
