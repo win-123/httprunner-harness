@@ -102,13 +102,13 @@ export async function applyFunppyNoneReturnPatch(moduleDir) {
     let source = (await readFile(filePath, "utf8")).replace(/\r\n/g, "\n");
     const callMarker = "// HttpRunner Harness: ensure void Python hooks work with the installed funppy package.";
     if (source.includes(callMarker)) continue;
-    const returnLine = source.match(/^([ \\t]*)return python3, nil$/m);
+    const returnLine = source.match(/^([ \t]*)return python3, nil$/m);
     if (!returnLine) throw new Error("Pinned funplugin " + platformFile + " changed; cannot patch installed funppy package.");
     const indent = returnLine[1];
-    const insertion = indent + callMarker + "\\n" +
-      indent + "if err := patchFunppyNoneReturn(python3); err != nil {\\n" +
-      indent + "\\treturn \\\"\\\", err\\n" +
-      indent + "}\\n" +
+    const insertion = indent + callMarker + "\n" +
+      indent + "if err := patchFunppyNoneReturn(python3); err != nil {\n" +
+      indent + "\treturn \"\", err\n" +
+      indent + "}\n" +
       returnLine[0];
     source = source.replace(returnLine[0], insertion);
     await chmod(filePath, 0o644);
