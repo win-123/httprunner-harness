@@ -16,7 +16,7 @@ export function validateWorkflowOverlayOwnerRecord(value, { workspaceRoot, overl
     || typeof value.workspace !== "string" || !path.isAbsolute(value.workspace)
     || typeof value.overlay !== "string" || !path.isAbsolute(value.overlay)
     || !value.file || typeof value.file !== "object" || Array.isArray(value.file)
-    || !["device", "inode", "birthtimeNs"].every((key) => typeof value.file[key] === "string" && /^\\d+$/.test(value.file[key]))
+    || !["device", "inode", "birthtimeNs"].every((key) => typeof value.file[key] === "string" && /^\d+$/.test(value.file[key]))
     || typeof value.file.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.file.sha256)) {
     throw new Error("Temporary testcase ownership record has an invalid schema.");
   }
