@@ -5,10 +5,12 @@ This checklist separates automated CI evidence from actual end-user installation
 ## Build under test
 
 - Repository: `win-123/httprunner-harness`
-- Harness commit: `fcec18ee1e4e454971ea1813c45bca1959740056`
+- Harness commit under current automated verification: `67bb84d8a096c6159258ab36291d44818a2685cd`
 - Development release: [httprunner-dev-49446925168-1](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-49446925168-1)
 - Version: `0.2.0` (development pre-release; not a production release)
 - Pinned HttpRunner source: `47996ed22fb19dd911e382002cceb898a2897f06`
+- Latest source CI: [run 49450909994](https://github.com/win-123/httprunner-harness/actions/runs/49450909994) completed successfully, including workspace tests and source archive round-trip verification. The new service lifecycle tests cover runtime-ready gating, initialization failure, retry, and shutdown during initialization. This is automated unit-test evidence only; it is not a manual installation or full HttpRunner compatibility acceptance.
+- Latest runtime platform test run [49450910067](https://github.com/win-123/httprunner-harness/actions/runs/49450910067) was queued at the time this record was updated. Latest desktop runtime build [run 49450910006](https://github.com/win-123/httprunner-harness/actions/runs/49450910006) had completed source validation and was still building the four platform runtimes. Do not treat either as passed until its final conclusion is successful.
 - Automated evidence: desktop build run [49446925168](https://github.com/win-123/httprunner-harness/actions/runs/49446925168) completed successfully; runtime platform tests [49446925154](https://github.com/win-123/httprunner-harness/actions/runs/49446925154) completed successfully. The release verifier downloaded the published assets and passed manifest signature, runtime SHA-256 and installer architecture checks.
 - Release assets and GitHub-reported SHA-256 digests:
 
