@@ -196,3 +196,49 @@ test("initialize can retry cleanly after a transient runtime download failure", 
     await rm(appDataDir, { recursive: true, force: true });
   }
 });
+
+
+test("initialize removes a corrupt partial artifact and succeeds on a clean retry", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-integrity-retry-"));
+  try {
+    const expected = Buffer.from("runtime-one");
+    const corrupt = Buffer.from("runtime-bad");
+    const manifest = makeManifest("1.0.0", expected);
+    let attempts = 0;
+    const manager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        attempts += 1;
+        const body = attempts === 1 ? corrupt : expected;
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(body.length) : null },
+          body: Readable.toWeb(Readable.from([body])),
+        };
+      },
+    });
+    manager.fetchManifest = async () => manifest;
+
+    await assert.rejects(manager.initialize(), /artifact integrity verification failed/);
+    assert.equal(manager.getSnapshot().phase, "error");
+    assert.equal(manager.getSnapshot().available, false);
+
+    const recovered = await manager.initialize();
+    assert.equal(recovered.version, "1.0.0");
+    assert.equal(manager.getSnapshot().available, true);
+    assert.equal(attempts, 2);
+
+    const runtimeRoot = path.join(appDataDir, "runtime", "httprunner");
+    const entries = await (await import("node:fs/promises")).readdir(runtimeRoot);
+    assert.equal(entries.some(name => name.startsWith(".staging-")), false);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
