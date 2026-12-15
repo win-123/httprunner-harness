@@ -65,8 +65,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       if (settled) return;
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       if (stdout.length + bytes.length > MAX_RESPONSE_BYTES) {
-        stop();
-        finish(unknown("response-too-large"));
+        terminate("response-too-large");
         return;
       }
       stdout = Buffer.concat([stdout, bytes]);
@@ -75,12 +74,10 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
     // Pipe failures are distinct from process exit failures. Observe both so
     // an EPIPE/read error cannot become an unhandled EventEmitter error.
     child.stdin.once("error", () => {
-      stop();
-      finish(unknown("helper-request-failed"));
+      terminate("helper-request-failed");
     });
     child.stdout.once("error", () => {
-      stop();
-      finish(unknown("helper-output-failed"));
+      terminate("helper-output-failed");
     });
     child.once("close", code => {
       if (settled) return;
@@ -96,8 +93,7 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
       }
     });
     timer = setTimeout(() => {
-      stop();
-      finish(unknown("helper-timeout"));
+      terminate("helper-timeout");
     }, timeoutMs);
     try {
       child.stdin.end(JSON.stringify(request.body));
