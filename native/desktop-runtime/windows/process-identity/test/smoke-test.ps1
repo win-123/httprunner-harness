@@ -57,6 +57,15 @@ try {
     expectedStartIdentity = [string]$probe.expectedStartIdentity
   }
 
+  function Copy-Request {
+    param([System.Collections.IDictionary]$Request)
+    $copy = [ordered]@{}
+    foreach ($key in $Request.Keys) {
+      $copy[$key] = $Request[$key]
+    }
+    return $copy
+  }
+
   function Assert-QueryStatus {
     param(
       [System.Collections.IDictionary]$Request,
@@ -76,11 +85,11 @@ try {
 
   Assert-QueryStatus -Request $base -ExpectedStatus "ALIVE_MATCH"
 
-  $mismatch = $base.Clone()
+  $mismatch = Copy-Request -Request $base
   $mismatch.expectedStartIdentity = "win-filetime:1"
   Assert-QueryStatus -Request $mismatch -ExpectedStatus "DEAD"
 
-  $missing = $base.Clone()
+  $missing = Copy-Request -Request $base
   $missing.pid = [uint32]::MaxValue
   Assert-QueryStatus -Request $missing -ExpectedStatus "DEAD"
 
@@ -91,7 +100,7 @@ try {
     throw "Malformed request did not fail closed with UNKNOWN."
   }
 
-  $unknownField = $base.Clone()
+  $unknownField = Copy-Request -Request $base
   $unknownField.unexpected = "reject"
   $unknown = Invoke-HelperRequest -InputText ($unknownField | ConvertTo-Json -Compress)
   $unknownResponse = $unknown.Output | ConvertFrom-Json
