@@ -21,21 +21,38 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
   // an existing owner, preserving exclusive-create semantics on local filesystems.
   async function createExclusiveMetadataFile(destination, metadata) {
     const temporary = destination + "." + process.pid + "." + crypto.randomUUID() + ".tmp";
-    const handle = await open(temporary, "wx", 0o600);
+    let published = false;
     try {
-      await handle.writeFile(JSON.stringify(metadata));
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
+      const handle = await open(temporary, "wx", 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(metadata));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await link(temporary, destination);
+      published = true;
+      return await open(destination, "r");
+    } catch (error) {
+      // If publication succeeded but opening the published inode failed,
+      // remove it only while its owner token still matches this attempt.
+      if (published) {
+        try {
+          const current = JSON.parse(await readFile(destination, "utf8"));
+          if (current.pid === metadata.pid && current.token === metadata.token) {
+            await rm(destination, { force: true });
+          }
+        } catch (cleanupError) {
+          if (cleanupError.code !== "ENOENT") {
+            error.cleanupError = cleanupError;
+          }
+        }
+      }
+      throw error;
     } finally {
       await rm(temporary, { force: true }).catch(() => {});
     }
-    return open(destination, "r");
   }
-
   async function withFileLock(operation) {
     const deadline = Date.now() + 5000;
     let lockHandle;
