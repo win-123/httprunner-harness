@@ -3,6 +3,7 @@ import path from "node:path";
 
 const MAX_RESPONSE_BYTES = 4096;
 const DEFAULT_TIMEOUT_MS = 1500;
+const TERMINATION_GRACE_MS = 500;
 const RESULT_STATES = new Set(["ALIVE_MATCH", "DEAD", "UNKNOWN"]);
 
 function unknown(reason) {
@@ -34,16 +35,24 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
     let settled = false;
     let stdout = Buffer.alloc(0);
     let timer;
+    let terminationTimer;
+    let terminationReason;
     const finish = result => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(terminationTimer);
       resolve(result);
     };
     const stop = () => { try { child?.kill(); } catch {} };
     const terminate = reason => {
-      finish(unknown(reason));
+      if (settled || terminationReason) return;
+      terminationReason = reason;
+      clearTimeout(timer);
       stop();
+      terminationTimer = setTimeout(() => {
+        finish(unknown(`${reason}-termination-unconfirmed`));
+      }, TERMINATION_GRACE_MS);
     };
     try {
       child = spawnImpl(helperPath, [], {
@@ -85,6 +94,10 @@ function runHelper({ helperPath, request, platform, timeoutMs, spawnImpl }) {
     });
     child.once("close", code => {
       if (settled) return;
+      if (terminationReason) {
+        finish(unknown(terminationReason));
+        return;
+      }
       if (code !== 0) {
         finish(unknown("helper-exited-with-error"));
         return;
