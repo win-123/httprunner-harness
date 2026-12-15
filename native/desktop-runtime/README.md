@@ -24,3 +24,15 @@ Protocol v1 uses one JSON request on stdin and one JSON response on stdout:
 The client launches only the absolute helper path supplied by trusted application packaging code, with no arguments, `shell: false`, an empty environment, bounded response size (4096 bytes), and a bounded timeout (default 1500 ms; maximum 10000 ms). It rejects unknown response fields and unsupported protocol versions. Spawn failures, non-zero exit, malformed/oversized output, and timeout all map to `UNKNOWN`.
 
 **Important:** this is only the JavaScript transport/protocol boundary. No Windows or macOS native helper executable exists yet; no process identity has been queried by this client in production; and no crash-leftover cleanup is enabled. The helper must be implemented and tested independently on Windows x64/ARM64 and macOS x64/ARM64 before integration.
+
+## Windows process identity helper — initial implementation
+
+A Windows-only C++17 helper source and CMake target now exist at `windows/process-identity/`. It accepts the protocol-v1 request on stdin, validates the exact bounded request shape and `win-filetime:<decimal>` identity, then opens the PID with `PROCESS_QUERY_LIMITED_INFORMATION` and compares the process creation FILETIME from `GetProcessTimes`.
+
+- Matching creation time returns `ALIVE_MATCH`.
+- A confirmed `ERROR_INVALID_PARAMETER` from `OpenProcess` (PID does not identify a process) or a different creation time (PID reuse) returns `DEAD`.
+- Access denied, unexpected Win32 errors, malformed input, and query failures return `UNKNOWN`.
+- The helper supports a dedicated `--self-test` switch used only by CI to exercise the native process-time API; normal protocol invocation accepts no arguments.
+- A new workflow attempts x64 and ARM64 CMake builds on Windows and runs the native API smoke test.
+
+This is an initial implementation, **not yet accepted**. The workflow must pass on both architectures; protocol-level tests must cover live PID match, exited PID, PID reuse, inaccessible process, malformed/oversized input, and helper packaging. The helper is not yet bundled into Electron installers, signed for production, or called by the Workbench. macOS remains unimplemented. Automatic crash cleanup remains disabled.
