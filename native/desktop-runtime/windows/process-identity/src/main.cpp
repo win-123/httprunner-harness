@@ -101,6 +101,8 @@ int main(int argc, char** argv) {
     write_response("UNKNOWN");
     return 2;
   }
+  // Accept both LF and CRLF line endings from native-process stdin pipes.
+  if (!input.empty() && input.back() == '\r') input.pop_back();
 
   DWORD pid = 0;
   ULONGLONG expected_start = 0;
