@@ -245,7 +245,7 @@ jobs:
           while IFS= read -r -d '' info_plist; do
             app_dir="$(dirname "$(dirname "$info_plist")")"
             executable_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info_plist")"
-            executable="$app_dir/MacOS/$executable_name"
+            executable="$app_dir/Contents/MacOS/$executable_name"
             test -f "$executable"
             architectures="$(lipo -archs "$executable")"
             echo "$executable: $architectures"
