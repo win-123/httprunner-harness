@@ -11,6 +11,7 @@ on:
       - "plugins/**"
       - "scripts/runtime/**"
       - "scripts/verify-desktop-artifacts.*"
+      - "scripts/verify-windows-app-architecture.*"
       - "native/desktop-runtime/windows/process-identity/**"
       - "native/desktop-runtime/darwin/process-identity/**"
       - "package.json"
@@ -138,6 +139,38 @@ jobs:
           [[ " $architectures " == *" arm64 "* ]]
       - name: Build desktop installer
         run: ${{ matrix.command }}
+      - name: Verify packaged Windows app and native helper architecture
+        if: startsWith(matrix.platform, 'windows-')
+        env:
+          DESKTOP_TARGET_ARCH: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+        run: node scripts/verify-windows-app-architecture.mjs
+      - name: Verify packaged macOS app and native helper architectures
+        if: matrix.platform == 'macos-universal'
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip_file="$(find release -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$zip_file"
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          ditto -x -k "$zip_file" "$temp_dir"
+          app_count=0
+          while IFS= read -r -d '' info_plist; do
+            app_dir="$(dirname "$(dirname "$info_plist")")"
+            executable_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$info_plist")"
+            executable="$app_dir/Contents/MacOS/$executable_name"
+            helper="$app_dir/Contents/Resources/process-identity-helper/process-identity-helper"
+            test -x "$executable"
+            test -x "$helper"
+            for binary in "$executable" "$helper"; do
+              architectures="$(lipo -archs "$binary")"
+              echo "$binary: $architectures"
+              [[ " $architectures " == *" x86_64 "* ]]
+              [[ " $architectures " == *" arm64 "* ]]
+            done
+            app_count=$((app_count + 1))
+          done < <(find "$temp_dir" -type f -path '*/Contents/Info.plist' -print0)
+          test "$app_count" -gt 0
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
