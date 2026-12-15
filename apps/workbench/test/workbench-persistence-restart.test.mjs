@@ -264,9 +264,9 @@ test("workbench process restart restores persisted run history and testcase sour
     const missingArchivedReportResponse = await fetch(firstReportUrl);
     assert.equal(missingArchivedReportResponse.status, 404);
     await writeFile(archivedReportPath, historicalReport, "utf8");
-    const recoveredReportResponse = await fetch(firstReportUrl);
-    assert.equal(recoveredReportResponse.status, 200);
-    assert.equal((await recoveredReportResponse.json()).content, historicalReport);
+    const recoveredAfterMissingResponse = await fetch(firstReportUrl);
+    assert.equal(recoveredAfterMissingResponse.status, 200);
+    assert.equal((await recoveredAfterMissingResponse.json()).content, historicalReport);
 
     // Exercise the real HTTP execution route. The runtime may be unavailable in
     // CI, but testcase snapshotting must complete before engine startup is attempted.
@@ -478,9 +478,9 @@ test("workbench process restart restores persisted run history and testcase sour
     assert.equal(restored.snapshot, source);
     assert.equal(restored.executedSha256, revision.sha256);
     // The archive remains independent of workspace report files after restart.
-    const recoveredReportResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content");
-    assert.equal(recoveredReportResponse.status, 200);
-    assert.deepEqual(await recoveredReportResponse.json(), {
+    const recoveredAfterMissingResponse = await fetch(child.origin + "/api/runs/00000000-0000-4000-8000-000000000113/reports/" + historicalReportSha + "/content");
+    assert.equal(recoveredAfterMissingResponse.status, 200);
+    assert.deepEqual(await recoveredAfterMissingResponse.json(), {
       content: historicalReport,
       size: Buffer.byteLength(historicalReport),
       sha256: historicalReportSha,
