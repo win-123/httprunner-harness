@@ -81,6 +81,8 @@ func ensurePython3Venv(venv string, packages ...string) (python3 string, err err
     assert.ok(cmd.includes('v = b"null"'));
     assert.ok(cmd.includes("Function return type {type(value)} not supported!"), "the patch must preserve funppy's actual unsupported-return branch");
     assert.ok(cmd.includes("elif value is None:"), "the None case must be inserted before the existing unsupported-return branch");
+    assert.ok(cmd.includes("old_single") && cmd.includes("new_single"), "the patch must support PyPI funppy source using single-quoted strings");
+    assert.ok(cmd.includes("old in source") && cmd.includes("old_single in source"), "the patch must select the matching upstream source shape without weakening its guard");
     assert.ok(cmd.includes("patch the installed funppy package to support void hooks"));
     for (const file of ["cmd_uixt.go", "cmd_windows.go"]) {
       const source = await readFile(path.join(myexec, file), "utf8");
