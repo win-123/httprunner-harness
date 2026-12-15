@@ -124,6 +124,7 @@ jobs:
           cmake --build build/process-identity --config Release --parallel
           New-Item -ItemType Directory -Force native/desktop-runtime/bin | Out-Null
           Copy-Item build/process-identity/Release/process-identity-helper.exe native/desktop-runtime/bin/process-identity-helper.exe
+          if (!(Test-Path native/desktop-runtime/bin/process-identity-helper.exe)) { throw "Windows process identity helper was not staged." }
       - name: Build universal macOS process identity helper
         if: matrix.platform == 'macos-universal'
         run: |
@@ -131,6 +132,10 @@ jobs:
           cmake --build build/process-identity --config Release --parallel
           mkdir -p native/desktop-runtime/bin
           cp build/process-identity/process-identity-helper native/desktop-runtime/bin/process-identity-helper
+          test -f native/desktop-runtime/bin/process-identity-helper
+          architectures="$(lipo -archs native/desktop-runtime/bin/process-identity-helper)"
+          [[ " $architectures " == *" x86_64 "* ]]
+          [[ " $architectures " == *" arm64 "* ]]
       - name: Build desktop installer
         run: ${{ matrix.command }}
       - name: Verify expected installer outputs
