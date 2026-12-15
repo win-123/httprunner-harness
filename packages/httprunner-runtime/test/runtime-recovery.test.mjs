@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 import { HttpRunnerRuntimeManager } from "../src/index.mjs";
@@ -305,6 +305,46 @@ test("initialize restores the previous healthy runtime when staged directory pro
     const recovered = await retryManager.initialize();
     assert.equal(recovered.version, "1.0.0");
     assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+  } finally {
+    await rm(appDataDir, { recursive: true, force: true });
+  }
+});
+
+
+test("initialize rejects a corrupted interrupted backup and installs a verified runtime", async () => {
+  const appDataDir = await mkdtemp(path.join(os.tmpdir(), "hrh-runtime-corrupt-backup-"));
+  try {
+    const artifact = Buffer.from("runtime-one");
+    const manifest = makeManifest("1.0.0", artifact);
+    let downloads = 0;
+    const manager = new HttpRunnerRuntimeManager({
+      appDataDir,
+      platform: "darwin",
+      arch: "arm64",
+      spawnImpl: fakeSpawn,
+      processIdentityImpl: async pid => "test-process:" + pid,
+      fetchImpl: async url => {
+        downloads += 1;
+        return {
+          ok: true,
+          status: 200,
+          url,
+          headers: { get: name => name.toLowerCase() === "content-length" ? String(artifact.length) : null },
+          body: Readable.toWeb(Readable.from([artifact])),
+        };
+      },
+    });
+    manager.fetchManifest = async () => manifest;
+    const installed = await manager.initialize();
+    const backupDir = path.join(appDataDir, "runtime", "httprunner", ".backup-1.0.0-interrupted");
+    await rename(installed.installDir, backupDir);
+    await writeFile(path.join(backupDir, "hrp"), "tampered-runtime");
+
+    const recovered = await manager.initialize();
+    assert.equal(downloads, 2);
+    assert.equal(await readFile(recovered.executable, "utf8"), "runtime-one");
+    assert.equal(await readFile(path.join(backupDir, "hrp"), "utf8"), "tampered-runtime");
+    assert.equal(recovered.installDir, installed.installDir);
   } finally {
     await rm(appDataDir, { recursive: true, force: true });
   }
