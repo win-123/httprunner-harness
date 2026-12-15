@@ -67,12 +67,13 @@ test("starts MCP only after the managed runtime reports ready", async () => {
   const startup = lifecycle.start();
   assert.equal(runtime.starts, 1);
   assert.equal(mcp.calls.starts, 0);
+  runtime.setPhase("ready");
   gate.resolve();
   const status = await startup;
 
   assert.equal(mcp.calls.starts, 1);
   assert.equal(status.state, "ready");
-  assert.equal(status.runtime.phase, "checking");
+  assert.equal(status.runtime.phase, "ready");
 });
 
 test("does not start MCP when runtime initialization fails and exposes the failure", async () => {
