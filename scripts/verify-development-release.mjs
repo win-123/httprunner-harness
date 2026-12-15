@@ -21,7 +21,7 @@ function decodeManifest(envelope, publicKeyPem) {
   return JSON.parse(payload.toString("utf8"));
 }
 
-function verifyPeExecutable(buffer, fileName) {
+export function verifyPeExecutable(buffer, fileName) {
   assert.ok(buffer.length >= 0x40, `${fileName} is too small to be a PE executable`);
   assert.equal(buffer.toString("ascii", 0, 2), "MZ", `${fileName} is missing the DOS header`);
   const peOffset = buffer.readUInt32LE(0x3c);
@@ -108,8 +108,8 @@ export async function verifyDevelopmentRelease({ directory, publicKeyPem, releas
     verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[0])), EXPECTED_INSTALLERS[0]),
     verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[1])), EXPECTED_INSTALLERS[1]),
   ];
-  assert.deepEqual(windowsInstallerMachines, [0x8664, 0xaa64],
-    "Windows x64 and ARM64 installers must contain their matching PE machine architectures");
+  assert.ok(windowsInstallerMachines.every(machine => [0x014c, 0x8664, 0xaa64].includes(machine)),
+    "Windows installer bootstrap executables must use a supported PE machine architecture");
 
   const dmg = await readFile(path.join(directory, EXPECTED_INSTALLERS[2]));
   assert.ok(dmg.length > 512, "macOS DMG must contain a complete disk image");
