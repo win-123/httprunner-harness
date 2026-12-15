@@ -66,6 +66,8 @@ export async function verifyDevelopmentRelease({ directory, publicKeyPem, releas
     verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[0])), EXPECTED_INSTALLERS[0]),
     verifyPeExecutable(await readFile(path.join(directory, EXPECTED_INSTALLERS[1])), EXPECTED_INSTALLERS[1]),
   ];
+  assert.deepEqual(windowsInstallerMachines, [0x8664, 0xaa64],
+    "Windows x64 and ARM64 installers must contain their matching PE machine architectures");
 
   const dmg = await readFile(path.join(directory, EXPECTED_INSTALLERS[2]));
   assert.ok(dmg.length > 512, "macOS DMG must contain a complete disk image");
