@@ -779,7 +779,7 @@ test("finds the final HttpRunner summary notice after verbose output exceeds the
       resolveTestcase: async relative => ({ relative }),
       cwd: root,
     });
-    assert.equal(result.status, "succeeded");
+    assert.equal(result.status, "succeeded", JSON.stringify(result.steps));
     assert.equal(result.steps[0].outputTruncated, true);
     assert.deepEqual(result.steps[0].extractedNames, ["access_token"]);
     assert.deepEqual(result.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
