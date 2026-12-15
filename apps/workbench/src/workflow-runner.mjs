@@ -110,17 +110,16 @@ async function captureSummaryFingerprints(workspaceRoot) {
   const fingerprints = new Map();
   const pending = [{ directory: rootReal, depth: 0 }];
   let visited = 0;
-  while (pending.length && visited < 5000) {
+  while (pending.length) {
     const current = pending.pop();
-    if (current.depth > 5) continue;
     let entries;
     try { entries = await readdir(current.directory, { withFileTypes: true }); }
     catch (error) {
-      if (error?.code === "ENOENT" || error?.code === "ENOTDIR" || error?.code === "EACCES") continue;
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
       throw error;
     }
     for (const entry of entries) {
-      if (++visited > 5000) break;
+      if (++visited > 5000) throw new Error("HttpRunner result directory contains too many entries to safely snapshot.");
       const entryPath = path.join(current.directory, entry.name);
       if (entry.isDirectory()) {
         // Only descend into the workspace root and HttpRunner's native results tree.
