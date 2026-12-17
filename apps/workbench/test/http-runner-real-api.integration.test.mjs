@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { HttpRunnerEngineService } from "../../../packages/engine-service/src/index.mjs";
-import { createHttpRunnerRuntimeManager } from "../../../packages/httprunner-runtime/src/index.mjs";
+import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "../../../packages/httprunner-runtime/src/index.mjs";
 
 const runtimeManifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
 const runtimePublicKey = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
@@ -71,16 +71,18 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
   });
   const address = await listen(mock);
   const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-api-acceptance-"));
+  const appDataDir = path.join(workspace, "managed-runtime");
   const runtimeManager = createHttpRunnerRuntimeManager({
-    appDataDir: path.join(workspace, "managed-runtime"),
+    appDataDir,
     manifestUrl: runtimeManifestUrl,
     publicKeyPem: runtimePublicKey,
   });
+  const pythonRuntimeManager = new PythonRuntimeManager({ appDataDir: path.join(workspace, "managed-python") });
   const baseUrl = "http://127.0.0.1:" + address.port;
   try {
     const installedRuntime = await runtimeManager.initialize();
     assert.ok(installedRuntime.executable, "managed runtime must return the installed hrp executable");
-    const engine = new HttpRunnerEngineService({ runtimeManager });
+    const engine = new HttpRunnerEngineService({ runtimeManager, pythonRuntimeManager });
     const positiveCase = await writeCase(workspace, "api-positive", {
       config: { name: "API positive assertion and extraction", base_url: baseUrl },
       teststeps: [
