@@ -80,7 +80,7 @@ test("repairs an incomplete environment left by an interrupted installation", as
     const project = path.join(root, "project");
     const data = path.join(root, "data");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
