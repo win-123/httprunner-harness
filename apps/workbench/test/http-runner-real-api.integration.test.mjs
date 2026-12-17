@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -69,11 +68,11 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     manifestUrl: runtimeManifestUrl,
     publicKeyPem: runtimePublicKey,
   });
-  const installedRuntime = await runtimeManager.initialize();
-  assert.ok(installedRuntime.executable, "managed runtime must return the installed hrp executable");
-  const engine = new HttpRunnerEngineService({ runtimeManager });
   const baseUrl = "http://127.0.0.1:" + address.port;
   try {
+    const installedRuntime = await runtimeManager.initialize();
+    assert.ok(installedRuntime.executable, "managed runtime must return the installed hrp executable");
+    const engine = new HttpRunnerEngineService({ runtimeManager });
     const positiveCase = await writeCase(workspace, "api-positive", {
       config: { name: "API positive assertion and extraction", base_url: baseUrl },
       teststeps: [
