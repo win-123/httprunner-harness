@@ -133,9 +133,11 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="mcp-tools">
 <div><label for="managedServiceCommand">服务类型</label><select id="managedServiceCommand"><option value="server">HttpRunner server</option><option value="mcphost">HttpRunner mcphost</option></select></div>
 <div><label for="managedServiceArgs">启动参数（JSON 数组）</label><input id="managedServiceArgs" value="[]" spellcheck="false" placeholder='["--port","8000"]'></div>
+<div><label for="managedServiceCwd">工作目录（相对工作区或绝对路径）</label><input id="managedServiceCwd" value="." spellcheck="false" placeholder="."></div>
+<div id="managedHealthUrlRow"><label for="managedHealthUrl">server 健康检查 URL（仅 localhost）</label><input id="managedHealthUrl" spellcheck="false" placeholder="http://127.0.0.1:5000/"></div>
 </div>
 <div class="mcp-status" style="margin-top:12px"><span class="pill" id="managedServiceState">未启动</span><button class="primary" id="managedServiceStart">启动服务</button><button class="danger" id="managedServiceStop" disabled>停止服务</button><button class="secondary" id="managedServiceRefresh">刷新状态</button></div>
-<div class="status" id="managedServiceInfo" role="status">选择服务后可启动。server 当前展示进程状态；HTTP 就绪状态尚未由后端探测。</div>
+<div class="status" id="managedServiceInfo" role="status">选择工作区内的目录启动服务。server 可选填 localhost 健康检查 URL，以确认 HTTP 接口真正可访问。</div>
 <div id="managedMcphostInputRow" hidden style="margin-top:12px"><label for="managedMcphostInput">发送输入到 mcphost</label><div class="mcp-status"><input id="managedMcphostInput" placeholder="输入消息后发送" style="flex:1"><button class="secondary" id="managedMcphostSend">发送</button></div></div>
 <label style="margin-top:12px">服务输出（最近 1000 条）</label><pre class="mcp-output" id="managedServiceLogs" aria-live="polite" style="max-height:320px">暂无服务输出。</pre>
 </section>
@@ -992,23 +994,31 @@ function renderManagedService(command,status){
   $("managedServiceStart").disabled=running||["starting","stopping"].includes(state);
   $("managedServiceStop").disabled=!running||state==="stopping";
   $("managedMcphostInputRow").hidden=command!=="mcphost"||!running;
+  $("managedHealthUrlRow").hidden=command!=="server";
   $("managedServiceInfo").textContent="PID："+(status?.pid??"—")+" · 退出码："+(status?.exitCode??"—")+
-    (status?.signal?" · 信号："+status.signal:"")+(status?.error?" · 错误："+status.error:"")+
-    (command==="server"&&running?" · 当前仅确认进程存活，尚未验证 HTTP 接口就绪。":"");
+    (status?.signal?" · 信号："+status.signal:"")+(status?.error?" · 错误："+status.error:"");
 }
 async function refreshManagedService(){
   if(managedServiceRefreshBusy)return;
   managedServiceRefreshBusy=true;
   const command=managedCommand();
   try{
-    const [statusResponse,logsResponse]=await Promise.all([
+    const requests=[
       fetch("/api/engine/services/"+command,{cache:"no-store"}),
       fetch("/api/engine/services/"+command+"/logs",{cache:"no-store"})
-    ]);
-    const status=await statusResponse.json(),logData=await logsResponse.json();
-    if(!statusResponse.ok)throw new Error(status.error||"读取服务状态失败");
-    if(!logsResponse.ok)throw new Error(logData.error||"读取服务日志失败");
+    ];
+    if(command==="server")requests.push(fetch("/api/engine/services/server/health",{cache:"no-store"}));
+    const responses=await Promise.all(requests);
+    const status=await responses[0].json(),logData=await responses[1].json();
+    const healthData=command==="server"?await responses[2].json():null;
+    if(!responses[0].ok)throw new Error(status.error||"读取服务状态失败");
+    if(!responses[1].ok)throw new Error(logData.error||"读取服务日志失败");
     renderManagedService(command,status);
+    if(healthData?.readiness){
+      const r=healthData.readiness;
+      $("managedServiceInfo").textContent+=" · HTTP 就绪："+(r.ready?"已就绪":r.configured?"未就绪":"未配置健康检查")+
+        (r.statusCode?"（HTTP "+r.statusCode+"）":"")+(r.error?" · "+r.error:"");
+    }
     const root=$("managedServiceLogs"),logs=logData.logs||[];
     root.textContent=logs.length?logs.map(item=>"["+item.timestamp+"] ["+item.stream+"] "+item.text).join("\n"):"暂无服务输出。";
     root.scrollTop=root.scrollHeight;
@@ -1017,6 +1027,7 @@ async function refreshManagedService(){
 }
 $("managedServiceCommand").addEventListener("change",()=>{
   $("managedServiceArgs").value="[]";
+  $("managedHealthUrlRow").hidden=managedCommand()!=="server";
   refreshManagedService();
 });
 $("managedServiceStart").addEventListener("click",async()=>{
@@ -1027,7 +1038,9 @@ $("managedServiceStart").addEventListener("click",async()=>{
   }catch(error){$("managedServiceInfo").textContent=error.message;return;}
   $("managedServiceStart").disabled=true;
   try{
-    const response=await fetch("/api/engine/services/"+command+"/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({args})});
+    const cwd=$("managedServiceCwd").value.trim()||".";
+    const healthUrl=command==="server"?$("managedHealthUrl").value.trim()||null:null;
+    const response=await fetch("/api/engine/services/"+command+"/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({args,cwd,healthUrl})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||"启动服务失败");
     renderManagedService(command,result.status);$("managedServiceInfo").textContent+=" · 已提交启动请求。";
   }catch(error){$("managedServiceInfo").textContent=error.message;}
