@@ -203,7 +203,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
 </main>
 </div>
-<script>
+<script type="module">
+import { buildApiTestStep, parseApiExtract, parseApiValidate } from "./api-case-builder.mjs";
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
@@ -1326,11 +1327,8 @@ $("apiAddAssertion").addEventListener("click",()=>{
     const raw=$("apiAssertExpected").value.trim();
     if(!raw)throw new Error("期望值不能为空。");
     let expected;try{expected=JSON.parse(raw)}catch{expected=raw}
-    let assertions=[];
-    const existing=$("apiValidate").value.trim();
-    if(existing){try{assertions=JSON.parse(existing)}catch(error){throw new Error("现有 validate JSON 无效，请先修正："+error.message)}
-      if(!Array.isArray(assertions))throw new Error("现有 validate 必须是 JSON 数组。");}
-    assertions.push({[operator]:[check,expected]});
+    const assertions=parseApiValidate($("apiValidate").value);
+    assertions.push(...parseApiValidate(JSON.stringify([{[operator]:[check,expected]}])));
     $("apiValidate").value=JSON.stringify(assertions,null,2);
     status.textContent="已添加 "+operator+" 断言；生成用例时将交由 HttpRunner 引擎执行。";
   }catch(error){status.textContent="添加失败："+error.message;}
@@ -1386,16 +1384,8 @@ $("apiGenerateCase").addEventListener("click",async()=>{
       try{request.json=JSON.parse(body)}
       catch{request.data=body}
     }
-    const extract=parseObject("apiExtract","响应提取 extract");
-    for(const [variable,expression] of Object.entries(extract)){
-      if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)||typeof expression!=="string"||!expression.trim())throw new Error("extract 必须是变量名到非空响应表达式的 JSON 对象。");
-    }
-    const validateRaw=$("apiValidate").value.trim();
-    let validate=[];
-    if(validateRaw){
-      try{validate=JSON.parse(validateRaw)}catch(error){throw new Error("响应断言 validate 必须是合法 JSON："+error.message)}
-      if(!Array.isArray(validate)||validate.some(item=>!item||typeof item!=="object"||Array.isArray(item)||Object.keys(item).length!==1||!Array.isArray(Object.values(item)[0])||Object.values(item)[0].length<2))throw new Error("validate 必须是 HttpRunner 原生断言数组，例如 [{\"eq\":[\"status_code\",200]}]。");
-    }
+    const extract=parseApiExtract($("apiExtract").value.trim());
+    const validate=parseApiValidate($("apiValidate").value.trim());
     const response=await fetch("/api/testcases/content?path="+encodeURIComponent(selectedPath));
     const current=await response.json();if(!response.ok)throw new Error(current.error||"读取目标用例失败。");
     if(testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成请求会替换这些编辑器修改。继续吗？"))return;
@@ -1408,15 +1398,14 @@ $("apiGenerateCase").addEventListener("click",async()=>{
       if(!Array.isArray(testcase.teststeps))throw new Error("当前用例缺少有效的 teststeps 数组，无法安全追加。");
       if(!testcase.config.name)testcase.config.name=name;
       if(baseUrl)testcase.config.base_url=baseUrl;
-      const generatedStep={name:"发送 "+request.method+" 请求",request};
-      if(Object.keys(extract).length)generatedStep.extract=extract;
-      if(validate.length)generatedStep.validate=validate;
-      testcase.teststeps.push(generatedStep);
+      testcase.teststeps.push(buildApiTestStep({
+        name:"发送 "+request.method+" 请求",request,extract,validate,
+      }));
     }else{
       if(!window.confirm("替换整个用例将丢弃磁盘版本中的原配置、步骤及扩展字段。确定继续吗？"))return;
-      const generatedStep={name:"发送 "+request.method+" 请求",request};
-      if(Object.keys(extract).length)generatedStep.extract=extract;
-      if(validate.length)generatedStep.validate=validate;
+      const generatedStep=buildApiTestStep({
+        name:"发送 "+request.method+" 请求",request,extract,validate,
+      });
       testcase={config:{name},teststeps:[generatedStep]};
       if(baseUrl)testcase.config.base_url=baseUrl;
     }
