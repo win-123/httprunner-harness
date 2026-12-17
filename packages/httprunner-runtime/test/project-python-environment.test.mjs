@@ -103,3 +103,25 @@ test("supports Windows virtual environment executable layout", async () => {
     assert.match(result.venvPython, /Scripts[\\\\/]python.exe$/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("serializes concurrent installs for the same project and requirements hash", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    const inspection = await manager.inspect(project);
+    const results = await Promise.all([
+      manager.install(project, { expectedSha256: inspection.sha256 }),
+      manager.install(project, { expectedSha256: inspection.sha256 }),
+    ]);
+    assert.equal(results.filter(result => result.installed && !result.reused).length, 1);
+    assert.equal(results.filter(result => result.reused).length, 1);
+    assert.equal(calls.length, 2, "only one venv and pip installation should run");
+    assert.equal(await manager.resolve(project).then(result => result.sha256), inspection.sha256);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
