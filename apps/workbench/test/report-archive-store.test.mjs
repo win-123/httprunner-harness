@@ -289,9 +289,26 @@ test("coordinates archive reads with pruning across independent store instances"
     await Promise.all([writer.initialize(), reader.initialize(), cleaner.initialize()]);
     await writer.save(content, sha256);
 
-    // The read is queued first; cleanup in another store must wait on the
-    // shared filesystem lock rather than racing unlink against readFile.
+    // Wait until the reader has actually published its filesystem lock.
+    // Merely invoking read() first does not prove it acquired the cross-process
+    // lock before prune() is scheduled on another store instance.
     const readPromise = reader.read(sha256);
+    const lockPath = path.join(root, ".archive.lock");
+    const deadline = Date.now() + 5000;
+    let readerOwnsLock = false;
+    while (Date.now() < deadline) {
+      try {
+        const owner = JSON.parse(await readFile(lockPath, "utf8"));
+        if (owner.pid === process.pid && typeof owner.token === "string") {
+          readerOwnsLock = true;
+          break;
+        }
+      } catch (error) {
+        if (error?.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(readerOwnsLock, true, "reader must acquire the shared lock before pruning starts");
     const prunePromise = cleaner.prune([]);
     const [readResult, pruneResult] = await Promise.all([readPromise, prunePromise]);
     assert.equal(readResult.content, content);
