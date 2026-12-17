@@ -1885,3 +1885,19 @@ test("does not spawn HttpRunner if cancellation arrives during managed Python in
   assert.deepEqual(await execution, { status: "cancelled", exitCode: null, signal: null });
   assert.equal(spawned, 0);
 });
+
+
+test("does not spawn HttpRunner when managed Python initialization returns invalid paths", async () => {
+  let spawned = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => { spawned++; return fakeChild(); } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/python", binDir: "/python/bin", venvDir: "" }),
+    },
+  });
+  await assert.rejects(
+    engine.executeCommand("run", ["case.yaml"]),
+    /Managed Python initialization returned invalid runtime paths/,
+  );
+  assert.equal(spawned, 0);
+});
