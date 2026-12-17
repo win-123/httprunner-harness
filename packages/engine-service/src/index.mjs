@@ -1,20 +1,23 @@
 import { StringDecoder } from "node:string_decoder";
 import path from "node:path";
 export const HTTPRUNNER_COMMANDS = Object.freeze([
-  { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner project assets." },
+  { name: "adb", category: "mobile", execution: "oneshot", description: "Run HttpRunner Android device-management utilities." },
+  { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner Python plugin assets." },
+  { name: "completion", category: "cli", execution: "oneshot", description: "Generate shell command completion scripts." },
   { name: "convert", category: "conversion", execution: "oneshot", description: "Convert supported testcase formats." },
+  { name: "help", category: "cli", execution: "oneshot", description: "Display HttpRunner command help." },
+  { name: "ios", category: "mobile", execution: "oneshot", description: "Run HttpRunner iOS device-management utilities." },
+  { name: "mcp-server", category: "mcp", execution: "managed-service", description: "Start the upstream UI automation MCP server." },
+  { name: "mcphost", category: "mcp", execution: "managed-service", description: "Start an interactive MCP host session." },
   { name: "pytest", category: "testing", execution: "oneshot", description: "Run HttpRunner through the pytest integration." },
   { name: "report", category: "reporting", execution: "oneshot", description: "Generate a report from execution data." },
   { name: "run", category: "testing", execution: "oneshot", description: "Run API and supported automation testcases." },
-  { name: "scaffold", category: "project", execution: "oneshot", description: "Generate HttpRunner project scaffolding." },
+  { name: "server", category: "service", execution: "managed-service", description: "Start the HttpRunner service." },
+  { name: "startproject", category: "project", execution: "oneshot", description: "Generate HttpRunner project scaffolding." },
   { name: "wiki", category: "documentation", execution: "oneshot", description: "Use HttpRunner documentation commands." },
-  { name: "server", category: "service", execution: "managed-service", description: "Requires managed service lifecycle support." },
-  { name: "mcp-host", category: "mcp", execution: "managed-service", description: "Requires validated transport and lifecycle integration." },
-  { name: "mcp-server", category: "mcp", execution: "managed-service", description: "Requires validated transport and lifecycle integration." },
-  { name: "ios", category: "mobile", execution: "platform-pending", description: "Native prerequisites and permissions are not yet integrated." },
-  { name: "android", category: "mobile", execution: "platform-pending", description: "Native prerequisites and permissions are not yet integrated." },
 ]);
-const ONE_SHOT_COMMANDS = new Set(["build", "convert", "pytest", "report", "run", "scaffold", "wiki"]);
+const ONE_SHOT_COMMANDS = new Set(["adb", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]);
+const HTTPRUNNER_COMMAND_ALIASES = Object.freeze({ scaffold: "startproject" });
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
   constructor({ runtimeManager, pythonRuntimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
@@ -31,7 +34,7 @@ export class HttpRunnerEngineService {
       throw new Error("HttpRunner command \"" + command + "\" is not available through one-shot execution (" + entry.execution + ").");
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
-    const pythonPluginCommands = new Set(["run", "pytest", "scaffold"]);
+    const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
     if (pythonPluginCommands.has(command) && this.pythonRuntimeManager) {
@@ -48,8 +51,8 @@ export class HttpRunnerEngineService {
       };
     }
     const commandArgs = pythonPluginCommands.has(command) && typeof pythonVenvPath === "string" && pythonVenvPath
-      ? ["--venv", pythonVenvPath, command, ...args]
-      : [command, ...args];
+      ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
+      : [resolvedCommand, ...args];
     return this.execute(commandArgs, executionOptions);
   }
   async execute(args, { cwd, env, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
