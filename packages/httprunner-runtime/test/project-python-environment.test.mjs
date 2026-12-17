@@ -73,6 +73,33 @@ test("creates an isolated project environment and reuses it for the same require
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("repairs an incomplete environment left by an interrupted installation", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    const inspection = await manager.inspect(project);
+    const projectId = (await import("node:crypto")).createHash("sha256")
+      .update(await (await import("node:fs/promises")).realpath(project)).digest("hex");
+    const target = path.join(data, "runtime", "project-python-envs", projectId, inspection.sha256);
+    await mkdir(target, { recursive: true });
+    await writeFile(path.join(target, "interrupted-install.marker"), "incomplete");
+    assert.equal(await manager.resolve(project), null);
+    const installed = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.equal(installed.installed, true);
+    assert.equal(installed.reused, false);
+    assert.equal(calls.length, 3, "the incomplete generation must be replaced with a fresh venv");
+    await (await import("node:fs/promises")).access(installed.venvPython);
+    assert.equal(await manager.resolve(project).then(result => result.sha256), inspection.sha256);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("does not publish a project environment when pip installation fails", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
   try {
