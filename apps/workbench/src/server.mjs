@@ -1211,13 +1211,18 @@ const server = http.createServer(async (req, res) => {
         if (healthUrl !== null && (typeof healthUrl !== "string" || healthUrl.length > 2048 || !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/[^\s]*)?$/i.test(healthUrl))) return json(res, 400, { error: "Health URL must be a localhost HTTP URL." });
         const logs = [];
         managedHttpRunnerLogs.set(command, logs);
-        const managed = new HttpRunnerManagedService({ runtimeManager: getRuntimeManager(), command, args, healthUrl, onOutput: entry => {
-          logs.push({ ...entry, timestamp: new Date().toISOString() });
-          if (logs.length > MANAGED_SERVICE_LOG_LIMIT) logs.splice(0, logs.length - MANAGED_SERVICE_LOG_LIMIT);
-        } });
-        managedHttpRunnerServices.set(command, managed);
-        try { return json(res, 202, { status: await managed.start({ cwd }) }); }
-        catch (error) { return json(res, 500, { error: error.message, status: managed.getStatus() }); }
+        let managed;
+        try {
+          managed = new HttpRunnerManagedService({ runtimeManager: getRuntimeManager(), command, args, healthUrl, onOutput: entry => {
+            logs.push({ ...entry, timestamp: new Date().toISOString() });
+            if (logs.length > MANAGED_SERVICE_LOG_LIMIT) logs.splice(0, logs.length - MANAGED_SERVICE_LOG_LIMIT);
+          } });
+          managedHttpRunnerServices.set(command, managed);
+          return json(res, 202, { status: await managed.start({ cwd }) });
+        } catch (error) {
+          if (managed) managedHttpRunnerServices.set(command, managed);
+          return json(res, error instanceof TypeError ? 400 : 500, { error: error.message, status: managed?.getStatus() ?? null });
+        }
       }
       if (req.method === "POST" && action === "stop") {
         if (!service) return json(res, 200, { command, state: "stopped", running: false, pid: null, exitCode: null, signal: null, error: null });
