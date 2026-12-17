@@ -685,7 +685,7 @@ teststeps:
   const pluginProject = path.join(workspace, "plugin-project");
   await (await import("node:fs/promises")).mkdir(pluginProject, { recursive: true });
   const hookEventsPath = path.join(pluginProject, "hook-events.jsonl");
-  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.16.0\\n");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.16.0\n");
   const pluginRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
   const pluginEnvironment = await projectPythonEnvironmentManager.install(pluginProject, {
     expectedSha256: pluginRequirements.sha256,
