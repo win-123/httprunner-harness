@@ -58,30 +58,35 @@ export async function applyFunpluginRetryPatch(sourcePath) {
 
 export async function applyFunpluginPythonPackageCheckPatch(sourcePath) {
   let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
-  const marker = "// HttpRunner Harness: execute the Python import check as code, not a string literal.";
+  const marker = "// HttpRunner Harness: check installed Python packages through importlib metadata.";
   if (source.includes(marker)) return { pythonPackageCheckPatched: true };
-  const quote = String.fromCharCode(34);
-  const slash = String.fromCharCode(92);
-  const broken = 'fmt.Sprintf(' + quote + slash + quote + 'import %s; print(%s.__version__)' + slash + quote + quote + ', pkgName, pkgName)';
-  const fixed = 'fmt.Sprintf("import %s; print(%s.__version__)", pkgName, pkgName)';
-  if (!source.includes(broken)) {
-    throw new Error("Pinned funplugin Python package check changed; refusing an unreviewed patch.");
+  const start = source.indexOf("func AssertPythonPackage(python3 string, pkgName, pkgVersion string) error {");
+  const end = source.indexOf("\nfunc InstallPythonPackage", start);
+  if (start < 0 || end < 0) {
+    throw new Error("Pinned funplugin AssertPythonPackage implementation changed; refusing an unreviewed patch.");
   }
-  source = source.replace(broken, fixed);
-  const fixedIndex = source.indexOf(fixed);
-  const functionStart = source.indexOf("func AssertPythonPackage");
-  const statementIndex = source.indexOf("out, err := Command(", functionStart);
-  if (fixedIndex < 0 || functionStart < 0 || statementIndex < 0) {
-    throw new Error("Pinned funplugin AssertPythonPackage structure changed; cannot annotate the patch.");
+  const patched = `func AssertPythonPackage(python3 string, pkgName, pkgVersion string) error {
+  // HttpRunner Harness: check installed Python packages through importlib metadata.
+  // Some packages do not expose __version__; distribution metadata is authoritative.
+  script := "import importlib.metadata as m, importlib.util, sys; name=sys.argv[1]; version=sys.argv[2]; spec=importlib.util.find_spec(name); sys.exit(1) if spec is None else None; sys.exit(0) if not version else sys.exit(0 if m.version(name) == version else 2)"
+  cmd := Command(python3, "-c", script, pkgName, pkgVersion)
+  out, err := cmd.CombinedOutput()
+  if err != nil {
+    return fmt.Errorf("python package %s not found or version mismatch: %s", pkgName, strings.TrimSpace(string(out)))
   }
-  const lineStart = source.lastIndexOf("\n", statementIndex) + 1;
-  const indent = source.slice(lineStart, statementIndex);
-  source = source.slice(0, lineStart) + indent + marker + "\n" + source.slice(lineStart);
+  if pkgVersion == "" {
+    logger.Info("python package is ready", "name", pkgName)
+  } else {
+    logger.Info("python package is ready", "name", pkgName, "version", pkgVersion)
+  }
+  return nil
+}
+`;
+  source = source.slice(0, start) + patched + source.slice(end);
   await chmod(sourcePath, 0o644);
   await writeFile(sourcePath, source, "utf8");
   return { pythonPackageCheckPatched: true };
 }
-
 export async function applyFunppyNoneReturnPatch(moduleDir) {
   const cmdPath = path.join(moduleDir, "myexec", "cmd.go");
   let cmdSource = (await readFile(cmdPath, "utf8")).replace(/\r\n/g, "\n");
