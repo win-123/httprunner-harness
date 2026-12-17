@@ -135,3 +135,45 @@ test("cleans failed download artifacts and allows a clean retry", async () => {
     assert.equal(downloads, 2, "a failed initialization must be retryable");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("serializes Python installation across independent managers sharing app data", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-concurrent-"));
+  let downloads = 0;
+  const spawnImpl = (_executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-m" && args[1] === "venv") {
+        const python = path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(python), { recursive: true });
+        await writeFile(python, "fixture");
+      }
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  const extractImpl = async (_archive, destination) => {
+    const python = path.join(destination, "python", "bin", "python3");
+    await mkdir(path.dirname(python), { recursive: true });
+    await writeFile(python, "fixture");
+  };
+  const downloadImpl = async (_artifact, archive) => {
+    downloads += 1;
+    await new Promise(resolve => setTimeout(resolve, 60));
+    await writeFile(archive, "verified-fixture");
+  };
+  try {
+    const options = { appDataDir: root, platform: "darwin", arch: "arm64", spawnImpl, extractImpl, downloadImpl };
+    const first = new PythonRuntimeManager(options);
+    const second = new PythonRuntimeManager(options);
+    const results = await Promise.all([first.initialize(), second.initialize()]);
+    assert.equal(downloads, 1, "the shared install lock must prevent duplicate runtime downloads");
+    assert.equal(results[0].version, "3.11.18");
+    assert.equal(results[1].version, "3.11.18");
+    assert.equal((await first.status()).available, true);
+    assert.equal((await second.status()).available, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
