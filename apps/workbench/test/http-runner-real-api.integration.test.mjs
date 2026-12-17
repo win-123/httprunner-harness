@@ -121,9 +121,9 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
       "    funppy.register('sum_two', sum_two)",
       "    funppy.serve()",
       "",
-    ].join("\\n"), "utf8");
+    ].join("\n"), "utf8");
     // HttpRunner resolves project .env values and config.variables while loading YAML.
-    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\\n", "utf8");
+    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\n", "utf8");
     const yamlCase = await writeYamlCase(workspace, "api-yaml", `
 config:
   name: YAML API assertions and extraction
@@ -153,7 +153,7 @@ teststeps:
         Authorization: "Bearer $token"
         X-Environment: "\${ENV(HTTPRUNNER_TEST_ENV)}"
         X-Config-Variable: "$api_label"
-        X-Custom-Function: "\\${sum_two(20, 22)}"
+        X-Custom-Function: "\${sum_two(20, 22)}"
     validate:
       - check: status_code
         assert: eq
