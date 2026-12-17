@@ -149,3 +149,29 @@ test("recovers an abandoned cross-process install lock", async () => {
     await assert.rejects((await import("node:fs/promises")).access(lockDir), { code: "ENOENT" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("lists project environments and cleanup retains current plus requested recent versions", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn(),
+    });
+    const hashes = [];
+    for (const version of ["2.32.1", "2.32.2", "2.32.3"]) {
+      await writeFile(path.join(project, "requirements.txt"), "requests==" + version + "\\n");
+      const inspection = await manager.inspect(project);
+      hashes.push(inspection.sha256);
+      await manager.install(project, { expectedSha256: inspection.sha256 });
+    }
+    const inventory = await manager.list(project);
+    assert.equal(inventory.environments.length, 3);
+    assert.equal(inventory.currentSha256, hashes[2]);
+    const result = await manager.cleanup(project, { keep: 1 });
+    assert.equal(result.removed.length, 2);
+    assert.deepEqual(result.retained, [hashes[2]]);
+    assert.equal((await manager.list(project)).environments.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
