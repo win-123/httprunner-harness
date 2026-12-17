@@ -1664,14 +1664,14 @@ test("rejects an unsupported MCP protocol version during initialization", async 
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
   child.stdin.on("data", data => {
-    for (const line of data.toString().trim().split("\\n")) {
+    for (const line of data.toString().trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (request.method !== "initialize") continue;
       child.stdout.write(JSON.stringify({
         jsonrpc: "2.0", id: request.id,
         result: { protocolVersion: "2099-01-01", capabilities: {}, serverInfo: { name: "uixt", version: "test" } },
-      }) + "\\n");
+      }) + "\n");
     }
   });
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
