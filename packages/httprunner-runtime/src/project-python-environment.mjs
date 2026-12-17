@@ -64,7 +64,7 @@ export class ProjectPythonEnvironmentManager {
     };
     try {
       await mkdir(stage, { recursive: false, mode: 0o700 });
-      await writeFile(requirementsFile, inspection.requirements.join("\\n") + "\\n", { mode: 0o600, flag: "wx" });
+      await writeFile(requirementsFile, inspection.requirements.join("\n") + "\n", { mode: 0o600, flag: "wx" });
       await run(this.pythonExecutable, ["-m", "venv", stageEnv], { cwd: root, env }, this.spawnImpl);
       const stagedPython = path.join(stageEnv, pythonRelative);
       await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--requirement", requirementsFile], { cwd: root, env }, this.spawnImpl);
