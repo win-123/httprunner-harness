@@ -4,6 +4,22 @@ import { access, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises
 import { spawn } from "node:child_process";
 import { inspectProjectPythonRequirements } from "./project-python-dependencies.mjs";
 
+const installationLocks = new Map();
+
+async function withInstallationLock(key, task) {
+  const previous = installationLocks.get(key) ?? Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  installationLocks.set(key, current);
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (installationLocks.get(key) === current) installationLocks.delete(key);
+  }
+}
+
 function run(executable, args, { cwd, env } = {}, spawnImpl) {
   return new Promise((resolve, reject) => {
     const child = spawnImpl(executable, args, { cwd, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -61,12 +77,13 @@ export class ProjectPythonEnvironmentManager {
     const target = path.join(parent, inspection.sha256);
     const pythonRelative = this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
     const targetPython = path.join(target, pythonRelative);
-    try {
-      await access(targetPython);
-      return { installed: true, reused: true, ...inspection, venvDir: target, venvPython: targetPython };
-    } catch {}
+    return withInstallationLock(target, async () => {
+      try {
+        await access(targetPython);
+        return { installed: true, reused: true, ...inspection, venvDir: target, venvPython: targetPython };
+      } catch {}
 
-    await mkdir(parent, { recursive: true, mode: 0o700 });
+      await mkdir(parent, { recursive: true, mode: 0o700 });
     const stage = path.join(parent, ".staging-" + process.pid + "-" + crypto.randomUUID());
     const stageEnv = path.join(stage, "venv");
     const requirementsFile = path.join(stage, "requirements.txt");
@@ -92,8 +109,9 @@ export class ProjectPythonEnvironmentManager {
       }
       await access(targetPython);
       return { installed: true, reused: false, ...inspection, venvDir: target, venvPython: targetPython };
-    } finally {
-      await rm(stage, { recursive: true, force: true });
-    }
+      } finally {
+        await rm(stage, { recursive: true, force: true });
+      }
+    });
   }
 }
