@@ -29,6 +29,11 @@ async function writeCase(directory, name, testcase) {
   await writeFile(path.join(directory, filename), JSON.stringify(testcase, null, 2) + "\n", "utf8");
   return filename;
 }
+async function writeYamlCase(directory, name, yaml) {
+  const filename = name + ".yaml";
+  await writeFile(path.join(directory, filename), yaml.trimStart() + "\n", "utf8");
+  return filename;
+}
 async function runCase(engine, cwd, filename) {
   let stdout = "", stderr = "";
   const result = await engine.executeCommand("run", [filename], {
@@ -101,6 +106,47 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     assert.equal(positive.exitCode, 0);
     assert.equal(seen.login, 1);
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "extract variable was not interpolated into the next request");
+
+    // Execute the same two-step scenario from YAML to verify the engine's
+    // native YAML testcase loader, extraction, interpolation, and validators.
+    const yamlCase = await writeYamlCase(workspace, "api-yaml", `
+config:
+  name: YAML API assertions and extraction
+  base_url: ${baseUrl}
+teststeps:
+  - name: login and extract token from YAML
+    request:
+      method: POST
+      url: /login
+      json: {}
+    extract:
+      token: body.token
+    validate:
+      - check: status_code
+        assert: eq
+        expect: 200
+      - check: body.token
+        assert: eq
+        expect: mock-token-359
+  - name: reuse YAML extracted token
+    request:
+      method: GET
+      url: /profile
+      headers:
+        Authorization: "Bearer $token"
+    validate:
+      - check: status_code
+        assert: eq
+        expect: 200
+      - check: body.authenticated
+        assert: eq
+        expect: true
+`);
+    const yamlResult = await runCase(engine, workspace, yamlCase);
+    assert.equal(yamlResult.status, "succeeded", "YAML testcase failed:\\n" + yamlResult.stdout + "\\n" + yamlResult.stderr);
+    assert.equal(yamlResult.exitCode, 0);
+    assert.equal(seen.login, 2, "YAML testcase did not issue its login request");
+    assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "YAML extraction was not interpolated into the next request");
 
     const negativeCase = await writeCase(workspace, "api-negative", {
       config: { name: "API negative assertion", base_url: baseUrl },
