@@ -59,6 +59,21 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </section>
 </div>
 
+<section class="card" id="projectPythonDependencies" style="margin-top:18px">
+<h2>项目 Python 依赖管理</h2>
+<p class="muted">安全检查工作区 requirements.txt，并在明确确认后安装到项目独立环境。不会修改系统 Python，也不会在执行用例时自动安装依赖。</p>
+<div class="mcp-tools">
+<div><label for="pythonRequirementsPath">依赖文件路径（相对工作区）</label><input id="pythonRequirementsPath" value="requirements.txt" spellcheck="false"></div>
+<div><label>检查结果</label><div class="status" id="pythonDependencyStatus">尚未检查依赖文件。</div></div>
+</div>
+<div id="pythonDependencyDetails" class="status" style="margin-top:10px;padding:12px;border:1px solid #263651;border-radius:9px" hidden></div>
+<div class="actions">
+<button class="secondary" id="pythonDependencyInspect">检查依赖</button>
+<button class="primary" id="pythonDependencyInstall" disabled>确认安装到项目环境</button>
+</div>
+<div class="status" id="pythonDependencyInstallStatus" role="status">安装前会再次核对依赖文件摘要；文件变化时需要重新检查。</div>
+</section>
+
 <section class="card" id="apiRequestComposer" style="margin-top:18px">
 <h2>API 请求快速编排</h2>
 <div class="muted">用表单生成原生 HttpRunner 请求步骤。默认追加到现有 JSON 用例并保留原配置、步骤及未知字段；也可明确选择替换整个用例。生成内容只进入编辑器，不会自动写入磁盘。</div>
@@ -1520,5 +1535,86 @@ $("apiGenerateCase").addEventListener("click",async()=>{
   finally{button.disabled=false}
 });
 
+
+
+// Project Python dependency management. Inspection is read-only; installation is explicit.
+let inspectedPythonDependencies = null;
+function renderPythonDependencyInspection(result) {
+  inspectedPythonDependencies = result;
+  const details = $("pythonDependencyDetails");
+  details.hidden = false;
+  details.replaceChildren();
+  const summary = document.createElement("div");
+  summary.textContent = result.count + " 个依赖 · SHA-256：" + result.sha256;
+  details.append(summary);
+  const list = document.createElement("ul");
+  list.style.margin = "8px 0 0";
+  for (const requirement of result.requirements || []) {
+    const item = document.createElement("li");
+    item.textContent = requirement;
+    list.append(item);
+  }
+  if (!(result.requirements || []).length) {
+    const item = document.createElement("li"); item.textContent = "没有需要安装的第三方依赖。"; list.append(item);
+  }
+  details.append(list);
+  $("pythonDependencyStatus").textContent = result.installRequired
+    ? "检查完成：发现项目依赖，尚未安装。"
+    : "检查完成：当前没有需要安装的项目依赖。";
+  $("pythonDependencyInstall").disabled = !result.installRequired || !result.installSupported;
+}
+$("pythonDependencyInspect").addEventListener("click", async () => {
+  const button = $("pythonDependencyInspect");
+  button.disabled = true;
+  $("pythonDependencyInstall").disabled = true;
+  $("pythonDependencyStatus").textContent = "正在安全检查依赖文件…";
+  $("pythonDependencyInstallStatus").textContent = "只读取文件，不会安装任何包。";
+  inspectedPythonDependencies = null;
+  try {
+    const path = $("pythonRequirementsPath").value.trim() || "requirements.txt";
+    const response = await fetch("/api/workspace/python-dependencies?path=" + encodeURIComponent(path));
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "依赖检查失败。");
+    renderPythonDependencyInspection(result);
+  } catch (error) {
+    $("pythonDependencyDetails").hidden = true;
+    $("pythonDependencyStatus").textContent = "检查失败：" + error.message;
+  } finally { button.disabled = false; }
+});
+$("pythonDependencyInstall").addEventListener("click", async () => {
+  if (!inspectedPythonDependencies?.installRequired || !inspectedPythonDependencies.installSupported) return;
+  const confirmed = window.confirm(
+    "即将在本机应用数据目录创建该项目的独立 Python 环境，并安装以下依赖：\n\n"
+    + (inspectedPythonDependencies.requirements || []).join("\n")
+    + "\n\n仅安装到项目隔离环境，不会修改系统 Python。确认继续？"
+  );
+  if (!confirmed) return;
+  const button = $("pythonDependencyInstall");
+  button.disabled = true;
+  $("pythonDependencyInspect").disabled = true;
+  $("pythonDependencyInstallStatus").textContent = "正在创建项目环境并安装依赖，请稍候…";
+  try {
+    const response = await fetch("/api/workspace/python-dependencies/install", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        path: $("pythonRequirementsPath").value.trim() || "requirements.txt",
+        expectedSha256: inspectedPythonDependencies.sha256,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (response.status === 409) inspectedPythonDependencies = null;
+      throw new Error(result.error || "项目依赖安装失败。");
+    }
+    $("pythonDependencyInstallStatus").textContent =
+      "安装成功。项目环境：" + result.venvDir + (result.reused ? "（复用已有环境）" : "（新建环境）");
+    $("pythonDependencyStatus").textContent = "已安装 " + result.count + " 个项目依赖。";
+    $("pythonDependencyInstall").disabled = true;
+  } catch (error) {
+    $("pythonDependencyInstallStatus").textContent = "安装失败：" + error.message
+      + (inspectedPythonDependencies ? " 请检查原因后重试。" : " 依赖文件可能已变化，请重新检查。");
+  } finally { $("pythonDependencyInspect").disabled = false; }
+});
 </script>
 </body></html>
