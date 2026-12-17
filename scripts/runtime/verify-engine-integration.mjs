@@ -699,6 +699,41 @@ teststeps:
     { pathname: "/dataset/202", tenant: "csv-tenant-b" },
   ], `CSV parameterize() must execute each row once and bind header names; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
 
+  // JSON testcase format must preserve the same native inline parameter
+  // expansion semantics as YAML. This is not a JSON external-dataset feature:
+  // upstream parameterize() is specifically a CSV loader.
+  const jsonParameterPath = path.join(workspace, "parameterized-inline.json");
+  await writeFile(jsonParameterPath, JSON.stringify({
+    config: {
+      name: "real HttpRunner JSON testcase parameterization",
+      base_url: baseUrl,
+      parameters: {
+        case_id: [303, 404],
+        tenant: ["json-tenant-a", "json-tenant-b"],
+      },
+      parameters_setting: { pick_order: "sequential", limit: 2 },
+    },
+    teststeps: [{
+      name: "execute JSON testcase parameter values",
+      request: {
+        method: "GET",
+        url: "/dataset/$case_id",
+        headers: { "X-Tenant": "$tenant" },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.id", assert: "equals", expect: "$case_id" },
+        { check: "body.tenant", assert: "equals", expect: "$tenant" },
+      ],
+    }],
+  }, null, 2));
+  parameterRequests.length = 0;
+  await executeOverlay(jsonParameterPath, {}, true, 2);
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/303", tenant: "json-tenant-a" },
+    { pathname: "/dataset/404", tenant: "json-tenant-b" },
+  ], `JSON testcase inline parameterization must execute the expected iterations and bind values; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
+
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
   // over config.variables. Keep this fixture isolated from the host process.
