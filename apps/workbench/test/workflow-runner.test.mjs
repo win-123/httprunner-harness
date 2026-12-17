@@ -576,12 +576,14 @@ test("rejects a workspace summary symlink that resolves outside the workspace", 
         return { status: "succeeded", exitCode: 0, signal: null };
       },
     };
-    await assert.rejects(() => executeWorkflowSequence({
+    const result = await executeWorkflowSequence({
       preflight: { runnable: true, steps: [
         { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
       ] },
       engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
-    }), /outside the workspace/);
+    });
+    assert.equal(result.status, "failed");
+    assert.match(result.steps[0].error, /outside the workspace/);
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
@@ -605,12 +607,14 @@ test("rejects an HttpRunner summary larger than the bounded read limit", async (
     },
   };
   try {
-    await assert.rejects(() => executeWorkflowSequence({
+    const result = await executeWorkflowSequence({
       preflight: { runnable: true, steps: [
         { nodeId: "run", type: "request", title: "Run", args: ["run", "case.json", "--log-json"] },
       ] },
       engineService: engine, resolveTestcase: async relative => ({ relative }), cwd: root,
-    }), /exceeds the 10 MB limit/);
+    });
+    assert.equal(result.status, "failed");
+    assert.match(result.steps[0].error, /exceeds the 10 MB limit/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
