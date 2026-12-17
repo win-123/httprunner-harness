@@ -18,3 +18,10 @@ The test is skipped when run on unsupported hosts or without the signed runtime 
 
 
 The `debugtalk.py` case exercises HttpRunner's Python plugin contract. It does not yet prove that the desktop application bundles a Python interpreter or can bootstrap the plugin environment on a clean machine; that remains a separate packaging/runtime acceptance item.
+
+
+## Application-managed Python plugin environment
+
+The desktop runtime manager exposes a Python virtual-environment directory at `<application-data>/runtime/python-venv`. The engine service passes this exact directory to HttpRunner through its root-level `--venv` option for `run`, `pytest`, and `scaffold`. This prevents HttpRunner from silently placing its plugin environment in a shared user-level `.hrp/venv` and keeps plugin dependencies scoped to the application data directory.
+
+Important limitation: HttpRunner's pinned v5 implementation still calls its Python environment bootstrapper, which needs a Python 3 interpreter available to create/populate that venv and install `funppy` (and `httprunner` during scaffold). This change manages the venv location; it does **not** bundle Python or prove a clean machine without Python can run Python plugins. Bundling and signing a supported Python runtime for Windows/macOS remains the next packaging task.
