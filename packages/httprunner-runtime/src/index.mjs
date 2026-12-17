@@ -504,4 +504,4 @@ export class HttpRunnerRuntimeManager{
  }
 }
 export function createHttpRunnerRuntimeManager(options){return new HttpRunnerRuntimeManager(options);}
-\nexport { inspectProjectPythonRequirements, PROJECT_PYTHON_DEPENDENCY_LIMITS } from "./project-python-dependencies.mjs";\n
+\nexport { inspectProjectPythonRequirements, PROJECT_PYTHON_DEPENDENCY_LIMITS } from "./project-python-dependencies.mjs";\nexport { ProjectPythonEnvironmentManager } from "./project-python-environment.mjs";
