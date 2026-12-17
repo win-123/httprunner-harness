@@ -116,7 +116,7 @@ func InstallPythonPackage(python3 string, pkgName string) error { return nil }
     assert.ok(patched.includes("m.version(name)"));
     assert.ok(patched.includes('Command(python3, "-c", script, pkgName, pkgVersion)'),
       "package verification must pass Python arguments without shell quoting");
-    assert.ok(!patched.includes("__version__"), "package checks must not depend on modules exposing __version__");
+    assert.ok(!patched.includes(".__version__"), "package checks must not read module __version__ attributes");
     await applyFunpluginPythonPackageCheckPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("check installed Python packages through importlib metadata").length - 1, 1);
   } finally {
