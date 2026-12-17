@@ -30,7 +30,20 @@ export class ProjectPythonEnvironmentManager {
     return inspectProjectPythonRequirements(projectRoot, relativePath);
   }
 
-  async resolve(projectRoot, relativePath = "requirements.txt") {\n    let inspection;\n    try { inspection = await inspectProjectPythonRequirements(projectRoot, relativePath); }\n    catch (error) { if (error.code === "ENOENT") return null; throw error; }\n    if (!inspection.count) return null;\n    const root = await realpath(projectRoot);\n    const projectId = crypto.createHash("sha256").update(root).digest("hex");\n    const venvDir = path.join(this.appDataDir, "runtime", "project-python-envs", projectId, inspection.sha256);\n    const venvPython = path.join(venvDir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));\n    try { await access(venvPython); return { ...inspection, venvDir, venvPython }; }\n    catch { return null; }\n  }\n\n  async install(projectRoot, { relativePath = "requirements.txt", expectedSha256 } = {}) {
+  async resolve(projectRoot, relativePath = "requirements.txt") {
+    let inspection;
+    try { inspection = await inspectProjectPythonRequirements(projectRoot, relativePath); }
+    catch (error) { if (error.code === "ENOENT") return null; throw error; }
+    if (!inspection.count) return null;
+    const root = await realpath(projectRoot);
+    const projectId = crypto.createHash("sha256").update(root).digest("hex");
+    const venvDir = path.join(this.appDataDir, "runtime", "project-python-envs", projectId, inspection.sha256);
+    const venvPython = path.join(venvDir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
+    try { await access(venvPython); return { ...inspection, venvDir, venvPython }; }
+    catch { return null; }
+  }
+
+  async install(projectRoot, { relativePath = "requirements.txt", expectedSha256 } = {}) {
     if (typeof expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(expectedSha256)) {
       throw new TypeError("Explicit dependency confirmation with the inspected SHA-256 is required.");
     }
