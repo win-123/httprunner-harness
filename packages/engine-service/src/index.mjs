@@ -182,10 +182,12 @@ export class HttpRunnerManagedService {
       try { child.kill("SIGTERM"); }
       catch (error) { this.error = error.message; }
       timer = setTimeout(() => {
-        if (this.child === child) {
-          try { child.kill("SIGKILL"); } catch (error) { this.error = error.message; }
-        }
-        finish();
+        if (this.child !== child) return finish();
+        try { child.kill("SIGKILL"); }
+        catch (error) { this.error = error.message; }
+        this.error = this.error || "HttpRunner " + this.command + " did not exit after SIGKILL.";
+        this.state = "failed";
+        resolve(this.getStatus());
       }, this.shutdownTimeoutMs);
       timer.unref?.();
     }).finally(() => { this.stopPromise = null; });
