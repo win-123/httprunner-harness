@@ -27,3 +27,17 @@ The runtime package now provides `ProjectPythonEnvironmentManager`. It installs 
 Installation requires the SHA-256 returned by the inspection step. If the file changes after review, installation is rejected and must be reviewed again. The manager creates a staging virtual environment, installs only the parsed package specifiers through an argument-array pip invocation (no shell), and publishes the environment only after pip succeeds. A failed installation removes the staging directory and does not replace an existing environment. A matching already-published environment is reused.
 
 This is the runtime-manager foundation only. The Workbench confirmation UI/API, automatic selection of a project's environment for every run/workflow, environment removal/retention policy, and clean Windows/macOS package installation acceptance are not yet complete. Do not treat the presence of this manager as end-to-end project dependency support.
+
+
+## Workbench project dependency installation and execution selection
+
+The Workbench now exposes an explicit install action:
+
+- Inspect: `GET /api/workspace/python-dependencies`
+- Install after review: `POST /api/workspace/python-dependencies/install` with JSON `{"path":"requirements.txt","expectedSha256":"<sha256 from inspection>"}`
+
+The POST handler uses the managed Python runtime and requires the exact digest returned by inspection. A changed file returns HTTP 409 and must be inspected again. The project environment includes the pinned `funppy==0.4.3` runtime dependency plus the inspected project requirements.
+
+For `run`, `pytest`, and `startproject`, the engine asks the project environment resolver for the current workspace's requirements digest. If a matching installed environment exists, HttpRunner receives that project's venv through `--venv`; otherwise it falls back to the application-managed Python venv. The resolver does not install packages implicitly.
+
+This is an API-level integration, not yet a finished visual confirmation workflow. The UI still needs a dependency review/install panel, and the project environment manager still needs robust concurrent-install locking, lifecycle/cleanup policy, and end-to-end acceptance on clean Windows/macOS machines.
