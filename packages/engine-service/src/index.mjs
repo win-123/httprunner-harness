@@ -32,7 +32,7 @@ export class HttpRunnerEngineService {
     if (!ONE_SHOT_COMMANDS.has(resolvedCommand)) {
       const entry = HTTPRUNNER_COMMANDS.find(item => item.name === resolvedCommand);
       if (!entry) throw new Error("Unknown HttpRunner command: " + command);
-      throw new Error("HttpRunner command \\"" + command + "\\" is not available through one-shot execution (" + entry.execution + ").");
+      throw new Error(`HttpRunner command "${command}" is not available through one-shot execution (${entry.execution}).`);
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
