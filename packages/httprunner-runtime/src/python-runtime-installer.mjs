@@ -206,6 +206,16 @@ export class PythonRuntimeManager {
         await runProcess(installedPaths.executable, ["-m", "venv", "--upgrade", this.venvDir], { cwd: this.runtimeDir, env }, this.spawnImpl);
       } finally { await rm(venvStage, { recursive: true, force: true }); }
     }
+    // A leftover venv may contain Python but lack funppy after an interrupted install.
+    // Verify the exact pinned distribution on every initialization; repair it if incomplete.
+    const verifyFunppy = `import importlib.metadata as metadata; assert metadata.version("funppy") == "${FUNPPY_VERSION}"`;
+    try {
+      await runProcess(venvPython, ["-c", verifyFunppy], { cwd: this.runtimeDir }, this.spawnImpl);
+    } catch {
+      const env = createManagedPythonEnvironment(process.env, installedPaths, this.platform);
+      await runProcess(venvPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--upgrade", "funppy==" + FUNPPY_VERSION], { cwd: this.runtimeDir, env }, this.spawnImpl);
+      await runProcess(venvPython, ["-c", verifyFunppy], { cwd: this.runtimeDir }, this.spawnImpl);
+    }
     this.onProgress({ phase: "ready", percent: 100, version: artifact.version });
     return { version: artifact.version, executable: installedPaths.executable, pythonRoot: installedPaths.root, binDir: installedPaths.binDir, venvDir: this.venvDir, venvPython };
   }
