@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { ProjectPythonEnvironmentManager } from "../src/project-python-environment.mjs";
 
 function fakeSpawn({ platform = "darwin", failPip = false, calls = [] } = {}) {
@@ -78,9 +78,9 @@ test("does not publish a project environment when pip installation fails", async
     const inspection = await manager.inspect(project);
     await assert.rejects(manager.install(project, { expectedSha256: inspection.sha256 }), /simulated pip failure/);
     const parent = path.join(root, "data", "runtime", "project-python-envs");
-    await assert.rejects((await import("node:fs/promises")).readdir(parent, { recursive: true }).then(entries => {
-      assert.equal(entries.some(name => String(name).includes(".staging-")), false);
-    }));
+    const projects = await readdir(parent);
+    assert.equal(projects.length, 1);
+    assert.deepEqual(await readdir(path.join(parent, projects[0])), [], "failed install must leave no staged or published environment");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -91,7 +91,7 @@ test("supports Windows virtual environment executable layout", async () => {
     await mkdir(project);
     await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
     const manager = new ProjectPythonEnvironmentManager({
-      appDataDir: path.join(root, "data"), pythonExecutable: "C:\\\\managed\\\\python.exe",
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python.exe",
       platform: "win32", spawnImpl: fakeSpawn({ platform: "win32" }),
     });
     const inspection = await manager.inspect(project);
