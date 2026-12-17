@@ -96,28 +96,33 @@ func ensurePython3Venv(venv string, packages ...string) (python3 string, err err
   }
 });
 
-test("executes the funplugin Python package import check instead of a quoted string", async () => {
+test("checks Python plugin package availability through importlib metadata", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-python-check-"));
   try {
     const sourcePath = path.join(root, "cmd.go");
-    await writeFile(sourcePath, String.raw`package myexec
-func AssertPythonPackage(python3 string, pkgName string) {
-  out, err := Command(python3, "-c", fmt.Sprintf("\"import %s; print(%s.__version__)\"", pkgName, pkgName)).Output()
-  _ = err
+    await writeFile(sourcePath, String.raw\`package myexec
+func AssertPythonPackage(python3 string, pkgName, pkgVersion string) error {
+  out, err := Command(python3, "-c", fmt.Sprintf("\\\\"import %s; print(%s.__version__)\\\\"", pkgName, pkgName)).Output()
+  if err != nil { return fmt.Errorf("python package %s not found", pkgName) }
+  return nil
 }
-`);
+func InstallPythonPackage(python3 string, pkgName string) error { return nil }
+\`);
     await applyFunpluginPythonPackageCheckPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
-    assert.ok(patched.includes("fmt.Sprintf(\"import %s; print(%s.__version__)\", pkgName, pkgName)"));
-    assert.ok(patched.includes("execute the Python import check as code, not a string literal"));
-    assert.ok(!patched.includes("fmt.Sprintf(\"\\\"import"));
+    assert.ok(patched.includes("check installed Python packages through importlib metadata"));
+    assert.ok(patched.includes("import importlib.metadata as m, importlib.util, sys"));
+    assert.ok(patched.includes("importlib.util.find_spec(name)"));
+    assert.ok(patched.includes("m.version(name)"));
+    assert.ok(patched.includes('Command(python3, "-c", script, pkgName, pkgVersion)'),
+      "package verification must pass Python arguments without shell quoting");
+    assert.ok(!patched.includes("__version__"), "package checks must not depend on modules exposing __version__");
     await applyFunpluginPythonPackageCheckPatch(sourcePath);
-    assert.equal((await readFile(sourcePath, "utf8")).split("execute the Python import check as code, not a string literal").length - 1, 1);
+    assert.equal((await readFile(sourcePath, "utf8")).split("check installed Python packages through importlib metadata").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
-
 test("recreates the Python plugin command for each startup retry", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-patch-"));
   try {
