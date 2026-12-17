@@ -29,7 +29,12 @@ export class HttpRunnerEngineService {
       throw new Error("HttpRunner command \"" + command + "\" is not available through one-shot execution (" + entry.execution + ").");
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
-    return this.execute([command, ...args], options);
+    const pythonPluginCommands = new Set(["run", "pytest", "scaffold"]);
+    const pythonVenvPath = this.runtimeManager.pythonVenvPath;
+    const commandArgs = pythonPluginCommands.has(command) && typeof pythonVenvPath === "string" && pythonVenvPath
+      ? ["--venv", pythonVenvPath, command, ...args]
+      : [command, ...args];
+    return this.execute(commandArgs, options);
   }
   async execute(args, { cwd, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
     if (!Array.isArray(args) || args.length === 0 || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("HttpRunner command arguments must be a non-empty string array.");
