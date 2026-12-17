@@ -1010,7 +1010,7 @@ async function refreshManagedService(){
     if(!logsResponse.ok)throw new Error(logData.error||"读取服务日志失败");
     renderManagedService(command,status);
     const root=$("managedServiceLogs"),logs=logData.logs||[];
-    root.textContent=logs.length?logs.map(item=>"["+item.timestamp+"] ["+item.stream+"] "+item.text).join("\\n"):"暂无服务输出。";
+    root.textContent=logs.length?logs.map(item=>"["+item.timestamp+"] ["+item.stream+"] "+item.text).join("\n"):"暂无服务输出。";
     root.scrollTop=root.scrollHeight;
   }catch(error){$("managedServiceInfo").textContent="读取托管服务失败："+error.message;}
   finally{managedServiceRefreshBusy=false;}
