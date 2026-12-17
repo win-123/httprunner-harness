@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
+import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
@@ -202,7 +202,24 @@ const runtimeManager = new HttpRunnerRuntimeManager({
   platform: runtimePlatform,
   arch: runtimeArch,
 });
-const engine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 120000 });
+const testPythonExecutable = process.env.HTTPRUNNER_TEST_PYTHON;
+if (!testPythonExecutable || !path.isAbsolute(testPythonExecutable)) {
+  throw new Error("HTTPRUNNER_TEST_PYTHON must point to the CI-provided Python 3.11 executable.");
+}
+const projectPythonEnvironmentManager = new ProjectPythonEnvironmentManager({
+  appDataDir, pythonExecutable: testPythonExecutable, platform: runtimePlatform,
+});
+const engine = new HttpRunnerEngineService({
+  runtimeManager, defaultTimeoutMs: 120000,
+  pythonRuntimeManager: {
+    initialize: async () => ({
+      executable: testPythonExecutable, binDir: path.dirname(testPythonExecutable),
+      venvDir: runtimeManager.pythonVenvPath,
+    }),
+  },
+  resolveProjectPythonEnvironment: async projectRoot =>
+    (await projectPythonEnvironmentManager.resolve(projectRoot))?.venvDir ?? null,
+});
 
 async function findSummaryFiles(directory, found = []) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -258,6 +275,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
         output = (output + event.text).slice(-1024 * 1024);
         lastEngineOutput = output;
       },
+      onState: options.onState,
     });
     // A deliberately failing testcase may make HttpRunner return exit 1
     // under failfast. Accept that process result only for negative fixtures;
@@ -667,11 +685,19 @@ teststeps:
   const pluginProject = path.join(workspace, "plugin-project");
   await (await import("node:fs/promises")).mkdir(pluginProject, { recursive: true });
   const hookEventsPath = path.join(pluginProject, "hook-events.jsonl");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.16.0\\n");
+  const pluginRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  const pluginEnvironment = await projectPythonEnvironmentManager.install(pluginProject, {
+    expectedSha256: pluginRequirements.sha256,
+  });
+  assert.ok(pluginEnvironment.venvPython && pluginEnvironment.venvPython.includes("project-python-envs"),
+    "custom Python dependencies must be installed into the isolated project environment");
   await writeFile(path.join(pluginProject, "debugtalk.py"), `import json
 from pathlib import Path
+import six
 
 def custom_sum(left, right):
-    return int(left) + int(right)
+    return int(six.text_type(left)) + int(six.text_type(right))
 
 def record_hook(event, name):
     with Path(__file__).with_name("hook-events.jsonl").open("a", encoding="utf-8") as stream:
@@ -724,8 +750,16 @@ teststeps:
         expect: 200
 `);
   hookRequests.length = 0;
+  let selectedProjectPython = null;
   console.log(JSON.stringify({ integrationStage: "python-plugin-runtime-start" }));
-  await executeOverlay(customFunctionPath, {}, true, 1, { cwd: pluginProject });
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") selectedProjectPython = state.python; },
+  });
+  assert.equal(selectedProjectPython?.source, "project",
+    "HttpRunner execution must select the isolated project Python environment");
+  assert.equal(selectedProjectPython?.executable, pluginEnvironment.venvPython,
+    "execution metadata must identify the project environment Python executable");
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "real HttpRunner must evaluate custom Python functions in testcase variables");
   const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
@@ -890,7 +924,7 @@ teststeps:
       "real native parameterization Cartesian product and sequential iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
-      "real custom Python function plugin evaluation in testcase variables",
+      "real custom Python function plugin evaluation using a dependency installed only in the isolated project environment",
       "real setup_hooks and teardown_hooks execution with observable ordering",
       "failed real hrp run still cleans temporary overlay",
       "real workflow extraction reads hrp_summary.json",
