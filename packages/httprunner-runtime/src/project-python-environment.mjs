@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { access, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, rename, rm, stat, lstat, readdir, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { inspectProjectPythonRequirements } from "./project-python-dependencies.mjs";
 
@@ -114,6 +114,57 @@ export class ProjectPythonEnvironmentManager {
     const venvPython = path.join(venvDir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
     try { await access(venvPython); return { ...inspection, venvDir, venvPython }; }
     catch { return null; }
+  }
+
+
+  async list(projectRoot, relativePath = "requirements.txt") {
+    const root = await realpath(projectRoot);
+    const projectId = crypto.createHash("sha256").update(root).digest("hex");
+    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
+    let entries;
+    try { entries = await readdir(parent, { withFileTypes: true }); }
+    catch (error) { if (error.code === "ENOENT") return { environments: [], currentSha256: null }; throw error; }
+    let currentSha256 = null;
+    try {
+      const inspection = await inspectProjectPythonRequirements(root, relativePath);
+      if (inspection.count) currentSha256 = inspection.sha256;
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+    const environments = [];
+    for (const entry of entries) {
+      if (!/^[a-f0-9]{64}$/.test(entry.name) || !entry.isDirectory()) continue;
+      const dir = path.join(parent, entry.name);
+      try {
+        const info = await lstat(dir);
+        if (!info.isDirectory() || info.isSymbolicLink()) continue;
+        const python = path.join(dir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
+        await access(python);
+        environments.push({ sha256: entry.name, venvDir: dir, current: entry.name === currentSha256, modifiedAt: info.mtime.toISOString() });
+      } catch {}
+    }
+    environments.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+    return { environments, currentSha256 };
+  }
+
+  async cleanup(projectRoot, { keep = 2, relativePath = "requirements.txt" } = {}) {
+    if (!Number.isInteger(keep) || keep < 1 || keep > 20) throw new TypeError("Environment retention must be an integer from 1 to 20.");
+    const root = await realpath(projectRoot);
+    const projectId = crypto.createHash("sha256").update(root).digest("hex");
+    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
+    const inventory = await this.list(root, relativePath);
+    const retained = new Set(inventory.environments.slice(0, keep).map(item => item.sha256));
+    if (inventory.currentSha256) retained.add(inventory.currentSha256);
+    const removed = [];
+    for (const item of inventory.environments) {
+      if (retained.has(item.sha256)) continue;
+      const target = path.join(parent, item.sha256);
+      // Never remove an environment while another installer owns its lock.
+      try { await lstat(target + ".lock"); continue; } catch (error) { if (error.code !== "ENOENT") throw error; }
+      const info = await lstat(target);
+      if (!info.isDirectory() || info.isSymbolicLink()) continue;
+      await rm(target, { recursive: true, force: false });
+      removed.push(item.sha256);
+    }
+    return { removed, retained: [...retained], currentSha256: inventory.currentSha256 };
   }
 
   async install(projectRoot, { relativePath = "requirements.txt", expectedSha256 } = {}) {
