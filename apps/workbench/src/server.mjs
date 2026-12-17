@@ -1859,6 +1859,32 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: error.message });
       }
     }
+    if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environments") {
+      try {
+        const manager = await getProjectPythonEnvironmentManager();
+        return json(res, 200, await manager.list(WORKSPACE, url.searchParams.get("path") || "requirements.txt"));
+      } catch (error) {
+        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message });
+      }
+    }
+    if (req.method === "POST" && url.pathname === "/api/workspace/python-dependencies/cleanup") {
+      try {
+        const activeRuns = [...runs.values()].filter(run => ["queued", "running"].includes(run.status));
+        if (activeRuns.length) return json(res, 409, {
+          error: "Stop or wait for active HttpRunner runs before cleaning old project environments.",
+          activeRunCount: activeRuns.length,
+        });
+        const body = await readJson(req);
+        const manager = await getProjectPythonEnvironmentManager();
+        const result = await manager.cleanup(WORKSPACE, {
+          keep: body.keep ?? 2,
+          relativePath: body.path || "requirements.txt",
+        });
+        return json(res, 200, result);
+      } catch (error) {
+        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message });
+      }
+    }
     if (req.method === "POST" && url.pathname === "/api/workspace/python-dependencies/install") {
       try {
         const body = await readJson(req);
