@@ -25,6 +25,12 @@ test("rejects malformed, untrusted, or incomplete Python runtime metadata", () =
   const missingTarget = structuredClone(PYTHON_RUNTIME_MANIFEST);
   delete missingTarget.artifacts["win32-arm64"];
   assert.throws(() => validatePythonRuntimeManifest(missingTarget), /Invalid managed Python runtime artifact/);
+  const badVersion = structuredClone(PYTHON_RUNTIME_MANIFEST);
+  badVersion.version = "3.12.0";
+  assert.throws(() => validatePythonRuntimeManifest(badVersion), /Invalid managed Python runtime manifest/);
+  const wrongAsset = structuredClone(PYTHON_RUNTIME_MANIFEST);
+  wrongAsset.artifacts["darwin-x64"].url = wrongAsset.artifacts["darwin-x64"].url.replace("x86_64-apple-darwin", "aarch64-apple-darwin");
+  assert.throws(() => validatePythonRuntimeManifest(wrongAsset), /Invalid managed Python runtime artifact/);
   const extraTarget = structuredClone(PYTHON_RUNTIME_MANIFEST);
   extraTarget.artifacts["linux-x64"] = { ...extraTarget.artifacts["win32-x64"] };
   assert.throws(() => validatePythonRuntimeManifest(extraTarget), /unsupported target/);
