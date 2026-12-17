@@ -34,10 +34,18 @@ test("workflow run history renders download artifact path, size, digest, and con
   assert.match(html, /step\.artifact\.contentType/);
 });
 
-test("embedded workbench browser script remains syntactically valid", () => {
+test("embedded workbench browser module remains syntactically valid", async () => {
   const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];
   assert.equal(scripts.length, 1);
-  assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "workbench-inline.js" }));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-script-"));
+  const source = path.join(directory, "workbench-inline.mjs");
+  try {
+    await writeFile(source, scripts[0][1], "utf8");
+    const result = spawnSync(process.execPath, ["--check", source], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr || result.stdout || "Node rejected the embedded browser module.");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("workspace file browser safely lists files, previews text, and locates download artifacts", () => {
