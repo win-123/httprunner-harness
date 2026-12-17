@@ -57,9 +57,9 @@ export async function inspectProjectPythonRequirements(projectRoot, relativePath
     requirements,
     count: requirements.length,
     installRequired: requirements.length > 0,
-    installSupported: false,
+    installSupported: true,
     message: requirements.length
-      ? "Dependencies were inspected only. Installation is not yet enabled; no packages were installed."
+      ? "Dependencies were inspected only. Installation requires a separate explicit confirmation."
       : "No project-specific Python dependencies were found.",
   };
 }
