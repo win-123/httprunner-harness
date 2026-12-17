@@ -53,3 +53,43 @@ test("installs pinned Python, creates an app-private venv, and installs pinned f
     assert.equal((await manager.status()).available, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("repairs a pre-existing virtual environment when the pinned funppy package is missing", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-repair-"));
+  const runtimeDir = path.join(root, "runtime", "python-runtime", "3.11.18");
+  const python = path.join(runtimeDir, "python", "bin", "python3");
+  const venvPython = path.join(root, "runtime", "python-venv", "bin", "python");
+  await mkdir(path.dirname(python), { recursive: true });
+  await mkdir(path.dirname(venvPython), { recursive: true });
+  await writeFile(python, "fixture");
+  await writeFile(venvPython, "fixture");
+  let funppyInstalled = false;
+  const calls = [];
+  const spawnImpl = (_executable, args) => {
+    calls.push(args);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(() => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-c" && !funppyInstalled) {
+        child.stderr.emit("data", "PackageNotFoundError: funppy");
+        child.emit("close", 1, null);
+        return;
+      }
+      if (args[0] === "-m" && args[1] === "pip") {
+        assert.ok(args.includes("funppy==0.4.3"));
+        funppyInstalled = true;
+      }
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  try {
+    const manager = new PythonRuntimeManager({ appDataDir: root, platform: "darwin", arch: "arm64", spawnImpl });
+    const result = await manager.initialize();
+    assert.equal(result.venvPython, venvPython);
+    assert.equal(funppyInstalled, true);
+    assert.equal(calls.filter(args => args[0] === "-c").length, 2, "must verify again after repairing the dependency");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
