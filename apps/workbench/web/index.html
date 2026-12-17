@@ -799,7 +799,7 @@ function watch(id){
     else if(item.type==="step-start") line(`[节点开始] ${item.title||item.nodeId} (${item.index+1}/${item.total})`,"info");
     else if(item.type==="step-complete") line(`[节点完成] ${item.title||item.nodeId} · ${item.status}${item.durationMs!==undefined?" · "+item.durationMs+" ms":""}`,item.status==="succeeded"?"info":"err");
     else if(item.type==="testcase-snapshot") line(`[用例版本] ${item.path} · SHA-256 ${item.sha256} · ${item.size} 字节`,"info");
-    else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
+    else if(item.type==="status") { line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info"); if(item.python) line(`[Python 环境] ${item.python.source==="project"?"项目独立环境":"应用内置环境"} · ${item.python.executable}`,"info"); }
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
     else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("workflowRun").disabled=false;$("stop").disabled=true;refreshHistory();}
   };
