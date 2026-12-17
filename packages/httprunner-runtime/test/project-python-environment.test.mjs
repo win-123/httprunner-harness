@@ -137,6 +137,36 @@ test("supports Windows virtual environment executable layout", async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("uses shortened Windows storage paths consistently for inventory and cleanup without mislabeling hashes", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python.exe",
+      platform: "win32", spawnImpl: fakeSpawn({ platform: "win32" }),
+    });
+    const hashes = [];
+    for (const version of ["2.32.1", "2.32.2", "2.32.3"]) {
+      await writeFile(path.join(project, "requirements.txt"), "requests==" + version + "\n");
+      const inspection = await manager.inspect(project);
+      hashes.push(inspection.sha256);
+      await manager.install(project, { expectedSha256: inspection.sha256 });
+    }
+    const inventory = await manager.list(project);
+    assert.equal(inventory.environments.length, 3);
+    assert.equal(inventory.currentSha256, hashes[2]);
+    assert.ok(inventory.environments.every(item => /^[a-f0-9]{32}$/.test(item.storageKey)));
+    assert.ok(inventory.environments.every(item => item.sha256 === null || /^[a-f0-9]{64}$/.test(item.sha256)));
+    assert.equal(inventory.environments.find(item => item.current).sha256, hashes[2]);
+    const result = await manager.cleanup(project, { keep: 1 });
+    assert.equal(result.removed.length, 2);
+    assert.equal(result.retained.length, 1);
+    assert.equal((await manager.list(project)).environments.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("serializes concurrent installs for the same project and requirements hash", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
   const calls = [];
