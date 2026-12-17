@@ -6,7 +6,8 @@ import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
-import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";\nimport { inspectProjectPythonRequirements } from "@httprunner-harness/runtime";
+import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
+import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
@@ -90,7 +91,8 @@ const UIXT_MAX_CONCURRENT_DEVICES = Number.isInteger(configuredUixtConcurrency)
   ? Math.max(1, Math.min(configuredUixtConcurrency, 8))
   : 2;
 let runtimeManager;
-let pythonRuntimeManager;\nlet projectPythonEnvironmentManager;
+let pythonRuntimeManager;
+let projectPythonEnvironmentManager;
 let engineService;
 const managedHttpRunnerServices = new Map();
 const managedHttpRunnerLogs = new Map();
