@@ -145,7 +145,17 @@ export class ProjectPythonEnvironmentManager {
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
         const python = path.join(dir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
         await access(python);
-        environments.push({ sha256: entry.name, venvDir: dir, current: entry.name === environmentPathKey(currentSha256 || "", this.platform), modifiedAt: info.mtime.toISOString() });
+        const storageKey = entry.name;
+        const isCurrent = storageKey === environmentPathKey(currentSha256 || "", this.platform);
+        environments.push({
+          // Windows stores only a 128-bit prefix to keep native extension paths short.
+          // Never expose that storage key as if it were the full requirements SHA-256.
+          sha256: /^[a-f0-9]{64}$/.test(storageKey) ? storageKey : (isCurrent ? currentSha256 : null),
+          storageKey,
+          venvDir: dir,
+          current: isCurrent,
+          modifiedAt: info.mtime.toISOString(),
+        });
       } catch {}
     }
     environments.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
@@ -156,20 +166,20 @@ export class ProjectPythonEnvironmentManager {
     if (!Number.isInteger(keep) || keep < 1 || keep > 20) throw new TypeError("Environment retention must be an integer from 1 to 20.");
     const root = await realpath(projectRoot);
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
-    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
+    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", environmentPathKey(projectId, this.platform));
     const inventory = await this.list(root, relativePath);
-    const retained = new Set(inventory.environments.slice(0, keep).map(item => item.sha256));
+    const retained = new Set(inventory.environments.slice(0, keep).map(item => item.storageKey));
     if (inventory.currentSha256) retained.add(environmentPathKey(inventory.currentSha256, this.platform));
     const removed = [];
     for (const item of inventory.environments) {
       if (retained.has(item.sha256)) continue;
-      const target = path.join(parent, item.sha256);
+      const target = path.join(parent, item.storageKey);
       const release = await acquireCrossProcessLock(target);
       try {
         const info = await lstat(target);
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
         await rm(target, { recursive: true, force: false });
-        removed.push(item.sha256);
+        removed.push(item.storageKey);
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       } finally {
