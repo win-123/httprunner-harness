@@ -132,6 +132,8 @@ test("supports Windows virtual environment executable layout", async () => {
     const inspection = await manager.inspect(project);
     const result = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.match(result.venvPython, /Scripts[\\\\/]python.exe$/);
+    assert.ok(result.venvPython.length <= 220, "Windows project venv paths must stay below the legacy MAX_PATH boundary");
+    assert.match(result.venvDir, /[a-f0-9]{32}[\\\\/][a-f0-9]{32}$/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
