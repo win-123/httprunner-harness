@@ -100,14 +100,14 @@ test("checks Python plugin package availability through importlib metadata", asy
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-funplugin-python-check-"));
   try {
     const sourcePath = path.join(root, "cmd.go");
-    await writeFile(sourcePath, String.raw\`package myexec
+    await writeFile(sourcePath, String.raw`package myexec
 func AssertPythonPackage(python3 string, pkgName, pkgVersion string) error {
   out, err := Command(python3, "-c", fmt.Sprintf("\\\\"import %s; print(%s.__version__)\\\\"", pkgName, pkgName)).Output()
   if err != nil { return fmt.Errorf("python package %s not found", pkgName) }
   return nil
 }
 func InstallPythonPackage(python3 string, pkgName string) error { return nil }
-\`);
+`);
     await applyFunpluginPythonPackageCheckPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
     assert.ok(patched.includes("check installed Python packages through importlib metadata"));
