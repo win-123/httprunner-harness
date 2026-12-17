@@ -203,6 +203,14 @@ export class ProjectPythonEnvironmentManager {
           await access(targetPython);
           return { installed: true, reused: true, ...inspection, venvDir: target, venvPython: targetPython };
         } catch {}
+        // A previous interrupted install may leave the hash directory without its
+        // interpreter. Remove that incomplete generation while holding both locks.
+        try {
+          await lstat(target);
+          await rm(target, { recursive: true, force: true });
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
     const stage = path.join(parent, ".staging-" + process.pid + "-" + crypto.randomUUID());
     const stageEnv = path.join(stage, "venv");
     const requirementsFile = path.join(stage, "requirements.txt");
