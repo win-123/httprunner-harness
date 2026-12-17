@@ -126,6 +126,13 @@ export class HttpRunnerManagedService {
   getStatus() {
     return { command: this.command, state: this.state, running: Boolean(this.child), pid: this.child?.pid ?? null, exitCode: this.exitCode, signal: this.exitSignal, error: this.error };
   }
+  sendInput(text) {
+    if (this.command !== "mcphost") throw new Error("Interactive input is only supported for mcphost.");
+    if (typeof text !== "string" || !text.trim() || text.length > 16384 || text.includes("\0")) throw new TypeError("mcphost input must be a non-empty safe string of at most 16384 characters.");
+    if (!this.child || this.child.stdin?.writable !== true) throw new Error("mcphost is not accepting input.");
+    this.child.stdin.write(text.endsWith("\n") ? text : text + "\n");
+    return this.getStatus();
+  }
   async start({ cwd, env } = {}) {
     if (this.child || this.state === "starting" || this.state === "stopping") throw new Error("HttpRunner " + this.command + " service is already active.");
     this.state = "starting";
