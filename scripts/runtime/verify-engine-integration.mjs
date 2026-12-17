@@ -666,7 +666,7 @@ teststeps:
   // Verify the pinned runner reads the file relative to the project and maps CSV
   // header columns to the hyphen-separated parameter names.
   const csvDatasetPath = path.join(workspace, "parameter-data.csv");
-  await writeFile(csvDatasetPath, "case_id,tenant\\n101,csv-tenant-a\\n202,csv-tenant-b\\n");
+  await writeFile(csvDatasetPath, "case_id,tenant\n101,csv-tenant-a\n202,csv-tenant-b\n");
   const csvParameterPath = path.join(workspace, "parameterized-csv.yaml");
   await writeFile(csvParameterPath, `config:
   name: real HttpRunner CSV parameterize dataset
