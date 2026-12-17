@@ -30,6 +30,37 @@ test("executes supported commands through the managed runtime", async () => {
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
   assert.deepEqual(received[0], ["convert", "case.json", "-o", "case.yaml"]);
 });
+test("passes the application-managed Python venv to Python plugin commands", async () => {
+  const child = fakeChild(); let received;
+  const pythonVenvPath = "/app-data/runtime/python-venv";
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: {
+      pythonVenvPath,
+      spawnHrp: async (...args) => { received = args; return child; },
+    },
+  });
+  const promise = engine.executeCommand("run", ["case.yaml"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["--venv", pythonVenvPath, "run", "case.yaml"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
+test("does not add Python venv flags to commands that do not need Python plugins", async () => {
+  const child = fakeChild(); let received;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: {
+      pythonVenvPath: "/app-data/runtime/python-venv",
+      spawnHrp: async (...args) => { received = args; return child; },
+    },
+  });
+  const promise = engine.executeCommand("convert", ["case.json"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["convert", "case.json"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
 test("lists supported, managed-service, and platform-pending command families", () => {
   const commands = listHttpRunnerCommands();
   assert.ok(commands.find(item => item.name === "run" && item.available));
