@@ -50,3 +50,8 @@ The current environment can also be queried through `GET /api/workspace/python-d
 The runtime manager exposes `list(projectRoot, relativePath)` to enumerate only valid, complete project environments whose directory names are SHA-256 digests. It marks the environment matching the currently reviewed requirements file. `cleanup(projectRoot, { keep, relativePath })` is an explicit maintenance operation: it retains the newest requested number of valid environments and always retains the current requirements digest. It validates directory types and serializes each removal against an installer using the same cross-process lock.
 
 The Workbench exposes `GET /api/workspace/python-dependencies/environments` and `POST /api/workspace/python-dependencies/cleanup`. Cleanup is refused with HTTP 409 while this Workbench has queued or running HttpRunner runs. The UI requires confirmation and defaults to retaining two recent versions plus the current dependency version. Users should also ensure no other application process is actively using an old environment before cleanup; the manager cannot reliably discover external processes that may have launched Python independently.
+
+
+## Execution runtime observability
+
+Python plugin commands now attach a structured runtime descriptor to the running-state event: command, working directory, selected Python executable, virtual-environment directory, and source (`project` or `application-managed`). The Workbench displays the selected source and executable in the live execution log. The testcase Run action is routed through `executeCommand("run", ...)` so it uses the same managed Python initialization and project-environment resolution as CLI `run` and `pytest`; it no longer bypasses that selection path.
