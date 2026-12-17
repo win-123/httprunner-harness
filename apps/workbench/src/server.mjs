@@ -1187,7 +1187,7 @@ const server = http.createServer(async (req, res) => {
         logCount: managedHttpRunnerLogs.get(command)?.length ?? 0,
       })) });
     }
-    const managedServiceMatch = url.pathname.match(/^\\/api\\/engine\\/services\\/(server|mcphost)(?:\\/(start|stop|input|logs))?$/);
+    const managedServiceMatch = url.pathname.match(/^\/api\/engine\/services\/(server|mcphost)(?:\/(start|stop|input|logs))?$/);
     if (managedServiceMatch) {
       const [, command, action] = managedServiceMatch;
       const service = managedHttpRunnerServices.get(command);
@@ -1197,7 +1197,7 @@ const server = http.createServer(async (req, res) => {
         if (service?.getStatus().running || ["starting", "stopping"].includes(service?.getStatus().state)) return json(res, 409, { error: "The requested HttpRunner service is already active.", status: service.getStatus() });
         const body = await readJson(req);
         const args = body.args ?? [];
-        if (!Array.isArray(args) || args.length > 64 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 4096)) return json(res, 400, { error: "Service args must be an array of at most 64 safe strings." });
+        if (!Array.isArray(args) || args.length > 64 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 4096)) return json(res, 400, { error: "Service args must be an array of at most 64 safe strings." });
         const cwd = path.resolve(WORKSPACE, typeof body.cwd === "string" ? body.cwd : ".");
         const relativeCwd = path.relative(WORKSPACE, cwd);
         if (relativeCwd === ".." || relativeCwd.startsWith(".." + path.sep) || path.isAbsolute(relativeCwd)) return json(res, 400, { error: "Service working directory must stay inside the workspace." });
@@ -2218,6 +2218,8 @@ export function shutdown() {
     // Close sessions only after operation audit and screenshot persistence has settled,
     // so the final operation remains inside its originating session timeline.
     if (mcpShutdown && !mcpShutdown.running) await uixtDeviceSessionStore.closeActive({ reason: "application-shutdown" });
+    const managedServiceShutdown = await Promise.all([...managedHttpRunnerServices.values()].map(service => service.stop().catch(error => ({ state: "failed", error: error.message }))));
+    if (managedServiceShutdown.some(result => result?.state === "failed")) console.error("[HttpRunner services] One or more managed services did not stop cleanly:", JSON.stringify(managedServiceShutdown));
     if (mcpShutdown?.running) {
       runScheduler.reopen();
       shuttingDown = false;
