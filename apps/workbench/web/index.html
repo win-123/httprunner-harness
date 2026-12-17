@@ -70,6 +70,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="actions">
 <button class="secondary" id="pythonDependencyInspect">检查依赖</button>
 <button class="secondary" id="pythonEnvironmentRefresh">查看当前执行环境</button>
+<button class="secondary" id="pythonEnvironmentList">查看历史环境</button>
+<button class="secondary" id="pythonEnvironmentCleanup">清理旧环境</button>
 <button class="primary" id="pythonDependencyInstall" disabled>确认安装到项目环境</button>
 </div>
 <div class="status" id="pythonDependencyInstallStatus" role="status">安装前会再次核对依赖文件摘要；文件变化时需要重新检查。</div>
@@ -1596,6 +1598,63 @@ $("pythonEnvironmentRefresh").addEventListener("click", async () => {
       : result.message;
   } catch (error) {
     $("pythonDependencyInstallStatus").textContent = "环境状态查询失败：" + error.message;
+  } finally { button.disabled = false; }
+});
+
+async function loadProjectPythonEnvironments() {
+  const path = $("pythonRequirementsPath").value.trim() || "requirements.txt";
+  const response = await fetch("/api/workspace/python-dependencies/environments?path=" + encodeURIComponent(path));
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "环境清单查询失败。");
+  const details = $("pythonDependencyDetails");
+  details.hidden = false;
+  details.replaceChildren();
+  const heading = document.createElement("div");
+  heading.textContent = "项目历史环境：" + result.environments.length + " 个";
+  details.append(heading);
+  const list = document.createElement("ul");
+  for (const environment of result.environments) {
+    const item = document.createElement("li");
+    item.textContent = environment.sha256.slice(0, 12) + "… · "
+      + (environment.current ? "当前依赖版本（保留）" : "历史版本")
+      + " · " + environment.modifiedAt;
+    list.append(item);
+  }
+  if (!result.environments.length) {
+    const item = document.createElement("li");
+    item.textContent = "当前项目尚无已安装的独立环境。";
+    list.append(item);
+  }
+  details.append(list);
+  return result;
+}
+$("pythonEnvironmentList").addEventListener("click", async () => {
+  const button = $("pythonEnvironmentList");
+  button.disabled = true;
+  try {
+    const result = await loadProjectPythonEnvironments();
+    $("pythonDependencyInstallStatus").textContent = "已读取 " + result.environments.length + " 个项目环境；当前依赖摘要对应的环境会被自动保留。";
+  } catch (error) {
+    $("pythonDependencyInstallStatus").textContent = "环境清单读取失败：" + error.message;
+  } finally { button.disabled = false; }
+});
+$("pythonEnvironmentCleanup").addEventListener("click", async () => {
+  if (!window.confirm("将保留当前依赖对应的环境及最近 2 个版本，并删除其他历史项目环境。请先确保没有其他进程正在使用旧环境。继续吗？")) return;
+  const button = $("pythonEnvironmentCleanup");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/workspace/python-dependencies/cleanup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: $("pythonRequirementsPath").value.trim() || "requirements.txt", keep: 2 }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "环境清理失败。");
+    $("pythonDependencyInstallStatus").textContent = "清理完成：删除 " + result.removed.length
+      + " 个旧环境，保留 " + result.retained.length + " 个环境。";
+    await loadProjectPythonEnvironments();
+  } catch (error) {
+    $("pythonDependencyInstallStatus").textContent = "环境清理未完成：" + error.message;
   } finally { button.disabled = false; }
 });
 $("pythonDependencyInstall").addEventListener("click", async () => {
