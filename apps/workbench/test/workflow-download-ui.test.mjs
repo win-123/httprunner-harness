@@ -33,7 +33,7 @@ test("workflow run history renders download artifact path, size, digest, and con
 });
 
 test("embedded workbench browser script remains syntactically valid", () => {
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];
   assert.equal(scripts.length, 1);
   assert.doesNotThrow(() => new vm.Script(scripts[0][1], { filename: "workbench-inline.js" }));
 });
