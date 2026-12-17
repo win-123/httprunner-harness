@@ -157,12 +157,17 @@ export class ProjectPythonEnvironmentManager {
     for (const item of inventory.environments) {
       if (retained.has(item.sha256)) continue;
       const target = path.join(parent, item.sha256);
-      // Never remove an environment while another installer owns its lock.
-      try { await lstat(target + ".lock"); continue; } catch (error) { if (error.code !== "ENOENT") throw error; }
-      const info = await lstat(target);
-      if (!info.isDirectory() || info.isSymbolicLink()) continue;
-      await rm(target, { recursive: true, force: false });
-      removed.push(item.sha256);
+      const release = await acquireCrossProcessLock(target);
+      try {
+        const info = await lstat(target);
+        if (!info.isDirectory() || info.isSymbolicLink()) continue;
+        await rm(target, { recursive: true, force: false });
+        removed.push(item.sha256);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      } finally {
+        await release();
+      }
     }
     return { removed, retained: [...retained], currentSha256: inventory.currentSha256 };
   }
