@@ -20,11 +20,11 @@ const ONE_SHOT_COMMANDS = new Set(["adb", "build", "completion", "convert", "hel
 const HTTPRUNNER_COMMAND_ALIASES = Object.freeze({ scaffold: "startproject" });
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
-  constructor({ runtimeManager, pythonRuntimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
+  constructor({ runtimeManager, pythonRuntimeManager, resolveProjectPythonEnvironment, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
-    this.pythonRuntimeManager = pythonRuntimeManager || null;
+    this.pythonRuntimeManager = pythonRuntimeManager || null;\n    this.resolveProjectPythonEnvironment = typeof resolveProjectPythonEnvironment === "function" ? resolveProjectPythonEnvironment : null;
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
