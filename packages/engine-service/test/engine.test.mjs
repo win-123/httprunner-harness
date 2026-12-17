@@ -249,6 +249,41 @@ test("forwards bounded interactive input to a running mcphost process", async ()
   await service.stop();
 });
 
+test("probes only configured localhost HttpRunner server health endpoints", async () => {
+  const child = fakeChild();
+  const originalFetch = globalThis.fetch;
+  const requested = [];
+  globalThis.fetch = async (url, options) => {
+    requested.push({ url, method: options.method, redirect: options.redirect });
+    return { ok: true, status: 200 };
+  };
+  try {
+    const service = new HttpRunnerManagedService({
+      runtimeManager: { spawnHrp: async () => child },
+      command: "server",
+      healthUrl: "http://127.0.0.1:5000/health",
+    });
+    assert.equal((await service.checkReadiness()).ready, false);
+    await service.start();
+    const readiness = await service.checkReadiness();
+    assert.equal(readiness.configured, true);
+    assert.equal(readiness.ready, true);
+    assert.equal(readiness.statusCode, 200);
+    assert.deepEqual(requested, [{ url: "http://127.0.0.1:5000/health", method: "GET", redirect: "error" }]);
+    await service.stop();
+    assert.throws(() => new HttpRunnerManagedService({
+      runtimeManager: { spawnHrp: async () => fakeChild() },
+      command: "server",
+      healthUrl: "http://example.com/health",
+    }), /localhost HTTP URL/);
+    assert.throws(() => new HttpRunnerManagedService({
+      runtimeManager: { spawnHrp: async () => fakeChild() },
+      command: "mcphost",
+      healthUrl: "http://localhost/health",
+    }), /only supported for HttpRunner server/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("rejects unsupported managed service commands and unsafe arguments", () => {
   const runtimeManager = { spawnHrp: async () => fakeChild() };
   assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "mcp-server" }), /Only HttpRunner server and mcphost/);
