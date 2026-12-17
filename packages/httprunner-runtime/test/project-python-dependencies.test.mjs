@@ -13,8 +13,8 @@ test("inspects safe project requirements without installing packages", async () 
     assert.deepEqual(result.requirements, ["requests>=2.31,<3", "pytest==8.3.5"]);
     assert.equal(result.count, 2);
     assert.equal(result.installRequired, true);
-    assert.equal(result.installSupported, false);
-    assert.match(result.message, /no packages were installed/i);
+    assert.equal(result.installSupported, true);
+    assert.match(result.message, /explicit confirmation/i);
     assert.match(result.sha256, /^[a-f0-9]{64}$/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
