@@ -12,6 +12,6 @@ HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY='-----BEGIN PUBLIC KEY-----...' \\
 node --test apps/workbench/test/http-runner-real-api.integration.test.mjs
 ```
 
-The test verifies a real POST request, HttpRunner v5 response validators, extraction of `body.token`, interpolation of `$token` into a later request's Authorization header, and a deliberately failing status assertion that must produce a non-zero process result.
+The test verifies JSON and YAML testcase loading, real POST/GET requests, HttpRunner v5 response validators, extraction of `body.token`, interpolation of `$token` into a later request's Authorization header, YAML `config.variables`, project `.env` lookup through `${ENV(...)}`, and a deliberately failing status assertion that must produce a non-zero process result.
 
 The test is skipped when run on unsupported hosts or without the signed runtime configuration. A skipped test is not evidence of HttpRunner compatibility. It uses a loopback-only mock HTTP server and removes its temporary runtime/testcase workspace after execution.
