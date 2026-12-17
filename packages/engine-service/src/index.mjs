@@ -223,7 +223,6 @@ export class HttpRunnerManagedService {
         this.state = "failed";
         resolve(this.getStatus());
       }, this.shutdownTimeoutMs);
-      timer.unref?.();
     }).finally(() => { this.stopPromise = null; });
     return this.stopPromise;
   }
