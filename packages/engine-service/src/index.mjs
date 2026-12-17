@@ -35,6 +35,7 @@ export class HttpRunnerEngineService {
       throw new Error(`HttpRunner command "${command}" requires managed-service execution.`);
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
+    if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
@@ -51,6 +52,7 @@ export class HttpRunnerEngineService {
         },
       };
     }
+    if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const commandArgs = pythonPluginCommands.has(resolvedCommand) && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
       : [resolvedCommand, ...args];
