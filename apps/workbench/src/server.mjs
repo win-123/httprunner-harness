@@ -90,7 +90,7 @@ const UIXT_MAX_CONCURRENT_DEVICES = Number.isInteger(configuredUixtConcurrency)
   ? Math.max(1, Math.min(configuredUixtConcurrency, 8))
   : 2;
 let runtimeManager;
-let pythonRuntimeManager;
+let pythonRuntimeManager;\nlet projectPythonEnvironmentManager;
 let engineService;
 const managedHttpRunnerServices = new Map();
 const managedHttpRunnerLogs = new Map();
@@ -116,10 +116,23 @@ function getPythonRuntimeManager() {
   });
   return pythonRuntimeManager;
 }
+async function getProjectPythonEnvironmentManager() {
+  if (projectPythonEnvironmentManager) return projectPythonEnvironmentManager;
+  const python = await getPythonRuntimeManager().initialize();
+  projectPythonEnvironmentManager = new ProjectPythonEnvironmentManager({
+    appDataDir: USER_DATA_ROOT,
+    pythonExecutable: python.executable,
+  });
+  return projectPythonEnvironmentManager;
+}
 function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({
     runtimeManager: getRuntimeManager(),
     pythonRuntimeManager: getPythonRuntimeManager(),
+    resolveProjectPythonEnvironment: async cwd => {
+      const manager = await getProjectPythonEnvironmentManager();
+      return (await manager.resolve(cwd))?.venvDir ?? null;
+    },
   });
   return engineService;
 }
@@ -1831,6 +1844,21 @@ const server = http.createServer(async (req, res) => {
       } catch (error) {
         const status = error.code === "ENOENT" ? 404 : 400;
         return json(res, status, { error: error.message });
+      }
+    }
+    if (req.method === "POST" && url.pathname === "/api/workspace/python-dependencies/install") {
+      try {
+        const body = await readJson(req);
+        const manager = await getProjectPythonEnvironmentManager();
+        const result = await manager.install(WORKSPACE, {
+          relativePath: body.path || "requirements.txt",
+          expectedSha256: body.expectedSha256,
+        });
+        return json(res, 200, result);
+      } catch (error) {
+        const status = error.code === "PROJECT_DEPENDENCIES_CHANGED" ? 409
+          : error.code === "ENOENT" ? 404 : 400;
+        return json(res, status, { error: error.message, code: error.code || "PROJECT_DEPENDENCY_INSTALL_FAILED" });
       }
     }
     if (req.method === "GET" && url.pathname === "/api/status") {
