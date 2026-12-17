@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import path from "node:path";
-import { HttpRunnerEngineService, listHttpRunnerCommands, validateMcpToolArguments, normalizeMcpToolList } from "../src/index.mjs";
+import { HttpRunnerEngineService, HttpRunnerManagedService, listHttpRunnerCommands, validateMcpToolArguments, normalizeMcpToolList } from "../src/index.mjs";
 function fakeChild() {
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
@@ -176,6 +176,46 @@ test("validates the managed MCP request timeout", async () => {
     );
   }
   assert.doesNotThrow(() => new HttpRunnerMcpService({ runtimeManager, requestTimeoutMs: 1 }));
+});
+
+test("manages HttpRunner server lifecycle, output, stop and exit state", async () => {
+  const child = fakeChild(); let received; const output = [];
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    command: "server",
+    args: ["--port", "8080"],
+    onOutput: event => output.push(event),
+  });
+  assert.equal(service.getStatus().state, "stopped");
+  const started = await service.start({ cwd: "/workspace" });
+  assert.equal(started.state, "running");
+  assert.deepEqual(received[0], ["server", "--port", "8080"]);
+  assert.deepEqual(received[1].stdio, ["pipe", "pipe", "pipe"]);
+  child.stdout.write("server listening");
+  assert.deepEqual(output, [{ command: "server", stream: "stdout", text: "server listening" }]);
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+  assert.equal(child.killed, true);
+});
+
+test("marks an unexpectedly exited HttpRunner managed service as failed", async () => {
+  const child = fakeChild();
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "mcphost",
+  });
+  await service.start();
+  child.emit("close", 2, null);
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.getStatus().running, false);
+  assert.match(service.getStatus().error, /exited/);
+});
+
+test("rejects unsupported managed service commands and unsafe arguments", () => {
+  const runtimeManager = { spawnHrp: async () => fakeChild() };
+  assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "mcp-server" }), /Only HttpRunner server and mcphost/);
+  assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "server", args: ["bad\\0arg"] }), /safe strings/);
 });
 
 test("starts managed UIXT MCP stdio server and discovers tools", async () => {
