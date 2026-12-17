@@ -13,7 +13,8 @@ function fakeSpawn({ platform = "darwin", failPip = false, calls = [] } = {}) {
     child.stderr = new EventEmitter();
     queueMicrotask(async () => {
       if (args[0] === "-m" && args[1] === "venv") {
-        const python = platform === "win32" ? path.join(args[2], "Scripts", "python.exe") : path.join(args[2], "bin", "python");
+        const target = args[2] === "--upgrade" ? args[3] : args[2];
+        const python = platform === "win32" ? path.join(target, "Scripts", "python.exe") : path.join(target, "bin", "python");
         await mkdir(path.dirname(python), { recursive: true });
         await writeFile(python, "python fixture");
       }
