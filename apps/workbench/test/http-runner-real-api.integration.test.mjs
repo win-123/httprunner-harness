@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { HttpRunnerEngineService } from "../../../packages/engine-service/src/index.mjs";
+
+const hrpBinary = process.env.HTTPRUNNER_HRP_BIN;
+
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      resolve(server.address());
+    });
+  });
+}
+function close(server) {
+  return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+async function writeCase(directory, name, testcase) {
+  const filename = name + ".json";
+  await writeFile(path.join(directory, filename), JSON.stringify(testcase, null, 2) + "\n", "utf8");
+  return filename;
+}
+async function runCase(engine, cwd, filename) {
+  let stdout = "", stderr = "";
+  const result = await engine.executeCommand("run", [filename, "--log-json", "--save-tests"], {
+    cwd, timeoutMs: 60_000,
+    onOutput: event => { if (event.stream === "stdout") stdout += event.text; else stderr += event.text; },
+  });
+  return { ...result, stdout, stderr };
+}
+
+test("real HttpRunner executes mock API assertions, extracts a token into the next request, and fails a negative assertion", {
+  skip: !hrpBinary ? "Set HTTPRUNNER_HRP_BIN to the pinned hrp executable to run real-engine acceptance." : false,
+}, async () => {
+  const seen = { login: 0, profileAuthorization: null, reject: 0 };
+  const mock = createServer((request, response) => {
+    if (request.url === "/login" && request.method === "POST") {
+      seen.login += 1; request.resume();
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ token: "mock-token-359" })); return;
+    }
+    if (request.url === "/profile" && request.method === "GET") {
+      seen.profileAuthorization = request.headers.authorization ?? null;
+      const authenticated = seen.profileAuthorization === "Bearer mock-token-359";
+      response.writeHead(authenticated ? 200 : 401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ id: 359, authenticated })); return;
+    }
+    if (request.url === "/reject") {
+      seen.reject += 1; response.writeHead(503, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: "expected test failure" })); return;
+    }
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "not found" }));
+  });
+  const address = await listen(mock);
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-api-acceptance-"));
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp(args, options) { return spawn(hrpBinary, args, { ...options, windowsHide: true }); } },
+  });
+  const baseUrl = "http://127.0.0.1:" + address.port;
+  try {
+    const positiveCase = await writeCase(workspace, "api-positive", {
+      config: { name: "API positive assertion and extraction", base_url: baseUrl },
+      teststeps: [
+        {
+          name: "login and extract token",
+          request: { method: "POST", url: "/login", json: {} },
+          extract: { token: "body.token" },
+          validate: [
+            { check: "status_code", assert: "eq", expect: 200 },
+            { check: "body.token", assert: "eq", expect: "mock-token-359" },
+          ],
+        },
+        {
+          name: "reuse extracted token",
+          request: { method: "GET", url: "/profile", headers: { Authorization: "Bearer $token" } },
+          validate: [
+            { check: "status_code", assert: "eq", expect: 200 },
+            { check: "body.authenticated", assert: "eq", expect: true },
+            { check: "body.id", assert: "eq", expect: 359 },
+          ],
+        },
+      ],
+    });
+    const positive = await runCase(engine, workspace, positiveCase);
+    assert.equal(positive.status, "succeeded", "positive case failed:\n" + positive.stdout + "\n" + positive.stderr);
+    assert.equal(positive.exitCode, 0);
+    assert.equal(seen.login, 1);
+    assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "extract variable was not interpolated into the next request");
+
+    const negativeCase = await writeCase(workspace, "api-negative", {
+      config: { name: "API negative assertion", base_url: baseUrl },
+      teststeps: [{
+        name: "assert deliberately wrong status",
+        request: { method: "GET", url: "/reject" },
+        validate: [{ check: "status_code", assert: "eq", expect: 200 }],
+      }],
+    });
+    const negative = await runCase(engine, workspace, negativeCase);
+    assert.equal(negative.status, "failed", "negative assertion unexpectedly succeeded");
+    assert.notEqual(negative.exitCode, 0);
+    assert.equal(seen.reject, 1);
+  } finally {
+    await close(mock);
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
