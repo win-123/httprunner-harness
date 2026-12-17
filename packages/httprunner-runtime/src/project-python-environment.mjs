@@ -45,7 +45,13 @@ async function acquireCrossProcessLock(target, { timeoutMs = 10 * 60 * 1000, sta
       catch (error) { if (error.code === "ENOENT") continue; }
     }
     if (stale) {
-      await rm(lockDir, { recursive: true, force: true }).catch(() => {});
+      const abandonedDir = lockDir + ".stale-" + crypto.randomUUID();
+      try {
+        await rename(lockDir, abandonedDir);
+        await rm(abandonedDir, { recursive: true, force: true });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
       continue;
     }
     if (Date.now() - startedAt > timeoutMs) {
