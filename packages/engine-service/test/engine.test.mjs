@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import path from "node:path";
 import { HttpRunnerEngineService, HttpRunnerManagedService, listHttpRunnerCommands, validateMcpToolArguments, normalizeMcpToolList } from "../src/index.mjs";
 function fakeChild() {
-  const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  const child = new EventEmitter(); child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
   child.pid = 123; return child;
 }
