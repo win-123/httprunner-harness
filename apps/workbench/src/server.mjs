@@ -1205,7 +1205,8 @@ const server = http.createServer(async (req, res) => {
         catch { return json(res, 400, { error: "Service working directory does not exist." }); }
         const cwdInfo = await stat(cwd);
         if (!cwdInfo.isDirectory()) return json(res, 400, { error: "Service working directory must be a directory." });
-        const relativeCwd = path.relative(WORKSPACE, cwd);
+        const workspaceRoot = await realpath(WORKSPACE);
+        const relativeCwd = path.relative(workspaceRoot, cwd);
         if (relativeCwd === ".." || relativeCwd.startsWith(".." + path.sep) || path.isAbsolute(relativeCwd)) return json(res, 400, { error: "Service working directory must stay inside the workspace." });
         const healthUrl = command === "server" ? (body.healthUrl ?? null) : null;
         if (healthUrl !== null && (typeof healthUrl !== "string" || healthUrl.length > 2048 || !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/[^\s]*)?$/i.test(healthUrl))) return json(res, 400, { error: "Health URL must be a localhost HTTP URL." });
