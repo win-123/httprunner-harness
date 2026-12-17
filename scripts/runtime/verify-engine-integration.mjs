@@ -662,6 +662,43 @@ teststeps:
     Array.from({ length: 4 }, () => ({ pathname: "/priority", tenant: "step-local" })),
     "step variables must override parameter variables for each iteration");
 
+  // External CSV datasets are part of HttpRunner's native parameterize() contract.
+  // Verify the pinned runner reads the file relative to the project and maps CSV
+  // header columns to the hyphen-separated parameter names.
+  const csvDatasetPath = path.join(workspace, "parameter-data.csv");
+  await writeFile(csvDatasetPath, "case_id,tenant\\n101,csv-tenant-a\\n202,csv-tenant-b\\n");
+  const csvParameterPath = path.join(workspace, "parameterized-csv.yaml");
+  await writeFile(csvParameterPath, `config:
+  name: real HttpRunner CSV parameterize dataset
+  base_url: ${baseUrl}
+  variables:
+    dataset_file: parameter-data.csv
+  parameters:
+    case_id-tenant: ${"${parameterize($dataset_file)}"}
+  parameters_setting:
+    pick_order: sequential
+teststeps:
+  - name: execute one request for each CSV row
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.tenant
+        assert: equals
+        expect: $tenant
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(csvParameterPath, {}, true, 2);
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/101", tenant: "csv-tenant-a" },
+    { pathname: "/dataset/202", tenant: "csv-tenant-b" },
+  ], `CSV parameterize() must execute each row once and bind header names; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
+
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
   // over config.variables. Keep this fixture isolated from the host process.
