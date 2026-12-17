@@ -1848,3 +1848,40 @@ test("rejects an unsupported MCP protocol version during initialization", async 
   assert.equal(child.killed, true);
   assert.equal(service.getStatus().state, "failed");
 });
+
+
+test("does not initialize managed Python when a plugin command is already cancelled", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let initialized = 0, spawned = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => { spawned++; return fakeChild(); } },
+    pythonRuntimeManager: { initialize: async () => { initialized++; throw new Error("must not initialize"); } },
+  });
+  assert.deepEqual(await engine.executeCommand("run", ["case.yaml"], { signal: controller.signal }), {
+    status: "cancelled", exitCode: null, signal: null,
+  });
+  assert.equal(initialized, 0);
+  assert.equal(spawned, 0);
+});
+
+test("does not spawn HttpRunner if cancellation arrives during managed Python initialization", async () => {
+  const controller = new AbortController();
+  let resolveInitialization, spawned = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => { spawned++; return fakeChild(); } },
+    pythonRuntimeManager: {
+      initialize: () => new Promise(resolve => { resolveInitialization = resolve; }),
+    },
+  });
+  const execution = engine.executeCommand("run", ["case.yaml"], { signal: controller.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  resolveInitialization({
+    executable: "/app/python/bin/python3",
+    binDir: "/app/python/bin",
+    venvDir: "/app/python-venv",
+  });
+  assert.deepEqual(await execution, { status: "cancelled", exitCode: null, signal: null });
+  assert.equal(spawned, 0);
+});
