@@ -17,7 +17,7 @@ The runtime installer unit tests use injected download, extraction, and process 
 
 The Workbench exposes `GET /api/workspace/python-dependencies` to inspect the workspace-root `requirements.txt`. An optional `path` query parameter selects another workspace-relative requirements file, for example `/api/workspace/python-dependencies?path=service/requirements.txt`.
 
-The endpoint returns the parsed package specifiers, file SHA-256, and whether project dependencies are present. It rejects pip options, direct URLs, local paths, editable installs, nested requirement includes, symlinks, invalid UTF-8, files larger than 256 KiB, and more than 500 entries. This endpoint is inspection-only: it does not invoke pip or install packages. Project-specific isolated environment creation and explicit installation approval remain future work.
+The endpoint returns the parsed package specifiers, file SHA-256, and whether project dependencies are present. It rejects pip options, direct URLs, local paths, editable installs, nested requirement includes, symlinks, invalid UTF-8, files larger than 256 KiB, and more than 500 entries. Inspection does not invoke pip or install packages. Installation is a separate, explicit user action through the Workbench dependency panel or install API.
 
 
 ## Project-isolated dependency environments (implementation stage)
@@ -26,7 +26,7 @@ The runtime package now provides `ProjectPythonEnvironmentManager`. It installs 
 
 Installation requires the SHA-256 returned by the inspection step. If the file changes after review, installation is rejected and must be reviewed again. The manager creates a staging virtual environment, installs only the parsed package specifiers through an argument-array pip invocation (no shell), and publishes the environment only after pip succeeds. A failed installation removes the staging directory and does not replace an existing environment. A matching already-published environment is reused.
 
-This is the runtime-manager foundation only. The Workbench confirmation UI/API, automatic selection of a project's environment for every run/workflow, environment removal/retention policy, and clean Windows/macOS package installation acceptance are not yet complete. Do not treat the presence of this manager as end-to-end project dependency support.
+The Workbench install API and review/confirmation panel are now connected. The manager serializes same-process installs for the same environment key; cross-process locking, environment removal/retention policy, and clean Windows/macOS package installation acceptance remain incomplete.
 
 
 ## Workbench project dependency installation and execution selection
@@ -40,4 +40,4 @@ The POST handler uses the managed Python runtime and requires the exact digest r
 
 For `run`, `pytest`, and `startproject`, the engine asks the project environment resolver for the current workspace's requirements digest. If a matching installed environment exists, HttpRunner receives that project's venv through `--venv`; otherwise it falls back to the application-managed Python venv. The resolver does not install packages implicitly.
 
-This is an API-level integration, not yet a finished visual confirmation workflow. The UI still needs a dependency review/install panel, and the project environment manager still needs robust concurrent-install locking, lifecycle/cleanup policy, and end-to-end acceptance on clean Windows/macOS machines.
+The Workbench now includes a dependency review/install panel that displays parsed package specifiers and the reviewed SHA-256, then requires explicit confirmation before installation. Same-process duplicate installs are serialized. Cross-process locking, environment removal/retention policy, and clean Windows/macOS package installation acceptance remain outstanding.
