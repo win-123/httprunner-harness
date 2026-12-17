@@ -132,7 +132,7 @@ test("recovers an abandoned cross-process install lock", async () => {
     const project = path.join(root, "project");
     const data = path.join(root, "data");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const inspection = await new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn(),
     }).inspect(project);
@@ -161,7 +161,7 @@ test("lists project environments and cleanup retains current plus requested rece
     });
     const hashes = [];
     for (const version of ["2.32.1", "2.32.2", "2.32.3"]) {
-      await writeFile(path.join(project, "requirements.txt"), "requests==" + version + "\\n");
+      await writeFile(path.join(project, "requirements.txt"), "requests==" + version + "\n");
       const inspection = await manager.inspect(project);
       hashes.push(inspection.sha256);
       await manager.install(project, { expectedSha256: inspection.sha256 });
