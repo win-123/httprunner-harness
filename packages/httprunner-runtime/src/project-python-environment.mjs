@@ -172,7 +172,7 @@ export class ProjectPythonEnvironmentManager {
     if (inventory.currentSha256) retained.add(environmentPathKey(inventory.currentSha256, this.platform));
     const removed = [];
     for (const item of inventory.environments) {
-      if (retained.has(item.sha256)) continue;
+      if (retained.has(item.storageKey)) continue;
       const target = path.join(parent, item.storageKey);
       const release = await acquireCrossProcessLock(target);
       try {
@@ -203,7 +203,7 @@ export class ProjectPythonEnvironmentManager {
     if (!inspection.count) return { installed: false, reused: false, ...inspection, venvDir: null, venvPython: null };
 
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
-    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
+    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", environmentPathKey(projectId, this.platform));
     const target = path.join(parent, environmentPathKey(inspection.sha256, this.platform));
     const pythonRelative = this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
     const targetPython = path.join(target, pythonRelative);
