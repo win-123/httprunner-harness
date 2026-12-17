@@ -83,6 +83,9 @@ export class ProjectPythonEnvironmentManager {
       await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "funppy==0.4.3", "--requirement", requirementsFile], { cwd: root, env }, this.spawnImpl);
       try {
         await rename(stageEnv, target);
+        // Virtual environments are not generally relocatable: refresh script launchers
+        // after the staging directory has been atomically moved to its final location.
+        await run(this.pythonExecutable, ["-m", "venv", "--upgrade", target], { cwd: root, env }, this.spawnImpl);
       } catch (error) {
         if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
         await access(targetPython);
