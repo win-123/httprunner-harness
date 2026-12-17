@@ -85,11 +85,30 @@ test("does not add Python venv flags to commands that do not need Python plugins
   assert.equal((await promise).status, "succeeded");
 });
 
-test("lists supported, managed-service, and platform-pending command families", () => {
+test("lists the pinned HttpRunner v5 CLI command names and lifecycle availability", () => {
   const commands = listHttpRunnerCommands();
-  assert.ok(commands.find(item => item.name === "run" && item.available));
-  assert.ok(commands.find(item => item.name === "mcp-server" && !item.available));
-  assert.ok(commands.find(item => item.name === "android" && !item.available));
+  const byName = new Map(commands.map(item => [item.name, item]));
+  for (const name of ["adb", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]) {
+    assert.equal(byName.get(name)?.available, true, name + " must be available as a one-shot command");
+  }
+  for (const name of ["mcp-server", "mcphost", "server"]) {
+    assert.equal(byName.get(name)?.available, false, name + " requires managed-service lifecycle support");
+  }
+  assert.equal(byName.has("mcp-host"), false, "the upstream command is mcphost, not mcp-host");
+  assert.equal(byName.has("android"), false, "Android device utilities are exposed as adb, not android");
+  assert.equal(byName.has("scaffold"), false, "the upstream command is startproject");
+});
+
+test("keeps the legacy scaffold entry point mapped to upstream startproject", async () => {
+  const child = fakeChild(); let received;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+  });
+  const promise = engine.executeCommand("scaffold", ["demo-project"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["startproject", "demo-project"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
 });
 test("rejects unsupported command lifecycle and unsafe arguments", async () => {
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => fakeChild() } });
