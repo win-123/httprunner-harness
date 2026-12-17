@@ -105,6 +105,95 @@ export class HttpRunnerEngineService {
 }
 
 
+export class HttpRunnerManagedService {
+  constructor({ runtimeManager, command, args = [], shutdownTimeoutMs = 3000, onOutput = () => {} } = {}) {
+    if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
+    if (!["server", "mcphost"].includes(command)) throw new TypeError("Only HttpRunner server and mcphost can be managed by this service.");
+    if (!Array.isArray(args) || args.some(value => typeof value !== "string" || value.includes("\\0"))) throw new TypeError("Managed service arguments must be safe strings.");
+    if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
+    if (typeof onOutput !== "function") throw new TypeError("onOutput must be a function.");
+    this.runtimeManager = runtimeManager;
+    this.command = command;
+    this.args = [...args];
+    this.shutdownTimeoutMs = shutdownTimeoutMs;
+    this.onOutput = onOutput;
+    this.child = null;
+    this.state = "stopped";
+    this.error = null;
+    this.exitCode = null;
+    this.exitSignal = null;
+    this.stopPromise = null;
+  }
+  getStatus() {
+    return { command: this.command, state: this.state, running: Boolean(this.child), pid: this.child?.pid ?? null, exitCode: this.exitCode, signal: this.exitSignal, error: this.error };
+  }
+  async start({ cwd, env } = {}) {
+    if (this.child || this.state === "starting" || this.state === "stopping") throw new Error("HttpRunner " + this.command + " service is already active.");
+    this.state = "starting";
+    this.error = null;
+    this.exitCode = null;
+    this.exitSignal = null;
+    let child;
+    try {
+      child = await this.runtimeManager.spawnHrp([this.command, ...this.args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    } catch (error) {
+      this.state = "failed";
+      this.error = error.message;
+      throw error;
+    }
+    this.child = child;
+    this.state = "running";
+    for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
+      source?.on("data", chunk => this.onOutput({ command: this.command, stream, text: chunk.toString("utf8") }));
+    }
+    child.once("error", error => {
+      if (this.child !== child) return;
+      this.error = error.message;
+      this.state = "failed";
+    });
+    child.once("close", (code, signal) => {
+      if (this.child !== child) return;
+      this.child = null;
+      this.exitCode = code;
+      this.exitSignal = signal;
+      if (this.state !== "stopping") {
+        this.state = code === 0 ? "stopped" : "failed";
+        if (this.state === "failed" && !this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
+      } else this.state = "stopped";
+    });
+    return this.getStatus();
+  }
+  async stop() {
+    if (this.stopPromise) return this.stopPromise;
+    if (!this.child) {
+      this.state = "stopped";
+      return this.getStatus();
+    }
+    const child = this.child;
+    this.state = "stopping";
+    this.stopPromise = new Promise(resolve => {
+      let timer;
+      const finish = () => {
+        if (timer) clearTimeout(timer);
+        if (this.child === child) this.child = null;
+        this.state = "stopped";
+        resolve(this.getStatus());
+      };
+      child.once("close", finish);
+      try { child.kill("SIGTERM"); }
+      catch (error) { this.error = error.message; }
+      timer = setTimeout(() => {
+        if (this.child === child) {
+          try { child.kill("SIGKILL"); } catch (error) { this.error = error.message; }
+        }
+        finish();
+      }, this.shutdownTimeoutMs);
+      timer.unref?.();
+    }).finally(() => { this.stopPromise = null; });
+    return this.stopPromise;
+  }
+}
+
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 
