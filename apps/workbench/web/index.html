@@ -127,6 +127,18 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="status" id="workflowStatus">尚未创建工作流。</div>
 <pre class="mcp-output" id="workflowPreflightResult" style="white-space:pre-wrap;margin-top:10px">尚未进行执行能力检查。</pre>
 </section>
+<section class="card mcp-card" id="httpRunnerServices">
+<h2>HttpRunner 托管服务</h2>
+<p class="muted">由应用内置运行时管理进程，不需要单独安装 HttpRunner。server / mcphost 与 UIXT MCP 服务相互独立。</p>
+<div class="mcp-tools">
+<div><label for="managedServiceCommand">服务类型</label><select id="managedServiceCommand"><option value="server">HttpRunner server</option><option value="mcphost">HttpRunner mcphost</option></select></div>
+<div><label for="managedServiceArgs">启动参数（JSON 数组）</label><input id="managedServiceArgs" value="[]" spellcheck="false" placeholder='["--port","8000"]'></div>
+</div>
+<div class="mcp-status" style="margin-top:12px"><span class="pill" id="managedServiceState">未启动</span><button class="primary" id="managedServiceStart">启动服务</button><button class="danger" id="managedServiceStop" disabled>停止服务</button><button class="secondary" id="managedServiceRefresh">刷新状态</button></div>
+<div class="status" id="managedServiceInfo" role="status">选择服务后可启动。server 当前展示进程状态；HTTP 就绪状态尚未由后端探测。</div>
+<div id="managedMcphostInputRow" hidden style="margin-top:12px"><label for="managedMcphostInput">发送输入到 mcphost</label><div class="mcp-status"><input id="managedMcphostInput" placeholder="输入消息后发送" style="flex:1"><button class="secondary" id="managedMcphostSend">发送</button></div></div>
+<label style="margin-top:12px">服务输出（最近 1000 条）</label><pre class="mcp-output" id="managedServiceLogs" aria-live="polite" style="max-height:320px">暂无服务输出。</pre>
+</section>
 <section class="card mcp-card"><h2>UI 自动化工具（UIXT MCP）</h2><div class="mcp-status"><span class="pill" id="mcpState">未启动</span><button class="primary" id="mcpStart">启动服务</button><button class="secondary" id="mcpRefresh">刷新工具</button><button class="danger" id="mcpStop" disabled>停止服务</button></div><div class="muted" id="mcpInfo" style="margin:12px 0">启动后自动读取上游 UIXT MCP 工具及参数定义。</div><div class="device-panel" style="border-top:1px solid #263651;margin-top:16px;padding-top:12px"><h3 style="font-size:13px;margin:0 0 8px">设备发现与选择</h3><div class="mcp-status"><button class="secondary" id="deviceRefresh">扫描设备</button><select id="deviceSelect" style="max-width:320px"><option value="">先扫描设备</option></select><button class="primary" id="deviceChoose" disabled>选择设备</button><button class="secondary" id="deviceClear" disabled>清除选择</button></div><div class="muted" id="deviceInfo" style="margin:8px 0">设备列表尚未扫描。选择设备后，支持设备定位的 UIXT 工具会自动使用该设备。</div><div class="actions" style="margin:8px 0"><a class="secondary" href="/api/mcp/uixt/device-report" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">查看批量设备验证报告（JSON）</a></div><div class="status" id="deviceLab" style="margin:8px 0;padding:10px;border:1px solid #263651;border-radius:8px">设备实验室：等待首次设备扫描。这里显示发现状态和历史操作质量，不会主动执行设备操作。</div></div><div class="mcp-tools"><div><label for="mcpTool">选择工具</label><select id="mcpTool" disabled><option>请先启动 MCP 服务</option></select></div><div><label>工具说明</label><div id="mcpDescription" class="status">—</div></div></div><div id="mcpArgs" class="mcp-args"></div><div class="actions"><button class="primary" id="mcpCall" disabled>调用工具</button></div><label>调用结果</label><pre class="mcp-output" id="mcpOutput">尚未调用工具。</pre></section>
 <section class="card mcp-card"><h2>UIXT 多步骤操作编排</h2>
 <p class="muted">按顺序执行 UIXT 工具步骤。每步独立留痕；失败停止后续步骤；暂停/取消仅在当前设备调用结束后生效。高风险步骤必须逐步确认。</p>
@@ -970,6 +982,79 @@ $("workflowDelete").onclick=async()=>{
 };
 workflowWriteEditor({schemaVersion:1,id:workflowId(),name:"新工作流",description:"",nodes:[],edges:[],metadata:{}});
 workflowRefreshList().catch(error=>$("workflowStatus").textContent=error.message);
+
+const managedServiceNames={server:"HttpRunner server",mcphost:"HttpRunner mcphost"};
+let managedServiceRefreshBusy=false;
+function managedCommand(){return $("managedServiceCommand").value}
+function renderManagedService(command,status){
+  const running=Boolean(status?.running),state=status?.state||"stopped";
+  $("managedServiceState").textContent=managedServiceNames[command]+" · "+({starting:"正在启动",running:"进程运行中",stopping:"正在停止",stopped:"已停止",failed:"异常退出"}[state]||state);
+  $("managedServiceStart").disabled=running||["starting","stopping"].includes(state);
+  $("managedServiceStop").disabled=!running||state==="stopping";
+  $("managedMcphostInputRow").hidden=command!=="mcphost"||!running;
+  $("managedServiceInfo").textContent="PID："+(status?.pid??"—")+" · 退出码："+(status?.exitCode??"—")+
+    (status?.signal?" · 信号："+status.signal:"")+(status?.error?" · 错误："+status.error:"")+
+    (command==="server"&&running?" · 当前仅确认进程存活，尚未验证 HTTP 接口就绪。":"");
+}
+async function refreshManagedService(){
+  if(managedServiceRefreshBusy)return;
+  managedServiceRefreshBusy=true;
+  const command=managedCommand();
+  try{
+    const [statusResponse,logsResponse]=await Promise.all([
+      fetch("/api/engine/services/"+command,{cache:"no-store"}),
+      fetch("/api/engine/services/"+command+"/logs",{cache:"no-store"})
+    ]);
+    const status=await statusResponse.json(),logData=await logsResponse.json();
+    if(!statusResponse.ok)throw new Error(status.error||"读取服务状态失败");
+    if(!logsResponse.ok)throw new Error(logData.error||"读取服务日志失败");
+    renderManagedService(command,status);
+    const root=$("managedServiceLogs"),logs=logData.logs||[];
+    root.textContent=logs.length?logs.map(item=>"["+item.timestamp+"] ["+item.stream+"] "+item.text).join("\\n"):"暂无服务输出。";
+    root.scrollTop=root.scrollHeight;
+  }catch(error){$("managedServiceInfo").textContent="读取托管服务失败："+error.message;}
+  finally{managedServiceRefreshBusy=false;}
+}
+$("managedServiceCommand").addEventListener("change",()=>{
+  $("managedServiceArgs").value="[]";
+  refreshManagedService();
+});
+$("managedServiceStart").addEventListener("click",async()=>{
+  const command=managedCommand();let args;
+  try{
+    args=JSON.parse($("managedServiceArgs").value||"[]");
+    if(!Array.isArray(args)||args.some(value=>typeof value!=="string"))throw new Error("启动参数必须是字符串数组 JSON。");
+  }catch(error){$("managedServiceInfo").textContent=error.message;return;}
+  $("managedServiceStart").disabled=true;
+  try{
+    const response=await fetch("/api/engine/services/"+command+"/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({args})});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"启动服务失败");
+    renderManagedService(command,result.status);$("managedServiceInfo").textContent+=" · 已提交启动请求。";
+  }catch(error){$("managedServiceInfo").textContent=error.message;}
+  await refreshManagedService();
+});
+$("managedServiceStop").addEventListener("click",async()=>{
+  const command=managedCommand();$("managedServiceStop").disabled=true;
+  try{
+    const response=await fetch("/api/engine/services/"+command+"/stop",{method:"POST"});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"停止服务失败");
+    if(result.status)renderManagedService(command,result.status);
+  }catch(error){$("managedServiceInfo").textContent=error.message;}
+  await refreshManagedService();
+});
+$("managedServiceRefresh").addEventListener("click",refreshManagedService);
+$("managedMcphostSend").addEventListener("click",async()=>{
+  const text=$("managedMcphostInput").value;
+  if(!text.trim())return;
+  try{
+    const response=await fetch("/api/engine/services/mcphost/input",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text})});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"发送输入失败");
+    $("managedMcphostInput").value="";renderManagedService("mcphost",result.status);await refreshManagedService();
+  }catch(error){$("managedServiceInfo").textContent=error.message;}
+});
+$("managedMcphostInput").addEventListener("keydown",event=>{if(event.key==="Enter")$("managedMcphostSend").click()});
+refreshManagedService();
+setInterval(refreshManagedService,1800);
 
 let mcpTools=[];
 let mcpPolicy=null;
