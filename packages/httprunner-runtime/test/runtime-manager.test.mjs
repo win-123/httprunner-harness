@@ -129,6 +129,7 @@ test("does not invent an identity when native helper capture is unavailable",asy
 
 test("maps Windows and macOS architectures and rejects unsupported targets",()=>{assert.equal(platformKey("darwin","arm64"),"darwin-arm64");assert.equal(platformKey("win32","x64"),"win32-x64");assert.throws(()=>platformKey("linux","x64"),/supports Windows and macOS/);assert.throws(()=>platformKey("darwin","ia32"),/Unsupported CPU/);});
 test("uses app-private platform data directories",()=>{assert.equal(defaultAppDataDir("darwin",{},"/Users/demo"),"/Users/demo/Library/Application Support/HttpRunner Harness");assert.equal(defaultAppDataDir("win32",{LOCALAPPDATA:"C:\\Users\\demo\\AppData\\Local"},"x"),"C:\\Users\\demo\\AppData\\Local\\HttpRunner Harness");});
+test("places the HttpRunner Python plugin venv inside the application data directory",()=>{
  const manager=new HttpRunnerRuntimeManager({appDataDir:"/private/app-data",platform:"darwin",arch:"arm64"});
  assert.equal(manager.pythonVenvPath,path.join("/private/app-data","runtime","python-venv"));
  assert.equal(manager.runtimeRoot,path.join("/private/app-data","runtime","httprunner"));
