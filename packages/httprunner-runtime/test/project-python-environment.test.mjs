@@ -1,0 +1,101 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import os from "node:os";
+import path from "node:path";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { ProjectPythonEnvironmentManager } from "../src/project-python-environment.mjs";
+
+function fakeSpawn({ platform = "darwin", failPip = false, calls = [] } = {}) {
+  return (executable, args, options) => {
+    calls.push({ executable, args, options });
+    const child = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "-m" && args[1] === "venv") {
+        const python = platform === "win32" ? path.join(args[2], "Scripts", "python.exe") : path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(python), { recursive: true });
+        await writeFile(python, "python fixture");
+      }
+      if (failPip && args.includes("--requirement")) {
+        child.stderr.emit("data", "simulated pip failure");
+        child.emit("close", 1);
+      } else child.emit("close", 0);
+    });
+    return child;
+  };
+}
+
+test("requires explicit confirmation of the inspected requirements hash", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({ appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn() });
+    const inspection = await manager.inspect(project);
+    await assert.rejects(manager.install(project), /explicit dependency confirmation/i);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    await assert.rejects(manager.install(project, { expectedSha256: inspection.sha256 }), { code: "PROJECT_DEPENDENCIES_CHANGED" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("creates an isolated project environment and reuses it for the same requirements hash", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\npytest==8.3.5\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    const inspection = await manager.inspect(project);
+    const installed = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.equal(installed.installed, true);
+    assert.equal(installed.reused, false);
+    assert.match(installed.venvPython, /project-python-envs/);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].args.slice(0, 5), ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"]);
+    const requirementArg = calls[1].args[calls[1].args.indexOf("--requirement") + 1];
+    assert.equal(await readFile(requirementArg, "utf8"), "requests==2.32.3\\npytest==8.3.5\\n");
+    const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.equal(reused.reused, true);
+    assert.equal(calls.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("does not publish a project environment when pip installation fails", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python",
+      spawnImpl: fakeSpawn({ failPip: true }),
+    });
+    const inspection = await manager.inspect(project);
+    await assert.rejects(manager.install(project, { expectedSha256: inspection.sha256 }), /simulated pip failure/);
+    const parent = path.join(root, "data", "runtime", "project-python-envs");
+    await assert.rejects((await import("node:fs/promises")).readdir(parent, { recursive: true }).then(entries => {
+      assert.equal(entries.some(name => String(name).includes(".staging-")), false);
+    }));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("supports Windows virtual environment executable layout", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"), pythonExecutable: "C:\\\\managed\\\\python.exe",
+      platform: "win32", spawnImpl: fakeSpawn({ platform: "win32" }),
+    });
+    const inspection = await manager.inspect(project);
+    const result = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.match(result.venvPython, /Scripts[\\\\/]python.exe$/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
