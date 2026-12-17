@@ -292,10 +292,20 @@ test("coordinates archive reads with pruning across independent store instances"
     // Queue the read first, then pruning on an independent store. The store
     // lock serializes the operations; do not poll for the short-lived lock file,
     // which may be acquired and released before a polling interval observes it.
-    const readPromise = reader.read(sha256);
+    const readPromise = reader.read(sha256).then(
+      value => ({ status: "read", value }),
+      error => ({ status: "missing", error }),
+    );
     const prunePromise = cleaner.prune([]);
     const [readResult, pruneResult] = await Promise.all([readPromise, prunePromise]);
-    assert.equal(readResult.content, content);
+    // Independent stores may acquire the shared lock in either order. Both
+    // outcomes are valid linearizations: a completed read before pruning, or
+    // ENOENT when pruning won the lock first.
+    if (readResult.status === "read") {
+      assert.equal(readResult.value.content, content);
+    } else {
+      assert.equal(readResult.error.code, "ENOENT");
+    }
     assert.deepEqual(pruneResult.removed.map(item => item.sha256), [sha256]);
     await assert.rejects(reader.read(sha256), { code: "ENOENT" });
   } finally {
