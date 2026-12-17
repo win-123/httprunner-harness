@@ -31,11 +31,11 @@ test("requires explicit confirmation of the inspected requirements hash", async 
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const manager = new ProjectPythonEnvironmentManager({ appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn() });
     const inspection = await manager.inspect(project);
     await assert.rejects(manager.install(project), /explicit dependency confirmation/i);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\n");
     await assert.rejects(manager.install(project, { expectedSha256: inspection.sha256 }), { code: "PROJECT_DEPENDENCIES_CHANGED" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -46,7 +46,7 @@ test("creates an isolated project environment and reuses it for the same require
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\npytest==8.3.5\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\npytest==8.3.5\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
@@ -58,7 +58,7 @@ test("creates an isolated project environment and reuses it for the same require
     assert.equal(calls.length, 2);
     assert.deepEqual(calls[1].args.slice(0, 5), ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"]);
     const requirementArg = calls[1].args[calls[1].args.indexOf("--requirement") + 1];
-    assert.equal(await readFile(requirementArg, "utf8"), "requests==2.32.3\\npytest==8.3.5\\n");
+    assert.equal(await readFile(requirementArg, "utf8"), "requests==2.32.3\npytest==8.3.5\n");
     const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.equal(reused.reused, true);
     assert.equal(calls.length, 2);
@@ -70,7 +70,7 @@ test("does not publish a project environment when pip installation fails", async
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python",
       spawnImpl: fakeSpawn({ failPip: true }),
@@ -89,7 +89,7 @@ test("supports Windows virtual environment executable layout", async () => {
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python.exe",
       platform: "win32", spawnImpl: fakeSpawn({ platform: "win32" }),
