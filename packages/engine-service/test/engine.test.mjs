@@ -241,7 +241,7 @@ test("forwards bounded interactive input to a running mcphost process", async ()
   await service.start();
   const status = service.sendInput("hello host");
   assert.equal(status.state, "running");
-  assert.deepEqual(received, ["hello host\\n"]);
+  assert.deepEqual(received, ["hello host\n"]);
   assert.throws(() => service.sendInput("bad\\0input"), /safe string/);
   assert.throws(() => new HttpRunnerManagedService({
     runtimeManager: { spawnHrp: async () => fakeChild() }, command: "server",
