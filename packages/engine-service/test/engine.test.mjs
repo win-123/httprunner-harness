@@ -70,6 +70,34 @@ test("initializes bundled Python and injects its PATH and venv for plugin comman
   assert.equal((await promise).status, "succeeded");
 });
 
+test("selects the installed project Python environment for plugin commands", async () => {
+  const child = fakeChild(); let received; let resolvedCwd;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async cwd => { resolvedCwd = cwd; return "/data/project-venv"; },
+  });
+  const promise = engine.executeCommand("pytest", ["tests"], { cwd: "/workspace/project" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolvedCwd, "/workspace/project");
+  assert.deepEqual(received[0], ["--venv", "/data/project-venv", "pytest", "tests"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
+test("rejects invalid project Python environment resolver paths", async () => {
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => { throw new Error("must not spawn"); } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async () => "../outside",
+  });
+  await assert.rejects(engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace" }), /invalid virtual environment path/i);
+});
+
 test("does not add Python venv flags to commands that do not need Python plugins", async () => {
   const child = fakeChild(); let received;
   const engine = new HttpRunnerEngineService({
