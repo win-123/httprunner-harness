@@ -62,6 +62,9 @@ test("creates an isolated project environment and reuses it for the same require
     const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.equal(reused.reused, true);
     assert.equal(calls.length, 2);
+    const resolved = await manager.resolve(project);
+    assert.equal(resolved.venvDir, installed.venvDir);
+    assert.equal(resolved.sha256, inspection.sha256);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
