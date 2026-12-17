@@ -1,15 +1,17 @@
 # Real HttpRunner API acceptance
 
-The real-engine acceptance test is opt-in. It starts a loopback-only mock HTTP server and invokes the actual `hrp` executable; it does not substitute mocked process output.
+This opt-in acceptance test uses the application's own signed-manifest runtime manager. It downloads/verifies/installs the same managed HttpRunner runtime used by the desktop app, then launches it through the runtime manager's supervised process and lease lifecycle. It does not accept an arbitrary PATH binary.
 
 ## Run
 
-Use the `hrp` executable from the same pinned HttpRunner runtime artifact that the desktop app installs:
+Run on a supported Windows or macOS host with the runtime manifest URL and Ed25519 public key configured:
 
 ```sh
-HTTPRUNNER_HRP_BIN=/absolute/path/to/hrp node --test apps/workbench/test/http-runner-real-api.integration.test.mjs
+HTTPRUNNER_RUNTIME_MANIFEST_URL=https://your-host/runtime-manifest.json \\
+HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY='-----BEGIN PUBLIC KEY-----...' \\
+node --test apps/workbench/test/http-runner-real-api.integration.test.mjs
 ```
 
 The test verifies a real POST request, HttpRunner v5 response validators, extraction of `body.token`, interpolation of `$token` into a later request's Authorization header, and a deliberately failing status assertion that must produce a non-zero process result.
 
-If `HTTPRUNNER_HRP_BIN` is not set, Node marks the test skipped. A skipped test is not evidence of compatibility. The test uses no external network service and removes its temporary testcase workspace after execution.
+The test is skipped when run on unsupported hosts or without the signed runtime configuration. A skipped test is not evidence of HttpRunner compatibility. It uses a loopback-only mock HTTP server and removes its temporary runtime/testcase workspace after execution.
