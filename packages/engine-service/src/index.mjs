@@ -41,6 +41,10 @@ export class HttpRunnerEngineService {
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
     if (pythonPluginCommands.has(resolvedCommand) && this.pythonRuntimeManager) {
       const managedPython = await this.pythonRuntimeManager.initialize();
+      if (!managedPython || [managedPython.executable, managedPython.binDir, managedPython.venvDir].some(value =>
+        typeof value !== "string" || !value.trim() || value.includes("\\0"))) {
+        throw new Error("Managed Python initialization returned invalid runtime paths.");
+      }
       pythonVenvPath = managedPython.venvDir;
       const basePath = options.env?.PATH ?? process.env.PATH ?? "";
       executionOptions = {
