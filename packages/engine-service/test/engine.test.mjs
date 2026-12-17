@@ -199,6 +199,24 @@ test("manages HttpRunner server lifecycle, output, stop and exit state", async (
   assert.equal(child.killed, true);
 });
 
+test("does not report a managed process stopped before it is reaped", async () => {
+  const child = fakeChild();
+  child.kill = signal => { child.killed = true; child.lastSignal = signal; return true; };
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "server",
+    shutdownTimeoutMs: 5,
+  });
+  await service.start();
+  const result = await service.stop();
+  assert.equal(result.state, "failed");
+  assert.equal(result.running, true, "the child remains tracked until its close event");
+  assert.equal(child.lastSignal, "SIGKILL");
+  child.emit("close", null, "SIGKILL");
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.getStatus().running, false);
+});
+
 test("marks an unexpectedly exited HttpRunner managed service as failed", async () => {
   const child = fakeChild();
   const service = new HttpRunnerManagedService({
