@@ -49,6 +49,7 @@ test("installs pinned Python, creates an app-private venv, and installs pinned f
     const result = await manager.initialize();
     assert.equal(result.version, "3.11.18");
     assert.ok(calls.some(call => call.args.join(" ").includes("funppy==0.4.3")));
+    assert.ok(calls.some(call => call.args[0] === "-c" && call.args[1].includes("metadata.version")), "manager must verify the installed funppy version");
     assert.equal((await manager.status()).available, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
