@@ -284,6 +284,36 @@ test("probes only configured localhost HttpRunner server health endpoints", asyn
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("reports unsuccessful and timed-out HttpRunner server health checks accurately", async () => {
+  const child = fakeChild();
+  const originalFetch = globalThis.fetch;
+  try {
+    const service = new HttpRunnerManagedService({
+      runtimeManager: { spawnHrp: async () => child },
+      command: "server",
+      healthUrl: "http://localhost:5000/health",
+    });
+    await service.start();
+    globalThis.fetch = async () => ({ ok: false, status: 503 });
+    const unavailable = await service.checkReadiness();
+    assert.equal(unavailable.configured, true);
+    assert.equal(unavailable.ready, false);
+    assert.equal(unavailable.statusCode, 503);
+    assert.match(unavailable.error, /503/);
+
+    globalThis.fetch = async (_url, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        const error = new Error("aborted"); error.name = "AbortError"; reject(error);
+      }, { once: true });
+    });
+    const timedOut = await service.checkReadiness({ timeoutMs: 10 });
+    assert.equal(timedOut.ready, false);
+    assert.equal(timedOut.statusCode, null);
+    assert.equal(timedOut.error, "Health check timed out.");
+    await service.stop();
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("rejects unsupported managed service commands and unsafe arguments", () => {
   const runtimeManager = { spawnHrp: async () => fakeChild() };
   assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "mcp-server" }), /Only HttpRunner server and mcphost/);
