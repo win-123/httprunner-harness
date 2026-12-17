@@ -1657,3 +1657,26 @@ test("does not restart MCP when synchronous process-exit reconciliation throws",
   assert.equal(service.getStatus().restartAttempts, 0);
   await service.stop();
 });
+
+
+test("rejects an unsupported MCP protocol version during initialization", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+  child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString().trim().split("\\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method !== "initialize") continue;
+      child.stdout.write(JSON.stringify({
+        jsonrpc: "2.0", id: request.id,
+        result: { protocolVersion: "2099-01-01", capabilities: {}, serverInfo: { name: "uixt", version: "test" } },
+      }) + "\\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({ runtimeManager: { spawnHrp: async () => child }, autoRestart: false });
+  await assert.rejects(service.start(), /unsupported protocol version: 2099-01-01/);
+  assert.equal(child.killed, true);
+  assert.equal(service.getStatus().state, "failed");
+});
