@@ -111,7 +111,7 @@ function normalizeLocalHealthUrl(value) {
   let parsed;
   try { parsed = new URL(value); } catch { throw new TypeError("Health URL must be a valid local HTTP URL."); }
   if (parsed.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || parsed.username || parsed.password) {
-    throw new TypeError("Health URL must target localhost over HTTP without credentials.");
+    throw new TypeError("Health URL must be a localhost HTTP URL without credentials.");
   }
   return parsed.toString();
 }
