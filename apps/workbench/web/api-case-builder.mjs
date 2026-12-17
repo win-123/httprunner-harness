@@ -29,7 +29,7 @@ export function parseApiValidate(raw = "") {
       || typeof item.assert !== "string" || !API_ASSERTION_OPERATORS.includes(item.assert)
       || !Object.hasOwn(item, "expect")
       || (item.msg !== undefined && typeof item.msg !== "string")) {
-      throw new Error("validate 第 " + (index + 1) + " 项必须包含有效的 check、assert、expect 字段；msg 可选。");
+      throw new Error("validate 第 " + (index + 1) + " 项必须是有效的 HttpRunner Validator 对象，包含 check、assert、expect 字段；msg 可选。");
     }
     const extraKeys = Object.keys(item).filter(key => !["check", "assert", "expect", "msg"].includes(key));
     if (extraKeys.length) throw new Error("validate 第 " + (index + 1) + " 项包含未知字段：" + extraKeys.join(", "));
