@@ -26,7 +26,7 @@ The runtime package now provides `ProjectPythonEnvironmentManager`. It installs 
 
 Installation requires the SHA-256 returned by the inspection step. If the file changes after review, installation is rejected and must be reviewed again. The manager creates a staging virtual environment, installs only the parsed package specifiers through an argument-array pip invocation (no shell), and publishes the environment only after pip succeeds. A failed installation removes the staging directory and does not replace an existing environment. A matching already-published environment is reused.
 
-The Workbench install API and review/confirmation panel are now connected. The manager serializes same-process installs for the same environment key; cross-process locking, environment removal/retention policy, and clean Windows/macOS package installation acceptance remain incomplete.
+The Workbench install API and review/confirmation panel are now connected. The manager serializes same-process installs and uses an atomic lock directory with process-owner metadata for cross-process installs. A lock left by a terminated process is reclaimed by atomically renaming the stale lock directory. Environment removal/retention policy and clean Windows/macOS package installation acceptance remain incomplete.
 
 
 ## Workbench project dependency installation and execution selection
@@ -40,4 +40,6 @@ The POST handler uses the managed Python runtime and requires the exact digest r
 
 For `run`, `pytest`, and `startproject`, the engine asks the project environment resolver for the current workspace's requirements digest. If a matching installed environment exists, HttpRunner receives that project's venv through `--venv`; otherwise it falls back to the application-managed Python venv. The resolver does not install packages implicitly.
 
-The Workbench now includes a dependency review/install panel that displays parsed package specifiers and the reviewed SHA-256, then requires explicit confirmation before installation. Same-process duplicate installs are serialized. Cross-process locking, environment removal/retention policy, and clean Windows/macOS package installation acceptance remain outstanding.
+The Workbench now includes a dependency review/install panel that displays parsed package specifiers and the reviewed SHA-256, then requires explicit confirmation before installation. A separate environment-status action reports whether subsequent HttpRunner commands will select the matching project environment or fall back to the application-managed environment. Cross-process installation locking is enabled; environment removal/retention policy and clean Windows/macOS package installation acceptance remain outstanding.
+
+The current environment can also be queried through `GET /api/workspace/python-dependencies/environment`. The response identifies `source: project` and the selected environment path when a matching project environment exists, otherwise it explicitly reports the application-managed fallback.
