@@ -30,7 +30,7 @@ export class ProjectPythonEnvironmentManager {
     return inspectProjectPythonRequirements(projectRoot, relativePath);
   }
 
-  async install(projectRoot, { relativePath = "requirements.txt", expectedSha256 } = {}) {
+  async resolve(projectRoot, relativePath = "requirements.txt") {\n    let inspection;\n    try { inspection = await inspectProjectPythonRequirements(projectRoot, relativePath); }\n    catch (error) { if (error.code === "ENOENT") return null; throw error; }\n    if (!inspection.count) return null;\n    const root = await realpath(projectRoot);\n    const projectId = crypto.createHash("sha256").update(root).digest("hex");\n    const venvDir = path.join(this.appDataDir, "runtime", "project-python-envs", projectId, inspection.sha256);\n    const venvPython = path.join(venvDir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));\n    try { await access(venvPython); return { ...inspection, venvDir, venvPython }; }\n    catch { return null; }\n  }\n\n  async install(projectRoot, { relativePath = "requirements.txt", expectedSha256 } = {}) {
     if (typeof expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(expectedSha256)) {
       throw new TypeError("Explicit dependency confirmation with the inspected SHA-256 is required.");
     }
@@ -67,7 +67,7 @@ export class ProjectPythonEnvironmentManager {
       await writeFile(requirementsFile, inspection.requirements.join("\n") + "\n", { mode: 0o600, flag: "wx" });
       await run(this.pythonExecutable, ["-m", "venv", stageEnv], { cwd: root, env }, this.spawnImpl);
       const stagedPython = path.join(stageEnv, pythonRelative);
-      await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--requirement", requirementsFile], { cwd: root, env }, this.spawnImpl);
+      await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "funppy==0.4.3", "--requirement", requirementsFile], { cwd: root, env }, this.spawnImpl);
       try {
         await rename(stageEnv, target);
       } catch (error) {
