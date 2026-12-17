@@ -1929,3 +1929,48 @@ test("does not spawn HttpRunner when managed Python initialization returns inval
   );
   assert.equal(spawned, 0);
 });
+
+test("reports the selected project Python executable and environment in execution state", async () => {
+  const child = fakeChild(); let received; let state;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async () => "/workspace/.venv",
+  });
+  const promise = engine.executeCommand("run", ["case.yaml"], {
+    cwd: "/workspace",
+    onState: value => { state = value; },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["--venv", "/workspace/.venv", "run", "case.yaml"]);
+  assert.equal(state.command, "run");
+  assert.equal(state.cwd, "/workspace");
+  assert.equal(state.python.source, "project");
+  assert.equal(state.python.venvDir, "/workspace/.venv");
+  assert.equal(state.python.executable, path.join("/workspace/.venv", process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"));
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
+test("reports the application-managed Python environment when no project environment matches", async () => {
+  const child = fakeChild(); let state;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => child },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async () => null,
+  });
+  const promise = engine.executeCommand("pytest", ["tests"], {
+    cwd: "/workspace",
+    onState: value => { state = value; },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.python.source, "application-managed");
+  assert.equal(state.python.executable, "/managed/python");
+  assert.equal(state.python.venvDir, "/managed/global-venv");
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
