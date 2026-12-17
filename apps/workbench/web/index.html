@@ -61,7 +61,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 
 <section class="card" id="apiRequestComposer" style="margin-top:18px">
 <h2>API 请求快速编排</h2>
-<div class="muted">用表单生成原生 HttpRunner YAML/JSON 用例内容；高级配置仍可在下方源码编辑器中继续修改。生成内容会替换当前选中用例的编辑器内容，不会自动覆盖磁盘文件。</div>
+<div class="muted">用表单生成原生 HttpRunner 请求步骤。默认追加到现有 JSON 用例并保留原配置、步骤及未知字段；也可明确选择替换整个用例。生成内容只进入编辑器，不会自动写入磁盘。</div>
+<label for="apiComposerMode">生成方式</label><select id="apiComposerMode"><option value="append" selected>追加请求步骤（保留现有用例）</option><option value="replace">替换整个用例（会丢弃原有内容）</option></select>
 <div class="mcp-tools" style="margin-top:12px">
 <div><label for="apiCaseName">用例名称</label><input id="apiCaseName" value="API 请求用例"></div>
 <div><label for="apiMethod">HTTP 方法</label><select id="apiMethod"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select></div>
@@ -1315,8 +1316,9 @@ $("apiGenerateCase").addEventListener("click",async()=>{
     if(!value||typeof value!=="object"||Array.isArray(value))throw new Error(label+"必须是 JSON 对象。");
     return value;
   };
-  button.disabled=true;status.textContent="正在生成原生 HttpRunner 用例…";
+  button.disabled=true;status.textContent="正在生成原生 HttpRunner 请求步骤…";
   try{
+    const mode=$("apiComposerMode").value;
     const name=$("apiCaseName").value.trim()||"API 请求用例";
     const baseUrl=$("apiBaseUrl").value.trim();
     const requestUrl=$("apiRequestUrl").value.trim();
@@ -1342,16 +1344,29 @@ $("apiGenerateCase").addEventListener("click",async()=>{
       try{request.json=JSON.parse(body)}
       catch{request.data=body}
     }
-    const testcase={config:{name},teststeps:[{name:"发送 "+request.method+" 请求",request}]};
-    if(baseUrl)testcase.config.base_url=baseUrl;
     const response=await fetch("/api/testcases/content?path="+encodeURIComponent(selectedPath));
     const current=await response.json();if(!response.ok)throw new Error(current.error||"读取目标用例失败。");
-    if(testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成新请求会替换这些修改。继续吗？"))return;
+    if(testcaseIsDirty()&&!window.confirm("当前编辑器存在未保存修改，生成请求会替换这些编辑器修改。继续吗？"))return;
+    let testcase;
+    if(mode==="append"){
+      try{testcase=JSON.parse(current.content)}
+      catch{throw new Error("当前用例不是 JSON 格式，无法安全追加步骤。请先在源码编辑器中转换为 JSON，或选择“替换整个用例”。")}
+      if(!testcase||typeof testcase!=="object"||Array.isArray(testcase))throw new Error("当前用例顶层必须是 JSON 对象，无法安全追加。");
+      if(!testcase.config||typeof testcase.config!=="object"||Array.isArray(testcase.config))throw new Error("当前用例 config 结构无效，无法安全追加。");
+      if(!Array.isArray(testcase.teststeps))throw new Error("当前用例缺少有效的 teststeps 数组，无法安全追加。");
+      if(!testcase.config.name)testcase.config.name=name;
+      if(baseUrl)testcase.config.base_url=baseUrl;
+      testcase.teststeps.push({name:"发送 "+request.method+" 请求",request});
+    }else{
+      if(!window.confirm("替换整个用例将丢弃磁盘版本中的原配置、步骤及扩展字段。确定继续吗？"))return;
+      testcase={config:{name},teststeps:[{name:"发送 "+request.method+" 请求",request}]};
+      if(baseUrl)testcase.config.base_url=baseUrl;
+    }
     testcasePath=current.path;testcaseRevision=current.sha256;testcaseSavedContent=current.content;testcaseSelectedBeforeEdit=selectedPath;
     testcaseEditor.value=JSON.stringify(testcase,null,2)+"\n";testcaseEditor.hidden=false;
     $("testcaseDiagnostics").hidden=true;updateTestcaseDirtyState();
     $("validateTestcase").disabled=false;
-    status.textContent="已生成原生 HttpRunner JSON 用例。请检查源码、执行格式校验，再点击“保存用例”写入磁盘。";
+    status.textContent=mode==="append"?"已追加请求步骤，原有配置、步骤和扩展字段均予以保留。请检查源码、执行格式校验，再点击“保存用例”。":"已生成替换后的原生 HttpRunner JSON 用例。请检查源码、执行格式校验，再点击“保存用例”。";
     $("hint").textContent="API 请求已生成到 "+selectedPath+" 的编辑器中；尚未保存。";
     $("testcaseSource").scrollIntoView({behavior:"smooth",block:"nearest"});
   }catch(error){status.textContent="生成失败："+error.message}
