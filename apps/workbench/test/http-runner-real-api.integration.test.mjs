@@ -110,7 +110,7 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "extract variable was not interpolated into the next request");
 
     // HttpRunner resolves project .env values and config.variables while loading YAML.
-    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\\n", "utf8");
+    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\n", "utf8");
     const yamlCase = await writeYamlCase(workspace, "api-yaml", `
 config:
   name: YAML API assertions and extraction
@@ -138,7 +138,7 @@ teststeps:
       url: /profile
       headers:
         Authorization: "Bearer $token"
-        X-Environment: "${ENV(HTTPRUNNER_TEST_ENV)}"
+        X-Environment: "\${ENV(HTTPRUNNER_TEST_ENV)}"
         X-Config-Variable: "$api_label"
     validate:
       - check: status_code
