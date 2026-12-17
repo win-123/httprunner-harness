@@ -99,14 +99,21 @@ test("lists the pinned HttpRunner v5 CLI command names and lifecycle availabilit
   assert.equal(byName.has("scaffold"), false, "the upstream command is startproject");
 });
 
-test("keeps the legacy scaffold entry point mapped to upstream startproject", async () => {
-  const child = fakeChild(); let received;
+test("keeps the legacy scaffold entry point mapped to managed upstream startproject", async () => {
+  const child = fakeChild(); let received; let initialized = 0;
   const engine = new HttpRunnerEngineService({
     runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => {
+        initialized++;
+        return { executable: "/app/python/bin/python3", binDir: "/app/python/bin", venvDir: "/app/python-venv" };
+      },
+    },
   });
   const promise = engine.executeCommand("scaffold", ["demo-project"]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(received[0], ["startproject", "demo-project"]);
+  assert.equal(initialized, 1);
+  assert.deepEqual(received[0], ["--venv", "/app/python-venv", "startproject", "demo-project"]);
   child.emit("close", 0, null);
   assert.equal((await promise).status, "succeeded");
 });
