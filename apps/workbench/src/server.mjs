@@ -20,7 +20,7 @@ import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "@httprunner-harness/runtime";
-import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
+import { HttpRunnerEngineService, HttpRunnerManagedService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
@@ -92,6 +92,9 @@ const UIXT_MAX_CONCURRENT_DEVICES = Number.isInteger(configuredUixtConcurrency)
 let runtimeManager;
 let pythonRuntimeManager;
 let engineService;
+const managedHttpRunnerServices = new Map();
+const managedHttpRunnerLogs = new Map();
+const MANAGED_SERVICE_LOG_LIMIT = 1000;
 let mcpService;
 let applicationServiceLifecycle;
 let discoveredDevices = { androidDevices: [], iosDevices: [], refreshedAt: null, mcpProcessGeneration: null, deviceListStale: true, deviceListError: null, selectionRestoreError: null };
@@ -1176,6 +1179,49 @@ const server = http.createServer(async (req, res) => {
     }
     if (workflowIdSegment && !workflowIdSegment.includes("/") && req.method === "DELETE") {
       return json(res, 200, await deleteStoredWorkflow(WORKFLOW_STORAGE_ROOT, decodeURIComponent(workflowIdSegment)));
+    }
+    if (req.method === "GET" && url.pathname === "/api/engine/services") {
+      return json(res, 200, { services: ["server", "mcphost"].map(command => ({
+        command,
+        status: managedHttpRunnerServices.get(command)?.getStatus() ?? { command, state: "stopped", running: false, pid: null, exitCode: null, signal: null, error: null },
+        logCount: managedHttpRunnerLogs.get(command)?.length ?? 0,
+      })) });
+    }
+    const managedServiceMatch = url.pathname.match(/^\\/api\\/engine\\/services\\/(server|mcphost)(?:\\/(start|stop|input|logs))?$/);
+    if (managedServiceMatch) {
+      const [, command, action] = managedServiceMatch;
+      const service = managedHttpRunnerServices.get(command);
+      if (req.method === "GET" && !action) return json(res, 200, service?.getStatus() ?? { command, state: "stopped", running: false, pid: null, exitCode: null, signal: null, error: null });
+      if (req.method === "GET" && action === "logs") return json(res, 200, { command, logs: managedHttpRunnerLogs.get(command) ?? [] });
+      if (req.method === "POST" && action === "start") {
+        if (service?.getStatus().running || ["starting", "stopping"].includes(service?.getStatus().state)) return json(res, 409, { error: "The requested HttpRunner service is already active.", status: service.getStatus() });
+        const body = await readJson(req);
+        const args = body.args ?? [];
+        if (!Array.isArray(args) || args.length > 64 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 4096)) return json(res, 400, { error: "Service args must be an array of at most 64 safe strings." });
+        const cwd = path.resolve(WORKSPACE, typeof body.cwd === "string" ? body.cwd : ".");
+        const relativeCwd = path.relative(WORKSPACE, cwd);
+        if (relativeCwd === ".." || relativeCwd.startsWith(".." + path.sep) || path.isAbsolute(relativeCwd)) return json(res, 400, { error: "Service working directory must stay inside the workspace." });
+        const logs = [];
+        managedHttpRunnerLogs.set(command, logs);
+        const managed = new HttpRunnerManagedService({ runtimeManager: getRuntimeManager(), command, args, onOutput: entry => {
+          logs.push({ ...entry, timestamp: new Date().toISOString() });
+          if (logs.length > MANAGED_SERVICE_LOG_LIMIT) logs.splice(0, logs.length - MANAGED_SERVICE_LOG_LIMIT);
+        } });
+        managedHttpRunnerServices.set(command, managed);
+        try { return json(res, 202, { status: await managed.start({ cwd }) }); }
+        catch (error) { return json(res, 500, { error: error.message, status: managed.getStatus() }); }
+      }
+      if (req.method === "POST" && action === "stop") {
+        if (!service) return json(res, 200, { command, state: "stopped", running: false, pid: null, exitCode: null, signal: null, error: null });
+        const status = await service.stop();
+        return json(res, status.state === "failed" ? 503 : 200, { status });
+      }
+      if (req.method === "POST" && action === "input") {
+        if (command !== "mcphost" || !service) return json(res, 409, { error: "mcphost is not running." });
+        const body = await readJson(req, 20 * 1024);
+        try { return json(res, 200, { status: service.sendInput(body.text) }); }
+        catch (error) { return json(res, 400, { error: error.message }); }
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
