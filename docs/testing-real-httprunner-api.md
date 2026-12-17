@@ -25,3 +25,10 @@ The `debugtalk.py` case exercises HttpRunner's Python plugin contract. It does n
 The desktop runtime manager exposes a Python virtual-environment directory at `<application-data>/runtime/python-venv`. The engine service passes this exact directory to HttpRunner through its root-level `--venv` option for `run`, `pytest`, and `scaffold`. This prevents HttpRunner from silently placing its plugin environment in a shared user-level `.hrp/venv` and keeps plugin dependencies scoped to the application data directory.
 
 Important limitation: HttpRunner's pinned v5 implementation still calls its Python environment bootstrapper, which needs a Python 3 interpreter available to create/populate that venv and install `funppy` (and `httprunner` during scaffold). This change manages the venv location; it does **not** bundle Python or prove a clean machine without Python can run Python plugins. Bundling and signing a supported Python runtime for Windows/macOS remains the next packaging task.
+
+
+## Pinned CPython runtime artifacts (Round 364)
+
+The runtime package now contains a reviewed CPython 3.11.18 artifact catalog from Astral's `python-build-standalone` release `20261215`, with exact SHA-256 digests and sizes for macOS x64/ARM64 and Windows x64/ARM64. The catalog rejects non-HTTPS/non-GitHub URLs, unexpected asset names, unsupported architectures, incomplete target sets, and malformed checksums.
+
+This is a **pinned artifact catalog only**. It does not yet download, extract, install, or activate Python, and it does not yet make a clean-machine `debugtalk.py` run independent of system Python. That requires the next integration stage: safe archive extraction, executable health checks, venv bootstrap using the bundled interpreter, and PATH injection into supervised HttpRunner processes.
