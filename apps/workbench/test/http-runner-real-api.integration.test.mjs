@@ -6,8 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { HttpRunnerEngineService } from "../../../packages/engine-service/src/index.mjs";
+import { createHttpRunnerRuntimeManager } from "../../../packages/httprunner-runtime/src/index.mjs";
 
-const hrpBinary = process.env.HTTPRUNNER_HRP_BIN;
+const runtimeManifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL;
+const runtimePublicKey = process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY;
+const supportedHost = ["darwin", "win32"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);
+const runtimeConfigured = Boolean(runtimeManifestUrl && runtimePublicKey);
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -28,7 +32,7 @@ async function writeCase(directory, name, testcase) {
 }
 async function runCase(engine, cwd, filename) {
   let stdout = "", stderr = "";
-  const result = await engine.executeCommand("run", [filename, "--log-json", "--save-tests"], {
+  const result = await engine.executeCommand("run", [filename], {
     cwd, timeoutMs: 60_000,
     onOutput: event => { if (event.stream === "stdout") stdout += event.text; else stderr += event.text; },
   });
@@ -36,7 +40,7 @@ async function runCase(engine, cwd, filename) {
 }
 
 test("real HttpRunner executes mock API assertions, extracts a token into the next request, and fails a negative assertion", {
-  skip: !hrpBinary ? "Set HTTPRUNNER_HRP_BIN to the pinned hrp executable to run real-engine acceptance." : false,
+  skip: !supportedHost ? "The managed runtime currently publishes Windows and macOS targets only." : !runtimeConfigured ? "Set HTTPRUNNER_RUNTIME_MANIFEST_URL and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY to enable managed-runtime acceptance." : false,
 }, async () => {
   const seen = { login: 0, profileAuthorization: null, reject: 0 };
   const mock = createServer((request, response) => {
@@ -60,9 +64,14 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
   });
   const address = await listen(mock);
   const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-api-acceptance-"));
-  const engine = new HttpRunnerEngineService({
-    runtimeManager: { spawnHrp(args, options) { return spawn(hrpBinary, args, { ...options, windowsHide: true }); } },
+  const runtimeManager = createHttpRunnerRuntimeManager({
+    appDataDir: path.join(workspace, "managed-runtime"),
+    manifestUrl: runtimeManifestUrl,
+    publicKeyPem: runtimePublicKey,
   });
+  const installedRuntime = await runtimeManager.initialize();
+  assert.ok(installedRuntime.executable, "managed runtime must return the installed hrp executable");
+  const engine = new HttpRunnerEngineService({ runtimeManager });
   const baseUrl = "http://127.0.0.1:" + address.port;
   try {
     const positiveCase = await writeCase(workspace, "api-positive", {
