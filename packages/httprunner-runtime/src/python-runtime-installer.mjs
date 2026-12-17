@@ -16,7 +16,7 @@ export function resolveManagedPythonPaths(runtimeDir, platform = process.platfor
   const root = join(runtimeDir, "python");
   return {
     root,
-    executable: platform === "win32" ? path.join(root, "python.exe") : path.join(root, "bin", "python3"),
+    executable: platform === "win32" ? path.win32.join(root, "python.exe") : path.join(root, "bin", "python3"),
     binDir: platform === "win32" ? root : path.join(root, "bin"),
   };
 }
