@@ -69,6 +69,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div id="pythonDependencyDetails" class="status" style="margin-top:10px;padding:12px;border:1px solid #263651;border-radius:9px" hidden></div>
 <div class="actions">
 <button class="secondary" id="pythonDependencyInspect">检查依赖</button>
+<button class="secondary" id="pythonEnvironmentRefresh">查看当前执行环境</button>
 <button class="primary" id="pythonDependencyInstall" disabled>确认安装到项目环境</button>
 </div>
 <div class="status" id="pythonDependencyInstallStatus" role="status">安装前会再次核对依赖文件摘要；文件变化时需要重新检查。</div>
@@ -1579,6 +1580,22 @@ $("pythonDependencyInspect").addEventListener("click", async () => {
   } catch (error) {
     $("pythonDependencyDetails").hidden = true;
     $("pythonDependencyStatus").textContent = "检查失败：" + error.message;
+  } finally { button.disabled = false; }
+});
+
+$("pythonEnvironmentRefresh").addEventListener("click", async () => {
+  const button = $("pythonEnvironmentRefresh");
+  button.disabled = true;
+  $("pythonDependencyInstallStatus").textContent = "正在检查当前执行环境…";
+  try {
+    const response = await fetch("/api/workspace/python-dependencies/environment");
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "环境状态查询失败。");
+    $("pythonDependencyInstallStatus").textContent = result.source === "project"
+      ? "当前执行将使用项目独立 Python 环境：" + result.venvDir
+      : result.message;
+  } catch (error) {
+    $("pythonDependencyInstallStatus").textContent = "环境状态查询失败：" + error.message;
   } finally { button.disabled = false; }
 });
 $("pythonDependencyInstall").addEventListener("click", async () => {
