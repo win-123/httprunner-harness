@@ -56,7 +56,7 @@ test("creates an isolated project environment and reuses it for the same require
     assert.equal(installed.installed, true);
     assert.equal(installed.reused, false);
     assert.match(installed.venvPython, /project-python-envs/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.deepEqual(calls[1].args.slice(0, 5), ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"]);
     const requirementArg = calls[1].args[calls[1].args.indexOf("--requirement") + 1];
     assert.equal(await readFile(requirementArg, "utf8"), "requests==2.32.3\npytest==8.3.5\n");
@@ -110,7 +110,7 @@ test("serializes concurrent installs for the same project and requirements hash"
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
@@ -121,7 +121,7 @@ test("serializes concurrent installs for the same project and requirements hash"
     ]);
     assert.equal(results.filter(result => result.installed && !result.reused).length, 1);
     assert.equal(results.filter(result => result.reused).length, 1);
-    assert.equal(calls.length, 2, "only one venv and pip installation should run");
+    assert.equal(calls.length, 3, "only one venv, pip install, and path repair should run");
     assert.equal(await manager.resolve(project).then(result => result.sha256), inspection.sha256);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
