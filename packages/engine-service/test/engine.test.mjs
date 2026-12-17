@@ -215,7 +215,7 @@ test("marks an unexpectedly exited HttpRunner managed service as failed", async 
 test("rejects unsupported managed service commands and unsafe arguments", () => {
   const runtimeManager = { spawnHrp: async () => fakeChild() };
   assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "mcp-server" }), /Only HttpRunner server and mcphost/);
-  assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "server", args: ["bad\\0arg"] }), /safe strings/);
+  assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "server", args: ["bad\0arg"] }), /safe strings/);
 });
 
 test("starts managed UIXT MCP stdio server and discovers tools", async () => {
