@@ -52,11 +52,11 @@ export class HttpRunnerEngineService {
       : [command, ...args];
     return this.execute(commandArgs, executionOptions);
   }
-  async execute(args, { cwd, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
+  async execute(args, { cwd, env, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
     if (!Array.isArray(args) || args.length === 0 || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("HttpRunner command arguments must be a non-empty string array.");
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1) throw new RangeError("timeoutMs must be a positive finite number.");
     if (signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
-    const child = await this.runtimeManager.spawnHrp(args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = await this.runtimeManager.spawnHrp(args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let settled = false, timedOut = false, abortListener, timer, terminationTimer;
     return await new Promise((resolve, reject) => {
       const cleanup = () => {
