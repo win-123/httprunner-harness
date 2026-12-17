@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import { EventEmitter } from "node:events";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { createManagedPythonEnvironment, resolveManagedPythonPaths, PythonRuntimeManager } from "../src/python-runtime-installer.mjs";
+
+test("resolves managed interpreter paths for Windows and macOS", () => {
+  assert.equal(resolveManagedPythonPaths("/runtime", "darwin").executable, "/runtime/python/bin/python3");
+  assert.equal(resolveManagedPythonPaths("C:\\runtime", "win32").executable, "C:\\runtime\\python\\python.exe");
+});
+
+test("prepends the managed interpreter directory without discarding PATH", () => {
+  const env = createManagedPythonEnvironment({ PATH: "/usr/bin", KEEP: "yes" }, { binDir: "/app/python/bin", executable: "/app/python/bin/python3" }, "darwin");
+  assert.equal(env.PATH, "/app/python/bin:/usr/bin");
+  assert.equal(env.KEEP, "yes");
+  assert.equal(env.HTTPRUNNER_MANAGED_PYTHON, "/app/python/bin/python3");
+});
+
+test("installs pinned Python, creates an app-private venv, and installs pinned funppy", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-manager-"));
+  const calls = [];
+  const spawnImpl = (executable, args, options) => {
+    calls.push({ executable, args, options });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-m" && args[1] === "venv") {
+        const python = path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(python), { recursive: true });
+        await writeFile(python, "test");
+      }
+      if (args[0] === "-m" && args[1] === "pip") assert.ok(args.includes("funppy==0.4.3"));
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  const extractImpl = async (_archive, destination) => {
+    const python = path.join(destination, "python", "bin", "python3");
+    await mkdir(path.dirname(python), { recursive: true });
+    await writeFile(python, "test");
+  };
+  const downloadImpl = async (_artifact, archive) => writeFile(archive, "verified-fixture");
+  try {
+    const manager = new PythonRuntimeManager({ appDataDir: root, platform: "darwin", arch: "arm64", spawnImpl, extractImpl, downloadImpl });
+    const result = await manager.initialize();
+    assert.equal(result.version, "3.11.18");
+    assert.ok(calls.some(call => call.args.join(" ").includes("funppy==0.4.3")));
+    assert.equal((await manager.status()).available, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

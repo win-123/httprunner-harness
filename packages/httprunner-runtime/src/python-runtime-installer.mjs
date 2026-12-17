@@ -1,0 +1,169 @@
+import crypto from "node:crypto";
+import path from "node:path";
+import os from "node:os";
+import { createWriteStream } from "node:fs";
+import { access, chmod, mkdir, rename, rm } from "node:fs/promises";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { spawn } from "node:child_process";
+import { getPythonRuntimeArtifact } from "./python-runtime.mjs";
+
+const FUNPPY_VERSION = "0.4.3";
+const MAX_REDIRECTS = 5;
+
+export function resolveManagedPythonPaths(runtimeDir, platform = process.platform) {
+  const root = path.join(runtimeDir, "python");
+  return {
+    root,
+    executable: platform === "win32" ? path.join(root, "python.exe") : path.join(root, "bin", "python3"),
+    binDir: platform === "win32" ? root : path.join(root, "bin"),
+  };
+}
+
+export function createManagedPythonEnvironment(baseEnv = process.env, paths, platform = process.platform) {
+  const separator = platform === "win32" ? ";" : ":";
+  return {
+    ...baseEnv,
+    PATH: [paths.binDir, baseEnv.PATH || ""].filter(Boolean).join(separator),
+    HTTPRUNNER_MANAGED_PYTHON: paths.executable,
+  };
+}
+
+async function requestWithRedirects(url, fetchImpl) {
+  let current = new URL(url);
+  if (current.protocol !== "https:" || current.hostname !== "github.com") throw new Error("Managed Python downloads must start from the pinned GitHub HTTPS host.");
+  for (let count = 0; count <= MAX_REDIRECTS; count++) {
+    const response = await fetchImpl(current.href, { redirect: "manual", signal: AbortSignal.timeout(120000) });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers?.get?.("location");
+    await response.body?.cancel?.().catch(() => {});
+    if (!location || count === MAX_REDIRECTS) throw new Error("Managed Python download exceeded redirect limits.");
+    current = new URL(location, current);
+    if (current.protocol !== "https:" || current.username || current.password) throw new Error("Managed Python download redirects must remain on HTTPS without credentials.");
+  }
+  throw new Error("Managed Python download exceeded redirect limits.");
+}
+
+async function downloadArtifact(artifact, destination, fetchImpl, onProgress) {
+  const response = await requestWithRedirects(artifact.url, fetchImpl);
+  if (!response.ok || !response.body) throw new Error(`Python runtime download failed (HTTP ${response.status}).`);
+  const headerLength = response.headers?.get?.("content-length");
+  if (headerLength !== null && headerLength !== undefined && (!/^\d+$/.test(headerLength) || Number(headerLength) !== artifact.size)) {
+    throw new Error("Python runtime download length does not match the pinned manifest.");
+  }
+  let received = 0;
+  const hash = crypto.createHash("sha256");
+  const meter = new Transform({
+    transform(chunk, encoding, callback) {
+      received += chunk.length;
+      if (received > artifact.size) return callback(new Error("Python runtime download exceeds the pinned size."));
+      hash.update(chunk);
+      onProgress({ phase: "download", received, total: artifact.size });
+      callback(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(destination, { flags: "wx", mode: 0o600 }));
+  if (received !== artifact.size || hash.digest("hex") !== artifact.sha256.toLowerCase()) throw new Error("Python runtime SHA-256 or size verification failed.");
+}
+
+function runProcess(executable, args, options, spawnImpl) {
+  return new Promise((resolve, reject) => {
+    const child = spawnImpl(executable, args, { ...options, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    child.stdout?.on("data", chunk => { stdout += chunk.toString(); });
+    child.stderr?.on("data", chunk => { stderr += chunk.toString(); });
+    child.once("error", reject);
+    child.once("close", (code, signal) => code === 0
+      ? resolve({ stdout: stdout.trim(), stderr: stderr.trim() })
+      : reject(new Error(`Managed Python command failed (code ${code}, signal ${signal}): ${stderr.trim()}`)));
+  });
+}
+
+export class PythonRuntimeManager {
+  constructor({
+    appDataDir = process.env.HTTPRUNNER_HARNESS_DATA_DIR || defaultAppDataDir(),
+    platform = process.platform, arch = process.arch, fetchImpl = fetch, spawnImpl = spawn,
+    extractImpl, downloadImpl = downloadArtifact, onProgress = () => {},
+  } = {}) {
+    this.appDataDir = path.resolve(appDataDir);
+    this.platform = platform;
+    this.arch = arch;
+    this.fetchImpl = fetchImpl;
+    this.spawnImpl = spawnImpl;
+    this.downloadImpl = downloadImpl;
+    this.extractImpl = extractImpl || (async (archive, destination) => {
+      // Extraction occurs only after the immutable artifact's size and SHA-256 are verified.
+      await runProcess(platform === "win32" ? "tar.exe" : "tar", ["-xzf", archive, "-C", destination], { cwd: destination }, spawnImpl);
+    });
+    this.onProgress = onProgress;
+    this.initialization = null;
+  }
+
+  get runtimeDir() { return path.join(this.appDataDir, "runtime", "python-runtime", "3.11.18"); }
+  get venvDir() { return path.join(this.appDataDir, "runtime", "python-venv"); }
+
+  async initialize() {
+    if (this.initialization) return this.initialization;
+    this.initialization = this.#initialize().catch(error => { this.initialization = null; throw error; });
+    return this.initialization;
+  }
+
+  async #initialize() {
+    const artifact = getPythonRuntimeArtifact(this.platform, this.arch);
+    const runtimeParent = path.dirname(this.runtimeDir);
+    await mkdir(runtimeParent, { recursive: true, mode: 0o700 });
+    const paths = resolveManagedPythonPaths(this.runtimeDir, this.platform);
+    try { await access(paths.executable); }
+    catch {
+      const stage = path.join(runtimeParent, `.python-staging-${process.pid}-${crypto.randomUUID()}`);
+      const archive = path.join(runtimeParent, `.python-${process.pid}-${crypto.randomUUID()}.tar.gz`);
+      try {
+        await mkdir(stage, { recursive: false, mode: 0o700 });
+        this.onProgress({ phase: "downloading", percent: 0, version: artifact.version });
+        await this.downloadImpl(artifact, archive, this.fetchImpl, this.onProgress);
+        this.onProgress({ phase: "extracting", percent: 100, version: artifact.version });
+        await this.extractImpl(archive, stage);
+        const stagedPython = resolveManagedPythonPaths(stage, this.platform);
+        await runProcess(stagedPython.executable, ["--version"], { cwd: stage }, this.spawnImpl);
+        if (this.platform !== "win32") await chmod(stagedPython.executable, 0o700);
+        await rm(this.runtimeDir, { recursive: true, force: true });
+        await rename(stage, this.runtimeDir);
+      } finally {
+        await rm(stage, { recursive: true, force: true });
+        await rm(archive, { force: true });
+      }
+    }
+
+    const installedPaths = resolveManagedPythonPaths(this.runtimeDir, this.platform);
+    const version = await runProcess(installedPaths.executable, ["--version"], { cwd: this.runtimeDir }, this.spawnImpl);
+    if (!version.stdout.includes("3.11.18") && !version.stderr.includes("3.11.18")) throw new Error(`Unexpected managed Python version: ${version.stdout || version.stderr}`);
+
+    const venvPython = this.platform === "win32" ? path.join(this.venvDir, "Scripts", "python.exe") : path.join(this.venvDir, "bin", "python");
+    try { await access(venvPython); }
+    catch {
+      const venvStage = `${this.venvDir}.staging-${process.pid}-${crypto.randomUUID()}`;
+      try {
+        await rm(venvStage, { recursive: true, force: true });
+        const env = createManagedPythonEnvironment(process.env, installedPaths, this.platform);
+        await runProcess(installedPaths.executable, ["-m", "venv", venvStage], { cwd: this.runtimeDir, env }, this.spawnImpl);
+        const stagedVenvPython = this.platform === "win32" ? path.join(venvStage, "Scripts", "python.exe") : path.join(venvStage, "bin", "python");
+        await runProcess(stagedVenvPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", `funppy==${FUNPPY_VERSION}`], { cwd: this.runtimeDir, env }, this.spawnImpl);
+        await rm(this.venvDir, { recursive: true, force: true });
+        await rename(venvStage, this.venvDir);
+      } finally { await rm(venvStage, { recursive: true, force: true }); }
+    }
+    this.onProgress({ phase: "ready", percent: 100, version: artifact.version });
+    return { version: artifact.version, executable: installedPaths.executable, pythonRoot: installedPaths.root, binDir: installedPaths.binDir, venvDir: this.venvDir, venvPython };
+  }
+
+  async status() {
+    try { const result = await this.initialize(); return { available: true, managed: true, version: result.version, message: "" }; }
+    catch (error) { return { available: false, managed: true, message: error.message }; }
+  }
+}
+
+function defaultAppDataDir(platform = process.platform, env = process.env, home = os.homedir()) {
+  if (platform === "win32") return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, "AppData", "Local"), "HttpRunner Harness");
+  if (platform === "darwin") return path.posix.join(home, "Library", "Application Support", "HttpRunner Harness");
+  return path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), "HttpRunner Harness");
+}
