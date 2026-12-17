@@ -11,3 +11,10 @@ The Workbench creates one `PythonRuntimeManager` rooted in its application data 
 This is implementation wiring, not yet a clean-machine compatibility sign-off. The real-engine acceptance test covers JSON/YAML API flows and a project-root `debugtalk.py` custom function when the signed HttpRunner runtime manifest is configured. A completed, passing Windows and macOS clean-machine run is still required before claiming that Python plugins work reliably without a system Python installation.
 
 The runtime installer unit tests use injected download, extraction, and process adapters; those tests do not substitute for downloading and running the actual pinned artifacts on every supported platform.
+
+
+## Project dependency inspection
+
+The Workbench exposes `GET /api/workspace/python-dependencies` to inspect the workspace-root `requirements.txt`. An optional `path` query parameter selects another workspace-relative requirements file, for example `/api/workspace/python-dependencies?path=service/requirements.txt`.
+
+The endpoint returns the parsed package specifiers, file SHA-256, and whether project dependencies are present. It rejects pip options, direct URLs, local paths, editable installs, nested requirement includes, symlinks, invalid UTF-8, files larger than 256 KiB, and more than 500 entries. This endpoint is inspection-only: it does not invoke pip or install packages. Project-specific isolated environment creation and explicit installation approval remain future work.
