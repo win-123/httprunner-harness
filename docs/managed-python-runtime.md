@@ -43,3 +43,10 @@ For `run`, `pytest`, and `startproject`, the engine asks the project environment
 The Workbench now includes a dependency review/install panel that displays parsed package specifiers and the reviewed SHA-256, then requires explicit confirmation before installation. A separate environment-status action reports whether subsequent HttpRunner commands will select the matching project environment or fall back to the application-managed environment. Cross-process installation locking is enabled; environment removal/retention policy and clean Windows/macOS package installation acceptance remain outstanding.
 
 The current environment can also be queried through `GET /api/workspace/python-dependencies/environment`. The response identifies `source: project` and the selected environment path when a matching project environment exists, otherwise it explicitly reports the application-managed fallback.
+
+
+## Project environment inventory and cleanup
+
+The runtime manager exposes `list(projectRoot, relativePath)` to enumerate only valid, complete project environments whose directory names are SHA-256 digests. It marks the environment matching the currently reviewed requirements file. `cleanup(projectRoot, { keep, relativePath })` is an explicit maintenance operation: it retains the newest requested number of valid environments and always retains the current requirements digest. It validates directory types and serializes each removal against an installer using the same cross-process lock.
+
+The Workbench exposes `GET /api/workspace/python-dependencies/environments` and `POST /api/workspace/python-dependencies/cleanup`. Cleanup is refused with HTTP 409 while this Workbench has queued or running HttpRunner runs. The UI requires confirmation and defaults to retaining two recent versions plus the current dependency version. Users should also ensure no other application process is actively using an old environment before cleanup; the manager cannot reliably discover external processes that may have launched Python independently.
