@@ -8,10 +8,15 @@ import { ProjectPythonEnvironmentManager } from "../src/project-python-environme
 
 function fakeSpawn({ platform = "darwin", failPip = false, calls = [] } = {}) {
   return (executable, args, options) => {
-    calls.push({ executable, args, options });
+    const call = { executable, args, options };
+    calls.push(call);
     const child = new EventEmitter();
     child.stderr = new EventEmitter();
     queueMicrotask(async () => {
+      if (args.includes("--requirement")) {
+        const requirementFile = args[args.indexOf("--requirement") + 1];
+        call.requirementsContent = await readFile(requirementFile, "utf8");
+      }
       if (args[0] === "-m" && args[1] === "venv") {
         const target = args[2] === "--upgrade" ? args[3] : args[2];
         const python = platform === "win32" ? path.join(target, "Scripts", "python.exe") : path.join(target, "bin", "python");
@@ -58,8 +63,7 @@ test("creates an isolated project environment and reuses it for the same require
     assert.match(installed.venvPython, /project-python-envs/);
     assert.equal(calls.length, 3);
     assert.deepEqual(calls[1].args.slice(0, 5), ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"]);
-    const requirementArg = calls[1].args[calls[1].args.indexOf("--requirement") + 1];
-    assert.equal(await readFile(requirementArg, "utf8"), "requests==2.32.3\npytest==8.3.5\n");
+    assert.equal(calls[1].requirementsContent, "requests==2.32.3\npytest==8.3.5\n");
     const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.equal(reused.reused, true);
     assert.equal(calls.length, 2);
