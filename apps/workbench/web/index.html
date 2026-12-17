@@ -70,6 +70,9 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div><label for="apiRequestUrl">请求 URL / 路径</label><input id="apiRequestUrl" placeholder="/v1/users"></div>
 <div><label for="apiQueryParams">Query 参数 JSON（可选）</label><textarea id="apiQueryParams" rows="4" placeholder='{"page":1,"keyword":"demo"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
 <div><label for="apiHeaders">Headers JSON（可选）</label><textarea id="apiHeaders" rows="4" placeholder='{"Accept":"application/json"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
+<div><label for="apiAuthMode">认证方式</label><select id="apiAuthMode"><option value="none">无</option><option value="bearer">Bearer Token</option><option value="basic">Basic 用户名/密码</option></select></div>
+<div id="apiAuthBearerFields" hidden><label for="apiBearerToken">Bearer Token</label><input id="apiBearerToken" type="password" autocomplete="off" placeholder="输入 Token"></div>
+<div id="apiAuthBasicFields" hidden><label for="apiBasicUsername">Basic 用户名</label><input id="apiBasicUsername" autocomplete="off" placeholder="用户名"><label for="apiBasicPassword">Basic 密码</label><input id="apiBasicPassword" type="password" autocomplete="off" placeholder="密码"></div>
 <div style="grid-column:1/-1"><label for="apiBody">请求体（可选；合法 JSON 自动使用 HttpRunner 的 json 字段，否则作为原始 data）</label><textarea id="apiBody" rows="5" placeholder='{"name":"demo"}' style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px;font:12px/1.5 ui-monospace,monospace"></textarea></div>
 </div>
 <div class="actions"><button class="primary" id="apiGenerateCase">生成到用例编辑器</button><span class="status" id="apiComposerStatus">先选择一个已有 YAML / JSON 用例作为保存目标。</span></div>
@@ -1306,6 +1309,11 @@ refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent="读取�
 setInterval(()=>refreshUixtWorkflows().catch(error=>$("uixtWorkflowStatus").textContent=error.message),2000);
 
 
+$("apiAuthMode").addEventListener("change",()=>{
+  const mode=$("apiAuthMode").value;
+  $("apiAuthBearerFields").hidden=mode!=="bearer";
+  $("apiAuthBasicFields").hidden=mode!=="basic";
+});
 $("apiGenerateCase").addEventListener("click",async()=>{
   const button=$("apiGenerateCase"),status=$("apiComposerStatus");
   const selectedPath=$("case").value;
@@ -1335,6 +1343,19 @@ $("apiGenerateCase").addEventListener("click",async()=>{
     const headers=parseObject("apiHeaders","Headers");
     for(const [key,value] of Object.entries(headers)){
       if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)||typeof value!=="string"||/[\r\n]/.test(value))throw new Error("Headers 必须使用合法字段名和不含换行的字符串值。");
+    }
+    const authMode=$("apiAuthMode").value;
+    if(authMode!=="none"&&Object.keys(headers).some(key=>key.toLowerCase()==="authorization"))throw new Error("已填写 Authorization Header，请清空该 Header 或将认证方式设为“无”，避免认证配置冲突。");
+    if(authMode==="bearer"){
+      const token=$("apiBearerToken").value.trim();
+      if(!token||/[\r\n]/.test(token))throw new Error("Bearer Token 不能为空且不能包含换行。");
+      headers.Authorization="Bearer "+token;
+    }else if(authMode==="basic"){
+      const username=$("apiBasicUsername").value,password=$("apiBasicPassword").value;
+      if(!username||!password||/[\r\n]/.test(username)||/[\r\n]/.test(password))throw new Error("Basic 认证需要有效用户名和密码，且不能包含换行。");
+      const bytes=new TextEncoder().encode(username+":"+password);
+      let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);
+      headers.Authorization="Basic "+btoa(binary);
     }
     const request={method:$("apiMethod").value,url:requestUrl};
     if(Object.keys(params).length)request.params=params;
