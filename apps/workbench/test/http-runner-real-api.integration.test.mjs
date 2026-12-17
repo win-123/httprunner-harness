@@ -46,7 +46,7 @@ async function runCase(engine, cwd, filename) {
 test("real HttpRunner executes mock API assertions, extracts a token into the next request, and fails a negative assertion", {
   skip: !supportedHost ? "The managed runtime currently publishes Windows and macOS targets only." : !runtimeConfigured ? "Set HTTPRUNNER_RUNTIME_MANIFEST_URL and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY to enable managed-runtime acceptance." : false,
 }, async () => {
-  const seen = { login: 0, profileAuthorization: null, profileEnvironment: null, profileConfigVariable: null, reject: 0 };
+  const seen = { login: 0, profileAuthorization: null, profileEnvironment: null, profileConfigVariable: null, profileCustomFunction: null, reject: 0 };
   const mock = createServer((request, response) => {
     if (request.url === "/login" && request.method === "POST") {
       seen.login += 1; request.resume();
@@ -57,6 +57,7 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
       seen.profileAuthorization = request.headers.authorization ?? null;
       seen.profileEnvironment = request.headers["x-environment"] ?? null;
       seen.profileConfigVariable = request.headers["x-config-variable"] ?? null;
+      seen.profileCustomFunction = request.headers["x-custom-function"] ?? null;
       const authenticated = seen.profileAuthorization === "Bearer mock-token-359";
       response.writeHead(authenticated ? 200 : 401, { "content-type": "application/json" });
       response.end(JSON.stringify({ id: 359, authenticated })); return;
@@ -109,8 +110,20 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     assert.equal(seen.login, 1);
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "extract variable was not interpolated into the next request");
 
+    // HttpRunner v5 loads Python plugin functions from project-root debugtalk.py.
+    await writeFile(path.join(workspace, "debugtalk.py"), [
+      "import funppy",
+      "",
+      "def sum_two(a, b):",
+      "    return a + b",
+      "",
+      "if __name__ == '__main__':",
+      "    funppy.register('sum_two', sum_two)",
+      "    funppy.serve()",
+      "",
+    ].join("\\n"), "utf8");
     // HttpRunner resolves project .env values and config.variables while loading YAML.
-    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\n", "utf8");
+    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\\n", "utf8");
     const yamlCase = await writeYamlCase(workspace, "api-yaml", `
 config:
   name: YAML API assertions and extraction
@@ -140,6 +153,7 @@ teststeps:
         Authorization: "Bearer $token"
         X-Environment: "\${ENV(HTTPRUNNER_TEST_ENV)}"
         X-Config-Variable: "$api_label"
+        X-Custom-Function: "\\${sum_two(20, 22)}"
     validate:
       - check: status_code
         assert: eq
@@ -155,6 +169,7 @@ teststeps:
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "YAML extraction was not interpolated into the next request");
     assert.equal(seen.profileEnvironment, "env-value-361", ".env value was not resolved by HttpRunner ENV()");
     assert.equal(seen.profileConfigVariable, "config-value-361", "config.variables value was not interpolated into the request");
+    assert.equal(seen.profileCustomFunction, "42", "debugtalk.py custom function was not registered and evaluated");
 
     const negativeCase = await writeCase(workspace, "api-negative", {
       config: { name: "API negative assertion", base_url: baseUrl },
