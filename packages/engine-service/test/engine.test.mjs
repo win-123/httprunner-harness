@@ -87,6 +87,30 @@ test("selects the installed project Python environment for plugin commands", asy
   assert.equal((await promise).status, "succeeded");
 });
 
+test("selects the project Python environment for startproject", async () => {
+  const child = fakeChild(); let received; let state;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async cwd => {
+      assert.equal(cwd, "/workspace");
+      return "/workspace/.venv";
+    },
+  });
+  const promise = engine.executeCommand("startproject", ["demo"], {
+    cwd: "/workspace",
+    onState: value => { state = value; },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["--venv", "/workspace/.venv", "startproject", "demo"]);
+  assert.equal(received[1].env.HTTPRUNNER_MANAGED_PYTHON, "/managed/python");
+  assert.equal(state.python.source, "project");
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
 test("rejects invalid project Python environment resolver paths", async () => {
   const engine = new HttpRunnerEngineService({
     runtimeManager: { spawnHrp: async () => { throw new Error("must not spawn"); } },
