@@ -66,7 +66,7 @@ test("creates an isolated project environment and reuses it for the same require
     assert.equal(calls[1].requirementsContent, "requests==2.32.3\npytest==8.3.5\n");
     const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.equal(reused.reused, true);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3, "reusing an existing environment must not run venv, pip, or repair commands");
     const resolved = await manager.resolve(project);
     assert.equal(resolved.venvDir, installed.venvDir);
     assert.equal(resolved.sha256, inspection.sha256);
@@ -177,5 +177,59 @@ test("lists project environments and cleanup retains current plus requested rece
     assert.equal(result.removed.length, 2);
     assert.deepEqual(result.retained, [hashes[2]]);
     assert.equal((await manager.list(project)).environments.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("switches to a new isolated environment when requirements change and preserves the previous one", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const firstInspection = await manager.inspect(project);
+    const first = await manager.install(project, { expectedSha256: firstInspection.sha256 });
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    const secondInspection = await manager.inspect(project);
+    assert.notEqual(secondInspection.sha256, firstInspection.sha256);
+    const second = await manager.install(project, { expectedSha256: secondInspection.sha256 });
+    assert.notEqual(second.venvDir, first.venvDir);
+    assert.equal((await manager.resolve(project)).venvDir, second.venvDir);
+    const inventory = await manager.list(project);
+    assert.equal(inventory.environments.length, 2);
+    assert.ok(inventory.environments.some(item => item.sha256 === firstInspection.sha256));
+    assert.ok(inventory.environments.some(item => item.sha256 === secondInspection.sha256 && item.current));
+    await (await import("node:fs/promises")).access(first.venvPython);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("failed replacement dependency installation leaves the previous environment intact", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const successful = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    const firstInspection = await successful.inspect(project);
+    const first = await successful.install(project, { expectedSha256: firstInspection.sha256 });
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    const changed = await successful.inspect(project);
+    const failing = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ failPip: true }),
+    });
+    await assert.rejects(failing.install(project, { expectedSha256: changed.sha256 }), /simulated pip failure/);
+    await (await import("node:fs/promises")).access(first.venvPython);
+    const inventory = await successful.list(project);
+    assert.deepEqual(inventory.environments.map(item => item.sha256), [firstInspection.sha256]);
+    assert.equal(await successful.resolve(project), null, "the changed requirements must not silently select the stale environment");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
