@@ -28,16 +28,17 @@ export class HttpRunnerEngineService {
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
-    if (!ONE_SHOT_COMMANDS.has(command)) {
-      const entry = HTTPRUNNER_COMMANDS.find(item => item.name === command);
+    const resolvedCommand = HTTPRUNNER_COMMAND_ALIASES[command] ?? command;
+    if (!ONE_SHOT_COMMANDS.has(resolvedCommand)) {
+      const entry = HTTPRUNNER_COMMANDS.find(item => item.name === resolvedCommand);
       if (!entry) throw new Error("Unknown HttpRunner command: " + command);
-      throw new Error("HttpRunner command \"" + command + "\" is not available through one-shot execution (" + entry.execution + ").");
+      throw new Error("HttpRunner command \\"" + command + "\\" is not available through one-shot execution (" + entry.execution + ").");
     }
-    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
+    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
-    if (pythonPluginCommands.has(command) && this.pythonRuntimeManager) {
+    if (pythonPluginCommands.has(resolvedCommand) && this.pythonRuntimeManager) {
       const managedPython = await this.pythonRuntimeManager.initialize();
       pythonVenvPath = managedPython.venvDir;
       const basePath = options.env?.PATH ?? process.env.PATH ?? "";
@@ -50,7 +51,7 @@ export class HttpRunnerEngineService {
         },
       };
     }
-    const commandArgs = pythonPluginCommands.has(command) && typeof pythonVenvPath === "string" && pythonVenvPath
+    const commandArgs = pythonPluginCommands.has(resolvedCommand) && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
       : [resolvedCommand, ...args];
     return this.execute(commandArgs, executionOptions);
