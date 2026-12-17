@@ -168,12 +168,14 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
   validateWorkflowOverlayOwnerRecord(ownerRecord, { workspaceRoot: rootReal, overlayPath });
   const ownerSerialized = JSON.stringify(ownerRecord) + "\n";
   const ownerInfo = await lstat(ownerPath, { bigint: true });
-  const removeOwnerRecord = async () => {
+  const verifyOwnerRecord = async () => {
     let currentOwnerInfo;
     try {
       currentOwnerInfo = await lstat(ownerPath, { bigint: true });
     } catch (error) {
-      if (error?.code === "ENOENT") return;
+      if (error?.code === "ENOENT") {
+        throw new Error("Temporary testcase ownership record is missing; refusing to remove the overlay.");
+      }
       throw error;
     }
     if (!currentOwnerInfo.isFile() || currentOwnerInfo.isSymbolicLink()
@@ -182,6 +184,9 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
       || await readFile(ownerPath, "utf8") !== ownerSerialized) {
       throw new Error("Temporary testcase ownership record was replaced or modified; refusing to remove it.");
     }
+  };
+  const removeOwnerRecord = async () => {
+    await verifyOwnerRecord();
     await rm(ownerPath, { force: true });
   };
   return {
@@ -210,6 +215,9 @@ export async function createWorkflowTestcaseOverlay({ testcasePath, workspaceRoo
       if (currentDigest !== createdDigest) {
         throw new Error("Temporary testcase overlay was modified; refusing to remove changed content.");
       }
+      // Verify ownership before touching the overlay: a tampered or missing
+      // owner record must leave both files intact for safe manual inspection.
+      await verifyOwnerRecord();
       await rm(overlayPath, { force: true });
       await removeOwnerRecord();
     },
