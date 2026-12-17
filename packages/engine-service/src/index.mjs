@@ -1,4 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
+import path from "node:path";
 export const HTTPRUNNER_COMMANDS = Object.freeze([
   { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner project assets." },
   { name: "convert", category: "conversion", execution: "oneshot", description: "Convert supported testcase formats." },
@@ -16,10 +17,11 @@ export const HTTPRUNNER_COMMANDS = Object.freeze([
 const ONE_SHOT_COMMANDS = new Set(["build", "convert", "pytest", "report", "run", "scaffold", "wiki"]);
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
-  constructor({ runtimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
+  constructor({ runtimeManager, pythonRuntimeManager, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
+    this.pythonRuntimeManager = pythonRuntimeManager || null;
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
@@ -30,11 +32,25 @@ export class HttpRunnerEngineService {
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     const pythonPluginCommands = new Set(["run", "pytest", "scaffold"]);
-    const pythonVenvPath = this.runtimeManager.pythonVenvPath;
+    let executionOptions = options;
+    let pythonVenvPath = this.runtimeManager.pythonVenvPath;
+    if (pythonPluginCommands.has(command) && this.pythonRuntimeManager) {
+      const managedPython = await this.pythonRuntimeManager.initialize();
+      pythonVenvPath = managedPython.venvDir;
+      const basePath = options.env?.PATH ?? process.env.PATH ?? "";
+      executionOptions = {
+        ...options,
+        env: {
+          ...options.env,
+          PATH: [managedPython.binDir, basePath].filter(Boolean).join(path.delimiter),
+          HTTPRUNNER_MANAGED_PYTHON: managedPython.executable,
+        },
+      };
+    }
     const commandArgs = pythonPluginCommands.has(command) && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, command, ...args]
       : [command, ...args];
-    return this.execute(commandArgs, options);
+    return this.execute(commandArgs, executionOptions);
   }
   async execute(args, { cwd, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
     if (!Array.isArray(args) || args.length === 0 || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("HttpRunner command arguments must be a non-empty string array.");

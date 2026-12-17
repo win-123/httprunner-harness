@@ -19,7 +19,7 @@ import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } 
 import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
-import { createHttpRunnerRuntimeManager } from "@httprunner-harness/runtime";
+import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "@httprunner-harness/runtime";
 import { HttpRunnerEngineService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
@@ -90,6 +90,7 @@ const UIXT_MAX_CONCURRENT_DEVICES = Number.isInteger(configuredUixtConcurrency)
   ? Math.max(1, Math.min(configuredUixtConcurrency, 8))
   : 2;
 let runtimeManager;
+let pythonRuntimeManager;
 let engineService;
 let mcpService;
 let applicationServiceLifecycle;
@@ -105,8 +106,18 @@ function getRuntimeManager() {
   });
   return runtimeManager;
 }
+function getPythonRuntimeManager() {
+  if (!pythonRuntimeManager) pythonRuntimeManager = new PythonRuntimeManager({
+    appDataDir: USER_DATA_ROOT,
+    onProgress: progress => console.log("[Python runtime]", JSON.stringify(progress)),
+  });
+  return pythonRuntimeManager;
+}
 function getEngineService() {
-  if (!engineService) engineService = new HttpRunnerEngineService({ runtimeManager: getRuntimeManager() });
+  if (!engineService) engineService = new HttpRunnerEngineService({
+    runtimeManager: getRuntimeManager(),
+    pythonRuntimeManager: getPythonRuntimeManager(),
+  });
   return engineService;
 }
 function getMcpService() {

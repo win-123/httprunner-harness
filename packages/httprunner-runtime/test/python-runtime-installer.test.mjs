@@ -8,7 +8,7 @@ import { createManagedPythonEnvironment, resolveManagedPythonPaths, PythonRuntim
 
 test("resolves managed interpreter paths for Windows and macOS", () => {
   assert.equal(resolveManagedPythonPaths("/runtime", "darwin").executable, "/runtime/python/bin/python3");
-  assert.equal(resolveManagedPythonPaths("C:\\runtime", "win32").executable, "C:\\runtime\\python\\python.exe");
+  assert.equal(resolveManagedPythonPaths("C:\\runtime", "win32").executable, path.win32.join("C:\\runtime", "python", "python.exe"));
 });
 
 test("prepends the managed interpreter directory without discarding PATH", () => {

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { createWriteStream } from "node:fs";
-import { access, chmod, mkdir, rename, rm } from "node:fs/promises";
+import { access, chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawn } from "node:child_process";
@@ -12,7 +12,8 @@ const FUNPPY_VERSION = "0.4.3";
 const MAX_REDIRECTS = 5;
 
 export function resolveManagedPythonPaths(runtimeDir, platform = process.platform) {
-  const root = path.join(runtimeDir, "python");
+  const join = platform === "win32" ? path.win32.join : path.join;
+  const root = join(runtimeDir, "python");
   return {
     root,
     executable: platform === "win32" ? path.join(root, "python.exe") : path.join(root, "bin", "python3"),
@@ -66,6 +67,50 @@ async function downloadArtifact(artifact, destination, fetchImpl, onProgress) {
   if (received !== artifact.size || hash.digest("hex") !== artifact.sha256.toLowerCase()) throw new Error("Python runtime SHA-256 or size verification failed.");
 }
 
+
+async function acquirePythonInstallLock(lockPath, waitMs = 150000) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    let handle;
+    try {
+      handle = await open(lockPath, "wx", 0o600);
+      const token = crypto.randomUUID();
+      await handle.writeFile(JSON.stringify({ pid: process.pid, token }));
+      const info = await handle.stat();
+      return async () => {
+        try {
+          const latest = await stat(lockPath);
+          if (latest.dev !== info.dev || latest.ino !== info.ino) return;
+          const record = JSON.parse(await readFile(lockPath, "utf8"));
+          if (record.pid === process.pid && record.token === token) await rm(lockPath, { force: true });
+        } finally { await handle.close(); }
+      };
+    } catch (error) {
+      if (handle) await handle.close().catch(() => {});
+      if (error.code !== "EEXIST") throw error;
+      const info = await stat(lockPath).catch(e => e.code === "ENOENT" ? null : Promise.reject(e));
+      if (!info) continue;
+      let owner;
+      try { owner = JSON.parse(await readFile(lockPath, "utf8")); } catch {}
+      if (owner && Number.isSafeInteger(owner.pid) && owner.pid > 0 && typeof owner.token === "string") {
+        let alive = true;
+        try { process.kill(owner.pid, 0); } catch (e) { if (e.code === "ESRCH") alive = false; else throw e; }
+        if (!alive) {
+          const latest = await stat(lockPath).catch(() => null);
+          if (latest?.dev === info.dev && latest?.ino === info.ino) {
+            let current;
+            try { current = JSON.parse(await readFile(lockPath, "utf8")); } catch {}
+            if (current?.pid === owner.pid && current?.token === owner.token) { await rm(lockPath, { force: true }); continue; }
+          }
+        }
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("Timed out waiting for another Python runtime installation to finish.");
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+    }
+  }
+}
+
 function runProcess(executable, args, options, spawnImpl) {
   return new Promise((resolve, reject) => {
     const child = spawnImpl(executable, args, { ...options, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -104,8 +149,15 @@ export class PythonRuntimeManager {
 
   async initialize() {
     if (this.initialization) return this.initialization;
-    this.initialization = this.#initialize().catch(error => { this.initialization = null; throw error; });
+    this.initialization = this.#initializeWithLock().catch(error => { this.initialization = null; throw error; });
     return this.initialization;
+  }
+
+  async #initializeWithLock() {
+    const parent = path.dirname(this.runtimeDir);
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    const release = await acquirePythonInstallLock(path.join(parent, ".python.install.lock"));
+    try { return await this.#initialize(); } finally { await release(); }
   }
 
   async #initialize() {

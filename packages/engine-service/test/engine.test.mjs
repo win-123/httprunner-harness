@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import path from "node:path";
 import { HttpRunnerEngineService, listHttpRunnerCommands, validateMcpToolArguments, normalizeMcpToolList } from "../src/index.mjs";
 function fakeChild() {
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
@@ -42,6 +43,29 @@ test("passes the application-managed Python venv to Python plugin commands", asy
   const promise = engine.executeCommand("run", ["case.yaml"]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(received[0], ["--venv", pythonVenvPath, "run", "case.yaml"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
+
+test("initializes bundled Python and injects its PATH and venv for plugin commands", async () => {
+  const child = fakeChild(); let received; let initialized = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => {
+        initialized++;
+        return { executable: "/app/python/bin/python3", binDir: "/app/python/bin", venvDir: "/app/python-venv" };
+      },
+    },
+  });
+  const promise = engine.executeCommand("run", ["case.yaml"], { env: { PATH: "/custom/bin", EXISTING: "yes" } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(initialized, 1);
+  assert.deepEqual(received[0], ["--venv", "/app/python-venv", "run", "case.yaml"]);
+  assert.equal(received[1].env.PATH, ["/app/python/bin", "/custom/bin"].join(path.delimiter));
+  assert.equal(received[1].env.HTTPRUNNER_MANAGED_PYTHON, "/app/python/bin/python3");
+  assert.equal(received[1].env.EXISTING, "yes");
   child.emit("close", 0, null);
   assert.equal((await promise).status, "succeeded");
 });
