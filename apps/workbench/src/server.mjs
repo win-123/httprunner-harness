@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
-import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
+import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";\nimport { inspectProjectPythonRequirements } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
@@ -1815,6 +1815,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/workspace/file") {
       try {
         const result = await readWorkspaceFile(WORKSPACE, url.searchParams.get("path"));
+        return json(res, 200, result);
+      } catch (error) {
+        const status = error.code === "ENOENT" ? 404 : 400;
+        return json(res, status, { error: error.message });
+      }
+    }
+    if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies") {
+      try {
+        const result = await inspectProjectPythonRequirements(
+          WORKSPACE,
+          url.searchParams.get("path") || "requirements.txt",
+        );
         return json(res, 200, result);
       } catch (error) {
         const status = error.code === "ENOENT" ? 404 : 400;
