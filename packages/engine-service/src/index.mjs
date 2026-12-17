@@ -219,7 +219,8 @@ export class HttpRunnerMcpService {
       child.once("error", error => this.#fail(error, child));
       child.once("close", (code, signal) => this.#closed(code, signal, child));
       const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: { listChanged: true } }, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
-      if (!initialized?.protocolVersion || !initialized?.serverInfo) throw new Error("MCP server returned an invalid initialize response.");
+      if (initialized?.protocolVersion !== MCP_PROTOCOL_VERSION) throw new Error("MCP server negotiated an unsupported protocol version: " + String(initialized?.protocolVersion ?? "missing") + ".");
+      if (!isMcpRecord(initialized.serverInfo) || typeof initialized.serverInfo.name !== "string" || !initialized.serverInfo.name.trim() || typeof initialized.serverInfo.version !== "string" || !initialized.serverInfo.version.trim()) throw new Error("MCP server returned invalid serverInfo metadata.");
       this.serverInfo = initialized.serverInfo;
       this.#notify("notifications/initialized", {});
       let normalizedTools;
