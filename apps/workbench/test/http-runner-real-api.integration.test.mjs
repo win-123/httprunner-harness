@@ -46,7 +46,7 @@ async function runCase(engine, cwd, filename) {
 test("real HttpRunner executes mock API assertions, extracts a token into the next request, and fails a negative assertion", {
   skip: !supportedHost ? "The managed runtime currently publishes Windows and macOS targets only." : !runtimeConfigured ? "Set HTTPRUNNER_RUNTIME_MANIFEST_URL and HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY to enable managed-runtime acceptance." : false,
 }, async () => {
-  const seen = { login: 0, profileAuthorization: null, reject: 0 };
+  const seen = { login: 0, profileAuthorization: null, profileEnvironment: null, profileConfigVariable: null, reject: 0 };
   const mock = createServer((request, response) => {
     if (request.url === "/login" && request.method === "POST") {
       seen.login += 1; request.resume();
@@ -55,6 +55,8 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     }
     if (request.url === "/profile" && request.method === "GET") {
       seen.profileAuthorization = request.headers.authorization ?? null;
+      seen.profileEnvironment = request.headers["x-environment"] ?? null;
+      seen.profileConfigVariable = request.headers["x-config-variable"] ?? null;
       const authenticated = seen.profileAuthorization === "Bearer mock-token-359";
       response.writeHead(authenticated ? 200 : 401, { "content-type": "application/json" });
       response.end(JSON.stringify({ id: 359, authenticated })); return;
@@ -107,12 +109,14 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     assert.equal(seen.login, 1);
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "extract variable was not interpolated into the next request");
 
-    // Execute the same two-step scenario from YAML to verify the engine's
-    // native YAML testcase loader, extraction, interpolation, and validators.
+    // HttpRunner resolves project .env values and config.variables while loading YAML.
+    await writeFile(path.join(workspace, ".env"), "HTTPRUNNER_TEST_ENV=env-value-361\\n", "utf8");
     const yamlCase = await writeYamlCase(workspace, "api-yaml", `
 config:
   name: YAML API assertions and extraction
   base_url: ${baseUrl}
+  variables:
+    api_label: config-value-361
 teststeps:
   - name: login and extract token from YAML
     request:
@@ -134,6 +138,8 @@ teststeps:
       url: /profile
       headers:
         Authorization: "Bearer $token"
+        X-Environment: "${ENV(HTTPRUNNER_TEST_ENV)}"
+        X-Config-Variable: "$api_label"
     validate:
       - check: status_code
         assert: eq
@@ -147,6 +153,8 @@ teststeps:
     assert.equal(yamlResult.exitCode, 0);
     assert.equal(seen.login, 2, "YAML testcase did not issue its login request");
     assert.equal(seen.profileAuthorization, "Bearer mock-token-359", "YAML extraction was not interpolated into the next request");
+    assert.equal(seen.profileEnvironment, "env-value-361", ".env value was not resolved by HttpRunner ENV()");
+    assert.equal(seen.profileConfigVariable, "config-value-361", "config.variables value was not interpolated into the request");
 
     const negativeCase = await writeCase(workspace, "api-negative", {
       config: { name: "API negative assertion", base_url: baseUrl },
