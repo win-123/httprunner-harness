@@ -1,6 +1,5 @@
-export const API_ASSERTION_OPERATORS = Object.freeze([
-  "eq", "ne", "gt", "ge", "lt", "le", "contains", "regex_match",
-]);
+// Assertion names and validate object shape are pinned to HttpRunner v5.0.0-250818.
+export const API_ASSERTION_OPERATORS = Object.freeze(["eq","equals","equal","lt","less_than","le","less_or_equals","gt","greater_than","ge","greater_or_equals","ne","not_equal","str_eq","string_equals","len_eq","length_equals","length_equal","len_gt","count_gt","length_greater_than","len_ge","count_ge","length_greater_or_equals","len_lt","count_lt","length_less_than","len_le","count_le","length_less_or_equals","contains","contained_by","type_match","startswith","endswith","equal_fold","regex_match"]);
 
 export function parseApiExtract(raw = "") {
   let value;
@@ -23,17 +22,17 @@ export function parseApiValidate(raw = "") {
   catch (error) { throw new Error("响应断言 validate 必须是合法 JSON：" + error.message); }
   if (!Array.isArray(value)) throw new Error("响应断言 validate 必须是 JSON 数组。");
   for (const [index, item] of value.entries()) {
-    if (!item || typeof item !== "object" || Array.isArray(item) || Object.keys(item).length !== 1) {
-      throw new Error("validate 第 " + (index + 1) + " 项必须且只能包含一个 HttpRunner 断言操作符。");
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error("validate 第 " + (index + 1) + " 项必须是 HttpRunner Validator 对象。");
     }
-    const [operator] = Object.keys(item);
-    const args = item[operator];
-    if (!API_ASSERTION_OPERATORS.includes(operator)) {
-      throw new Error("validate 第 " + (index + 1) + " 项使用了当前编排器不支持的断言操作符：" + operator);
+    if (typeof item.check !== "string" || !item.check.trim()
+      || typeof item.assert !== "string" || !API_ASSERTION_OPERATORS.includes(item.assert)
+      || !Object.hasOwn(item, "expect")
+      || (item.msg !== undefined && typeof item.msg !== "string")) {
+      throw new Error("validate 第 " + (index + 1) + " 项必须包含有效的 check、assert、expect 字段；msg 可选。");
     }
-    if (!Array.isArray(args) || args.length !== 2 || typeof args[0] !== "string" || !args[0].trim()) {
-      throw new Error("validate 第 " + (index + 1) + " 项必须使用 [检查表达式, 期望值] 格式。");
-    }
+    const extraKeys = Object.keys(item).filter(key => !["check", "assert", "expect", "msg"].includes(key));
+    if (extraKeys.length) throw new Error("validate 第 " + (index + 1) + " 项包含未知字段：" + extraKeys.join(", "));
   }
   return value;
 }
