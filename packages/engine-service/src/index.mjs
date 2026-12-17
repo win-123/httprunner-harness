@@ -24,7 +24,8 @@ export class HttpRunnerEngineService {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
-    this.pythonRuntimeManager = pythonRuntimeManager || null;\n    this.resolveProjectPythonEnvironment = typeof resolveProjectPythonEnvironment === "function" ? resolveProjectPythonEnvironment : null;
+    this.pythonRuntimeManager = pythonRuntimeManager || null;
+    this.resolveProjectPythonEnvironment = typeof resolveProjectPythonEnvironment === "function" ? resolveProjectPythonEnvironment : null;
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
@@ -46,6 +47,15 @@ export class HttpRunnerEngineService {
         throw new Error("Managed Python initialization returned invalid runtime paths.");
       }
       pythonVenvPath = managedPython.venvDir;
+      if (this.resolveProjectPythonEnvironment && typeof options.cwd === "string") {
+        const projectVenvPath = await this.resolveProjectPythonEnvironment(options.cwd);
+        if (projectVenvPath !== null && projectVenvPath !== undefined) {
+          if (typeof projectVenvPath !== "string" || !path.isAbsolute(projectVenvPath) || projectVenvPath.includes("\0")) {
+            throw new Error("Project Python environment resolver returned an invalid virtual environment path.");
+          }
+          pythonVenvPath = projectVenvPath;
+        }
+      }
       const basePath = options.env?.PATH ?? process.env.PATH ?? "";
       executionOptions = {
         ...options,
