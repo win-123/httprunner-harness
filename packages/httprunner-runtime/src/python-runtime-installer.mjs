@@ -150,6 +150,8 @@ export class PythonRuntimeManager {
         await runProcess(stagedVenvPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", `funppy==${FUNPPY_VERSION}`], { cwd: this.runtimeDir, env }, this.spawnImpl);
         await rm(this.venvDir, { recursive: true, force: true });
         await rename(venvStage, this.venvDir);
+        // Refresh launchers that may embed the temporary staging path.
+        await runProcess(installedPaths.executable, ["-m", "venv", "--upgrade", this.venvDir], { cwd: this.runtimeDir, env }, this.spawnImpl);
       } finally { await rm(venvStage, { recursive: true, force: true }); }
     }
     this.onProgress({ phase: "ready", percent: 100, version: artifact.version });
