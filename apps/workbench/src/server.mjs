@@ -1848,6 +1848,17 @@ const server = http.createServer(async (req, res) => {
         return json(res, status, { error: error.message });
       }
     }
+    if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environment") {
+      try {
+        const manager = await getProjectPythonEnvironmentManager();
+        const environment = await manager.resolve(WORKSPACE);
+        return json(res, 200, environment
+          ? { source: "project", ...environment }
+          : { source: "application-managed", message: "No matching project environment is installed; HttpRunner uses the application-managed Python environment." });
+      } catch (error) {
+        return json(res, 400, { error: error.message });
+      }
+    }
     if (req.method === "POST" && url.pathname === "/api/workspace/python-dependencies/install") {
       try {
         const body = await readJson(req);
