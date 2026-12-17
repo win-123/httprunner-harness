@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, readdir } from "node:fs/promises";
 import { createManagedPythonEnvironment, resolveManagedPythonPaths, PythonRuntimeManager } from "../src/python-runtime-installer.mjs";
 
 test("resolves managed interpreter paths for Windows and macOS", () => {
@@ -91,5 +91,47 @@ test("repairs a pre-existing virtual environment when the pinned funppy package 
     assert.equal(result.venvPython, venvPython);
     assert.equal(funppyInstalled, true);
     assert.equal(calls.filter(args => args[0] === "-c").length, 2, "must verify again after repairing the dependency");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("cleans failed download artifacts and allows a clean retry", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-download-retry-"));
+  let downloads = 0;
+  const spawnImpl = (_executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-m" && args[1] === "venv") {
+        const python = path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(python), { recursive: true });
+        await writeFile(python, "fixture");
+      }
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  const extractImpl = async (_archive, destination) => {
+    const python = path.join(destination, "python", "bin", "python3");
+    await mkdir(path.dirname(python), { recursive: true });
+    await writeFile(python, "fixture");
+  };
+  const downloadImpl = async (_artifact, archive) => {
+    downloads += 1;
+    if (downloads === 1) {
+      await writeFile(archive, "partial-download");
+      throw new Error("simulated network interruption");
+    }
+    await writeFile(archive, "complete-download");
+  };
+  try {
+    const manager = new PythonRuntimeManager({ appDataDir: root, platform: "darwin", arch: "arm64", spawnImpl, extractImpl, downloadImpl });
+    await assert.rejects(manager.initialize(), /simulated network interruption/);
+    const parent = path.join(root, "runtime", "python-runtime");
+    assert.deepEqual(await readdir(parent), [], "failed download must leave no archive or staging directory");
+    const result = await manager.initialize();
+    assert.equal(result.version, "3.11.18");
+    assert.equal(downloads, 2, "a failed initialization must be retryable");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
