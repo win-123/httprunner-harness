@@ -1,10 +1,61 @@
 import crypto from "node:crypto";
 import path from "node:path";
-import { access, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { inspectProjectPythonRequirements } from "./project-python-dependencies.mjs";
 
 const installationLocks = new Map();
+
+
+async function acquireCrossProcessLock(target, { timeoutMs = 10 * 60 * 1000, staleMs = 30_000 } = {}) {
+  const lockDir = target + ".lock";
+  const ownerPath = path.join(lockDir, "owner.json");
+  const token = crypto.randomUUID();
+  const startedAt = Date.now();
+  while (true) {
+    try {
+      await mkdir(lockDir, { recursive: false, mode: 0o700 });
+      await writeFile(ownerPath, JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }), { flag: "wx", mode: 0o600 });
+      return async () => {
+        try {
+          const owner = JSON.parse(await readFile(ownerPath, "utf8"));
+          if (owner.token === token && owner.pid === process.pid) {
+            await rm(lockDir, { recursive: true, force: true });
+          }
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      };
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        await rm(lockDir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
+    }
+
+    let owner;
+    try { owner = JSON.parse(await readFile(ownerPath, "utf8")); }
+    catch { owner = null; }
+    let stale = false;
+    if (owner && Number.isInteger(owner.pid) && owner.pid > 0) {
+      try { process.kill(owner.pid, 0); }
+      catch (error) { if (error.code === "ESRCH") stale = true; }
+    } else {
+      try { stale = Date.now() - (await stat(lockDir)).mtimeMs > staleMs; }
+      catch (error) { if (error.code === "ENOENT") continue; }
+    }
+    if (stale) {
+      await rm(lockDir, { recursive: true, force: true }).catch(() => {});
+      continue;
+    }
+    if (Date.now() - startedAt > timeoutMs) {
+      const error = new Error("Timed out waiting for another process to install this project's Python dependencies.");
+      error.code = "PROJECT_ENVIRONMENT_LOCK_TIMEOUT";
+      throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
 
 async function withInstallationLock(key, task) {
   const previous = installationLocks.get(key) ?? Promise.resolve();
@@ -84,6 +135,12 @@ export class ProjectPythonEnvironmentManager {
       } catch {}
 
       await mkdir(parent, { recursive: true, mode: 0o700 });
+      const releaseFileLock = await acquireCrossProcessLock(target);
+      try {
+        try {
+          await access(targetPython);
+          return { installed: true, reused: true, ...inspection, venvDir: target, venvPython: targetPython };
+        } catch {}
     const stage = path.join(parent, ".staging-" + process.pid + "-" + crypto.randomUUID());
     const stageEnv = path.join(stage, "venv");
     const requirementsFile = path.join(stage, "requirements.txt");
@@ -116,6 +173,9 @@ export class ProjectPythonEnvironmentManager {
       return { installed: true, reused: false, ...inspection, venvDir: target, venvPython: targetPython };
       } finally {
         await rm(stage, { recursive: true, force: true });
+      }
+      } finally {
+        await releaseFileLock();
       }
     });
   }
