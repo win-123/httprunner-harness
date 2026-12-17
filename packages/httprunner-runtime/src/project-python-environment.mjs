@@ -102,7 +102,12 @@ export class ProjectPythonEnvironmentManager {
         await rename(stageEnv, target);
         // Virtual environments are not generally relocatable: refresh script launchers
         // after the staging directory has been atomically moved to its final location.
-        await run(this.pythonExecutable, ["-m", "venv", "--upgrade", target], { cwd: root, env }, this.spawnImpl);
+        try {
+          await run(this.pythonExecutable, ["-m", "venv", "--upgrade", target], { cwd: root, env }, this.spawnImpl);
+        } catch (error) {
+          await rm(target, { recursive: true, force: true });
+          throw error;
+        }
       } catch (error) {
         if (!["EEXIST", "ENOTEMPTY"].includes(error.code)) throw error;
         await access(targetPython);
