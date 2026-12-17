@@ -41,8 +41,8 @@ export const PYTHON_RUNTIME_MANIFEST = Object.freeze({
 export function validatePythonRuntimeManifest(manifest) {
   if (!manifest || manifest.schemaVersion !== 1 ||
       manifest.product !== "httprunner-harness" || manifest.runtime !== "CPython" ||
-      typeof manifest.version !== "string" || !/^3\\.11\\.\\d+$/.test(manifest.version) ||
-      typeof manifest.release !== "string" || !/^\\d{8}$/.test(manifest.release) ||
+      typeof manifest.version !== "string" || !/^3\.11\.\d+$/.test(manifest.version) ||
+      typeof manifest.release !== "string" || !/^\d{8}$/.test(manifest.release) ||
       typeof manifest.upstream !== "string" || !manifest.upstream ||
       typeof manifest.releaseUrl !== "string" || new URL(manifest.releaseUrl).protocol !== "https:" ||
       !manifest.artifacts || typeof manifest.artifacts !== "object" || Array.isArray(manifest.artifacts)) {
@@ -53,11 +53,12 @@ export function validatePythonRuntimeManifest(manifest) {
     const artifact = manifest.artifacts[target];
     const expectedPlatform = target.startsWith("win32-") ? "pc-windows-msvc" : "apple-darwin";
     const expectedArch = target.endsWith("-arm64") ? "aarch64" : "x86_64";
-    if (!artifact || typeof artifact.url !== "string" || new URL(artifact.url).protocol !== "https:" ||
-        !artifact.url.includes(`cpython-${manifest.version}+${manifest.release}-${expectedArch}-${expectedPlatform}-install_only.tar.gz`) ||
+    if (!artifact || typeof artifact.url !== "string" || new URL(artifact.url).protocol !== "https:" || new URL(artifact.url).hostname !== "github.com" ||
+        new URL(artifact.url).username || new URL(artifact.url).password ||
+        decodeURIComponent(new URL(artifact.url).pathname.split("/").pop() || "") !== `cpython-${manifest.version}+${manifest.release}-${expectedArch}-${expectedPlatform}-install_only.tar.gz` ||
         typeof artifact.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(artifact.sha256) ||
         !Number.isSafeInteger(artifact.size) || artifact.size < 1024 * 1024 || artifact.size > 256 * 1024 * 1024 ||
-        typeof artifact.fileName !== "string" || artifact.fileName.includes("/") || artifact.fileName.includes("\\\\") ||
+        typeof artifact.fileName !== "string" || artifact.fileName.includes("/") || artifact.fileName.includes("\\") ||
         !artifact.fileName.endsWith(".tar.gz")) {
       throw new Error(`Invalid managed Python runtime artifact for ${target}.`);
     }
