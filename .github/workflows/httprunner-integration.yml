@@ -61,6 +61,11 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+      - name: Set up Python for isolated project dependency integration
+        id: setup-python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
       - name: Download pinned Python plugin source for compatibility patch
         working-directory: upstream/httprunner
         run: go mod download github.com/httprunner/funplugin@v0.5.5
@@ -84,4 +89,5 @@ jobs:
         env:
           HTTPRUNNER_HRP_BINARY: ${{ github.workspace }}/dist/hrp
           HTTPRUNNER_SOURCE_COMMIT: 47996ed22fb19dd911e382002cceb898a2897f06
+          HTTPRUNNER_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
         run: node scripts/runtime/verify-engine-integration.mjs
