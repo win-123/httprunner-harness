@@ -40,6 +40,7 @@ export class HttpRunnerEngineService {
     const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
+    let pythonExecution = null;
     if (pythonPluginCommands.has(resolvedCommand) && this.pythonRuntimeManager) {
       const managedPython = await this.pythonRuntimeManager.initialize();
       if (!managedPython || [managedPython.executable, managedPython.binDir, managedPython.venvDir].some(value =>
@@ -47,6 +48,11 @@ export class HttpRunnerEngineService {
         throw new Error("Managed Python initialization returned invalid runtime paths.");
       }
       pythonVenvPath = managedPython.venvDir;
+      pythonExecution = {
+        source: "application-managed",
+        executable: managedPython.executable,
+        venvDir: managedPython.venvDir,
+      };
       if (this.resolveProjectPythonEnvironment && typeof options.cwd === "string") {
         const projectVenvPath = await this.resolveProjectPythonEnvironment(options.cwd);
         if (projectVenvPath !== null && projectVenvPath !== undefined) {
@@ -54,9 +60,15 @@ export class HttpRunnerEngineService {
             throw new Error("Project Python environment resolver returned an invalid virtual environment path.");
           }
           pythonVenvPath = projectVenvPath;
+          pythonExecution = {
+            source: "project",
+            executable: path.join(projectVenvPath, process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"),
+            venvDir: projectVenvPath,
+          };
         }
       }
       const basePath = options.env?.PATH ?? process.env.PATH ?? "";
+      const originalOnState = options.onState ?? (() => {});
       executionOptions = {
         ...options,
         env: {
@@ -64,6 +76,12 @@ export class HttpRunnerEngineService {
           PATH: [managedPython.binDir, basePath].filter(Boolean).join(path.delimiter),
           HTTPRUNNER_MANAGED_PYTHON: managedPython.executable,
         },
+        onState: state => originalOnState({
+          ...state,
+          command: resolvedCommand,
+          cwd: options.cwd ?? null,
+          python: pythonExecution,
+        }),
       };
     }
     if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
