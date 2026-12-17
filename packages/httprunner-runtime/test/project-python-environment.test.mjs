@@ -191,10 +191,10 @@ test("switches to a new isolated environment when requirements change and preser
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const firstInspection = await manager.inspect(project);
     const first = await manager.install(project, { expectedSha256: firstInspection.sha256 });
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\n");
     const secondInspection = await manager.inspect(project);
     assert.notEqual(secondInspection.sha256, firstInspection.sha256);
     const second = await manager.install(project, { expectedSha256: secondInspection.sha256 });
@@ -215,13 +215,13 @@ test("failed replacement dependency installation leaves the previous environment
     const project = path.join(root, "project");
     const data = path.join(root, "data");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const successful = new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
     const firstInspection = await successful.inspect(project);
     const first = await successful.install(project, { expectedSha256: firstInspection.sha256 });
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.4\n");
     const changed = await successful.inspect(project);
     const failing = new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ failPip: true }),
