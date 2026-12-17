@@ -125,3 +125,27 @@ test("serializes concurrent installs for the same project and requirements hash"
     assert.equal(await manager.resolve(project).then(result => result.sha256), inspection.sha256);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("recovers an abandoned cross-process install lock", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const inspection = await new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn(),
+    }).inspect(project);
+    const projectId = (await import("node:crypto")).createHash("sha256").update(await (await import("node:fs/promises")).realpath(project)).digest("hex");
+    const target = path.join(data, "runtime", "project-python-envs", projectId, inspection.sha256);
+    const lockDir = target + ".lock";
+    await mkdir(lockDir, { recursive: true });
+    await writeFile(path.join(lockDir, "owner.json"), JSON.stringify({ pid: 2147483647, token: "abandoned", createdAt: Date.now() }));
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn(),
+    });
+    const installed = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.equal(installed.installed, true);
+    await assert.rejects((await import("node:fs/promises")).access(lockDir), { code: "ENOENT" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
