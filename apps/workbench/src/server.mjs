@@ -880,7 +880,7 @@ function startRun(input) {
       run.reportDiscovery = "scanning";
       run.reportSnapshot = await listWorkspaceReports();
       const relative = path.relative(WORKSPACE, absolute);
-      const result = await getEngineService().execute(["run", relative, ...args.slice(2)], {
+      const result = await getEngineService().executeCommand("run", [relative, ...args.slice(2)], {
         cwd: WORKSPACE,
         signal: run.controller.signal,
         onState: state => {
