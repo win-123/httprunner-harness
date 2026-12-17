@@ -104,8 +104,19 @@ export class HttpRunnerEngineService {
 }
 
 
+function normalizeLocalHealthUrl(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > 2048) throw new TypeError("Health URL must be a local HTTP URL.");
+  let parsed;
+  try { parsed = new URL(value); } catch { throw new TypeError("Health URL must be a valid local HTTP URL."); }
+  if (parsed.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || parsed.username || parsed.password) {
+    throw new TypeError("Health URL must target localhost over HTTP without credentials.");
+  }
+  return parsed.toString();
+}
+
 export class HttpRunnerManagedService {
-  constructor({ runtimeManager, command, args = [], shutdownTimeoutMs = 3000, onOutput = () => {} } = {}) {
+  constructor({ runtimeManager, command, args = [], healthUrl = null, shutdownTimeoutMs = 3000, onOutput = () => {} } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!["server", "mcphost"].includes(command)) throw new TypeError("Only HttpRunner server and mcphost can be managed by this service.");
     if (!Array.isArray(args) || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("Managed service arguments must be safe strings.");
@@ -114,6 +125,8 @@ export class HttpRunnerManagedService {
     this.runtimeManager = runtimeManager;
     this.command = command;
     this.args = [...args];
+    if (command !== "server" && healthUrl) throw new TypeError("Health checks are only supported for HttpRunner server.");
+    this.healthUrl = normalizeLocalHealthUrl(healthUrl);
     this.shutdownTimeoutMs = shutdownTimeoutMs;
     this.onOutput = onOutput;
     this.child = null;
@@ -125,6 +138,19 @@ export class HttpRunnerManagedService {
   }
   getStatus() {
     return { command: this.command, state: this.state, running: Boolean(this.child), pid: this.child?.pid ?? null, exitCode: this.exitCode, signal: this.exitSignal, error: this.error };
+  }
+  async checkReadiness({ timeoutMs = 1200 } = {}) {
+    if (this.command !== "server") return { configured: false, ready: false, statusCode: null, error: "Health checks are only supported for HttpRunner server." };
+    if (!this.healthUrl) return { configured: false, ready: false, statusCode: null, error: "No local health URL configured." };
+    if (!this.child || this.state !== "running") return { configured: true, ready: false, statusCode: null, error: "HttpRunner server process is not running." };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(this.healthUrl, { method: "GET", signal: controller.signal, redirect: "error" });
+      return { configured: true, ready: response.ok, statusCode: response.status, error: response.ok ? null : "Health endpoint returned HTTP " + response.status + "." };
+    } catch (error) {
+      return { configured: true, ready: false, statusCode: null, error: error.name === "AbortError" ? "Health check timed out." : error.message };
+    } finally { clearTimeout(timer); }
   }
   sendInput(text) {
     if (this.command !== "mcphost") throw new Error("Interactive input is only supported for mcphost.");
