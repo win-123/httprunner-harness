@@ -1187,23 +1187,31 @@ const server = http.createServer(async (req, res) => {
         logCount: managedHttpRunnerLogs.get(command)?.length ?? 0,
       })) });
     }
-    const managedServiceMatch = url.pathname.match(/^\/api\/engine\/services\/(server|mcphost)(?:\/(start|stop|input|logs))?$/);
+    const managedServiceMatch = url.pathname.match(/^\/api\/engine\/services\/(server|mcphost)(?:\/(start|stop|input|logs|health))?$/);
     if (managedServiceMatch) {
       const [, command, action] = managedServiceMatch;
       const service = managedHttpRunnerServices.get(command);
       if (req.method === "GET" && !action) return json(res, 200, service?.getStatus() ?? { command, state: "stopped", running: false, pid: null, exitCode: null, signal: null, error: null });
       if (req.method === "GET" && action === "logs") return json(res, 200, { command, logs: managedHttpRunnerLogs.get(command) ?? [] });
+      if (req.method === "GET" && action === "health") return json(res, 200, { command, readiness: service ? await service.checkReadiness() : { configured: false, ready: false, statusCode: null, error: "Service has not been started." } });
       if (req.method === "POST" && action === "start") {
         if (service?.getStatus().running || ["starting", "stopping"].includes(service?.getStatus().state)) return json(res, 409, { error: "The requested HttpRunner service is already active.", status: service.getStatus() });
         const body = await readJson(req);
         const args = body.args ?? [];
         if (!Array.isArray(args) || args.length > 64 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 4096)) return json(res, 400, { error: "Service args must be an array of at most 64 safe strings." });
-        const cwd = path.resolve(WORKSPACE, typeof body.cwd === "string" ? body.cwd : ".");
+        const requestedCwd = path.resolve(WORKSPACE, typeof body.cwd === "string" && body.cwd.trim() ? body.cwd : ".");
+        let cwd;
+        try { cwd = await realpath(requestedCwd); }
+        catch { return json(res, 400, { error: "Service working directory does not exist." }); }
+        const cwdInfo = await stat(cwd);
+        if (!cwdInfo.isDirectory()) return json(res, 400, { error: "Service working directory must be a directory." });
         const relativeCwd = path.relative(WORKSPACE, cwd);
         if (relativeCwd === ".." || relativeCwd.startsWith(".." + path.sep) || path.isAbsolute(relativeCwd)) return json(res, 400, { error: "Service working directory must stay inside the workspace." });
+        const healthUrl = command === "server" ? (body.healthUrl ?? null) : null;
+        if (healthUrl !== null && (typeof healthUrl !== "string" || healthUrl.length > 2048 || !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/[^\s]*)?$/i.test(healthUrl))) return json(res, 400, { error: "Health URL must be a localhost HTTP URL." });
         const logs = [];
         managedHttpRunnerLogs.set(command, logs);
-        const managed = new HttpRunnerManagedService({ runtimeManager: getRuntimeManager(), command, args, onOutput: entry => {
+        const managed = new HttpRunnerManagedService({ runtimeManager: getRuntimeManager(), command, args, healthUrl, onOutput: entry => {
           logs.push({ ...entry, timestamp: new Date().toISOString() });
           if (logs.length > MANAGED_SERVICE_LOG_LIMIT) logs.splice(0, logs.length - MANAGED_SERVICE_LOG_LIMIT);
         } });
