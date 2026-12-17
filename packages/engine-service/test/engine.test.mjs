@@ -230,6 +230,25 @@ test("marks an unexpectedly exited HttpRunner managed service as failed", async 
   assert.match(service.getStatus().error, /exited/);
 });
 
+test("forwards bounded interactive input to a running mcphost process", async () => {
+  const child = fakeChild();
+  const received = [];
+  child.stdin.on("data", chunk => received.push(chunk.toString()));
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "mcphost",
+  });
+  await service.start();
+  const status = service.sendInput("hello host");
+  assert.equal(status.state, "running");
+  assert.deepEqual(received, ["hello host\\n"]);
+  assert.throws(() => service.sendInput("bad\\0input"), /safe string/);
+  assert.throws(() => new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => fakeChild() }, command: "server",
+  }).sendInput("not allowed"), /only supported for mcphost/);
+  await service.stop();
+});
+
 test("rejects unsupported managed service commands and unsafe arguments", () => {
   const runtimeManager = { spawnHrp: async () => fakeChild() };
   assert.throws(() => new HttpRunnerManagedService({ runtimeManager, command: "mcp-server" }), /Only HttpRunner server and mcphost/);
