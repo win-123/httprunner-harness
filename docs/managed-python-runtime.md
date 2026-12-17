@@ -1,9 +1,13 @@
 # Managed Python runtime
 
-The runtime package now exposes a Python runtime installer for Windows/macOS x64 and ARM64. It reuses the immutable CPython 3.11.18 artifact pins in `python-runtime.mjs`, checks download size and SHA-256 before extraction, validates the interpreter version, creates an app-private virtual environment, and installs `funppy==0.4.3`.
+The runtime package exposes a managed CPython 3.11.18 installer for Windows/macOS x64 and ARM64. It downloads immutable, pinned `python-build-standalone` artifacts, verifies their exact size and SHA-256 before extraction, validates the interpreter version, creates an app-private virtual environment, and installs the pinned `funppy==0.4.3` package.
 
-CPython is stored under `<appDataDir>/runtime/python-runtime/3.11.18`; the plugin environment is stored under `<appDataDir>/runtime/python-venv`. The managed interpreter directory can be prepended to a child-process PATH without discarding the existing PATH.
+CPython is stored under `<appDataDir>/runtime/python-runtime/3.11.18`; the plugin environment is stored under `<appDataDir>/runtime/python-venv`. Installation is serialized with an exclusive cross-process lock. The managed interpreter directory is prepended to the child-process `PATH` without discarding the existing `PATH`.
 
-**Integration status:** this round adds the installer API and isolated installer tests. The desktop/workbench HttpRunner execution service is not yet wired to initialize this manager before Python-plugin test runs, and the existing HttpRunner process launch path does not yet inject the managed Python environment. A clean-machine end-to-end `debugtalk.py` run is therefore not yet claimed.
+## Workbench integration
 
-The pinned `funppy` version follows HttpRunner's documented setup output. The archive layout follows python-build-standalone's `install_only` convention, with the installation rooted under `python/`.
+The Workbench creates one `PythonRuntimeManager` rooted in its application data directory and injects it into `HttpRunnerEngineService`. Before `run`, `pytest`, and `scaffold`, the engine initializes the managed Python runtime, adds its executable directory to the child-process `PATH`, sets `HTTPRUNNER_MANAGED_PYTHON`, and passes the managed virtual environment through HttpRunner's `--venv` option.
+
+This is implementation wiring, not yet a clean-machine compatibility sign-off. The real-engine acceptance test covers JSON/YAML API flows and a project-root `debugtalk.py` custom function when the signed HttpRunner runtime manifest is configured. A completed, passing Windows and macOS clean-machine run is still required before claiming that Python plugins work reliably without a system Python installation.
+
+The runtime installer unit tests use injected download, extraction, and process adapters; those tests do not substitute for downloading and running the actual pinned artifacts on every supported platform.
