@@ -6,6 +6,13 @@ import { inspectProjectPythonRequirements } from "./project-python-dependencies.
 
 const installationLocks = new Map();
 
+function environmentPathKey(value, platform) {
+  // Windows native extensions such as grpc may fail to load when the venv path
+  // exceeds the legacy MAX_PATH boundary. Keep 128 bits of each SHA-256 key.
+  return platform === "win32" ? value.slice(0, 32) : value;
+}
+
+
 
 async function acquireCrossProcessLock(target, { timeoutMs = 10 * 60 * 1000, staleMs = 30_000 } = {}) {
   const lockDir = target + ".lock";
@@ -110,7 +117,7 @@ export class ProjectPythonEnvironmentManager {
     if (!inspection.count) return null;
     const root = await realpath(projectRoot);
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
-    const venvDir = path.join(this.appDataDir, "runtime", "project-python-envs", projectId, inspection.sha256);
+    const venvDir = path.join(this.appDataDir, "runtime", "project-python-envs", environmentPathKey(projectId, this.platform), environmentPathKey(inspection.sha256, this.platform));
     const venvPython = path.join(venvDir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
     try { await access(venvPython); return { ...inspection, venvDir, venvPython }; }
     catch { return null; }
@@ -120,7 +127,7 @@ export class ProjectPythonEnvironmentManager {
   async list(projectRoot, relativePath = "requirements.txt") {
     const root = await realpath(projectRoot);
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
-    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
+    const parent = path.join(this.appDataDir, "runtime", "project-python-envs", environmentPathKey(projectId, this.platform));
     let entries;
     try { entries = await readdir(parent, { withFileTypes: true }); }
     catch (error) { if (error.code === "ENOENT") return { environments: [], currentSha256: null }; throw error; }
@@ -131,14 +138,14 @@ export class ProjectPythonEnvironmentManager {
     } catch (error) { if (error.code !== "ENOENT") throw error; }
     const environments = [];
     for (const entry of entries) {
-      if (!/^[a-f0-9]{64}$/.test(entry.name) || !entry.isDirectory()) continue;
+      if (!/^(?:[a-f0-9]{64}|[a-f0-9]{32})$/.test(entry.name) || !entry.isDirectory()) continue;
       const dir = path.join(parent, entry.name);
       try {
         const info = await lstat(dir);
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
         const python = path.join(dir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
         await access(python);
-        environments.push({ sha256: entry.name, venvDir: dir, current: entry.name === currentSha256, modifiedAt: info.mtime.toISOString() });
+        environments.push({ sha256: entry.name, venvDir: dir, current: entry.name === environmentPathKey(currentSha256 || "", this.platform), modifiedAt: info.mtime.toISOString() });
       } catch {}
     }
     environments.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
@@ -152,7 +159,7 @@ export class ProjectPythonEnvironmentManager {
     const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
     const inventory = await this.list(root, relativePath);
     const retained = new Set(inventory.environments.slice(0, keep).map(item => item.sha256));
-    if (inventory.currentSha256) retained.add(inventory.currentSha256);
+    if (inventory.currentSha256) retained.add(environmentPathKey(inventory.currentSha256, this.platform));
     const removed = [];
     for (const item of inventory.environments) {
       if (retained.has(item.sha256)) continue;
@@ -187,7 +194,7 @@ export class ProjectPythonEnvironmentManager {
 
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
     const parent = path.join(this.appDataDir, "runtime", "project-python-envs", projectId);
-    const target = path.join(parent, inspection.sha256);
+    const target = path.join(parent, environmentPathKey(inspection.sha256, this.platform));
     const pythonRelative = this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
     const targetPython = path.join(target, pythonRelative);
     return withInstallationLock(target, async () => {
