@@ -31,10 +31,9 @@ export class HttpRunnerEngineService {
     const resolvedCommand = HTTPRUNNER_COMMAND_ALIASES[command] ?? command;
     if (!ONE_SHOT_COMMANDS.has(resolvedCommand)) {
       const entry = HTTPRUNNER_COMMANDS.find(item => item.name === resolvedCommand);
-      if (!entry) throw new Error("Unknown HttpRunner command: " + command);
-      throw new Error(`HttpRunner command "${command}" is not available through one-shot execution (${entry.execution}).`);
+      if (!entry) throw new Error(`HttpRunner command "${command}" is not available through one-shot execution (${entry.execution}).`);
     }
-    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
+    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
@@ -109,7 +108,7 @@ export class HttpRunnerManagedService {
   constructor({ runtimeManager, command, args = [], shutdownTimeoutMs = 3000, onOutput = () => {} } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!["server", "mcphost"].includes(command)) throw new TypeError("Only HttpRunner server and mcphost can be managed by this service.");
-    if (!Array.isArray(args) || args.some(value => typeof value !== "string" || value.includes("\\0"))) throw new TypeError("Managed service arguments must be safe strings.");
+    if (!Array.isArray(args) || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("Managed service arguments must be safe strings.");
     if (!Number.isFinite(shutdownTimeoutMs) || shutdownTimeoutMs < 1) throw new RangeError("shutdownTimeoutMs must be a positive finite number.");
     if (typeof onOutput !== "function") throw new TypeError("onOutput must be a function.");
     this.runtimeManager = runtimeManager;
