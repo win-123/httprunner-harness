@@ -87,7 +87,9 @@ type ParametersIterator struct {}
 `);
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
-    assert.match(patched, /uniqueOrder := config\.PickOrder == pickOrderUnique/);
+    assert.match(patched, /uniqueOrder := config != nil && config\.PickOrder == pickOrderUnique/);
+    assert.ok(patched.indexOf("uniqueOrder := config != nil") > patched.indexOf("func newParametersIterator("), "uniqueOrder must be initialized at the start of the iterator builder");
+    assert.ok(patched.indexOf("uniqueOrder := config != nil") < patched.indexOf("if len(parameters) == 0"), "uniqueOrder must be initialized before early returns");
     assert.ok(patched.indexOf("uniqueOrder := config.PickOrder") > patched.indexOf("func newParametersIterator("), "uniqueOrder must be declared inside the iterator builder, not an earlier helper");
     assert.ok(patched.indexOf("uniqueOrder := config.PickOrder") < patched.indexOf("type ParametersIterator struct"), "uniqueOrder declaration must remain in the iterator builder scope");
     assert.match(patched, /strategy\.PickOrder == pickOrderUnique/);
