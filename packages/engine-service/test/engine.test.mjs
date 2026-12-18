@@ -251,6 +251,27 @@ test("manages HttpRunner server lifecycle, output, stop and exit state", async (
   assert.equal(child.killed, true);
 });
 
+test("waits for managed process spawn before honoring shutdown", async () => {
+  let resolveSpawn;
+  const child = fakeChild();
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: () => new Promise(resolve => { resolveSpawn = resolve; }) },
+    command: "server",
+  });
+  const starting = service.start();
+  const stopping = service.stop();
+  const repeatedStop = service.stop();
+  assert.equal(stopping, repeatedStop, "concurrent shutdown calls must share one operation");
+  assert.equal(service.getStatus().state, "starting");
+  assert.equal(child.killed, undefined);
+  resolveSpawn(child);
+  await starting;
+  const stopped = await stopping;
+  assert.equal(child.killed, true, "the process created during startup must receive shutdown");
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+});
+
 test("does not report a managed process stopped before it is reaped", async () => {
   const child = fakeChild();
   child.kill = signal => { child.killed = true; child.lastSignal = signal; return true; };
