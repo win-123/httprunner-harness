@@ -776,7 +776,7 @@ teststeps:
   assert.equal(parameterRequests.length, 12,
     `random parameter strategy must honor limit=12; captured requests: ${JSON.stringify(parameterRequests)}`);
   assert.ok(parameterRequests.every(item =>
-    /^\\/random\\/(701|702|703|704|705)$/.test(item.pathname)),
+    /^\/random\/(701|702|703|704|705)$/.test(item.pathname)),
   `random parameter strategy must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
 
   // Step-level parameterization repeats only the configured step. Request
