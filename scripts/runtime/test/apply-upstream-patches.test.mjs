@@ -70,6 +70,7 @@ test("patches unique parameter iteration to shuffle without replacement and cap 
     const sourcePath = path.join(root, "parameters.go");
     await writeFile(sourcePath, `package hrp
 func InitParametersIterator() *ParametersIterator { var iterator *ParametersIterator; return iterator }
+func unrelatedParameterHelper() { parametersList := make([]Parameters, 0); _ = parametersList }
 import (
   "math/rand"
 )
@@ -87,6 +88,8 @@ type ParametersIterator struct {}
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
     const patched = await readFile(sourcePath, "utf8");
     assert.match(patched, /uniqueOrder := config\.PickOrder == pickOrderUnique/);
+    assert.ok(patched.indexOf("uniqueOrder := config.PickOrder") > patched.indexOf("func newParametersIterator("), "uniqueOrder must be declared inside the iterator builder, not an earlier helper");
+    assert.ok(patched.indexOf("uniqueOrder := config.PickOrder") < patched.indexOf("type ParametersIterator struct"), "uniqueOrder declaration must remain in the iterator builder scope");
     assert.match(patched, /strategy\.PickOrder == pickOrderUnique/);
     assert.match(patched, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
     assert.match(patched, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
