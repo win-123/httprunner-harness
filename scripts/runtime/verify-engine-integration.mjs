@@ -385,6 +385,35 @@ try {
   const runtime = await runtimeManager.initialize();
   assert.equal(runtime.version, version);
   assert.equal(runtimeManager.getSnapshot().phase, "ready");
+
+  // Verify the built-in HttpRunner converter itself, not a Harness-side
+  // reimplementation: convert a representative curl command to YAML, then
+  // execute the generated testcase with the same pinned hrp binary.
+  const curlSourcePath = path.join(workspace, "curl-recording.txt");
+  const curlGeneratedPath = path.join(workspace, "curl-recording_test.yaml");
+  const curlBody = JSON.stringify({ from: "curl", enabled: true });
+  await writeFile(curlSourcePath,
+    `curl -X POST '${baseUrl}/request-shapes?source=curl' -H 'X-Harness-Test: curl-converted' -H 'Content-Type: application/json' --data '${curlBody}'\\n`);
+  const curlConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-yaml", "--output-dir", workspace, curlSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(curlConversion.status, "succeeded", "pinned hrp convert must convert curl input");
+  await access(curlGeneratedPath);
+  const generatedCurlYaml = await readFile(curlGeneratedPath, "utf8");
+  assert.match(generatedCurlYaml, /request:/, "curl conversion must emit a HttpRunner request step");
+  assert.match(generatedCurlYaml, /POST/i, "curl conversion must preserve the HTTP method");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(curlGeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1, "converted curl testcase must make exactly one real request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "curl" },
+    header: "curl-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "curl", enabled: true },
+  }, "curl conversion must preserve method, URL query, custom header and JSON body through real execution");
+
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
