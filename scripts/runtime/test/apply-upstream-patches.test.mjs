@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerMapKeyPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerConvertErrorPatch, applyHttpRunnerMapKeyPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -140,6 +140,33 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     assert.match(patched, /p\.ParseString\(fmt\.Sprint\(k\.Interface\(\)\), variablesMapping\)/);
     await applyHttpRunnerMapKeyPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("stringify interface-backed YAML map keys before variable parsing").length - 1, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("propagates HttpRunner testcase conversion errors to a non-zero CLI exit", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-convert-errors-"));
+  try {
+    const sourcePath = path.join(root, "convert.go");
+    await writeFile(sourcePath, `package cmd
+import "github.com/pkg/errors"
+func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, outputType OutputType) error {
+  if err := caseConverter.Convert(file, fromType, outputType); err != nil {
+    log.Error().Err(err).Str("path", file).
+      Str("outputType", outputType.String()).
+      Msg("convert case failed")
+  }
+  return nil
+}
+`);
+    await applyHttpRunnerConvertErrorPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.match(patched, /propagate testcase conversion errors to the CLI exit status/);
+    assert.match(patched, /return errors\.Wrapf\(err, "convert case failed: %s", file\)/);
+    assert.doesNotMatch(patched, /Msg\("convert case failed"\)/);
+    await applyHttpRunnerConvertErrorPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).split("propagate testcase conversion errors to the CLI exit status").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
