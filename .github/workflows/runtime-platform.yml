@@ -76,3 +76,25 @@ jobs:
           node-version: 22
       - name: Test workspace file safety and browser UI on native filesystem
         run: node --test apps/workbench/test/workspace-files.test.mjs apps/workbench/test/workflow-download-ui.test.mjs
+
+  workspace-execution-lock-native:
+    name: Workspace execution lock tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Install workspace dependencies
+        run: npm ci --package-lock=true --no-audit --no-fund
+      - name: Test cross-process workspace execution locking
+        run: node --test apps/workbench/test/workspace-execution-lock.test.mjs
