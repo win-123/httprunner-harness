@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -41,6 +41,39 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     assert.equal(runnerAfterSecondPass.match(/originalTestSteps := caseRunner\.TestSteps/g)?.length, 1,
       "the pristine testcase steps must be captured exactly once");
     assert.equal((await readFile(path.join(root, "step_request_response.go"), "utf8")).match(/type validationReporter struct\{\}/g).length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("patches unique parameter iteration to shuffle without replacement and cap over-limit runs", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-unique-"));
+  try {
+    const sourcePath = path.join(root, "parameters.go");
+    await writeFile(sourcePath, `package hrp
+import (
+  "math/rand"
+)
+func newParametersIterator(parameters map[string]Parameters, config *TParamsConfig) *ParametersIterator {
+  parametersList := make([]Parameters, 0)
+  for paramName := range parameters {
+    strategy := config.Strategies[paramName]
+    // group parameters by pick order strategy
+  }
+  iterator.sequentialParameters = GenCartesianProduct(parametersList)
+  return iterator
+}
+type ParametersIterator struct {}
+`);
+    await applyHttpRunnerUniqueParametersPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.match(patched, /uniqueOrder := config\.PickOrder == pickOrderUnique/);
+    assert.match(patched, /strategy\.PickOrder == pickOrderUnique/);
+    assert.match(patched, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
+    assert.match(patched, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
+    assert.match(patched, /implement unique parameter iteration without replacement/);
+    await applyHttpRunnerUniqueParametersPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).split("implement unique parameter iteration without replacement").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
