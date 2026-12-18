@@ -1532,7 +1532,7 @@ teststeps:
     const deviceInventory = await mcpService.callTool("list_available_devices", {});
     assert.ok(deviceInventory && Array.isArray(deviceInventory.content),
       "real UIXT list_available_devices call must return an MCP content array");
-    assert.equal(deviceInventory.isError, false,
+    assert.notEqual(deviceInventory.isError, true,
       "real UIXT list_available_devices call must complete without an MCP tool error");
     assert.ok(deviceInventory.content.some(item =>
       item && item.type === "text" && /Found \\d+ available devices/.test(item.text || "")),
