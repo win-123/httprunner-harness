@@ -90,6 +90,8 @@ type ParametersIterator struct {}
     assert.match(patched, /strategy\.PickOrder == pickOrderUnique/);
     assert.match(patched, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
     assert.match(patched, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
+    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") > patched.indexOf("func newParametersIterator("), "the limit clamp must be scoped to the iterator builder, not the earlier initializer");
+    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") < patched.indexOf("type ParametersIterator struct"), "the limit clamp must remain inside newParametersIterator");
     assert.match(patched, /implement unique parameter iteration without replacement/);
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("implement unique parameter iteration without replacement").length - 1, 1);
