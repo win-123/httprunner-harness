@@ -299,7 +299,7 @@ test("terminates a project dependency command that exceeds its execution timeout
   try {
     const project = path.join(root, "project");
     await mkdir(project);
-    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const spawnImpl = (executable, args, options) => {
       const child = new EventEmitter();
       child.stderr = new EventEmitter();
