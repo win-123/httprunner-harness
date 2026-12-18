@@ -15,6 +15,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 - **Real-engine passed**: the checked-in integration workflow executes the pinned native `hrp` binary and asserts the behavior.
 - **Connected / partial acceptance**: Harness has a concrete integration path and some automated checks, but full behavior or real device execution is not accepted.
 - **Not yet verified**: upstream contains the capability, but this repository's real-engine suite does not currently exercise it.
+- **Fixture implemented; CI evidence pending**: a deterministic real-engine acceptance fixture is checked in, but its latest successful workflow result has not yet been confirmed.
 - **Not exposed as one-shot**: the command is deliberately routed through a managed-service lifecycle or is not in the one-shot allowlist.
 
 ## Capability matrix
@@ -29,7 +30,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | Parameterization | Parameters iterator | Cartesian product, iteration limit, variable precedence, unique and mixed unique/random fixtures | Real-engine passed for listed fixtures |
 | Hooks and custom functions | Plugin / hook support | Isolated project Python environment, custom Python function, setup/teardown ordering | Real-engine passed for listed fixtures |
 | Workflow orchestration | Harness workflow runner around upstream runs | Multi-step login/token reuse, cancellation, timeout and temporary-overlay cleanup | Connected; listed workflow fixtures passed |
-| WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | No WebSocket fixture or WebSocket server assertion in `verify-engine-integration.mjs` at audit | Not yet verified |
+| WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | `verify-engine-integration.mjs` starts a local Gorilla WebSocket peer and runs a real testcase covering handshake/status+headers, ping/pong, write/read text, JSON read/extraction, variable reuse, and normal close; asserts 7 executed steps | Fixture implemented; CI evidence pending |
 | UIXT MCP service | Upstream `cmd/mcpserver.go`, `uixt/`, and `docs/uixt/mcp-tools.md` | Managed stdio MCP initialize, tools/list schema checks (including `tap_xy`), and managed shutdown | Connected / partial acceptance |
 | Physical Android/iOS UI operations | Upstream UIXT device and driver packages | Workbench device/session/policy/workflow modules exist; native MCP test intentionally does not invoke device actions | Not yet accepted on real devices |
 | CLI conversion | Upstream `cmd/convert.go` and `convert/` (Curl, HAR, Postman, Swagger, JMeter, YAML/JSON and related converters) | `convert` is in one-shot command allowlist; no comprehensive converter-format matrix in current real-engine suite | Connected; format coverage not yet verified |
@@ -45,11 +46,11 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 
 The current native integration workflow runs the pinned source-built engine on Windows and macOS. The broader engine integration workflow also runs on Linux. The native integration test verifies the upstream UIXT MCP protocol without requiring a connected phone or simulator. Therefore it proves process startup, MCP initialization, tool discovery, schema presence and shutdown—not that tapping, swiping, screenshots, app installation, browser automation or AI-assisted UI flows work on physical devices.
 
-The WebSocket gap is concrete: upstream has an explicit WebSocket step implementation and a checked-in sample testcase, but the Harness real-engine fixture currently creates only an HTTP server and contains no WebSocket test case. This should be the next feature-level acceptance task, using a deterministic local WebSocket peer rather than the public echo endpoint in the upstream example.
+WebSocket acceptance code is now present in the pinned-engine integration fixture. It uses a deterministic local Gorilla WebSocket peer rather than the public echo endpoint, and asserts seven executed steps spanning handshake, ping/pong, text and JSON messages, extraction/reuse, and close. The remaining gate is to observe a successful run of the workflow containing this fixture on the supported native targets; until that evidence is recorded, do not label WebSocket as fully accepted.
 
 ## Next acceptance order
 
-1. Add a deterministic local WebSocket peer and real-engine cases for open/handshake, ping, read, write, write-read, extraction/validation and close; run on Linux, Windows and macOS.
+1. Confirm the existing WebSocket fixture passes on Linux, Windows and macOS; fix any engine or cross-platform fixture issues found.
 2. Add converter acceptance fixtures by source format (Curl, HAR, Postman, Swagger, JMeter) and validate generated testcase semantics by executing them.
 3. Add report-generation acceptance from a known summary, then validate generated files and report inventory/preview boundaries.
 4. Add managed-service lifecycle acceptance for `server` and `mcphost`; do not route long-running services through the one-shot command executor.
