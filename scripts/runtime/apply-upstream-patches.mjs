@@ -177,25 +177,18 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   // Find the return inside newParametersIterator, not the earlier
   // InitParametersIterator return that also returns a variable named iterator.
   const iteratorBodyStart = source.indexOf("func newParametersIterator(");
-  const iteratorReturnMatch = source.slice(productAnchor.index).match(/^([ \\t]*)return iterator[ \\t]*$/m);
+  const iteratorBodyEnd = source.indexOf("\ntype ParametersIterator struct", iteratorBodyStart);
+  const iteratorSource = iteratorBodyEnd < 0 ? "" : source.slice(iteratorBodyStart, iteratorBodyEnd);
+  const iteratorReturnMatch = iteratorSource.match(/^([ \t]*)return iterator[ \t]*$/m);
   if (iteratorBodyStart < 0 || !iteratorReturnMatch) {
     throw new Error("Pinned HttpRunner newParametersIterator return statement changed; cannot cap unique iterations.");
   }
   const returnIndent = iteratorReturnMatch[1];
-  const returnIndex = productAnchor.index + iteratorReturnMatch.index;
+  const returnIndex = iteratorBodyStart + iteratorReturnMatch.index;
   source = source.slice(0, returnIndex) +
-    returnIndent + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\\n" +
-    returnIndent + "\\titerator.Limit = len(iterator.sequentialParameters)\\n" +
-    returnIndent + "}\\n" + source.slice(returnIndex);
-  if (!returnAnchor) {
-    throw new Error("Pinned HttpRunner iterator return statement changed; cannot cap unique iterations.");
-  }
-  const returnIndent = returnAnchor[1];
-  source = source.replace(returnAnchor[0],
     returnIndent + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
     returnIndent + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
-    returnIndent + "}\n" + returnAnchor[0]);
-
+    returnIndent + "}\n" + source.slice(returnIndex);
   if (!/^\s*"math\/rand"\s*$/m.test(source)) {
     const imports = source.match(/import \([\s\S]*?\n\)/);
     if (!imports) throw new Error("Pinned HttpRunner parameters.go imports changed; cannot add math/rand.");
