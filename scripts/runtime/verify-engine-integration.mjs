@@ -554,6 +554,30 @@ try {
     body: { from: "postman", enabled: true },
   }, "Postman conversion must preserve method, URL query, custom header and JSON body through real execution");
 
+  // Invalid recordings must fail closed: do not leave a generated testcase
+  // that could be mistaken for a valid conversion result.
+  const invalidHarPath = path.join(workspace, "invalid-recording.har");
+  const invalidHarOutput = path.join(workspace, "invalid-recording_test.yaml");
+  await writeFile(invalidHarPath, "{ invalid HAR JSON");
+  const invalidHarConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-yaml", "--output-dir", workspace, invalidHarPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(invalidHarConversion.status, "failed",
+    "HAR conversion must reject malformed JSON input");
+  await assert.rejects(access(invalidHarOutput), { code: "ENOENT" },
+    "failed HAR conversion must not leave a generated testcase");
+
+  const invalidPostmanPath = path.join(workspace, "invalid-postman-collection.json");
+  const invalidPostmanOutput = path.join(workspace, "invalid-postman-collection_test.yaml");
+  await writeFile(invalidPostmanPath, "{ invalid Postman JSON");
+  const invalidPostmanConversion = await engine.executeCommand("convert", [
+    "--from-postman", "--to-yaml", "--output-dir", workspace, invalidPostmanPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(invalidPostmanConversion.status, "failed",
+    "Postman conversion must reject malformed JSON input");
+  await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
+    "failed Postman conversion must not leave a generated testcase");
+
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
