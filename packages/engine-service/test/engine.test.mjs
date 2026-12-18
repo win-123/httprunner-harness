@@ -2094,3 +2094,35 @@ test("decodes MCP stderr correctly when UTF-8 characters span stream chunks", as
   assert.equal(service.stderrTail, "中文 stderr 诊断");
   await service.stop();
 });
+
+
+test("flushes pending MCP stderr bytes when the process closes before stream end", async () => {
+  const child = fakeChild();
+  child.stdin.on("data", data => {
+    for (const line of data.toString("utf8").trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.id === undefined) continue;
+      const result = request.method === "initialize"
+        ? { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+        : { tools: [] };
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    autoRestart: false,
+  });
+  await service.start();
+  const bytes = Buffer.from("最后诊断", "utf8");
+  child.stderr.write(bytes.subarray(0, 3));
+  child.stderr.write(bytes.subarray(3, 6));
+  child.stderr.write(bytes.subarray(6));
+  child.emit("close", 1, "SIGTERM");
+  assert.equal(service.stderrTail, "最后诊断");
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.stderrDecoder, null);
+  assert.equal(service.stdoutDecoder, null);
+  await service.stop();
+});
