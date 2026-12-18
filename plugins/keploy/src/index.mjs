@@ -8,6 +8,7 @@ const SENSITIVE_HEADERS = new Set([
   "x-api-key",
   "api-key",
 ]);
+const TRANSPORT_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "proxy-connection"]);
 
 function asObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -21,6 +22,15 @@ function normalizeHeaders(headers, warnings, stepName) {
   asObject(headers, "Step headers");
   const result = {};
   for (const [name, value] of Object.entries(headers)) {
+    if (TRANSPORT_HEADERS.has(name.toLowerCase())) {
+      warnings.push({
+        code: "TRANSPORT_HEADER_OMITTED",
+        step: stepName,
+        field: name,
+        message: "A transport-managed header was omitted so HttpRunner can calculate it for the generated request.",
+      });
+      continue;
+    }
     if (SENSITIVE_HEADERS.has(name.toLowerCase())) {
       warnings.push({
         code: "SENSITIVE_HEADER_OMITTED",
