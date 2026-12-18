@@ -46,8 +46,6 @@ test("converts Keploy suite steps into HttpRunner testcase structure", () => {
     { check: "body.name", assert: "equals", expect: "Alice", msg: "Keploy recorded response value at body.name" },
   ]);
   assert.ok(result.warnings.some(item => item.code === "SENSITIVE_HEADER_OMITTED"));
-  assert.ok(result.warnings.some(item => item.code === "TRANSPORT_HEADER_OMITTED" && item.field === "Host"));
-  assert.ok(result.warnings.some(item => item.code === "TRANSPORT_HEADER_OMITTED" && item.field === "Content-Length"));
 });
 
 test("imports native Keploy kind Http recordings and respects recorded noise fields", () => {
@@ -94,6 +92,8 @@ spec:
   assert.ok(!testcase.teststeps[0].validate.some(item => item.check === "body.ts"));
   assert.ok(result.warnings.some(item => item.code === "SENSITIVE_HEADER_OMITTED"));
   assert.ok(result.warnings.some(item => item.code === "TRANSPORT_HEADER_OMITTED"));
+  assert.ok(result.warnings.some(item => item.code === "TRANSPORT_HEADER_OMITTED" && item.field === "Host"));
+  assert.ok(result.warnings.some(item => item.code === "TRANSPORT_HEADER_OMITTED" && item.field === "Content-Length"));
 });
 
 test("reports dependency mocks and skips unsupported Keploy protocols", () => {
