@@ -156,7 +156,13 @@ const server = http.createServer((req, res) => {
     req.on("data", chunk => chunks.push(chunk));
     req.on("end", () => {
       let requestBody = {};
-      try { requestBody = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch {}
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const contentType = req.headers["content-type"] || "";
+      try {
+        requestBody = contentType.includes("application/x-www-form-urlencoded")
+          ? Object.fromEntries(new URLSearchParams(rawBody).entries())
+          : JSON.parse(rawBody || "{}");
+      } catch {}
       const capture = {
         method: req.method,
         query: Object.fromEntries(new URL(req.url, baseUrl).searchParams.entries()),
@@ -412,7 +418,7 @@ try {
     cookie: null,
     contentType: "application/x-www-form-urlencoded",
     body: { from: "curl", enabled: "true" },
-  }, "curl conversion must preserve method, URL query, custom header and JSON body through real execution");
+  }, "curl conversion must preserve method, URL query, custom header and URL-encoded form fields through real execution");
 
   // Verify the native HAR converter with a deterministic, locally captured
   // request. Execute the generated YAML and assert the actual wire semantics.
