@@ -71,7 +71,7 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
-  if (pathname.startsWith("/dataset/") || pathname === "/priority" || pathname.startsWith("/random/")) parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
+  if (pathname.startsWith("/dataset/") || pathname === "/priority" || pathname.startsWith("/random/") || pathname.startsWith("/mixed/")) parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname === "/hook-check") hookRequests.push({ value: new URL(req.url, baseUrl).searchParams.get("value") });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
@@ -807,6 +807,45 @@ teststeps:
   assert.deepEqual([...parameterRequests].map(item => item.pathname).sort(),
     ["/random/801", "/random/802", "/random/803", "/random/804", "/random/805"],
     `unique parameter strategy must visit every configured value exactly once; captured requests: ${JSON.stringify(parameterRequests)}`);
+
+  // Mixed unique + random strategy: unique applies to the sequential dataset,
+  // while random dimensions are sampled independently with replacement.
+  const mixedParameterPath = path.join(workspace, "parameterized-mixed-unique-random.yaml");
+  await writeFile(mixedParameterPath, `config:
+  name: real HttpRunner mixed unique and random parameter strategy
+  base_url: ${baseUrl}
+  parameters:
+    unique_id: [901, 902, 903, 904, 905]
+    random_id: [911, 912, 913, 914]
+  parameters_setting:
+    pick_order: unique
+    limit: 12
+    strategies:
+      random_id:
+        name: random-id
+        pick_order: random
+teststeps:
+  - name: execute unique and random dimensions together
+    request:
+      method: GET
+      url: /mixed/$unique_id/$random_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(mixedParameterPath, {}, true, 5);
+  assert.equal(parameterRequests.length, 5,
+    `mixed unique + random strategy must execute five unique sequential rows; captured requests: ${JSON.stringify(parameterRequests)}`);
+  const mixedRows = parameterRequests.map(item => {
+    const match = item.pathname.match(/^\\/mixed\\/(901|902|903|904|905)\\/(911|912|913|914)$/);
+    assert.ok(match, `mixed strategy must use configured unique and random values; got ${item.pathname}`);
+    return { uniqueId: match[1], randomId: match[2] };
+  });
+  assert.deepEqual(mixedRows.map(row => row.uniqueId).sort(),
+    ["901", "902", "903", "904", "905"],
+    "mixed unique + random strategy must visit each sequential unique value exactly once");
 
   // Step-level parameterization repeats only the configured step. Request
   // fields are interpolated per parameter row; upstream preserves StepConfig.Name.
