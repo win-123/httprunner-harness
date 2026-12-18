@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
@@ -306,6 +306,32 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
+    if (options.verifyReport) {
+      const resultFolder = path.dirname(summaryPath);
+      const reportPath = path.join(resultFolder, "report.html");
+      const reportResult = await engine.executeCommand("report", [resultFolder], {
+        cwd: executionCwd, timeoutMs: 30000,
+        onOutput: event => { output = (output + event.text).slice(-1024 * 1024); },
+      });
+      assert.equal(reportResult.status, "succeeded",
+        "HttpRunner report command must generate HTML from the real execution summary; output: " + output.slice(-8000));
+      const reportInfo = await stat(reportPath);
+      assert.ok(reportInfo.isFile() && reportInfo.size > 0,
+        "HttpRunner report command must create a non-empty report.html beside hrp_summary.json");
+      const reportHtml = await readFile(reportPath, "utf8");
+      assert.match(reportHtml, /<html[\\s>]/i, "HttpRunner report output must be an HTML document");
+      const emptyResultFolder = path.join(workspace, "empty-report-result");
+      await mkdir(emptyResultFolder, { recursive: true });
+      const missingSummaryResult = await engine.executeCommand("report", [emptyResultFolder], {
+        cwd: executionCwd, timeoutMs: 30000,
+      });
+      assert.equal(missingSummaryResult.status, "failed",
+        "HttpRunner report must fail when the result folder has no summary file");
+      await assert.rejects(access(path.join(emptyResultFolder, "report.html")), { code: "ENOENT" },
+        "a failed report generation must not leave a misleading HTML artifact");
+      await rm(reportPath, { force: true });
+      await rm(emptyResultFolder, { recursive: true, force: true });
+    }
     await rm(summaryPath, { force: true });
   } finally {
     await overlay?.cleanup();
@@ -411,7 +437,7 @@ try {
   assert.match(generatedCurlYaml, /request:/, "curl conversion must emit a HttpRunner request step");
   assert.match(generatedCurlYaml, /POST/i, "curl conversion must preserve the HTTP method");
   requestShapeCaptures.length = 0;
-  await executeOverlay(curlGeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  await executeOverlay(curlGeneratedPath, {}, true, 1, { expectedTeststeps: 1, verifyReport: true });
   assert.equal(requestShapeCaptures.length, 1, "converted curl testcase must make exactly one real request");
   assert.deepEqual(requestShapeCaptures[0], {
     method: "POST",
