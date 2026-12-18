@@ -2131,7 +2131,7 @@ test("flushes pending MCP stderr bytes when the process closes before stream end
 test("terminates the MCP process when a tool call times out", async () => {
   const child = fakeChild();
   child.stdin = new PassThrough();
-  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.kill = () => { child.killed = true; queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
   child.stdin.on("data", data => {
     for (const line of data.toString("utf8").trim().split("\n")) {
       if (!line) continue;
