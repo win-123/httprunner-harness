@@ -470,6 +470,56 @@ try {
     body: { from: "har", enabled: true },
   }, "HAR conversion must preserve method, URL query, custom header and JSON body through real execution");
 
+  // Verify the native Postman Collection converter with a deterministic v2.1
+  // collection. Run the generated testcase and assert the actual HTTP request.
+  const postmanSourcePath = path.join(workspace, "postman-collection.json");
+  const postmanGeneratedPath = path.join(workspace, "postman-collection_test.yaml");
+  const postmanBody = JSON.stringify({ from: "postman", enabled: true });
+  await writeFile(postmanSourcePath, JSON.stringify({
+    info: {
+      name: "httprunner-harness Postman conversion fixture",
+      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    },
+    item: [{
+      name: "POST request shapes",
+      request: {
+        method: "POST",
+        header: [
+          { key: "X-Harness-Test", value: "postman-converted" },
+          { key: "Content-Type", value: "application/json" },
+        ],
+        body: {
+          mode: "raw",
+          raw: postmanBody,
+          options: { raw: { language: "json" } },
+        },
+        url: {
+          raw: baseUrl + "/request-shapes?source=postman",
+          query: [{ key: "source", value: "postman" }],
+        },
+      },
+    }],
+  }, null, 2));
+  const postmanConversion = await engine.executeCommand("convert", [
+    "--from-postman", "--to-yaml", "--output-dir", workspace, postmanSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(postmanConversion.status, "succeeded", "pinned hrp convert must convert Postman Collection input");
+  await access(postmanGeneratedPath);
+  const generatedPostmanYaml = await readFile(postmanGeneratedPath, "utf8");
+  assert.match(generatedPostmanYaml, /request:/, "Postman conversion must emit a HttpRunner request step");
+  assert.match(generatedPostmanYaml, /POST/i, "Postman conversion must preserve the HTTP method");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(postmanGeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1, "converted Postman testcase must make exactly one real request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "postman" },
+    header: "postman-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "postman", enabled: true },
+  }, "Postman conversion must preserve method, URL query, custom header and JSON body through real execution");
+
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
