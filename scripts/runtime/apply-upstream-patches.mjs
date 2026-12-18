@@ -182,7 +182,7 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
     throw new Error("Pinned HttpRunner newParametersIterator return statement changed; cannot cap unique iterations.");
   }
   body = body.slice(0, returnMatch.index) +
-    returnMatch[1] + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
+    returnMatch[1] + "if uniqueOrder && len(iterator.sequentialParameters) > 0 && iterator.Limit > len(iterator.sequentialParameters) {\n" +
     returnMatch[1] + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
     returnMatch[1] + "}\n" + body.slice(returnMatch.index);
 
