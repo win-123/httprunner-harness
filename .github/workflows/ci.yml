@@ -38,6 +38,19 @@ jobs:
         run: npm ci --package-lock=true --ignore-scripts --no-audit --no-fund
       - name: Check workspace structure
         run: npm run check
+      - name: Verify Bash pipeline failure propagation
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          bash -c 'exit 23' 2>&1 | tee "$RUNNER_TEMP/pipefail-probe.log"
+          pipeline_status=$?
+          set -e
+          if [ "$pipeline_status" -ne 23 ]; then
+            echo "Expected pipeline exit status 23 with pipefail; got $pipeline_status"
+            exit 1
+          fi
+          echo "Verified: pipeline preserves upstream exit status 23"
       - name: Run tests
         run: npm test
 
