@@ -308,10 +308,77 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
   console.log(JSON.stringify({ integrationStage: "testcase-passed", testcase: caseName }));
 }
 
+
+async function startWebSocketFixtureServer() {
+  const sourcePath = path.join(workspace, "websocket-fixture-server.go");
+  await writeFile(sourcePath, `package main
+
+import (
+  "fmt"
+  "net"
+  "net/http"
+
+  "github.com/gorilla/websocket"
+)
+
+func main() {
+  upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+  mux := http.NewServeMux()
+  mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+    conn, err := upgrader.Upgrade(w, r, nil)
+    if err != nil { return }
+    defer conn.Close()
+    for {
+      messageType, payload, readErr := conn.ReadMessage()
+      if readErr != nil { return }
+      if messageType == websocket.TextMessage || messageType == websocket.BinaryMessage {
+        if writeErr := conn.WriteMessage(messageType, payload); writeErr != nil { return }
+      }
+    }
+  })
+  listener, err := net.Listen("tcp", "127.0.0.1:0")
+  if err != nil { panic(err) }
+  fmt.Printf("WS_FIXTURE_READY=ws://%s/ws\\n", listener.Addr().String())
+  if err := http.Serve(listener, mux); err != nil { panic(err) }
+}
+`);
+  const child = spawn("go", ["run", sourcePath], {
+    cwd: path.resolve("upstream/httprunner"),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  return await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("Timed out starting the local WebSocket fixture server: " + stderr.slice(-4000)));
+    }, 120000);
+    child.stdout.on("data", chunk => {
+      stdout += chunk.toString("utf8");
+      const match = stdout.match(/WS_FIXTURE_READY=(ws:\/\/[^\\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve({ child, url: match[1] });
+      }
+    });
+    child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString("utf8")).slice(-12000); });
+    child.once("error", error => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code, signal) => {
+      if (stdout.includes("WS_FIXTURE_READY=")) return;
+      clearTimeout(timer);
+      reject(new Error(`WebSocket fixture server exited before readiness (code=${code}, signal=${signal}): ${stderr}`));
+    });
+  });
+}
+
 try {
   const runtime = await runtimeManager.initialize();
   assert.equal(runtime.version, version);
   assert.equal(runtimeManager.getSnapshot().phase, "ready");
+  const websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
   const failurePath = path.join(workspace, "failure.yaml");
@@ -928,6 +995,88 @@ teststeps:
     { pathname: "/dataset/602", tenant: "loop-tenant-b" },
   ], `HttpRunner loops must repeat the complete step-parameter dataset in outer-loop order; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
 
+
+  // Exercise the pinned upstream WebSocket protocol against a deterministic
+  // local Gorilla WebSocket peer. No public echo service or external network
+  // is involved; the peer echoes text/binary messages and uses Gorilla's
+  // protocol-compliant default ping/pong and close handlers.
+  const websocketPath = path.join(workspace, "websocket-protocol.yaml");
+  const websocketFixtureUrl = new URL(websocketFixture.url);
+  await writeFile(websocketPath, `config:
+  name: real HttpRunner WebSocket protocol coverage
+  base_url: ${websocketFixtureUrl.origin}
+teststeps:
+  - name: open local WebSocket and validate handshake
+    websocket:
+      type: open
+      url: /ws
+      headers:
+        X-Harness-WebSocket: local-fixture
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 101
+      - check: headers.Connection
+        assert: equals
+        expect: Upgrade
+  - name: send WebSocket ping and receive pong
+    websocket:
+      type: ping
+      url: /ws
+      text: harness-ping
+      timeout: 5000
+  - name: write and read text message
+    websocket:
+      type: wr
+      url: /ws
+      text: websocket-roundtrip
+      timeout: 5000
+    validate:
+      - check: body
+        assert: equals
+        expect: websocket-roundtrip
+  - name: write JSON message
+    websocket:
+      type: w
+      url: /ws
+      text: '{"message":"json-roundtrip","count":7}'
+  - name: read JSON message and extract variable
+    websocket:
+      type: r
+      url: /ws
+      timeout: 5000
+    extract:
+      received_message: body.message
+    validate:
+      - check: body.message
+        assert: equals
+        expect: json-roundtrip
+      - check: body.count
+        assert: equals
+        expect: 7
+  - name: reuse extracted variable in another write-read
+    websocket:
+      type: wr
+      url: /ws
+      text: "$received_message"
+      timeout: 5000
+    validate:
+      - check: body
+        assert: equals
+        expect: json-roundtrip
+  - name: close WebSocket with normal closure
+    websocket:
+      type: close
+      url: /ws
+      close_status: 1000
+      timeout: 5000
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 1000
+`);
+  await executeOverlay(websocketPath, {}, true, 1, { expectedTeststeps: 7 });
+
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
   // over config.variables. Keep this fixture isolated from the host process.
@@ -1204,6 +1353,7 @@ teststeps:
     ],
   }, null, 2));
 } finally {
+  if (websocketFixture?.child && websocketFixture.child.exitCode === null) websocketFixture.child.kill();
   await new Promise(resolve => server.close(resolve));
   await rm(workspace, { recursive: true, force: true });
 }
