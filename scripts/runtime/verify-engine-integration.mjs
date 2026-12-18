@@ -398,8 +398,10 @@ try {
   const curlSourcePath = path.join(workspace, "curl-recording.txt");
   const curlGeneratedPath = path.join(workspace, "curl-recording_test.yaml");
   const curlBody = "from=curl&enabled=true";
-  await writeFile(curlSourcePath,
-    `curl -X POST '${baseUrl}/request-shapes?source=curl' -H 'X-Harness-Test: curl-converted' -H 'Content-Type: application/x-www-form-urlencoded' --data '${curlBody}'\\n`);
+  const curlCommand = \`curl -X POST '\${baseUrl}/request-shapes?source=curl' -H 'X-Harness-Test: curl-converted' -H 'Content-Type: application/x-www-form-urlencoded' --data '\${curlBody}'\n\`;
+  assert.ok(curlCommand.endsWith("\n") && !curlCommand.endsWith("\\\\n"),
+    "curl converter fixture must end with a real line feed, not a literal backslash-n sequence");
+  await writeFile(curlSourcePath, curlCommand);
   const curlConversion = await engine.executeCommand("convert", [
     "--from-curl", "--to-yaml", "--output-dir", workspace, curlSourcePath,
   ], { cwd: workspace, timeoutMs: 30000 });
