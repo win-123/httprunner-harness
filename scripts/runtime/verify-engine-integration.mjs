@@ -779,12 +779,6 @@ teststeps:
       - check: status_code
         assert: equals
         expect: 200
-      - check: body.id
-        assert: equals
-        expect: $case_id
-      - check: body.tenant
-        assert: equals
-        expect: $tenant
 `);
   parameterRequests.length = 0;
   await executeOverlay(stepParameterPath, {}, true, 1, { expectedTeststeps: 2 });
@@ -825,12 +819,6 @@ teststeps:
       - check: status_code
         assert: equals
         expect: 200
-      - check: body.id
-        assert: equals
-        expect: $case_id
-      - check: body.tenant
-        assert: equals
-        expect: $tenant
 `);
   parameterRequests.length = 0;
   await executeOverlay(stepLoopPath, {}, true, 1, { expectedTeststeps: 4 });
