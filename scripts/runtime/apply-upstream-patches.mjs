@@ -138,6 +138,57 @@ async function patchPinnedFunpluginModule(sourceRoot) {
 }
 
 
+
+export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "// HttpRunner Harness: implement unique parameter iteration without replacement.";
+  if (source.includes(marker)) return { uniqueParametersPatched: true };
+
+  const listAnchor = "parametersList := make([]Parameters, 0)\n";
+  if (!source.includes(listAnchor)) {
+    throw new Error("Pinned HttpRunner parameters iterator changed; cannot patch unique strategy.");
+  }
+  source = source.replace(listAnchor,
+    listAnchor + "\tuniqueOrder := config.PickOrder == pickOrderUnique\n");
+
+  const strategyAnchor = "\t\t// group parameters by pick order strategy\n";
+  if (!source.includes(strategyAnchor)) {
+    throw new Error("Pinned HttpRunner parameter strategy grouping changed; cannot patch unique strategy.");
+  }
+  source = source.replace(strategyAnchor,
+    "\t\tif strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyAnchor);
+
+  const productAnchor = "\titerator.sequentialParameters = GenCartesianProduct(parametersList)\n";
+  if (!source.includes(productAnchor)) {
+    throw new Error("Pinned HttpRunner Cartesian-product initialization changed; cannot patch unique strategy.");
+  }
+  source = source.replace(productAnchor,
+    productAnchor +
+    "\tif uniqueOrder && len(iterator.sequentialParameters) > 1 {\n" +
+    "\t\t// HttpRunner Harness: implement unique parameter iteration without replacement.\n" +
+    "\t\trand.Shuffle(len(iterator.sequentialParameters), func(i, j int) {\n" +
+    "\t\t\titerator.sequentialParameters[i], iterator.sequentialParameters[j] = iterator.sequentialParameters[j], iterator.sequentialParameters[i]\n" +
+    "\t\t})\n" +
+    "\t}\n");
+
+  const returnAnchor = "\treturn iterator\n}\n\ntype ParametersIterator struct {";
+  if (!source.includes(returnAnchor)) {
+    throw new Error("Pinned HttpRunner iterator return boundary changed; cannot cap unique iterations.");
+  }
+  source = source.replace(returnAnchor,
+    "\tif uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
+    "\t\titerator.Limit = len(iterator.sequentialParameters)\n" +
+    "\t}\n" + returnAnchor);
+
+  if (!/^\\s*"math\\/rand"\\s*$/m.test(source)) {
+    const imports = source.match(/import \\([\\s\\S]*?\\n\\)/);
+    if (!imports) throw new Error("Pinned HttpRunner parameters.go imports changed; cannot add math/rand.");
+    source = source.replace(imports[0], imports[0].replace(/\n\)/, '\n\t"math/rand"\n)'));
+  }
+  await writeFile(sourcePath, source, "utf8");
+  return { uniqueParametersPatched: true };
+}
+
 export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   const root = path.resolve(sourceRoot);
   const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
@@ -198,6 +249,8 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     }
     await writeFile(runnerPath, runner, "utf8");
   }
+
+  await applyHttpRunnerUniqueParametersPatch(path.join(root, "parameters.go"));
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
