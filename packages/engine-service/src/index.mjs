@@ -212,7 +212,16 @@ export class HttpRunnerManagedService {
       this.child = child;
       this.state = "running";
       for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
-        source?.on("data", chunk => this.onOutput({ command: this.command, stream, text: chunk.toString("utf8") }));
+        if (!source) continue;
+        const decoder = new StringDecoder("utf8");
+        source.on("data", chunk => {
+          const text = decoder.write(chunk);
+          if (text) this.onOutput({ command: this.command, stream, text });
+        });
+        source.once("end", () => {
+          const text = decoder.end();
+          if (text) this.onOutput({ command: this.command, stream, text });
+        });
       }
       child.once("error", error => {
         if (this.child !== child) return;
