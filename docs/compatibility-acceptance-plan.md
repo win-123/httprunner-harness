@@ -257,3 +257,16 @@ The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is
   - `HttpRunner.Harness-0.2.0-arm64.exe` — 97,829,114 bytes; SHA-256 `754d4d5bc663efc1e4a0d3850cfcc5c2c9f5eed5a392fb06261c2c1b87bb0a21`.
 - These are development installers with the workflow's ephemeral development runtime trust anchor, not production-signed releases. Artifact build, architecture and upload verification are CI evidence; physical installation, first launch, runtime initialization, upgrade and uninstall remain NOT VERIFIED.
 - The macOS Universal installer job in the same workflow was still queued at this check; no DMG/ZIP was present in the release. Native Windows/macOS real-engine integration run [50256608769](https://github.com/win-123/httprunner-harness/actions/runs/50256608769) was also still in progress, with no final job conclusions. Do not claim macOS packaging or native integration acceptance from these Windows installer results.
+
+
+## macOS Universal development installer publication — 2026-12-18 (workflow 50256608731)
+
+- The macOS Universal installer job completed successfully. It verified that the packaged app contains both Mach-O architectures, checked the expected installer outputs, and uploaded the installer.
+- The macOS publish job and the final published-release verification job also completed successfully. The final verification downloaded the exact release assets and passed manifest signature, runtime hash, and installer architecture checks.
+- Development release [httprunner-dev-50256608731-1](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-50256608731-1) now contains:
+  - `HttpRunner.Harness-0.2.0-universal.dmg` — 202,416,701 bytes; SHA-256 `0597e5455b1d0e06b767d90d4260309dddfdff195d8fb0431c1ad87a7984b597`.
+  - `HttpRunner.Harness-0.2.0-universal.zip` — 196,047,696 bytes; SHA-256 `32fe992bc0d64d4cec5d907971ee8cb540f61408d539297e2732a34ab33c8291`.
+- This supersedes the earlier queued/not-yet-published macOS installer status above. Together with the previously recorded Windows x64 and ARM64 installers, the development release now has install packages for Windows x64/ARM64 and macOS Universal.
+- These remain development-preview packages using an ephemeral development trust anchor, not production-signed releases. CI packaging, architecture, asset publication, manifest signature, and runtime hash checks passed. Physical installation, first launch, managed-runtime initialization, upgrade, uninstall, and macOS Gatekeeper/notarization behavior remain NOT VERIFIED.
+- Native real-engine integration run [50256608769](https://github.com/win-123/httprunner-harness/actions/runs/50256608769) was still in progress at this check on Windows and macOS. Runtime platform tests [50257724612](https://github.com/win-123/httprunner-harness/actions/runs/50257724612) remained pending with no jobs assigned. Neither is a pass.
+- CI run [50257724623](https://github.com/win-123/httprunner-harness/actions/runs/50257724623) completed successfully, including the workspace test suite and source-archive round-trip validation.
