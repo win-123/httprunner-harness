@@ -2126,3 +2126,40 @@ test("flushes pending MCP stderr bytes when the process closes before stream end
   assert.equal(service.stdoutDecoder, null);
   await service.stop();
 });
+
+
+test("terminates the MCP process when a tool call times out", async () => {
+  const child = fakeChild();
+  child.stdin = new PassThrough();
+  child.kill = () => { queueMicrotask(() => child.emit("close", null, "SIGTERM")); return true; };
+  child.stdin.on("data", data => {
+    for (const line of data.toString("utf8").trim().split("\n")) {
+      if (!line) continue;
+      const request = JSON.parse(line);
+      if (request.method === "initialize") child.stdout.write(JSON.stringify({
+        jsonrpc: "2.0", id: request.id,
+        result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } },
+      }) + "\n");
+      if (request.method === "tools/list") child.stdout.write(JSON.stringify({
+        jsonrpc: "2.0", id: request.id,
+        result: { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] },
+      }) + "\n");
+    }
+  });
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager: { spawnHrp: async () => child },
+    toolCallTimeoutMs: 5,
+    shutdownTimeoutMs: 50,
+    autoRestart: false,
+  });
+  await service.start();
+  await assert.rejects(
+    service.callTool("tap_xy", {}),
+    error => error.statusCode === 504 && /request timed out: tools\/call/.test(error.message),
+  );
+  assert.equal(child.killed, true);
+  assert.equal(service.pending.size, 0);
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.child, null);
+});
