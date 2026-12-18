@@ -188,6 +188,35 @@ func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, 
   }
 });
 
+test("fails closed when the pinned convert implementation drifts", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-convert-drift-"));
+  try {
+    const sourcePath = path.join(root, "convert.go");
+    await writeFile(sourcePath, `package cmd
+func convertCase() error {
+  if err := caseConverter.Convert(file, fromType, outputType); err != nil {
+    return nil
+  }
+  return nil
+}
+`);
+    await assert.rejects(
+      () => applyHttpRunnerConvertErrorPatch(sourcePath),
+      /CmdConvert error handling changed; refusing an unreviewed patch/
+    );
+    assert.equal(await readFile(sourcePath, "utf8"), `package cmd
+func convertCase() error {
+  if err := caseConverter.Convert(file, fromType, outputType); err != nil {
+    return nil
+  }
+  return nil
+}
+`, "a drifted upstream source must remain untouched");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("refuses to patch an unrelated Go module", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-guard-"));
   try {
