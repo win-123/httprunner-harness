@@ -8,7 +8,7 @@ import { acquireWorkspaceExecutionLock } from "../src/workspace-execution-lock.m
 
 const moduleUrl = new URL("../src/workspace-execution-lock.mjs", import.meta.url).href;
 
-function worker(root, id, holdMs = 80) {
+function worker(root, id, events, holdMs = 80) {
   const source = "import { acquireWorkspaceExecutionLock } from " + JSON.stringify(moduleUrl) + ";" +
     "const [root,id,holdMs]=process.argv.slice(1);" +
     "const lock=await acquireWorkspaceExecutionLock(root);" +
@@ -18,13 +18,12 @@ function worker(root, id, holdMs = 80) {
     "await lock.release();";
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", source, root, id, String(holdMs)], { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "", stderr = "";
+    let stdout = "", pending = "", stderr = "";
     child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.stdout.on("data", chunk => { stdout += chunk; pending += chunk; let i; while ((i = pending.indexOf("\n")) >= 0) { events.push(pending.slice(0, i).replace(/\r$/, "")); pending = pending.slice(i + 1); } });
     child.stderr.on("data", chunk => { stderr += chunk; });
     child.once("error", reject);
-    child.once("close", (code, signal) => code === 0 ? resolve(stdout.trim().split(/\r?\n/))
-      : reject(new Error("Lock worker " + id + " failed (" + code + ", " + signal + "): " + stderr)));
+    child.once("close", (code, signal) => { if (pending.trim()) events.push(pending.trim()); code === 0 ? resolve() : reject(new Error("Lock worker " + id + " failed (" + code + ", " + signal + "): " + stderr)); });
   });
 }
 
@@ -32,8 +31,8 @@ test("independent Node.js processes serialize the same workspace", { timeout: 30
   const parent = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-lock-process-"));
   const root = path.join(parent, "workspace"); await mkdir(root);
   try {
-    const groups = await Promise.all(Array.from({ length: 6 }, (_, i) => worker(root, "worker-" + i)));
-    const events = groups.flat();
+    const events = [];
+    await Promise.all(Array.from({ length: 6 }, (_, i) => worker(root, "worker-" + i, events)));
     assert.equal(events.length, 12);
     for (let i = 0; i < events.length; i += 2) {
       assert.match(events[i], /^START worker-\d+$/);
