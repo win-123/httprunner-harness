@@ -38,22 +38,23 @@ HttpRunner Harness is a Windows/macOS desktop product and orchestration layer, n
 +------------------------------------------------------------------+
 ```
 
-The desktop product is the host and user experience, not the agent framework itself. The agent foundation owns generic agent execution and plugin loading. HttpRunner, Keploy, and future integrations are independent capabilities with explicit contracts. A plugin must not become a hard dependency of the desktop shell unless it is a required built-in capability.
+The desktop product is the host and user experience, not the agent framework itself. The agent foundation owns generic agent execution and plugin loading. HttpRunner is the product's required, built-in core capability: the goal is an AI Test Agent that exposes the complete HttpRunner 5.0 feature set through managed runtime and Agent/workbench entry points. Keploy is only one optional recording/import adapter; it is not a product pillar, an execution engine, or a prerequisite. Other recording tools and Harness-compatible plugins may be added later, but must not delay HttpRunner 5.0 completion.
 
 ## Plugin boundaries
 
 - **Core foundation:** DeepSeek Harness / Cordis owns the generic agent loop, model adapters, sessions, plugin loading, and tool registration.
 - **Host policy:** HttpRunner Harness owns desktop permissions, approval UX, audit policy, runtime installation policy, workspace boundaries, and secret storage integration.
-- **Built-in plugins:** HttpRunner is a first-class built-in plugin. Keploy is an optional recording/import plugin. Neither owns the desktop shell or generic Agent runtime.
+- **Core capability:** HttpRunner 5.0 is required and built in. Completing its feature coverage and real-engine acceptance is the current top-level delivery priority.
+- **Optional adapters:** Keploy is one optional recording/import adapter. Other recorders may implement the same versioned adapter contract; none is required to use the product.
 - **External tools:** use the Harness plugin manager for native plugins and MCP client for external MCP servers. Do not create a second competing plugin manager.
 - **Isolation:** plugin lifecycle and failure must not prevent the desktop shell or unrelated plugins from starting.
 
-## Integration milestones
+## Delivery order
 
-1. Replace the current custom-only agent/workbench composition with the pinned DeepSeek Harness / Cordis runtime and documented plugin loader.
-2. Adapt the existing HttpRunner runtime and engine service behind the Harness plugin contract without removing existing CLI/MCP capability.
-3. Add plugin inventory, enable/disable, install/update/remove, health and permission UX through the upstream plugin manager.
-4. Load Keploy as an optional plugin; convert recorded/API suite data into HttpRunner testcase files through a versioned adapter.
+1. Complete the HttpRunner 5.0 capability inventory, managed runtime entry points, and real-engine acceptance. This is the current critical path.
+2. Build the AI Test Agent experience on top of those verified capabilities: testcase generation, execution, diagnosis, repair suggestions, and report explanation.
+3. Integrate the pinned DeepSeek Harness / Cordis runtime and documented plugin manager as the generic extension foundation.
+4. Add optional recording adapters such as Keploy behind a versioned import contract; other recording tools must be equally pluggable.
 5. Validate independent plugin startup, failure isolation, lifecycle cleanup, and end-to-end execution.
 
 Current implementation note: the repository already contains the HttpRunner runtime/workbench and a Keploy YAML converter package. The DeepSeek Harness/Cordis runtime and upstream plugin manager are not yet wired into the desktop startup path. Do not describe the product as a completed DeepSeek Harness integration until that acceptance gate passes.
