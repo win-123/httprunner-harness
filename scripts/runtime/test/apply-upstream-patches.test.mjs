@@ -9,6 +9,21 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
   try {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
+    await writeFile(path.join(root, "parameters.go"), `package hrp
+import (
+  "math/rand"
+)
+func newParametersIterator(parameters map[string]Parameters, config *TParamsConfig) *ParametersIterator {
+  parametersList := make([]Parameters, 0)
+  for paramName := range parameters {
+    strategy := config.Strategies[paramName]
+    // group parameters by pick order strategy
+  }
+  iterator.sequentialParameters = GenCartesianProduct(parametersList)
+  return iterator
+}
+type ParametersIterator struct {}
+`);
     await writeFile(path.join(root, "runner.go"),
       "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
       "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n");
@@ -27,6 +42,9 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
     assert.match(runner, /HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/);
     assert.match(runner, /"reflect"/, "the patch must add the reflect import required by concrete step cloning");
+    const uniquePatch = await readFile(path.join(root, "parameters.go"), "utf8");
+    assert.match(uniquePatch, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
+    assert.match(uniquePatch, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
     assert.match(runner, /reflect\.New\(stepValue\.Elem\(\)\.Type\(\)\)/);
     assert.match(runner, /copier\.CopyWithOption\(clonedStep\.Interface\(\), originalStep, copier\.Option\{DeepCopy: true\}\)/);
     assert.match(runner, /iterationTestSteps = append\(iterationTestSteps, clonedStep\.Interface\(\)\.\(IStep\)\)/);
