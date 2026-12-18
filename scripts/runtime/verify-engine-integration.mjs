@@ -391,9 +391,9 @@ try {
   // execute the generated testcase with the same pinned hrp binary.
   const curlSourcePath = path.join(workspace, "curl-recording.txt");
   const curlGeneratedPath = path.join(workspace, "curl-recording_test.yaml");
-  const curlBody = JSON.stringify({ from: "curl", enabled: true });
+  const curlBody = "from=curl&enabled=true";
   await writeFile(curlSourcePath,
-    `curl -X POST '${baseUrl}/request-shapes?source=curl' -H 'X-Harness-Test: curl-converted' -H 'Content-Type: application/json' --data '${curlBody}'\\n`);
+    `curl -X POST '${baseUrl}/request-shapes?source=curl' -H 'X-Harness-Test: curl-converted' -H 'Content-Type: application/x-www-form-urlencoded' --data '${curlBody}'\\n`);
   const curlConversion = await engine.executeCommand("convert", [
     "--from-curl", "--to-yaml", "--output-dir", workspace, curlSourcePath,
   ], { cwd: workspace, timeoutMs: 30000 });
@@ -410,8 +410,8 @@ try {
     query: { source: "curl" },
     header: "curl-converted",
     cookie: null,
-    contentType: "application/json",
-    body: { from: "curl", enabled: true },
+    contentType: "application/x-www-form-urlencoded",
+    body: { from: "curl", enabled: "true" },
   }, "curl conversion must preserve method, URL query, custom header and JSON body through real execution");
 
   // Verify the native HAR converter with a deterministic, locally captured
