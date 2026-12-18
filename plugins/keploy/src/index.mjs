@@ -113,6 +113,22 @@ function normalizeRequestBody(step, request) {
   request.data = typeof step.body === "string" ? step.body : JSON.stringify(step.body);
 }
 
+function normalizeExtract(extract, stepName, warnings) {
+  if (extract == null) return undefined;
+  asObject(extract, "Keploy extract");
+  const normalized = {};
+  for (const [name, expression] of Object.entries(extract)) {
+    if (typeof expression !== "string") {
+      warnings.push({ code: "UNSUPPORTED_EXTRACT", step: stepName, field: name, message: "Extraction expressions must be strings." });
+      continue;
+    }
+    normalized[name] = expression.startsWith("$.")
+      ? "body." + expression.slice(2)
+      : expression;
+  }
+  return Object.keys(normalized).length ? normalized : undefined;
+}
+
 function convertStep(step, index, warnings) {
   asObject(step, "Keploy step " + (index + 1));
   const method = String(step.method || "GET").toUpperCase();
@@ -133,7 +149,15 @@ function convertStep(step, index, warnings) {
   if (headers) request.headers = headers;
   normalizeRequestBody(step, request);
   const converted = { name, request };
-  if (step.extract && Object.keys(step.extract).length) converted.extract = step.extract;
+  const extract = normalizeExtract(step.extract, name, warnings);
+  if (extract) converted.extract = extract;
+  if (step.params != null) {
+    asObject(step.params, "Keploy query params");
+    request.params = step.params;
+  }
+  if (step.cookies && Object.keys(step.cookies).length) {
+    warnings.push({ code: "SENSITIVE_COOKIES_OMITTED", step: name, fields: Object.keys(step.cookies), message: "Recorded cookies were omitted because they may contain session credentials. Configure required cookies through the secret mechanism after review." });
+  }
   const validate = convertResponseAssertions(step, name, warnings);
   if (validate) converted.validate = validate;
   if (!validate) {
