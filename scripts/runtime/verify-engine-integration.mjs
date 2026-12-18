@@ -374,11 +374,13 @@ func main() {
   });
 }
 
+let websocketFixture = null;
+
 try {
   const runtime = await runtimeManager.initialize();
   assert.equal(runtime.version, version);
   assert.equal(runtimeManager.getSnapshot().phase, "ready");
-  const websocketFixture = await startWebSocketFixtureServer();
+  websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
   const failurePath = path.join(workspace, "failure.yaml");
