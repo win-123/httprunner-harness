@@ -414,6 +414,62 @@ try {
     body: { from: "curl", enabled: true },
   }, "curl conversion must preserve method, URL query, custom header and JSON body through real execution");
 
+  // Verify the native HAR converter with a deterministic, locally captured
+  // request. Execute the generated YAML and assert the actual wire semantics.
+  const harSourcePath = path.join(workspace, "recording.har");
+  const harGeneratedPath = path.join(workspace, "recording_test.yaml");
+  const harBody = JSON.stringify({ from: "har", enabled: true });
+  await writeFile(harSourcePath, JSON.stringify({
+    log: {
+      version: "1.2",
+      creator: { name: "httprunner-harness", version: "1.0" },
+      entries: [{
+        startedDateTime: "2026-12-18T00:00:00.000Z",
+        time: 1,
+        request: {
+          method: "POST",
+          url: baseUrl + "/request-shapes?source=har",
+          httpVersion: "HTTP/1.1",
+          cookies: [],
+          headers: [
+            { name: "X-Harness-Test", value: "har-converted" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+          queryString: [{ name: "source", value: "har" }],
+          postData: { mimeType: "application/json", text: harBody },
+          headersSize: -1,
+          bodySize: Buffer.byteLength(harBody),
+        },
+        response: {
+          status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
+          cookies: [], headers: [{ name: "Content-Type", value: "application/json" }],
+          content: { size: 0, mimeType: "application/json" },
+          redirectURL: "", headersSize: -1, bodySize: 0,
+        },
+        cache: {}, timings: {},
+      }],
+    },
+  }, null, 2));
+  const harConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-yaml", "--output-dir", workspace, harSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(harConversion.status, "succeeded", "pinned hrp convert must convert HAR input");
+  await access(harGeneratedPath);
+  const generatedHarYaml = await readFile(harGeneratedPath, "utf8");
+  assert.match(generatedHarYaml, /request:/, "HAR conversion must emit a HttpRunner request step");
+  assert.match(generatedHarYaml, /POST/i, "HAR conversion must preserve the HTTP method");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(harGeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1, "converted HAR testcase must make exactly one real request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "har" },
+    header: "har-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "har", enabled: true },
+  }, "HAR conversion must preserve method, URL query, custom header and JSON body through real execution");
+
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
