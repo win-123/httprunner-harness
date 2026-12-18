@@ -200,64 +200,75 @@ export class HttpRunnerManagedService {
     this.error = null;
     this.exitCode = null;
     this.exitSignal = null;
-    let child;
-    try {
-      child = await this.runtimeManager.spawnHrp([this.command, ...this.args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
-    } catch (error) {
-      this.state = "failed";
-      this.error = error.message;
-      throw error;
-    }
-    this.child = child;
-    this.state = "running";
-    for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
-      source?.on("data", chunk => this.onOutput({ command: this.command, stream, text: chunk.toString("utf8") }));
-    }
-    child.once("error", error => {
-      if (this.child !== child) return;
-      this.error = error.message;
-      this.state = "failed";
-    });
-    child.once("close", (code, signal) => {
-      if (this.child !== child) return;
-      this.child = null;
-      this.exitCode = code;
-      this.exitSignal = signal;
-      if (this.state !== "stopping") {
-        this.state = code === 0 ? "stopped" : "failed";
-        if (this.state === "failed" && !this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
-      } else this.state = "stopped";
-    });
-    return this.getStatus();
-  }
-  async stop() {
-    if (this.stopPromise) return this.stopPromise;
-    if (!this.child) {
-      this.state = "stopped";
-      return this.getStatus();
-    }
-    const child = this.child;
-    this.state = "stopping";
-    this.stopPromise = new Promise(resolve => {
-      let timer;
-      const finish = () => {
-        if (timer) clearTimeout(timer);
-        if (this.child === child) this.child = null;
-        this.state = "stopped";
-        resolve(this.getStatus());
-      };
-      child.once("close", finish);
-      try { child.kill("SIGTERM"); }
-      catch (error) { this.error = error.message; }
-      timer = setTimeout(() => {
-        if (this.child !== child) return finish();
-        try { child.kill("SIGKILL"); }
-        catch (error) { this.error = error.message; }
-        this.error = this.error || "HttpRunner " + this.command + " did not exit after SIGKILL.";
+    const operation = (async () => {
+      let child;
+      try {
+        child = await this.runtimeManager.spawnHrp([this.command, ...this.args], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+      } catch (error) {
         this.state = "failed";
-        resolve(this.getStatus());
-      }, this.shutdownTimeoutMs);
-    }).finally(() => { this.stopPromise = null; });
+        this.error = error.message;
+        throw error;
+      }
+      this.child = child;
+      this.state = "running";
+      for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
+        source?.on("data", chunk => this.onOutput({ command: this.command, stream, text: chunk.toString("utf8") }));
+      }
+      child.once("error", error => {
+        if (this.child !== child) return;
+        this.error = error.message;
+        this.state = "failed";
+      });
+      child.once("close", (code, signal) => {
+        if (this.child !== child) return;
+        this.child = null;
+        this.exitCode = code;
+        this.exitSignal = signal;
+        if (this.state !== "stopping") {
+          this.state = code === 0 ? "stopped" : "failed";
+          if (this.state === "failed" && !this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
+        } else this.state = "stopped";
+      });
+      return this.getStatus();
+    })();
+    this.startPromise = operation;
+    try { return await operation; }
+    finally { if (this.startPromise === operation) this.startPromise = null; }
+  }
+  stop() {
+    if (this.stopPromise) return this.stopPromise;
+    const operation = (async () => {
+      if (this.startPromise) {
+        try { await this.startPromise; } catch {}
+      }
+      if (!this.child) {
+        this.state = "stopped";
+        return this.getStatus();
+      }
+      const child = this.child;
+      this.state = "stopping";
+      return await new Promise(resolve => {
+        let timer;
+        const finish = () => {
+          if (timer) clearTimeout(timer);
+          if (this.child === child) this.child = null;
+          this.state = "stopped";
+          resolve(this.getStatus());
+        };
+        child.once("close", finish);
+        try { child.kill("SIGTERM"); }
+        catch (error) { this.error = error.message; }
+        timer = setTimeout(() => {
+          if (this.child !== child) return finish();
+          try { child.kill("SIGKILL"); }
+          catch (error) { this.error = error.message; }
+          this.error = this.error || "HttpRunner " + this.command + " did not exit after SIGKILL.";
+          this.state = "failed";
+          resolve(this.getStatus());
+        }, this.shutdownTimeoutMs);
+      });
+    })();
+    this.stopPromise = operation.finally(() => { this.stopPromise = null; });
     return this.stopPromise;
   }
 }
