@@ -63,7 +63,7 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     assert.match(runner, /CLI mode keeps a nil testing reporter/);
     const convertCommand = await readFile(path.join(cmdDir, "convert.go"), "utf8");
     assert.match(convertCommand, /propagate testcase conversion errors to the CLI exit status/);
-    assert.match(convertCommand, /return errors\\.Wrapf\\(err, "convert case failed: %s", file\\)/);
+    assert.match(convertCommand, /return errors\.Wrapf\(err, "convert case failed: %s", file\)/);
     const logger = await readFile(path.join(root, "logger.go"), "utf8");
     assert.match(logger, /_ "time\/tzdata"/,
       "the native HttpRunner binary must carry IANA timezone data on Windows");
