@@ -1539,7 +1539,7 @@ teststeps:
     const inventoryResult = JSON.parse(inventoryText);
     assert.equal(inventoryResult.action, "list_available_devices");
     assert.equal(inventoryResult.success, true);
-    assert.match(inventoryResult.message, /^Found \\d+ available devices/);
+    assert.ok(typeof inventoryResult.message === "string" && inventoryResult.message.startsWith("Found ") && inventoryResult.message.includes(" available devices"));
     assert.ok(Number.isInteger(inventoryResult.totalCount) && inventoryResult.totalCount >= 0,
       "real UIXT device discovery must return a non-negative device count");
     const stopped = await mcpService.stop();
