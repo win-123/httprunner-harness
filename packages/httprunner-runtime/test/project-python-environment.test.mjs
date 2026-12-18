@@ -307,7 +307,7 @@ test("terminates a project dependency command that exceeds its execution timeout
       return child;
     };
     const manager = new ProjectPythonEnvironmentManager({
-      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl,
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl, commandTimeoutMs: 25,
     });
     const inspection = await manager.inspect(project);
     await assert.rejects(
