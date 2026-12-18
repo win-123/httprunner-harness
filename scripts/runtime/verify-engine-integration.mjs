@@ -324,7 +324,7 @@ import (
 func main() {
   upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
   mux := http.NewServeMux()
-  mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+  websocketHandler := func(w http.ResponseWriter, r *http.Request) {
     conn, err := upgrader.Upgrade(w, r, nil)
     if err != nil { return }
     defer conn.Close()
@@ -335,7 +335,11 @@ func main() {
         if writeErr := conn.WriteMessage(messageType, payload); writeErr != nil { return }
       }
     }
-  })
+  }
+  // HttpRunner normalizes the WebSocket URL path with a trailing slash.
+  // Register both forms so the local peer accepts either representation.
+  mux.HandleFunc("/ws", websocketHandler)
+  mux.HandleFunc("/ws/", websocketHandler)
   listener, err := net.Listen("tcp", "127.0.0.1:0")
   if err != nil { panic(err) }
   fmt.Printf("WS_FIXTURE_READY=ws://%s/ws\\n", listener.Addr().String())
