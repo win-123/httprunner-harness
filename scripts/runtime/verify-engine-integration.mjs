@@ -292,6 +292,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     assert.equal(summary.totals.testcases.total, expectedTestcases, `HttpRunner must execute ${expectedTestcases} testcase(s) for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-6000)}`);
     assert.ok(summary.totals.teststeps.total > 0,
       `HttpRunner reported a testcase without executing any steps for ${path.basename(testcasePath)}; overlay shape: ${JSON.stringify(overlayShape)}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
+    if (Number.isInteger(options.expectedTeststeps)) {
+      assert.equal(summary.totals.teststeps.total, options.expectedTeststeps,
+        `HttpRunner report must record ${options.expectedTeststeps} executed step(s) for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}`);
+    }
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
@@ -780,7 +784,7 @@ teststeps:
         expect: $tenant
 `);
   parameterRequests.length = 0;
-  await executeOverlay(stepParameterPath, {}, true);
+  await executeOverlay(stepParameterPath, {}, true, 1, { expectedTeststeps: 2 });
   assert.deepEqual(parameterRequests, [
     { pathname: "/dataset/501", tenant: "step-tenant-a" },
     { pathname: "/dataset/502", tenant: "step-tenant-b" },
