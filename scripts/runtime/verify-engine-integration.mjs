@@ -1527,6 +1527,16 @@ teststeps:
     assert.ok(mcpStatus.tools.some(tool => tool.name === "tap_xy"), "real MCP tool inventory must include tap_xy");
     assert.ok(mcpStatus.tools.every(tool => tool.inputSchema && typeof tool.inputSchema === "object"),
       "every discovered real MCP tool must expose a JSON input schema");
+    // list_available_devices is hardware-independent: it exercises a real
+    // tools/call round trip without selecting or manipulating a physical device.
+    const deviceInventory = await mcpService.callTool("list_available_devices", {});
+    assert.ok(deviceInventory && Array.isArray(deviceInventory.content),
+      "real UIXT list_available_devices call must return an MCP content array");
+    assert.equal(deviceInventory.isError, false,
+      "real UIXT list_available_devices call must complete without an MCP tool error");
+    assert.ok(deviceInventory.content.some(item =>
+      item && item.type === "text" && /Found \\d+ available devices/.test(item.text || "")),
+    "real UIXT device discovery must return its structured inventory summary");
     const stopped = await mcpService.stop();
     assert.equal(stopped.state, "stopped", "managed MCP shutdown must reap the real upstream process");
     assert.equal(stopped.running, false);
@@ -1565,6 +1575,7 @@ teststeps:
       "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
       "real upstream UIXT MCP initialize and tools/list over stdio",
+      "real upstream UIXT list_available_devices tools/call round trip without physical device dependency",
       "managed shutdown of the real upstream MCP process",
     ],
   }, null, 2));
