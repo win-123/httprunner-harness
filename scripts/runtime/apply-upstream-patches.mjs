@@ -144,51 +144,51 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   const marker = "// HttpRunner Harness: implement unique parameter iteration without replacement.";
   if (source.includes(marker)) return { uniqueParametersPatched: true };
 
-  const listAnchor = "parametersList := make([]Parameters, 0)\n";
-  if (!source.includes(listAnchor)) {
-    throw new Error("Pinned HttpRunner parameters iterator changed; cannot patch unique strategy.");
+  // Scope every anchor to newParametersIterator. The upstream file has other
+  // iterator-related functions; global replacements can declare uniqueOrder
+  // in the wrong lexical scope and leave the builder referring to an undefined name.
+  const functionStart = source.indexOf("func newParametersIterator(");
+  const functionEnd = source.indexOf("\ntype ParametersIterator struct", functionStart);
+  if (functionStart < 0 || functionEnd < 0) {
+    throw new Error("Pinned HttpRunner newParametersIterator boundaries changed; refusing an unscoped patch.");
   }
-  source = source.replace(listAnchor,
-    listAnchor + "\tuniqueOrder := config.PickOrder == pickOrderUnique\n");
+  let body = source.slice(functionStart, functionEnd);
+  const listAnchor = "parametersList := make([]Parameters, 0)";
+  if (!body.includes(listAnchor)) {
+    throw new Error("Pinned HttpRunner parameters iterator list initialization changed; cannot patch unique strategy.");
+  }
+  body = body.replace(listAnchor, listAnchor + "\n\tuniqueOrder := config.PickOrder == pickOrderUnique");
 
-  const strategyAnchor = source.match(/^([ \t]*)\/\/ group parameters by pick order strategy[ \t]*$/m);
+  const strategyAnchor = body.match(/^([ \t]*)\/\/ group parameters by pick order strategy[ \t]*$/m);
   if (!strategyAnchor) {
     throw new Error("Pinned HttpRunner parameter strategy grouping changed; cannot patch unique strategy.");
   }
-  const strategyIndent = strategyAnchor[1];
-  const strategyLine = strategyAnchor[0];
-  source = source.replace(strategyLine,
-    strategyIndent + "if strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyLine);
+  body = body.replace(strategyAnchor[0],
+    strategyAnchor[1] + "if strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyAnchor[0]);
 
-  const productAnchor = source.match(/^([ \t]*)iterator\.sequentialParameters = GenCartesianProduct\(parametersList\)[ \t]*$/m);
+  const productAnchor = body.match(/^([ \t]*)iterator\.sequentialParameters = GenCartesianProduct\(parametersList\)[ \t]*$/m);
   if (!productAnchor) {
     throw new Error("Pinned HttpRunner Cartesian-product initialization changed; cannot patch unique strategy.");
   }
-  const productIndent = productAnchor[1];
-  source = source.replace(productAnchor[0],
+  body = body.replace(productAnchor[0],
     productAnchor[0] + "\n" +
-    productIndent + "if uniqueOrder && len(iterator.sequentialParameters) > 1 {\n" +
-    productIndent + "\t// HttpRunner Harness: implement unique parameter iteration without replacement.\n" +
-    productIndent + "\trand.Shuffle(len(iterator.sequentialParameters), func(i, j int) {\n" +
-    productIndent + "\t\titerator.sequentialParameters[i], iterator.sequentialParameters[j] = iterator.sequentialParameters[j], iterator.sequentialParameters[i]\n" +
-    productIndent + "\t})\n" +
-    productIndent + "}");
+    productAnchor[1] + "if uniqueOrder && len(iterator.sequentialParameters) > 1 {\n" +
+    productAnchor[1] + "\t// HttpRunner Harness: implement unique parameter iteration without replacement.\n" +
+    productAnchor[1] + "\trand.Shuffle(len(iterator.sequentialParameters), func(i, j int) {\n" +
+    productAnchor[1] + "\t\titerator.sequentialParameters[i], iterator.sequentialParameters[j] = iterator.sequentialParameters[j], iterator.sequentialParameters[i]\n" +
+    productAnchor[1] + "\t})\n" +
+    productAnchor[1] + "}");
 
-  // Find the return inside newParametersIterator, not the earlier
-  // InitParametersIterator return that also returns a variable named iterator.
-  const iteratorBodyStart = source.indexOf("func newParametersIterator(");
-  const iteratorBodyEnd = source.indexOf("\ntype ParametersIterator struct", iteratorBodyStart);
-  const iteratorSource = iteratorBodyEnd < 0 ? "" : source.slice(iteratorBodyStart, iteratorBodyEnd);
-  const iteratorReturnMatch = iteratorSource.match(/^([ \t]*)return iterator[ \t]*$/m);
-  if (iteratorBodyStart < 0 || !iteratorReturnMatch) {
+  const returnMatch = body.match(/^([ \t]*)return iterator[ \t]*$/m);
+  if (!returnMatch) {
     throw new Error("Pinned HttpRunner newParametersIterator return statement changed; cannot cap unique iterations.");
   }
-  const returnIndent = iteratorReturnMatch[1];
-  const returnIndex = iteratorBodyStart + iteratorReturnMatch.index;
-  source = source.slice(0, returnIndex) +
-    returnIndent + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
-    returnIndent + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
-    returnIndent + "}\n" + source.slice(returnIndex);
+  body = body.replace(returnMatch[0],
+    returnMatch[1] + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
+    returnMatch[1] + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
+    returnMatch[1] + "}\n" + returnMatch[0]);
+
+  source = source.slice(0, functionStart) + body + source.slice(functionEnd);
   if (!/^\s*"math\/rand"\s*$/m.test(source)) {
     const imports = source.match(/import \([\s\S]*?\n\)/);
     if (!imports) throw new Error("Pinned HttpRunner parameters.go imports changed; cannot add math/rand.");
