@@ -1196,6 +1196,40 @@ teststeps:
     ["901", "902", "903", "904", "905"],
     "mixed unique + random strategy must visit each sequential unique value exactly once");
 
+  // A global unique mode must not erase the iteration limit when every
+  // parameter dimension explicitly overrides its strategy to random. With no
+  // sequential Cartesian rows, upstream random dimensions still run limit times.
+  const allRandomOverridePath = path.join(workspace, "parameterized-unique-all-random-overrides.yaml");
+  await writeFile(allRandomOverridePath, `config:
+  name: real HttpRunner unique with all-random overrides
+  base_url: ${baseUrl}
+  parameters:
+    random_id: [921, 922, 923, 924, 925]
+  parameters_setting:
+    pick_order: unique
+    limit: 5
+    strategies:
+      random_id:
+        name: random-id
+        pick_order: random
+teststeps:
+  - name: execute random override under global unique mode
+    request:
+      method: GET
+      url: /random/$random_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(allRandomOverridePath, {}, true, 5);
+  assert.equal(parameterRequests.length, 5,
+    `global unique plus all-random overrides must preserve limit=5; captured requests: ${JSON.stringify(parameterRequests)}`);
+  assert.ok(parameterRequests.every(item =>
+    /^\\/random\\/(921|922|923|924|925)$/.test(item.pathname)),
+  `all-random overrides must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
+
   // Step-level parameterization repeats only the configured step. Request
   // fields are interpolated per parameter row; upstream preserves StepConfig.Name.
   const stepParameterPath = path.join(workspace, "step-parameterized.yaml");
@@ -1636,6 +1670,7 @@ teststeps:
       "real file-download response filename, content length, SHA-256 header and exact payload validation",
       "real response-header extraction and cross-step response-cookie persistence",
       "real native parameterization Cartesian product and sequential iteration limit",
+      "real unique global mode with all parameter strategies overridden to random preserves the configured iteration limit",
       "parameter-over-config and step-over-parameter variable precedence",
       "real project-root .env loading and .env-over-environs-over-config variable precedence",
       "real custom Python function plugin evaluation using a dependency installed only in the isolated project environment",
