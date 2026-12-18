@@ -1,11 +1,11 @@
 # Keploy integration plugin
 
-This plugin imports Keploy's documented API test-suite YAML into HttpRunner v5 testcase YAML. Keploy remains an independent traffic-recording tool; HttpRunner remains the execution engine inside HttpRunner Harness.
+This plugin imports native Keploy HTTP recording documents (\`version: api.keploy.io/v1beta1\`, \`kind: Http\`) and Keploy API test-suite YAML into HttpRunner v5 testcase YAML. Keploy remains an independent traffic-recording tool; HttpRunner remains the execution engine inside HttpRunner Harness.
 
 ## Current scope
 
 - Parse one or more YAML suite documents using Keploy's `name` / `steps` format.
-- Convert HTTP method, URL, request headers/body, extraction variables, and supported assertions.
+- Convert HTTP method, URL, request headers/body, extraction variables, and supported assertions.\n- For native recordings, generate status, stable response-header, and response-body validators while excluding Keploy noise paths.
 - Emit HttpRunner testcase YAML files.
 - Omit credential-bearing request headers (Authorization, Cookie, API keys) and report warnings so users can configure secrets through the approved HttpRunner secret/environment mechanism.
 - Report unsupported assertions and testcases without response validators instead of claiming full semantic equivalence.
