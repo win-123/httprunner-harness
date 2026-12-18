@@ -104,13 +104,13 @@ function normalizeRequestBody(step, request) {
     .find(([name]) => name.toLowerCase() === "content-type")?.[1] || "";
   if (String(contentType).toLowerCase().includes("application/json")) {
     if (typeof step.body === "string") {
-      try { request.json = JSON.parse(step.body); return; } catch {}
+      try { request.body = JSON.parse(step.body); return; } catch {}
     } else {
-      request.json = step.body;
+      request.body = step.body;
       return;
     }
   }
-  request.data = typeof step.body === "string" ? step.body : JSON.stringify(step.body);
+  request.body = typeof step.body === "string" ? step.body : step.body;
 }
 
 function normalizeExtract(extract, stepName, warnings) {
