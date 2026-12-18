@@ -152,12 +152,12 @@ test("propagates HttpRunner testcase conversion errors to a non-zero CLI exit", 
     await writeFile(sourcePath, `package cmd
 import "github.com/pkg/errors"
 func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, outputType OutputType) error {
-  if err := caseConverter.Convert(file, fromType, outputType); err != nil {
-    log.Error().Err(err).Str("path", file).
-      Str("outputType", outputType.String()).
-      Msg("convert case failed")
-  }
-  return nil
+	if err := caseConverter.Convert(file, fromType, outputType); err != nil {
+		log.Error().Err(err).Str("path", file).
+			Str("outputType", outputType.String()).
+			Msg("convert case failed")
+	}
+	return nil
 }
 `);
     await applyHttpRunnerConvertErrorPatch(sourcePath);
