@@ -839,7 +839,7 @@ teststeps:
   assert.equal(parameterRequests.length, 5,
     `mixed unique + random strategy must execute five unique sequential rows; captured requests: ${JSON.stringify(parameterRequests)}`);
   const mixedRows = parameterRequests.map(item => {
-    const match = item.pathname.match(/^\\/mixed\\/(901|902|903|904|905)\\/(911|912|913|914)$/);
+    const match = item.pathname.match(/^\/mixed\/(901|902|903|904|905)\/(911|912|913|914)$/);
     assert.ok(match, `mixed strategy must use configured unique and random values; got ${item.pathname}`);
     return { uniqueId: match[1], randomId: match[2] };
   });
