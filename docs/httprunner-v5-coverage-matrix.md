@@ -1,0 +1,61 @@
+# HttpRunner 5.0 compatibility coverage matrix
+
+## Baseline
+
+- Upstream repository: `httprunner/httprunner`
+- Version: `v5.0.0-250818`
+- Pinned source commit: `47996ed22fb19dd911e382002cceb898a2897f06`
+- Harness branch at audit: `feature/r2-embedded-mcp`
+- Audit baseline commit: `5727c70ec09a397bc6f3043780eb961c8a568070`
+
+This matrix separates upstream capability, Harness wiring, and evidence from a real pinned HttpRunner process. A command appearing in the CLI registry is not proof that every option or workflow has passed acceptance.
+
+## Status definitions
+
+- **Real-engine passed**: the checked-in integration workflow executes the pinned native `hrp` binary and asserts the behavior.
+- **Connected / partial acceptance**: Harness has a concrete integration path and some automated checks, but full behavior or real device execution is not accepted.
+- **Not yet verified**: upstream contains the capability, but this repository's real-engine suite does not currently exercise it.
+- **Not exposed as one-shot**: the command is deliberately routed through a managed-service lifecycle or is not in the one-shot allowlist.
+
+## Capability matrix
+
+| HttpRunner capability | Upstream evidence | Harness integration / current evidence | Status |
+|---|---|---|---|
+| CLI runtime and version health | `cmd/cli`, `hrp -v` | Signed manifest install and real `hrp -v` check in native integration | Real-engine passed |
+| API testcase execution | `run`, JSON/YAML testcase formats | Real JSON/YAML runs, request serialization, assertions, extraction, local HTTP server | Real-engine passed for listed fixtures |
+| HTTP request features | Request model and HTTP runner | Query, headers, cookies, JSON, URL-encoded form, multipart upload, download, response metadata | Real-engine passed for listed fixtures |
+| Authentication | HTTP request auth/header support | Bearer and Basic Authorization interpolation fixtures | Real-engine passed for listed fixtures |
+| Variables and environments | Config, testcase and parameter engine | YAML/JSON variables, .env precedence, extraction, workflow variable injection | Real-engine passed for listed fixtures |
+| Parameterization | Parameters iterator | Cartesian product, iteration limit, variable precedence, unique and mixed unique/random fixtures | Real-engine passed for listed fixtures |
+| Hooks and custom functions | Plugin / hook support | Isolated project Python environment, custom Python function, setup/teardown ordering | Real-engine passed for listed fixtures |
+| Workflow orchestration | Harness workflow runner around upstream runs | Multi-step login/token reuse, cancellation, timeout and temporary-overlay cleanup | Connected; listed workflow fixtures passed |
+| WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | No WebSocket fixture or WebSocket server assertion in `verify-engine-integration.mjs` at audit | Not yet verified |
+| UIXT MCP service | Upstream `cmd/mcpserver.go`, `uixt/`, and `docs/uixt/mcp-tools.md` | Managed stdio MCP initialize, tools/list schema checks (including `tap_xy`), and managed shutdown | Connected / partial acceptance |
+| Physical Android/iOS UI operations | Upstream UIXT device and driver packages | Workbench device/session/policy/workflow modules exist; native MCP test intentionally does not invoke device actions | Not yet accepted on real devices |
+| CLI conversion | Upstream `cmd/convert.go` and `convert/` (Curl, HAR, Postman, Swagger, JMeter, YAML/JSON and related converters) | `convert` is in one-shot command allowlist; no comprehensive converter-format matrix in current real-engine suite | Connected; format coverage not yet verified |
+| Report generation | Upstream `cmd/report.go`, report templates | `report` is in one-shot command allowlist; Harness has report inventory/content/archive paths | Connected; report generation/output compatibility not yet verified |
+| Pytest integration | Upstream `cmd/pytest.go` | `pytest` is in one-shot allowlist and uses managed/project Python; no broad pytest plugin matrix in current real-engine suite | Connected; partial acceptance |
+| Go/Python plugins | Upstream plugin APIs and scaffold templates | Python plugin is exercised with isolated project dependencies; patcher contains pinned funplugin compatibility patches | Python path partially accepted; Go plugin not yet verified |
+| Android/iOS CLI utilities | Upstream `adb` and `ios` commands | Both are listed in command registry; no device-backed CLI acceptance evidence in current native integration | Not yet verified |
+| MCP host (`mcphost`) | Upstream `cmd/mcphost.go` | Command is classified as managed-service, not one-shot; interactive host compatibility not covered by current real-engine suite | Not yet verified |
+| HttpRunner server | Upstream `server` command | Classified as managed-service; no end-to-end server lifecycle fixture identified in current real-engine suite | Not yet verified |
+| Shell completion / scaffold / docs | Upstream completion, startproject and wiki commands | Commands are in one-shot allowlist; not included in current native integration assertions | Not yet verified |
+
+## Confirmed test boundary
+
+The current native integration workflow runs the pinned source-built engine on Windows and macOS. The broader engine integration workflow also runs on Linux. The native integration test verifies the upstream UIXT MCP protocol without requiring a connected phone or simulator. Therefore it proves process startup, MCP initialization, tool discovery, schema presence and shutdown—not that tapping, swiping, screenshots, app installation, browser automation or AI-assisted UI flows work on physical devices.
+
+The WebSocket gap is concrete: upstream has an explicit WebSocket step implementation and a checked-in sample testcase, but the Harness real-engine fixture currently creates only an HTTP server and contains no WebSocket test case. This should be the next feature-level acceptance task, using a deterministic local WebSocket peer rather than the public echo endpoint in the upstream example.
+
+## Next acceptance order
+
+1. Add a deterministic local WebSocket peer and real-engine cases for open/handshake, ping, read, write, write-read, extraction/validation and close; run on Linux, Windows and macOS.
+2. Add converter acceptance fixtures by source format (Curl, HAR, Postman, Swagger, JMeter) and validate generated testcase semantics by executing them.
+3. Add report-generation acceptance from a known summary, then validate generated files and report inventory/preview boundaries.
+4. Add managed-service lifecycle acceptance for `server` and `mcphost`; do not route long-running services through the one-shot command executor.
+5. Add device-backed UIXT acceptance on explicitly provisioned Android/iOS runners. Until then, report device operations as connected but not hardware-accepted.
+6. Expand Go plugin, pytest, adb/ios and shell/scaffold command coverage.
+
+## Acceptance rule
+
+Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstream command family and protocol feature has a documented Harness entry point, a reproducible fixture, and passing real-engine evidence on the supported target platforms. This matrix is a living checklist, not a claim of complete compatibility.
