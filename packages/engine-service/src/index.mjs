@@ -396,6 +396,7 @@ export class HttpRunnerMcpService {
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.child = child;
       this.stdoutDecoder = new StringDecoder("utf8");
+      this.stderrDecoder = new StringDecoder("utf8");
       const handleStreamError = error => {
         if (this.child !== child) return;
         this.#fail(error, child);
