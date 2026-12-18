@@ -176,14 +176,15 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
     productAnchor[1] + "\t})\n" +
     productAnchor[1] + "}");
 
-  const returnMatch = body.match(/^([ \t]*)return iterator[ \t]*$/m);
+  const returnMatches = [...body.matchAll(/^([ \\t]*)return iterator[ \\t]*$/gm)];
+  const returnMatch = returnMatches.at(-1);
   if (!returnMatch) {
     throw new Error("Pinned HttpRunner newParametersIterator return statement changed; cannot cap unique iterations.");
   }
-  body = body.replace(returnMatch[0],
-    returnMatch[1] + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
-    returnMatch[1] + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
-    returnMatch[1] + "}\n" + returnMatch[0]);
+  body = body.slice(0, returnMatch.index) +
+    returnMatch[1] + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\\n" +
+    returnMatch[1] + "\\titerator.Limit = len(iterator.sequentialParameters)\\n" +
+    returnMatch[1] + "}\\n" + body.slice(returnMatch.index);
 
   source = source.slice(0, functionStart) + body + source.slice(functionEnd);
   if (!/^\s*"math\/rand"\s*$/m.test(source)) {
