@@ -292,3 +292,27 @@ test("failed replacement dependency installation leaves the previous environment
     assert.equal(await successful.resolve(project), null, "the changed requirements must not silently select the stale environment");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("terminates a project dependency command that exceeds its execution timeout", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-timeout-"));
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const spawnImpl = (executable, args, options) => {
+      const child = new EventEmitter();
+      child.stderr = new EventEmitter();
+      options.signal.addEventListener("abort", () => queueMicrotask(() => child.emit("close", null, "SIGTERM")), { once: true });
+      return child;
+    };
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"), pythonExecutable: "/managed/python", spawnImpl,
+    });
+    const inspection = await manager.inspect(project);
+    await assert.rejects(
+      manager.install(project, { expectedSha256: inspection.sha256 }),
+      /dependency command timed out/i,
+    );
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

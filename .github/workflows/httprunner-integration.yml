@@ -40,7 +40,7 @@ jobs:
   real-engine:
     name: Execute real HttpRunner CLI on Linux
     runs-on: ubuntu-latest
-    steps:
+    timeout-minutes: 30\n    steps:
       - name: Checkout harness
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

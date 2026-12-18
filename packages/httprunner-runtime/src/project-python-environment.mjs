@@ -84,15 +84,36 @@ async function withInstallationLock(key, task) {
   }
 }
 
-function run(executable, args, { cwd, env } = {}, spawnImpl) {
+function run(executable, args, { cwd, env, timeoutMs = 5 * 60 * 1000 } = {}, spawnImpl) {
   return new Promise((resolve, reject) => {
-    const child = spawnImpl(executable, args, { cwd, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const controller = new AbortController();
+    const child = spawnImpl(executable, args, {
+      cwd, env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+      signal: controller.signal,
+    });
     let stderr = "";
+    let timedOut = false;
+    let settled = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve();
+    };
     child.stderr?.on("data", chunk => { stderr += chunk.toString(); });
-    child.once("error", reject);
-    child.once("close", code => code === 0
-      ? resolve()
-      : reject(new Error("Project Python dependency command failed (exit " + code + "): " + stderr.trim())));
+    child.once("error", error => finish(timedOut
+      ? new Error("Project Python dependency command timed out after " + timeoutMs + " ms.")
+      : error));
+    child.once("close", code => finish(timedOut
+      ? new Error("Project Python dependency command timed out after " + timeoutMs + " ms.")
+      : code === 0
+        ? null
+        : new Error("Project Python dependency command failed (exit " + code + "): " + stderr.trim())));
   });
 }
 
