@@ -711,7 +711,14 @@ teststeps:
         case_id: [303, 404],
         tenant: ["json-tenant-a", "json-tenant-b"],
       },
-      parameters_setting: { pick_order: "sequential", limit: 2 },
+      parameters_setting: {
+        pick_order: "sequential",
+        strategies: {
+          case_id: { name: "case-id", pick_order: "sequential" },
+          tenant: { name: "tenant", pick_order: "sequential" },
+        },
+        limit: 2,
+      },
     },
     teststeps: [{
       name: "execute JSON testcase parameter values",
@@ -733,6 +740,54 @@ teststeps:
     { pathname: "/dataset/303", tenant: "json-tenant-a" },
     { pathname: "/dataset/404", tenant: "json-tenant-b" },
   ], `JSON testcase inline parameterization must execute the expected iterations and bind values; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
+
+  // Step-level parameterization repeats only the configured step. The
+  // step name itself contains a variable, which should be interpolated for
+  // each iteration just like request fields.
+  const stepParameterPath = path.join(workspace, "step-parameterized.yaml");
+  await writeFile(stepParameterPath, `config:
+  name: real HttpRunner step-level parameterization
+  base_url: ${baseUrl}
+teststeps:
+  - name: "step parameter request for $case_id"
+    parameters:
+      case_id: [501, 502]
+      tenant: [step-tenant-a, step-tenant-b]
+    parameters_setting:
+      pick_order: sequential
+      strategies:
+        case_id:
+          name: case-id
+          pick_order: sequential
+        tenant:
+          name: tenant
+          pick_order: sequential
+      limit: 2
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.id
+        assert: equals
+        expect: $case_id
+      - check: body.tenant
+        assert: equals
+        expect: $tenant
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(stepParameterPath, {}, true);
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/501", tenant: "step-tenant-a" },
+    { pathname: "/dataset/502", tenant: "step-tenant-b" },
+  ], `step-level parameters must execute each value once and remain scoped to the step; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
+  assert.ok(lastEngineOutput.includes("step parameter request for 501")
+    && lastEngineOutput.includes("step parameter request for 502"),
+  `step names must interpolate the active parameter values; output: ${lastEngineOutput.slice(-12000)}`);
 
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
