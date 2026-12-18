@@ -319,7 +319,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       assert.ok(reportInfo.isFile() && reportInfo.size > 0,
         "HttpRunner report command must create a non-empty report.html beside hrp_summary.json");
       const reportHtml = await readFile(reportPath, "utf8");
-      assert.match(reportHtml, /<html[\\s>]/i, "HttpRunner report output must be an HTML document");
+      assert.match(reportHtml, /<html[\s>]/i, "HttpRunner report output must be an HTML document");
       const emptyResultFolder = path.join(workspace, "empty-report-result");
       await mkdir(emptyResultFolder, { recursive: true });
       const missingSummaryResult = await engine.executeCommand("report", [emptyResultFolder], {
