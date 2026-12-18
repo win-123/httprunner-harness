@@ -55,7 +55,7 @@ function convertAssertion(assertion, stepName, warnings) {
   const expected = parseExpected(assertion.expected_string ?? assertion.expected);
   if (type === "status_code") {
     const value = typeof expected === "string" && /^\d+$/.test(expected) ? Number(expected) : expected;
-    return { eq: ["status_code", value] };
+    return makeValidator("status_code", value, "Keploy recorded status code");
   }
   if (type === "json_equal" || type === "json_path") {
     const path = responsePathToHttpRunner(assertion.key || assertion.path);
@@ -63,7 +63,7 @@ function convertAssertion(assertion, stepName, warnings) {
       warnings.push({ code: "UNSUPPORTED_ASSERTION", step: stepName, assertion: type, message: "JSON assertion has no supported response path." });
       return null;
     }
-    return { eq: [path, expected] };
+    return makeValidator(path, expected, "Keploy recorded response value at " + path);
   }
   if (type === "header_equal") {
     const header = assertion.key || assertion.field;
@@ -91,8 +91,8 @@ function convertResponseAssertions(step, stepName, warnings) {
   const response = step.resp || step.response;
   if (response && typeof response === "object") {
     const status = response.status ?? response.status_code;
-    if (status != null && !assertions.some(item => item.eq?.[0] === "status_code")) {
-      assertions.unshift({ eq: ["status_code", Number(status)] });
+    if (status != null && !assertions.some(item => item.check === "status_code")) {
+      assertions.unshift(makeValidator("status_code", Number(status), "Keploy recorded response status"));
     }
   }
   return assertions.length ? assertions : undefined;
