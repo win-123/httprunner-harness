@@ -196,6 +196,31 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   return { uniqueParametersPatched: true };
 }
 
+export async function applyHttpRunnerConvertErrorPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "// HttpRunner Harness: propagate testcase conversion errors to the CLI exit status.";
+  if (source.includes(marker)) return { convertErrorsPropagated: true };
+  const oldBlock = [
+    "if err := caseConverter.Convert(file, fromType, outputType); err != nil {",
+    "\t\t\t\tlog.Error().Err(err).Str(\"path\", file).",
+    "\t\t\t\t\tStr(\"outputType\", outputType.String()).",
+    "\t\t\t\t\tMsg(\"convert case failed\")",
+    "\t\t\t}"
+  ].join("\n");
+  if (!source.includes(oldBlock)) {
+    throw new Error("Pinned HttpRunner CmdConvert error handling changed; refusing an unreviewed patch.");
+  }
+  const newBlock = [
+    "if err := caseConverter.Convert(file, fromType, outputType); err != nil {",
+    "\t\t\t\t" + marker,
+    "\t\t\t\treturn errors.Wrapf(err, \"convert case failed: %s\", file)",
+    "\t\t\t}"
+  ].join("\n");
+  source = source.replace(oldBlock, newBlock);
+  await writeFile(sourcePath, source, "utf8");
+  return { convertErrorsPropagated: true };
+}
+
 export async function applyHttpRunnerMapKeyPatch(sourcePath) {
   let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
   const marker = "// HttpRunner Harness: stringify interface-backed YAML map keys before variable parsing.";
@@ -273,6 +298,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
 
   await applyHttpRunnerUniqueParametersPatch(path.join(root, "parameters.go"));
   await applyHttpRunnerMapKeyPatch(path.join(root, "parser.go"));
+  await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
