@@ -39,6 +39,15 @@ Every result must record the upstream HttpRunner commit/version, Harness commit,
 | Web workbench | Localhost binding, browser access, session lifecycle and documented deployment boundaries | Browser smoke test and deployment security review | IMPLEMENTED foundations; production deployment NOT VERIFIED |
 | Extensibility | Upstream plugin/custom-function discovery and compatibility with documented extension API | Install and execute representative third-party/custom extension fixtures | NOT VERIFIED |
 
+## Parameterization acceptance update — 2026-12-18
+
+This update supersedes the earlier R2 entries below that described unique selection as NOT VERIFIED or awaiting execution.
+
+- Harness commit `0a504bd3316c33f4f23751c42c2954c73739965e` fixes the unique-iteration limit clamp by inserting it before the final `return iterator` in the pinned `newParametersIterator` function. The previous implementation could place the clamp after the empty-input early return, leaving non-empty runs uncapped.
+- The real-engine fixture `parameterized-unique.yaml` requests five unique values with `limit: 12`; Linux, Windows and macOS logs all report `testcase-passed` with five captured requests. Native Windows and macOS engine integration jobs and the Linux real-engine workflow completed successfully in workflow run [50206303338](https://github.com/win-123/httprunner-harness/actions/runs/50206303338) and [50206303367](https://github.com/win-123/httprunner-harness/actions/runs/50206303367). Source CI, runtime platform tests and four-platform runtime build verification for the same Harness commit also completed successfully in run [50206303366](https://github.com/win-123/httprunner-harness/actions/runs/50206303366), [50206303449](https://github.com/win-123/httprunner-harness/actions/runs/50206303449) and [50206303360](https://github.com/win-123/httprunner-harness/actions/runs/50206303360).
+- Acceptance scope is limited to all-sequential/unique datasets and the five-value over-limit regression. Mixed random plus unique dimensions, distribution guarantees, and complete parameterization/report parity remain NOT VERIFIED. This does not establish full HttpRunner 5.0 compatibility.
+- Desktop development installer jobs in run [50206303358](https://github.com/win-123/httprunner-harness/actions/runs/50206303358) are still packaging at the time of this update. Successful runtime builds and published ephemeral runtime artifacts are not installer artifacts; do not claim new Windows or macOS installers are available until installer verification and upload complete. Production installer signing remains separately blocked.
+
 ## Parameterization findings — R2 (2026-12-18)
 
 - Harness commit `cfe91c0fd94644a3cb91070946496d2144ce1769` corrected the fixture model: independent sequential parameter arrays are expanded as a Cartesian product by the pinned upstream engine. Related values that must stay paired now use one composite parameter dataset.
