@@ -554,9 +554,8 @@ try {
     body: { from: "postman", enabled: true },
   }, "Postman conversion must preserve method, URL query, custom header and JSON body through real execution");
 
-  // The pinned upstream CLI logs conversion errors but currently returns
-  // exit status 0 from CmdConvert.RunE. Assert the diagnostic and absence of
-  // output instead of treating the process exit code as conversion success.
+  // The pinned upstream CLI compatibility patch must propagate conversion
+  // failures to a non-zero process result and must not leave partial output.
   const invalidHarPath = path.join(workspace, "invalid-recording.har");
   const invalidHarOutput = path.join(workspace, "invalid-recording_test.yaml");
   await writeFile(invalidHarPath, "{ invalid HAR JSON");
@@ -567,8 +566,8 @@ try {
     cwd: workspace, timeoutMs: 30000,
     onOutput: event => { invalidHarOutputText = (invalidHarOutputText + event.text).slice(-32768); },
   });
-  assert.equal(invalidHarConversion.status, "succeeded",
-    "pinned upstream hrp convert currently masks HAR conversion errors at the command exit level");
+  assert.equal(invalidHarConversion.status, "failed",
+    "malformed HAR input must produce a non-zero CLI result after the compatibility patch");
   assert.match(invalidHarOutputText, /convert case failed/i,
     "malformed HAR input must produce an explicit upstream conversion error diagnostic");
   await assert.rejects(access(invalidHarOutput), { code: "ENOENT" },
@@ -584,8 +583,8 @@ try {
     cwd: workspace, timeoutMs: 30000,
     onOutput: event => { invalidPostmanOutputText = (invalidPostmanOutputText + event.text).slice(-32768); },
   });
-  assert.equal(invalidPostmanConversion.status, "succeeded",
-    "pinned upstream hrp convert currently masks Postman conversion errors at the command exit level");
+  assert.equal(invalidPostmanConversion.status, "failed",
+    "malformed Postman input must produce a non-zero CLI result after the compatibility patch");
   assert.match(invalidPostmanOutputText, /convert case failed/i,
     "malformed Postman input must produce an explicit upstream conversion error diagnostic");
   await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
