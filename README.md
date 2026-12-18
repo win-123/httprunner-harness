@@ -7,7 +7,9 @@ HttpRunner Harness preserves HttpRunner's existing automation capabilities and a
 ## Product principles
 
 - Preserve HttpRunner API testing, browser automation, mobile UI automation, performance testing, CLI workflows, testcase formats, reports, and plugin extensibility.
-- Keep HttpRunner as the execution engine; integrate through supported CLI and MCP interfaces.
+- Keep HttpRunner as the built-in API automation plugin and execution engine; integrate through supported CLI and MCP interfaces.
+- Keep Keploy as an optional traffic-recording/import plugin that converts supported recorded API suites into HttpRunner testcase files.
+- Use the DeepSeek Harness / Cordis plugin manager as the generic extension foundation; do not build a competing plugin manager.
 - Use DeepSeek Harness / Cordis as the agent and plugin foundation.
 - Make common tasks discoverable through a visual workspace, testcase editor, workflow builder, live run monitor, screenshots, and reports.
 - Keep Windows/macOS native automation behind a permission-gated, platform-neutral contract.
@@ -53,6 +55,14 @@ The Node.js workbench, application-managed HttpRunner runtime manager, engine se
 **Still required before production release:** configure a stable production Ed25519 trust anchor and matching signing secret, configure Windows/macOS code-signing certificates and notarization as applicable, and complete physical-device acceptance for device-dependent UIXT operations. For a zero-downtime signing-key rotation, first add the new public key alongside the old key and distribute installers that trust both; keep signing with the old private key until those installers are deployed, then switch the signing secret. Retain both public keys until the supported installed base has migrated. See the [runtime signing and key rotation runbook](docs/runtime-signing.md).
 
 **Hardware validation remains separate:** UIXT device actions require a connected Android/iOS device and applicable OS permissions. Passing MCP tool discovery does not prove that a physical device is connected or that every upstream capability is exposed in the workbench.
+
+## Plugin architecture and Keploy
+
+The intended product architecture is a general AI desktop workspace built on DeepSeek Harness / Cordis, with HttpRunner as a built-in core capability and Keploy as an optional recording/import capability. Other Harness plugins and MCP servers can be connected without coupling them to HttpRunner.
+
+The Keploy importer currently targets the documented API Test Suite YAML format and emits HttpRunner testcase YAML. It does not yet import every native `keploy record` fixture, dependency mock, or Keploy secret file. Unsupported assertions and omitted credential headers are reported for review. See [Keploy integration scope and acceptance](docs/keploy-integration.md).
+
+**Integration status:** the current desktop startup path is still the custom Electron/workbench composition. The DeepSeek Harness / Cordis runtime and upstream plugin manager have not yet been wired into desktop startup. The migration plan and acceptance gates are documented in [architecture](docs/architecture.md); this is not yet a completed DeepSeek Harness integration.
 
 ## Upstream projects
 
