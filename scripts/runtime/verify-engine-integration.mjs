@@ -355,7 +355,7 @@ func main() {
     }, 120000);
     child.stdout.on("data", chunk => {
       stdout += chunk.toString("utf8");
-      const match = stdout.match(/WS_FIXTURE_READY=(ws:\/\/[^\\s]+)/);
+      const match = stdout.match(/WS_FIXTURE_READY=(ws:\/\/[^\s]+)/);
       if (match) {
         clearTimeout(timer);
         resolve({ child, url: match[1] });
