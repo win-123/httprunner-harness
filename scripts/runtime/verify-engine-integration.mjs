@@ -1689,6 +1689,11 @@ teststeps:
   }, null, 2));
 } finally {
   if (websocketFixture?.child && websocketFixture.child.exitCode === null) websocketFixture.child.kill();
-  await new Promise(resolve => server.close(resolve));
+  // HttpRunner's HTTP client may leave keep-alive sockets open after the final
+  // assertion. Stop accepting requests, force-close remaining connections, and
+  // wait for the fixture server to finish before removing its workspace.
+  const serverClosed = new Promise(resolve => server.close(resolve));
+  server.closeAllConnections?.();
+  await serverClosed;
   await rm(workspace, { recursive: true, force: true });
 }
