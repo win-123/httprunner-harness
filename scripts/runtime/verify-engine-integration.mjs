@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../../packages/httprunner-runtime/src/index.mjs";
@@ -379,7 +379,18 @@ func main() {
   if err := http.Serve(listener, mux); err != nil { panic(err) }
 }
 `);
-  const child = spawn("go", ["run", sourcePath], {
+  // Build a standalone fixture executable instead of using "go run".
+  // go run starts a wrapper process plus a compiled child; killing only the
+  // wrapper can orphan the WebSocket server and keep the CI job alive.
+  const fixtureExecutable = path.join(
+    workspace,
+    runtimePlatform === "win32" ? "websocket-fixture-server.exe" : "websocket-fixture-server",
+  );
+  execFileSync("go", ["build", "-o", fixtureExecutable, sourcePath], {
+    cwd: path.resolve("upstream/httprunner"),
+    stdio: "pipe",
+  });
+  const child = spawn(fixtureExecutable, [], {
     cwd: path.resolve("upstream/httprunner"),
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -1688,7 +1699,16 @@ teststeps:
     ],
   }, null, 2));
 } finally {
-  if (websocketFixture?.child && websocketFixture.child.exitCode === null) websocketFixture.child.kill();
+  if (websocketFixture?.child && websocketFixture.child.exitCode === null && websocketFixture.child.signalCode === null) {
+    websocketFixture.child.kill();
+    await new Promise(resolve => {
+      if (websocketFixture.child.exitCode !== null || websocketFixture.child.signalCode !== null) {
+        resolve();
+      } else {
+        websocketFixture.child.once("exit", resolve);
+      }
+    });
+  }
   // HttpRunner's HTTP client may leave keep-alive sockets open after the final
   // assertion. Stop accepting requests, force-close remaining connections, and
   // wait for the fixture server to finish before removing its workspace.
