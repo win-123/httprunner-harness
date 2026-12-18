@@ -2069,14 +2069,14 @@ test("reports the application-managed Python environment when no project environ
 test("decodes MCP stderr correctly when UTF-8 characters span stream chunks", async () => {
   const child = fakeChild();
   child.stdin.on("data", data => {
-    for (const line of data.toString("utf8").trim().split("\\n")) {
+    for (const line of data.toString("utf8").trim().split("\n")) {
       if (!line) continue;
       const request = JSON.parse(line);
       if (request.id === undefined) continue;
       const result = request.method === "initialize"
         ? { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
         : { tools: [] };
-      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     }
   });
   const { HttpRunnerMcpService } = await import("../src/index.mjs");
