@@ -711,15 +711,18 @@ teststeps:
     config: {
       name: "real HttpRunner JSON testcase parameterization",
       base_url: baseUrl,
+      // Keep related values in one composite parameter so each row is
+      // paired. Separate parameter arrays form a Cartesian product upstream.
       parameters: {
-        case_id: [303, 404],
-        tenant: ["json-tenant-a", "json-tenant-b"],
+        "case_id-tenant": [
+          [303, "json-tenant-a"],
+          [404, "json-tenant-b"],
+        ],
       },
       parameters_setting: {
         pick_order: "sequential",
         strategies: {
-          case_id: { name: "case-id", pick_order: "sequential" },
-          tenant: { name: "tenant", pick_order: "sequential" },
+          "case_id-tenant": { name: "case-id-tenant", pick_order: "sequential" },
         },
         limit: 2,
       },
@@ -754,17 +757,17 @@ teststeps:
   base_url: ${baseUrl}
 teststeps:
   - name: "step parameter request for $case_id"
+    # Related values must share one composite parameter row. Independent
+    # arrays are expanded as a Cartesian product by upstream HttpRunner.
     parameters:
-      case_id: [501, 502]
-      tenant: [step-tenant-a, step-tenant-b]
+      case_id-tenant:
+        - [501, step-tenant-a]
+        - [502, step-tenant-b]
     parameters_setting:
       pick_order: sequential
       strategies:
-        case_id:
-          name: case-id
-          pick_order: sequential
-        tenant:
-          name: tenant
+        case_id-tenant:
+          name: case-id-tenant
           pick_order: sequential
       limit: 2
     request:
