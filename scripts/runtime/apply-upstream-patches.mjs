@@ -160,29 +160,29 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   source = source.replace(strategyLine,
     strategyIndent + "if strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyLine);
 
-  const productAnchor = source.match(/^([ \\t]*)iterator\\.sequentialParameters = GenCartesianProduct\\(parametersList\\)[ \\t]*$/m);
+  const productAnchor = source.match(/^([ \t]*)iterator\.sequentialParameters = GenCartesianProduct\(parametersList\)[ \t]*$/m);
   if (!productAnchor) {
     throw new Error("Pinned HttpRunner Cartesian-product initialization changed; cannot patch unique strategy.");
   }
   const productIndent = productAnchor[1];
   source = source.replace(productAnchor[0],
-    productAnchor[0] + "\\n" +
-    productIndent + "if uniqueOrder && len(iterator.sequentialParameters) > 1 {\\n" +
-    productIndent + "\\t// HttpRunner Harness: implement unique parameter iteration without replacement.\\n" +
-    productIndent + "\\trand.Shuffle(len(iterator.sequentialParameters), func(i, j int) {\\n" +
-    productIndent + "\\t\\titerator.sequentialParameters[i], iterator.sequentialParameters[j] = iterator.sequentialParameters[j], iterator.sequentialParameters[i]\\n" +
-    productIndent + "\\t})\\n" +
+    productAnchor[0] + "\n" +
+    productIndent + "if uniqueOrder && len(iterator.sequentialParameters) > 1 {\n" +
+    productIndent + "\t// HttpRunner Harness: implement unique parameter iteration without replacement.\n" +
+    productIndent + "\trand.Shuffle(len(iterator.sequentialParameters), func(i, j int) {\n" +
+    productIndent + "\t\titerator.sequentialParameters[i], iterator.sequentialParameters[j] = iterator.sequentialParameters[j], iterator.sequentialParameters[i]\n" +
+    productIndent + "\t})\n" +
     productIndent + "}");
 
-  const returnAnchor = source.match(/^([ \\t]*)return iterator[ \\t]*\\n}\\n\\ntype ParametersIterator struct \\{/m);
+  const returnAnchor = source.match(/^([ \t]*)return iterator[ \t]*\n}\n\ntype ParametersIterator struct \{/m);
   if (!returnAnchor) {
     throw new Error("Pinned HttpRunner iterator return boundary changed; cannot cap unique iterations.");
   }
   const returnIndent = returnAnchor[1];
   source = source.replace(returnAnchor[0],
-    returnIndent + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\\n" +
-    returnIndent + "\\titerator.Limit = len(iterator.sequentialParameters)\\n" +
-    returnIndent + "}\\n" + returnAnchor[0]);
+    returnIndent + "if uniqueOrder && iterator.Limit > len(iterator.sequentialParameters) {\n" +
+    returnIndent + "\titerator.Limit = len(iterator.sequentialParameters)\n" +
+    returnIndent + "}\n" + returnAnchor[0]);
 
   if (!/^\s*"math\/rand"\s*$/m.test(source)) {
     const imports = source.match(/import \([\s\S]*?\n\)/);
