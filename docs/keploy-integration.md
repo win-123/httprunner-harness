@@ -2,53 +2,72 @@
 
 ## Product contract
 
-Keploy is an optional recording/import plugin. HttpRunner remains the native execution engine. The first milestone converts Keploy's documented API test-suite YAML into HttpRunner v5 YAML without requiring users to install Keploy or HttpRunner globally.
+Keploy is an optional traffic-recording and import plugin. HttpRunner remains the testcase execution engine. Users should not need to install either tool globally: Keploy CLI lifecycle and HttpRunner runtime are intended to be managed by the application.
 
 ## Data flow
 
 ```text
-Keploy recording / API test suite
-             |
-             v
-      Keploy importer
-             |
-             v
-   schema validation + warnings
-             |
-             v
- HttpRunner testcase YAML preview
-             |
-             v
- user review / secret configuration
-             |
-             v
- application-managed HttpRunner runtime
-             |
-             v
-       run history + report
+Keploy record (HTTP traffic)
+          |
+          v
+  versioned Keploy YAML
+          |
+          v
+  Keploy importer plugin
+          |
+          v
+schema validation + redaction warnings
+          |
+          v
+HttpRunner v5 testcase YAML preview
+          |
+          v
+user review / secret configuration
+          |
+          v
+application-managed HttpRunner runtime
+          |
+          v
+run history + report
 ```
+
+## Current conversion support
+
+- Native Keploy HTTP recording documents: `version: api.keploy.io/v1beta1`, `kind: Http`, `spec.req`, `spec.resp`, and `spec.assertions.noise`.
+- Keploy API Test Suite YAML: ordered `name` / `steps` documents.
+- Request method, URL, headers, query parameters, JSON/raw body, and supported extraction paths.
+- Response status, stable response headers, and response-body validators.
+- Noise paths are excluded from response validators.
+- HTTP recordings can be converted into standalone HttpRunner YAML files.
 
 ## Security and fidelity
 
-- Never import Keploy `secret.yaml` or dependency mocks as testcase content.
-- Credential-bearing headers are omitted by default and surfaced as warnings.
-- Imported body fields may also contain secrets; the UI must provide a review/redaction step before saving or committing generated cases.
-- Unsupported Keploy assertions must be visible in conversion diagnostics.
-- A generated testcase with no supported response validators must be labeled as incomplete until reviewed.
-- Do not invoke recording against a user's service without an explicit user action.
-- Do not claim that Keploy's own replay mocks are equivalent to HttpRunner behavior. The first milestone transfers HTTP request/response expectations only.
-
-## Compatibility scope
-
-Initial converter support targets the documented Keploy API Test Suite YAML structure: suite `name`, ordered `steps`, HTTP `method`, `url`, `headers`, `body`, optional `extract`, and supported `assert` entries. The native CLI recording format and mock schema require separate versioned fixtures and acceptance tests before import is enabled for them.
+- Credential-bearing request headers are omitted by default and reported as warnings.
+- Host, Content-Length, Connection and other transport-managed request headers are omitted so the HTTP client can calculate them.
+- Keploy dependency mocks and secret files are not imported. A generated testcase therefore does not automatically reproduce Keploy's dependency-isolated replay environment.
+- gRPC and other non-HTTP recording kinds are not imported.
+- Body content may itself contain credentials or personal data; review it before saving, sharing, or committing generated cases.
+- Do not start recording against an application without an explicit user action.
+- A generated testcase is not considered accepted until it executes against the intended service and its assertions are reviewed.
 
 ## Acceptance checklist
 
-- [x] Parse single and multi-document suite YAML.
-- [x] Convert request method, URL, headers, JSON/raw body, extraction and supported assertions.
-- [x] Omit credential-bearing headers with explicit diagnostics.
-- [x] Report unsupported assertions and missing response validators.
-- [ ] Add pinned HttpRunner real-engine execution test for generated cases.
-- [ ] Add versioned fixtures from actual `keploy record` output.
-- [ ] Add Keploy CLI managed lifecycle and desktop UI.
-- [ ] Add import preview, secret mapping, and end-to-end user acceptance.
+- [x] Parse single and multi-document Keploy YAML.
+- [x] Import native versioned `kind: Http` documents.
+- [x] Convert request method, URL, headers, JSON/raw body, query parameters, and extraction paths.
+- [x] Convert status and stable response validators.
+- [x] Exclude recorded noise paths.
+- [x] Omit credential-bearing and transport-managed headers with diagnostics.
+- [x] Report unsupported protocols, dependency mocks, and unsupported assertions.
+- [x] Add pinned HttpRunner real-engine execution of a generated native Keploy testcase.
+- [ ] Verify import against a live capture generated by the pinned Keploy CLI version.
+- [ ] Add application-managed Keploy CLI installation and record/stop lifecycle.
+- [ ] Add workbench import preview, redaction controls, and destination selection.
+- [ ] Translate dependency mocks into an explicitly configured HttpRunner test environment.
+- [ ] Complete end-to-end Windows and macOS recording acceptance.
+
+## Upstream references
+
+- Keploy native recording example: https://keploy.io/docs/quickstart/samples-microservices/
+- Keploy noise fields: https://keploy.io/docs/traffic-replay/auto-replay/noise/
+- HttpRunner validators: https://httprunner.com/docs/user-guide/enhance-tests/validate/
