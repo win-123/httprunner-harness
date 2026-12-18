@@ -695,11 +695,15 @@ export class HttpRunnerMcpService {
     this.pending.clear();
   }
   #closed(code, signal, child = this.child) {
-    if (!child || this.child !== child || this.state === "stopping" || this.state === "stopped") return;
-    const startupInProgress = this.state === "starting";
+    if (!child || this.child !== child) return;
     const decoderTail = this.stdoutDecoder?.end() || "";
-    const trailingFrame = this.buffer + decoderTail;
+    const stderrTail = this.stderrDecoder?.end() || "";
+    if (stderrTail) this.stderrTail = (this.stderrTail + stderrTail).slice(-8192);
     this.stdoutDecoder = null;
+    this.stderrDecoder = null;
+    if (this.state === "stopping" || this.state === "stopped") return;
+    const startupInProgress = this.state === "starting";
+    const trailingFrame = this.buffer + decoderTail;
     this.error = this.error || (trailingFrame.trim()
       ? "HttpRunner MCP server exited with an incomplete stdio frame."
       : "HttpRunner MCP server exited (code " + code + ", signal " + signal + ").");
