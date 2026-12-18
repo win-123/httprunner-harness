@@ -144,20 +144,17 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   const marker = "// HttpRunner Harness: implement unique parameter iteration without replacement.";
   if (source.includes(marker)) return { uniqueParametersPatched: true };
 
-  // Scope every anchor to newParametersIterator. The upstream file has other
-  // iterator-related functions; global replacements can declare uniqueOrder
-  // in the wrong lexical scope and leave the builder referring to an undefined name.
   const functionStart = source.indexOf("func newParametersIterator(");
   const functionEnd = source.indexOf("\ntype ParametersIterator struct", functionStart);
   if (functionStart < 0 || functionEnd < 0) {
     throw new Error("Pinned HttpRunner newParametersIterator boundaries changed; refusing an unscoped patch.");
   }
   let body = source.slice(functionStart, functionEnd);
-  const listAnchor = "parametersList := make([]Parameters, 0)";
-  if (!body.includes(listAnchor)) {
-    throw new Error("Pinned HttpRunner parameters iterator list initialization changed; cannot patch unique strategy.");
-  }
-  body = body.replace(listAnchor, listAnchor + "\n\tuniqueOrder := config.PickOrder == pickOrderUnique");
+  const signatureEnd = body.indexOf("{");
+  if (signatureEnd < 0) throw new Error("Pinned HttpRunner iterator builder signature changed.");
+  body = body.slice(0, signatureEnd + 1) +
+    "\n\tuniqueOrder := config != nil && config.PickOrder == pickOrderUnique" +
+    body.slice(signatureEnd + 1);
 
   const strategyAnchor = body.match(/^([ \t]*)\/\/ group parameters by pick order strategy[ \t]*$/m);
   if (!strategyAnchor) {
