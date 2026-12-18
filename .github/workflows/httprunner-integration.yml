@@ -93,4 +93,13 @@ jobs:
           HTTPRUNNER_HRP_BINARY: ${{ github.workspace }}/dist/hrp
           HTTPRUNNER_SOURCE_COMMIT: 47996ed22fb19dd911e382002cceb898a2897f06
           HTTPRUNNER_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
-        run: node scripts/runtime/verify-engine-integration.mjs
+        shell: bash
+        run: node scripts/runtime/verify-engine-integration.mjs 2>&1 | tee integration.log
+      - name: Upload real-engine integration log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: httprunner-integration-linux
+          path: integration.log
+          if-no-files-found: warn
+          retention-days: 14
