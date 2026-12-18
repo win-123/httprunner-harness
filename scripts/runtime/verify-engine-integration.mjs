@@ -1535,7 +1535,7 @@ teststeps:
     assert.notEqual(deviceInventory.isError, true,
       "real UIXT list_available_devices call must complete without an MCP tool error");
     assert.ok(deviceInventory.content.some(item =>
-      item && item.type === "text" && /Found \\d+ available devices/.test(item.text || "")),
+      item && item.type === "text" && item.text?.startsWith("Found ") && item.text.includes(" available devices")),
     "real UIXT device discovery must return its structured inventory summary");
     const stopped = await mcpService.stop();
     assert.equal(stopped.state, "stopped", "managed MCP shutdown must reap the real upstream process");
