@@ -35,7 +35,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | Physical Android/iOS UI operations | Upstream UIXT device and driver packages | Workbench device/session/policy/workflow modules exist; native MCP test intentionally does not invoke device actions | Not yet accepted on real devices |
 | CLI conversion — Curl to YAML | Upstream `cmd/convert.go`, `convert/from_curl.go` | Native integration invokes pinned `hrp convert --from-curl --to-yaml`, checks generated testcase and executes it against the local HTTP fixture; verifies POST method, query, custom header and JSON body arrive unchanged | Fixture implemented; CI evidence pending |
 | CLI conversion — HAR to YAML | Upstream `cmd/convert.go`, `convert/from_har.go` | Native integration invokes pinned `hrp convert --from-har --to-yaml`, then executes generated YAML and checks method, query, custom header and JSON body against the local HTTP fixture | Fixture implemented; CI evidence pending |
-| CLI conversion — Postman to YAML | Upstream `cmd/convert.go`, `convert/from_postman.go` | Not yet covered by a format-specific real-engine fixture | Not yet verified |
+| CLI conversion — Postman to YAML | Upstream `cmd/convert.go`, `convert/from_postman.go` (Postman Collection v2.1 model) | Native integration invokes pinned `hrp convert --from-postman --to-yaml`, then executes generated YAML and checks method, query, custom header and JSON body against the local HTTP fixture | Fixture implemented; CI evidence pending |
 | CLI conversion — Swagger / JMeter | Upstream `convert/from_swagger.go`, `convert/from_jmeter.go`, `convert/README.md` | Upstream Swagger source remains TODO and JMeter source is a stub; upstream README matrix marks both unsupported | Upstream unsupported |
 | Report generation | Upstream `cmd/report.go`, report templates | `report` is in one-shot command allowlist; Harness has report inventory/content/archive paths | Connected; report generation/output compatibility not yet verified |
 | Pytest integration | Upstream `cmd/pytest.go` | `pytest` is in one-shot allowlist and uses managed/project Python; no broad pytest plugin matrix in current real-engine suite | Connected; partial acceptance |
@@ -54,7 +54,7 @@ WebSocket acceptance code is now present in the pinned-engine integration fixtur
 ## Next acceptance order
 
 1. Confirm existing WebSocket, Curl and HAR fixtures pass on Linux, Windows and macOS; fix any engine or cross-platform fixture issues found.
-2. Add Postman conversion acceptance and execute the generated testcase; keep Swagger/JMeter classified according to actual upstream support.
+2. Confirm the Postman v2.1 conversion fixture passes on Linux, Windows and macOS; keep Swagger/JMeter classified according to actual upstream support.
 3. Add report-generation acceptance from a known summary, then validate generated files and report inventory/preview boundaries.
 4. Add managed-service lifecycle acceptance for `server` and `mcphost`; do not route long-running services through the one-shot command executor.
 5. Add device-backed UIXT acceptance on explicitly provisioned Android/iOS runners. Until then, report device operations as connected but not hardware-accepted.
