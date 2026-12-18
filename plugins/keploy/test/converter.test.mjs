@@ -36,14 +36,14 @@ test("converts Keploy suite steps into HttpRunner testcase structure", () => {
   const testcase = result.testcases[0];
   assert.equal(testcase.config.name, "Keploy: User CRUD");
   assert.equal(testcase.teststeps.length, 2);
-  assert.deepEqual(testcase.teststeps[0].request.json, { name: "Alice", email: "alice@example.test" });
+  assert.deepEqual(testcase.teststeps[0].request.body, { name: "Alice", email: "alice@example.test" });
   assert.equal(testcase.teststeps[0].request.method, "POST");
   assert.equal(testcase.teststeps[0].request.headers["X-Request-Source"], "keploy");
   assert.equal("Authorization" in testcase.teststeps[0].request.headers, false);
   assert.deepEqual(testcase.teststeps[0].extract, { user_id: "$.id" });
   assert.deepEqual(testcase.teststeps[0].validate, [
-    { eq: ["status_code", 201] },
-    { eq: ["body.name", "Alice"] },
+    { check: "status_code", assert: "equals", expect: 201, msg: "Keploy recorded status code" },
+    { check: "body.name", assert: "equals", expect: "Alice", msg: "Keploy recorded response value at body.name" },
   ]);
   assert.ok(result.warnings.some(item => item.code === "SENSITIVE_HEADER_OMITTED"));
 });
