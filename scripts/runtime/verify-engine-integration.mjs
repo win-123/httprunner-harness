@@ -71,7 +71,7 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
-  if (pathname.startsWith("/dataset/") || pathname === "/priority") parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
+  if (pathname.startsWith("/dataset/") || pathname === "/priority" || pathname.startsWith("/random/")) parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname === "/hook-check") hookRequests.push({ value: new URL(req.url, baseUrl).searchParams.get("value") });
   if (pathname.startsWith("/resources/")) resourceRequests.push(pathname);
@@ -748,9 +748,39 @@ teststeps:
     { pathname: "/dataset/404", tenant: "json-tenant-b" },
   ], `JSON testcase inline parameterization must execute the expected iterations and bind values; captured requests: ${JSON.stringify(parameterRequests)}; captured HttpRunner output: ${lastEngineOutput.slice(-12000)}`);
 
-  // Step-level parameterization repeats only the configured step. The
-  // step name itself contains a variable, which should be interpolated for
-  // each iteration just like request fields.
+  // Random parameter strategy: validate the real upstream engine selects
+  // only configured values and honors the requested iteration limit. Do not
+  // assert a particular order or require all values to appear; random sampling
+  // is with replacement in the pinned HttpRunner implementation.
+  const randomParameterPath = path.join(workspace, "parameterized-random.yaml");
+  await writeFile(randomParameterPath, `config:
+  name: real HttpRunner random parameter strategy
+  base_url: ${baseUrl}
+  parameters:
+    random_id: [701, 702, 703, 704, 705]
+  parameters_setting:
+    pick_order: random
+    limit: 12
+teststeps:
+  - name: execute one randomly selected parameter
+    request:
+      method: GET
+      url: /random/$random_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(randomParameterPath, {}, true, 12);
+  assert.equal(parameterRequests.length, 12,
+    `random parameter strategy must honor limit=12; captured requests: ${JSON.stringify(parameterRequests)}`);
+  assert.ok(parameterRequests.every(item =>
+    /^\\/random\\/(701|702|703|704|705)$/.test(item.pathname)),
+  `random parameter strategy must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
+
+  // Step-level parameterization repeats only the configured step. Request
+  // fields are interpolated per parameter row; upstream preserves StepConfig.Name.
   const stepParameterPath = path.join(workspace, "step-parameterized.yaml");
   await writeFile(stepParameterPath, `config:
   name: real HttpRunner step-level parameterization
