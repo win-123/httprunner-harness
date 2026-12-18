@@ -151,12 +151,14 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   source = source.replace(listAnchor,
     listAnchor + "\tuniqueOrder := config.PickOrder == pickOrderUnique\n");
 
-  const strategyAnchor = "\t\t// group parameters by pick order strategy\n";
-  if (!source.includes(strategyAnchor)) {
+  const strategyAnchor = source.match(/^([ \t]*)\/\/ group parameters by pick order strategy[ \t]*$/m);
+  if (!strategyAnchor) {
     throw new Error("Pinned HttpRunner parameter strategy grouping changed; cannot patch unique strategy.");
   }
-  source = source.replace(strategyAnchor,
-    "\t\tif strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyAnchor);
+  const strategyIndent = strategyAnchor[1];
+  const strategyLine = strategyAnchor[0];
+  source = source.replace(strategyLine,
+    strategyIndent + "if strategy.PickOrder == pickOrderUnique { uniqueOrder = true }\n" + strategyLine);
 
   const productAnchor = "\titerator.sequentialParameters = GenCartesianProduct(parametersList)\n";
   if (!source.includes(productAnchor)) {
