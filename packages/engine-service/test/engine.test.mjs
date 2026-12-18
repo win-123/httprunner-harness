@@ -272,6 +272,27 @@ test("waits for managed process spawn before honoring shutdown", async () => {
   assert.equal(stopped.running, false);
 });
 
+test("decodes managed service UTF-8 output split across stream chunks", async () => {
+  const child = fakeChild();
+  const output = [];
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "mcphost",
+    onOutput: event => output.push(event),
+  });
+  await service.start();
+  const bytes = Buffer.from("中文输出", "utf8");
+  child.stdout.write(bytes.subarray(0, 2));
+  child.stdout.write(bytes.subarray(2, 5));
+  child.stdout.write(bytes.subarray(5));
+  assert.deepEqual(output, [{
+    command: "mcphost",
+    stream: "stdout",
+    text: "中文输出",
+  }]);
+  await service.stop();
+});
+
 test("does not report a managed process stopped before it is reaped", async () => {
   const child = fakeChild();
   child.kill = signal => { child.killed = true; child.lastSignal = signal; return true; };
