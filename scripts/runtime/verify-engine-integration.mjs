@@ -418,6 +418,37 @@ try {
   assert.equal(runtime.version, version);
   assert.equal(runtimeManager.getSnapshot().phase, "ready");
 
+  // Smoke-test the real upstream Cobra command surface and representative
+  // flags. This is deliberately a discovery check, not a claim of full CLI
+  // flag/exit-code parity; the full golden CLI matrix remains a release gate.
+  async function verifyCliHelp(args, expected, label) {
+    let output = "";
+    const result = await engine.execute(args, {
+      cwd: workspace,
+      timeoutMs: 15000,
+      onOutput: event => { output = (output + event.text).slice(-128 * 1024); },
+    });
+    assert.equal(result.status, "succeeded",
+      "upstream " + label + " help must exit successfully: " + JSON.stringify(result) + "; output: " + output.slice(-8000));
+    for (const fragment of expected) {
+      assert.ok(output.includes(fragment),
+        "upstream " + label + " help must expose " + fragment + "; output: " + output.slice(-8000));
+    }
+  }
+  console.log(JSON.stringify({ integrationStage: "cli-surface" }));
+  await verifyCliHelp(["--help"], [
+    "adb", "build", "completion", "convert", "help", "ios",
+    "mcp-server", "mcphost", "pytest", "report", "run", "server", "startproject", "wiki",
+  ], "root");
+  await verifyCliHelp(["convert", "--help"], [
+    "--from-har", "--from-postman", "--from-curl",
+    "--to-yaml", "--to-pytest", "--output-dir", "--profile",
+  ], "convert");
+  await verifyCliHelp(["run", "--help"], [
+    "--continue-on-failure", "--save-tests", "--case-timeout",
+    "--mcp-config", "--enable-auto-popup-handler",
+  ], "run");
+
   // Verify the built-in HttpRunner converter itself, not a Harness-side
   // reimplementation: convert a representative curl command to YAML, then
   // execute the generated testcase with the same pinned hrp binary.
@@ -1592,6 +1623,7 @@ teststeps:
     checks: [
       "signed manifest verification and managed runtime installation",
       "real hrp -v health check",
+      "real upstream root, convert and run CLI help/command-surface smoke checks",
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
       "Keploy native HTTP recording conversion and real HttpRunner execution with noise and transport-header filtering",
