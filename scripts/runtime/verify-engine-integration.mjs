@@ -1227,7 +1227,7 @@ teststeps:
   assert.equal(parameterRequests.length, 5,
     `global unique plus all-random overrides must preserve limit=5; captured requests: ${JSON.stringify(parameterRequests)}`);
   assert.ok(parameterRequests.every(item =>
-    /^\\/random\\/(921|922|923|924|925)$/.test(item.pathname)),
+    /^\/random\/(921|922|923|924|925)$/.test(item.pathname)),
   `all-random overrides must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
 
   // Step-level parameterization repeats only the configured step. Request
