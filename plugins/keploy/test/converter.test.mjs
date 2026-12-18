@@ -40,7 +40,7 @@ test("converts Keploy suite steps into HttpRunner testcase structure", () => {
   assert.equal(testcase.teststeps[0].request.method, "POST");
   assert.equal(testcase.teststeps[0].request.headers["X-Request-Source"], "keploy");
   assert.equal("Authorization" in testcase.teststeps[0].request.headers, false);
-  assert.deepEqual(testcase.teststeps[0].extract, { user_id: "$.id" });
+  assert.deepEqual(testcase.teststeps[0].extract, { user_id: "body.id" });
   assert.deepEqual(testcase.teststeps[0].validate, [
     { check: "status_code", assert: "equals", expect: 201, msg: "Keploy recorded status code" },
     { check: "body.name", assert: "equals", expect: "Alice", msg: "Keploy recorded response value at body.name" },
