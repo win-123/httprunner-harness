@@ -405,7 +405,6 @@ export class HttpRunnerMcpService {
       child.stdout?.once("error", handleStreamError);
       child.stderr?.once("error", handleStreamError);
       child.stdout?.on("data", chunk => this.#consume(chunk, child));
-      child.stderr?.on("data", chunk => { this.stderrDecoder = new StringDecoder("utf8");
       child.stderr?.on("data", chunk => {
         const text = this.stderrDecoder.write(chunk);
         if (text) this.stderrTail = (this.stderrTail + text).slice(-8192);
@@ -414,7 +413,7 @@ export class HttpRunnerMcpService {
         const text = this.stderrDecoder?.end() || "";
         if (text) this.stderrTail = (this.stderrTail + text).slice(-8192);
         this.stderrDecoder = null;
-      }); });
+      });
       child.once("error", error => this.#fail(error, child));
       child.once("close", (code, signal) => this.#closed(code, signal, child));
       const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: { listChanged: true } }, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
