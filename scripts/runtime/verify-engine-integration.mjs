@@ -779,6 +779,35 @@ teststeps:
     /^\/random\/(701|702|703|704|705)$/.test(item.pathname)),
   `random parameter strategy must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
 
+  // Unique strategy is a no-replacement permutation of the sequential
+  // Cartesian dataset. A limit larger than the dataset must stop at its size.
+  const uniqueParameterPath = path.join(workspace, "parameterized-unique.yaml");
+  await writeFile(uniqueParameterPath, `config:
+  name: real HttpRunner unique parameter strategy
+  base_url: ${baseUrl}
+  parameters:
+    unique_id: [801, 802, 803, 804, 805]
+  parameters_setting:
+    pick_order: unique
+    limit: 12
+teststeps:
+  - name: execute each unique parameter once
+    request:
+      method: GET
+      url: /random/$unique_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(uniqueParameterPath, {}, true, 5);
+  assert.equal(parameterRequests.length, 5,
+    `unique parameter strategy must cap limit=12 to the five available values; captured requests: ${JSON.stringify(parameterRequests)}`);
+  assert.deepEqual([...parameterRequests].map(item => item.pathname).sort(),
+    ["/random/801", "/random/802", "/random/803", "/random/804", "/random/805"],
+    `unique parameter strategy must visit every configured value exactly once; captured requests: ${JSON.stringify(parameterRequests)}`);
+
   // Step-level parameterization repeats only the configured step. Request
   // fields are interpolated per parameter row; upstream preserves StepConfig.Name.
   const stepParameterPath = path.join(workspace, "step-parameterized.yaml");
