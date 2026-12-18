@@ -361,6 +361,7 @@ export class HttpRunnerMcpService {
     this.stopRequested = false;
     this.buffer = "";
     this.stdoutDecoder = null;
+    this.stderrDecoder = null;
     this.nextId = 1;
     this.pending = new Map();
     this.state = "stopped";
@@ -403,7 +404,16 @@ export class HttpRunnerMcpService {
       child.stdout?.once("error", handleStreamError);
       child.stderr?.once("error", handleStreamError);
       child.stdout?.on("data", chunk => this.#consume(chunk, child));
-      child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
+      child.stderr?.on("data", chunk => { this.stderrDecoder = new StringDecoder("utf8");
+      child.stderr?.on("data", chunk => {
+        const text = this.stderrDecoder.write(chunk);
+        if (text) this.stderrTail = (this.stderrTail + text).slice(-8192);
+      });
+      child.stderr?.once("end", () => {
+        const text = this.stderrDecoder?.end() || "";
+        if (text) this.stderrTail = (this.stderrTail + text).slice(-8192);
+        this.stderrDecoder = null;
+      }); });
       child.once("error", error => this.#fail(error, child));
       child.once("close", (code, signal) => this.#closed(code, signal, child));
       const initialized = await this.#request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: { listChanged: true } }, clientInfo: { name: "httprunner-harness", version: "0.2.0" } });
