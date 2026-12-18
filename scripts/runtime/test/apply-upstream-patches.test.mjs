@@ -9,6 +9,19 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
   try {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
+    const cmdDir = path.join(root, "cmd");
+    await mkdir(cmdDir, { recursive: true });
+    await writeFile(path.join(cmdDir, "convert.go"), `package cmd
+import "github.com/pkg/errors"
+func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, outputType OutputType) error {
+			if err := caseConverter.Convert(file, fromType, outputType); err != nil {
+				log.Error().Err(err).Str("path", file).
+					Str("outputType", outputType.String()).
+					Msg("convert case failed")
+			}
+			return nil
+}
+`);
     await writeFile(path.join(root, "parameters.go"), `package hrp
 import (
   "math/rand"
@@ -48,6 +61,9 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     const runner = await readFile(path.join(root, "runner.go"), "utf8");
     const response = await readFile(path.join(root, "step_request_response.go"), "utf8");
     assert.match(runner, /CLI mode keeps a nil testing reporter/);
+    const convertCommand = await readFile(path.join(cmdDir, "convert.go"), "utf8");
+    assert.match(convertCommand, /propagate testcase conversion errors to the CLI exit status/);
+    assert.match(convertCommand, /return errors\\.Wrapf\\(err, "convert case failed: %s", file\\)/);
     const logger = await readFile(path.join(root, "logger.go"), "utf8");
     assert.match(logger, /_ "time\/tzdata"/,
       "the native HttpRunner binary must carry IANA timezone data on Windows");
