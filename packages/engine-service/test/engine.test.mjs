@@ -1923,6 +1923,28 @@ test("does not restart MCP when synchronous process-exit reconciliation throws",
 });
 
 
+test("fails MCP startup and reaps the child when either stdio stream errors", async () => {
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  for (const streamName of ["stdout", "stderr"]) {
+    const child = fakeChild();
+    const service = new HttpRunnerMcpService({
+      runtimeManager: { spawnHrp: async () => child },
+      autoRestart: false,
+    });
+    const starting = service.start();
+    for (let attempt = 0; attempt < 50 && service.pending.size === 0; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    assert.equal(service.pending.size, 1, "initialize request should be waiting for a response");
+    child[streamName].emit("error", new Error(streamName + " stream failed"));
+    await assert.rejects(starting, new RegExp(streamName + " stream failed"));
+    assert.equal(child.killed, true, streamName + " stream failure must terminate the child");
+    assert.equal(service.pending.size, 0);
+    assert.equal(service.getStatus().state, "failed");
+    assert.equal(service.child, null);
+  }
+});
+
 test("rejects an unsupported MCP protocol version during initialization", async () => {
   const child = new EventEmitter();
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
