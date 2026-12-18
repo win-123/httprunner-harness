@@ -28,6 +28,17 @@ type ParametersIterator struct {}
     await writeFile(path.join(root, "runner.go"),
       "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
       "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n");
+    await writeFile(path.join(root, "parser.go"), `package hrp
+import "fmt"
+func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{}) (interface{}, error) {
+  for _, k := range reflect.ValueOf(raw).MapKeys() {
+    parsedKey, err := p.ParseString(k.String(), variablesMapping)
+    if err != nil { return raw, err }
+    _ = parsedKey
+  }
+  return raw, nil
+}
+`);
     await writeFile(path.join(root, "logger.go"),
       "package hrp\nimport (\n\t\"time\"\n)\nfunc initTimezone() { location, _ := time.LoadLocation(\"Asia/Shanghai\"); _ = time.Now().In(location) }\n");
     const responseFixture = "package hrp\ntype responseObject struct { t *testing.T }\n" +
