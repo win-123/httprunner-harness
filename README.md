@@ -60,7 +60,7 @@ The Node.js workbench, application-managed HttpRunner runtime manager, engine se
 
 The intended product architecture is a general AI desktop workspace built on DeepSeek Harness / Cordis, with HttpRunner as a built-in core capability and Keploy as an optional recording/import capability. Other Harness plugins and MCP servers can be connected without coupling them to HttpRunner.
 
-The Keploy importer currently targets the documented API Test Suite YAML format and emits HttpRunner testcase YAML. It does not yet import every native `keploy record` fixture, dependency mock, or Keploy secret file. Unsupported assertions and omitted credential headers are reported for review. See [Keploy integration scope and acceptance](docs/keploy-integration.md).
+The Keploy importer supports versioned native HTTP recordings (`kind: Http`) and Keploy API Test Suite YAML, emitting HttpRunner v5 testcase YAML. It filters recorded noise fields and omits credential-bearing and transport-managed headers. Dependency mocks and gRPC recordings are not imported. The pinned HttpRunner real-engine workflow now executes a generated native-recording testcase; live Keploy CLI capture and desktop record/stop controls remain future work. See [Keploy integration scope and acceptance](docs/keploy-integration.md).
 
 **Integration status:** the current desktop startup path is still the custom Electron/workbench composition. The DeepSeek Harness / Cordis runtime and upstream plugin manager have not yet been wired into desktop startup. The migration plan and acceptance gates are documented in [architecture](docs/architecture.md); this is not yet a completed DeepSeek Harness integration.
 
