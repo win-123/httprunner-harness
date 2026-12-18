@@ -247,3 +247,13 @@ The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is
 - Native real-engine workflow [50256608769](https://github.com/win-123/httprunner-harness/actions/runs/50256608769) remained in progress on both Windows and macOS during the same check. The real-engine execution steps were active, log-upload steps pending, and no native integration artifacts were available. Parameterization cases in this run must remain NOT VERIFIED until both jobs finish successfully and their logs establish the expected request counts and values.
 - Runtime platform test workflow [50256608837](https://github.com/win-123/httprunner-harness/actions/runs/50256608837) remained pending with no jobs assigned. Do not treat the pending workflow as a pass.
 - Production installer packaging remains a separate gate: `desktop-build.yml` skips its production package matrix unless repository Actions variable `HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY` is configured and the published production manifest verifies against that trust anchor. The one-run development signing manifest does not satisfy the production signing/notarization or physical-installation gates.
+
+
+## Windows development installer publication — 2026-12-18 (workflow 50256608731)
+
+- The Windows x64 and Windows ARM64 development installer jobs completed successfully. Both passed the workflow's packaged-application architecture check and expected-output verification, and both installer artifacts were uploaded.
+- The publish job verified that both Windows architecture artifacts were present and completed successfully. Development release [httprunner-dev-50256608731-1](https://github.com/win-123/httprunner-harness/releases/tag/httprunner-dev-50256608731-1) now contains:
+  - `HttpRunner.Harness-0.2.0-x64.exe` — 102,116,227 bytes; SHA-256 `8041d411f45dde911fe69dbbccfb16a519d5b6741c8b1c646693e505da62c160`.
+  - `HttpRunner.Harness-0.2.0-arm64.exe` — 97,829,114 bytes; SHA-256 `754d4d5bc663efc1e4a0d3850cfcc5c2c9f5eed5a392fb06261c2c1b87bb0a21`.
+- These are development installers with the workflow's ephemeral development runtime trust anchor, not production-signed releases. Artifact build, architecture and upload verification are CI evidence; physical installation, first launch, runtime initialization, upgrade and uninstall remain NOT VERIFIED.
+- The macOS Universal installer job in the same workflow was still queued at this check; no DMG/ZIP was present in the release. Native Windows/macOS real-engine integration run [50256608769](https://github.com/win-123/httprunner-harness/actions/runs/50256608769) was also still in progress, with no final job conclusions. Do not claim macOS packaging or native integration acceptance from these Windows installer results.
