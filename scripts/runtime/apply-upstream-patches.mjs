@@ -196,6 +196,20 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
   return { uniqueParametersPatched: true };
 }
 
+export async function applyHttpRunnerMapKeyPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "// HttpRunner Harness: stringify interface-backed YAML map keys before variable parsing.";
+  if (source.includes(marker)) return { mapKeyParsingPatched: true };
+  const oldLine = "parsedKey, err := p.ParseString(k.String(), variablesMapping)";
+  if (!source.includes(oldLine)) {
+    throw new Error("Pinned HttpRunner Parser.Parse map-key implementation changed; refusing an unreviewed patch.");
+  }
+  source = source.replace(oldLine,
+    marker + "\n\t\t\tparsedKey, err := p.ParseString(fmt.Sprint(k.Interface()), variablesMapping)");
+  await writeFile(sourcePath, source, "utf8");
+  return { mapKeyParsingPatched: true };
+}
+
 export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   const root = path.resolve(sourceRoot);
   const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
@@ -258,6 +272,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   }
 
   await applyHttpRunnerUniqueParametersPatch(path.join(root, "parameters.go"));
+  await applyHttpRunnerMapKeyPatch(path.join(root, "parser.go"));
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
