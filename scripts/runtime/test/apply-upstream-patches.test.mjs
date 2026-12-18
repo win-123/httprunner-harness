@@ -69,6 +69,7 @@ test("patches unique parameter iteration to shuffle without replacement and cap 
   try {
     const sourcePath = path.join(root, "parameters.go");
     await writeFile(sourcePath, `package hrp
+func InitParametersIterator() *ParametersIterator { var iterator *ParametersIterator; return iterator }
 import (
   "math/rand"
 )
