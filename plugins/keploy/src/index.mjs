@@ -170,6 +170,109 @@ function convertStep(step, index, warnings) {
   return converted;
 }
 
+function makeValidator(check, expect, message) {
+  return { check, assert: "equals", expect, msg: message };
+}
+
+function noisePathToHttpRunner(path) {
+  if (path.startsWith("header.")) return "headers." + JSON.stringify(path.slice(7));
+  return path;
+}
+
+function addRecordedBodyValidators(value, path, noisePaths, validators, stepName) {
+  if (noisePaths.some(noise => path === noise || path.startsWith(noise + "."))) return;
+  if (Array.isArray(value)) {
+    if (!noisePaths.some(noise => noise.startsWith(path + "."))) {
+      validators.push(makeValidator(path, value, "Keploy recorded response body " + path));
+      return;
+    }
+    value.forEach((item, index) => addRecordedBodyValidators(item, path + "." + index, noisePaths, validators, stepName));
+    return;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value);
+    if (!entries.length) {
+      validators.push(makeValidator(path, value, "Keploy recorded response body " + path));
+      return;
+    }
+    for (const [key, child] of entries) {
+      addRecordedBodyValidators(child, path + "." + key, noisePaths, validators, stepName);
+    }
+    return;
+  }
+  validators.push(makeValidator(path, value, "Keploy recorded response body " + path));
+}
+
+function convertRecordedHttpDocument(document, warnings) {
+  const spec = asObject(document.spec, "Keploy HTTP recording spec");
+  const recordedRequest = asObject(spec.req, "Keploy recorded request");
+  const recordedResponse = asObject(spec.resp, "Keploy recorded response");
+  const name = String(document.name || "Recorded HTTP request");
+  const request = {
+    method: String(recordedRequest.method || "GET").toUpperCase(),
+    url: recordedRequest.url,
+  };
+  if (!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)$/.test(request.method)) {
+    throw new TypeError("Unsupported HTTP method in Keploy recording: " + request.method);
+  }
+  if (typeof request.url !== "string" || !request.url.trim()) {
+    throw new TypeError("Keploy HTTP recording " + name + " has no request URL.");
+  }
+  if (/^https?:\/\//i.test(request.url)) {
+    const parsed = new URL(request.url);
+    if (parsed.username || parsed.password) throw new TypeError("URLs containing embedded credentials cannot be imported.");
+  }
+  const headers = normalizeHeaders(recordedRequest.header, warnings, name);
+  if (headers) request.headers = headers;
+  normalizeRequestBody({ body: recordedRequest.body }, request);
+
+  const noise = spec.assertions?.noise && typeof spec.assertions.noise === "object"
+    ? spec.assertions.noise
+    : {};
+  const noisePaths = Object.keys(noise).map(noisePathToHttpRunner);
+  const validators = [];
+  if (recordedResponse.status_code != null) {
+    validators.push(makeValidator("status_code", Number(recordedResponse.status_code), "Keploy recorded response status"));
+  }
+  for (const [header, value] of Object.entries(recordedResponse.header || {})) {
+    const check = "headers." + JSON.stringify(header);
+    if (noisePaths.includes(check) || SENSITIVE_HEADERS.has(header.toLowerCase())) continue;
+    if (["content-length", "connection", "transfer-encoding", "date", "server"].includes(header.toLowerCase())) continue;
+    validators.push(makeValidator(check, value, "Keploy recorded response header " + header));
+  }
+  if (recordedResponse.body !== undefined && recordedResponse.body !== null && recordedResponse.body !== "") {
+    if (typeof recordedResponse.body === "string") {
+      try {
+        const parsed = JSON.parse(recordedResponse.body);
+        addRecordedBodyValidators(parsed, "body", noisePaths, validators, name);
+      } catch {
+        if (!noisePaths.includes("body")) validators.push(makeValidator("body", recordedResponse.body, "Keploy recorded response body"));
+      }
+    } else {
+      addRecordedBodyValidators(recordedResponse.body, "body", noisePaths, validators, name);
+    }
+  }
+  if (!validators.length) {
+    warnings.push({
+      code: "NO_RESPONSE_ASSERTIONS",
+      step: name,
+      message: "The Keploy recording produced no stable response validators after noise and sensitive-field filtering.",
+    });
+  }
+  if (Array.isArray(spec.objects) && spec.objects.length) {
+    warnings.push({
+      code: "DEPENDENCY_MOCKS_NOT_IMPORTED",
+      step: name,
+      count: spec.objects.length,
+      message: "Keploy dependency objects/mocks are not translated into HttpRunner fixtures and were not imported.",
+    });
+  }
+  return {
+    config: { name: "Keploy: " + name },
+    teststeps: [{ name, request, validate: validators.length ? validators : undefined }],
+  };
+}
+
 /**
  * Convert Keploy API test-suite YAML documents into HttpRunner v5 testcase objects.
  * This intentionally targets Keploy's documented test-suite format (name/steps/
@@ -184,7 +287,20 @@ export function convertKeployTestSuiteYaml(source, { namePrefix = "Keploy" } = {
     const document = documents[documentIndex];
     if (document.errors.length) throw new Error("Invalid Keploy YAML: " + document.errors.map(error => error.message).join("; "));
     if (document.contents == null) continue;
-    const suite = asObject(document.toJSON(), "Keploy test suite");
+    const suite = asObject(document.toJSON(), "Keploy document");
+    if (String(suite.kind || "").toLowerCase() === "http") {
+      testcases.push(convertRecordedHttpDocument(suite, warnings));
+      continue;
+    }
+    if (suite.kind && String(suite.kind).toLowerCase() !== "http") {
+      warnings.push({
+        code: "UNSUPPORTED_KEPLOY_KIND",
+        kind: suite.kind,
+        name: suite.name || null,
+        message: "Only Keploy HTTP recordings are converted. gRPC and other protocol recordings are not imported.",
+      });
+      continue;
+    }
     if (!Array.isArray(suite.steps) || suite.steps.length === 0) {
       throw new TypeError("Keploy suite " + (suite.name || documentIndex + 1) + " must contain at least one step.");
     }
@@ -196,8 +312,8 @@ export function convertKeployTestSuiteYaml(source, { namePrefix = "Keploy" } = {
     if (suite.base_url) testcase.config.base_url = suite.base_url;
     testcases.push(testcase);
   }
-  if (!testcases.length) throw new TypeError("No Keploy test suites were found in the YAML input.");
-  return { testcases, warnings, sourceFormat: "keploy-test-suite-yaml" };
+  if (!testcases.length) throw new TypeError("No supported Keploy HTTP recordings or API test suites were found in the YAML input.");
+  return { testcases, warnings, sourceFormat: "keploy-http-recording-and-test-suite-yaml" };
 }
 
 export function serializeHttpRunnerTestcase(testcase) {
