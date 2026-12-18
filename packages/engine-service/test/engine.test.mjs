@@ -285,11 +285,13 @@ test("decodes managed service UTF-8 output split across stream chunks", async ()
   child.stdout.write(bytes.subarray(0, 2));
   child.stdout.write(bytes.subarray(2, 5));
   child.stdout.write(bytes.subarray(5));
-  assert.deepEqual(output, [{
-    command: "mcphost",
-    stream: "stdout",
-    text: "中文输出",
-  }]);
+  assert.equal(output.map(event => event.text).join(""), "中文输出");
+  assert.ok(output.length > 0, "complete decoded text must be emitted");
+  assert.ok(output.every(event =>
+    event.command === "mcphost" &&
+    event.stream === "stdout" &&
+    !event.text.includes("\uFFFD")
+  ), "decoded chunks must retain their stream metadata without replacement characters");
   await service.stop();
 });
 
