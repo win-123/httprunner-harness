@@ -180,8 +180,8 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
     "\t\titerator.Limit = len(iterator.sequentialParameters)\n" +
     "\t}\n" + returnAnchor);
 
-  if (!/^\\s*"math\\/rand"\\s*$/m.test(source)) {
-    const imports = source.match(/import \\([\\s\\S]*?\\n\\)/);
+  if (!/^\s*"math\/rand"\s*$/m.test(source)) {
+    const imports = source.match(/import \([\s\S]*?\n\)/);
     if (!imports) throw new Error("Pinned HttpRunner parameters.go imports changed; cannot add math/rand.");
     source = source.replace(imports[0], imports[0].replace(/\n\)/, '\n\t"math/rand"\n)'));
   }
