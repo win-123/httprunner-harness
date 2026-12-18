@@ -87,7 +87,7 @@ test("a crashed process lock is reclaimed after the heartbeat expires", { timeou
       child.once("error", reject);
       child.once("close", () => killed ? resolve() : reject(new Error("Crash-lock worker did not acquire its lock: " + err)));
     });
-    const recovered = await acquireWorkspaceExecutionLock(root, { staleMs: 2000, updateMs: 1000, timeoutMs: 10000 });
+    const recovered = await acquireWorkspaceExecutionLock(root, { staleMs: 3000, updateMs: 1000, timeoutMs: 10000 });
     await recovered.release();
     assert.equal(await stat(root + ".lock").then(() => true, e => e.code === "ENOENT" ? false : Promise.reject(e)), false);
   } finally { await rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
