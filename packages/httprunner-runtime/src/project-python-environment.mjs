@@ -118,13 +118,15 @@ function run(executable, args, { cwd, env, timeoutMs = 5 * 60 * 1000 } = {}, spa
 }
 
 export class ProjectPythonEnvironmentManager {
-  constructor({ appDataDir, pythonExecutable, platform = process.platform, spawnImpl = spawn } = {}) {
+  constructor({ appDataDir, pythonExecutable, platform = process.platform, spawnImpl = spawn, commandTimeoutMs = 5 * 60 * 1000 } = {}) {
     if (typeof appDataDir !== "string" || !path.isAbsolute(appDataDir)) throw new TypeError("An absolute application data directory is required.");
     if (typeof pythonExecutable !== "string" || !path.isAbsolute(pythonExecutable)) throw new TypeError("An absolute managed Python executable is required.");
     this.appDataDir = path.resolve(appDataDir);
     this.pythonExecutable = pythonExecutable;
     this.platform = platform;
+    if (!Number.isFinite(commandTimeoutMs) || commandTimeoutMs <= 0) throw new TypeError("A positive project dependency command timeout is required.");
     this.spawnImpl = spawnImpl;
+    this.commandTimeoutMs = commandTimeoutMs;
   }
 
   async inspect(projectRoot, relativePath = "requirements.txt") {
@@ -260,15 +262,15 @@ export class ProjectPythonEnvironmentManager {
     try {
       await mkdir(stage, { recursive: false, mode: 0o700 });
       await writeFile(requirementsFile, inspection.requirements.join("\n") + "\n", { mode: 0o600, flag: "wx" });
-      await run(this.pythonExecutable, ["-m", "venv", stageEnv], { cwd: root, env }, this.spawnImpl);
+      await run(this.pythonExecutable, ["-m", "venv", stageEnv], { cwd: root, env, timeoutMs: this.commandTimeoutMs }, this.spawnImpl);
       const stagedPython = path.join(stageEnv, pythonRelative);
-      await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "funppy==0.4.3", "--requirement", requirementsFile], { cwd: root, env }, this.spawnImpl);
+      await run(stagedPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "funppy==0.4.3", "--requirement", requirementsFile], { cwd: root, env, timeoutMs: this.commandTimeoutMs }, this.spawnImpl);
       try {
         await rename(stageEnv, target);
         // Virtual environments are not generally relocatable: refresh script launchers
         // after the staging directory has been atomically moved to its final location.
         try {
-          await run(this.pythonExecutable, ["-m", "venv", "--upgrade", target], { cwd: root, env }, this.spawnImpl);
+          await run(this.pythonExecutable, ["-m", "venv", "--upgrade", target], { cwd: root, env, timeoutMs: this.commandTimeoutMs }, this.spawnImpl);
         } catch (error) {
           await rm(target, { recursive: true, force: true });
           throw error;
