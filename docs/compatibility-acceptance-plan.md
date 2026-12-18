@@ -220,3 +220,12 @@ Required native acceptance: same-process identity; active owner preserved; termi
 ### Acceptance gate
 
 The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is enabled, require native tests for live matching owner, exited owner, PID reuse, inaccessible process, helper timeout/crash, malformed protocol, concurrent Workbench instances, forced termination, and cleanup races on Windows x64/ARM64 and macOS x64/ARM64. Existing installer CI does not cover these new helper binaries.
+
+
+## Real-engine verification status — 2026-12-18 (e7053ab)
+
+- Harness branch HEAD is `e7053ab74220ed0b0d219b52f3a447e969a2632e`. Source CI run [50242855024](https://github.com/win-123/httprunner-harness/actions/runs/50242855024) completed successfully, including `npm test` and the Bash `pipefail` failure-propagation probe. Runtime platform run [50242854989](https://github.com/win-123/httprunner-harness/actions/runs/50242854989) completed with all 7 jobs successful.
+- The real-engine Linux run [50242630526](https://github.com/win-123/httprunner-harness/actions/runs/50242630526) and native Windows/macOS run [50242630661](https://github.com/win-123/httprunner-harness/actions/runs/50242630661) were still `in_progress` at the latest check. Their active steps are the real testcase execution steps; the log upload steps have not run and no artifacts are available yet. The GitHub job-log retrieval endpoint returned `BlobNotFound`, which is a log retrieval limitation and not a test result.
+- These engine runs execute Harness commit `f7b7419904b916fde842ac765402602ca93f8658` (the pipefail correction in both engine workflows); they do not execute `e7053ab`, which only adds the independent CI pipefail regression probe. Do not attribute their eventual results to a different commit.
+- The real-engine fixture now includes random sampling (12 requests from configured values), unique selection (five values exactly once despite `limit: 12`), and mixed unique/random dimensions (five unique sequential IDs, with random IDs restricted to their configured set). These assertions are present in the test script, but this run has not yet supplied execution evidence. Keep random and mixed behavior NOT VERIFIED until the corresponding `testcase-passed` log entries and final job conclusions are available on all target OSes.
+- The source workflow's pipefail probe and the seven runtime-platform jobs passing do not establish HttpRunner real-engine compatibility. Full CLI parity and the broader compatibility matrix remain separate release gates.
