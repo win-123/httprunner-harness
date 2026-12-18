@@ -174,9 +174,9 @@ export async function applyHttpRunnerUniqueParametersPatch(sourcePath) {
     productIndent + "\t})\n" +
     productIndent + "}");
 
-  const returnAnchor = source.match(/^([ \t]*)return iterator[ \t]*\n}\n\ntype ParametersIterator struct \{/m);
+  const returnAnchor = source.match(/^([ \t]*)return iterator[ \t]*$/m);
   if (!returnAnchor) {
-    throw new Error("Pinned HttpRunner iterator return boundary changed; cannot cap unique iterations.");
+    throw new Error("Pinned HttpRunner iterator return statement changed; cannot cap unique iterations.");
   }
   const returnIndent = returnAnchor[1];
   source = source.replace(returnAnchor[0],
