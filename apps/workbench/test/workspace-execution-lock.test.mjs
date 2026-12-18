@@ -72,15 +72,20 @@ test("a crashed process lock is reclaimed after the heartbeat expires", { timeou
   const root = path.join(parent, "workspace"); await mkdir(root);
   const source = "import { acquireWorkspaceExecutionLock } from " + JSON.stringify(moduleUrl) + ";" +
     "const [root]=process.argv.slice(1);" +
-    "await acquireWorkspaceExecutionLock(root,{staleMs:2000,updateMs:1000});" +
-    "process.stdout.write('LOCKED\\n');process.exit(0);";
+    "await acquireWorkspaceExecutionLock(root,{staleMs:3000,updateMs:1000});" +
+    "process.stdout.write('LOCKED\\n');await new Promise(()=>{});";
   try {
     await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", source, root], { stdio: ["ignore", "pipe", "pipe"] });
-      let out = "", err = ""; child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
-      child.stdout.on("data", chunk => { out += chunk; }); child.stderr.on("data", chunk => { err += chunk; });
+      let out = "", err = "", killed = false;
+      child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
+      child.stdout.on("data", chunk => {
+        out += chunk;
+        if (!killed && out.includes("LOCKED")) { killed = true; try { child.kill("SIGKILL"); } catch (error) { reject(error); } }
+      });
+      child.stderr.on("data", chunk => { err += chunk; });
       child.once("error", reject);
-      child.once("close", code => code === 0 && out.includes("LOCKED") ? resolve() : reject(new Error(err)));
+      child.once("close", () => killed ? resolve() : reject(new Error("Crash-lock worker did not acquire its lock: " + err)));
     });
     const recovered = await acquireWorkspaceExecutionLock(root, { staleMs: 2000, updateMs: 1000, timeoutMs: 10000 });
     await recovered.release();
