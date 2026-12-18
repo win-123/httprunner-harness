@@ -417,11 +417,8 @@ try {
     header: "curl-converted",
     cookie: null,
     contentType: "application/x-www-form-urlencoded",
-    // Pinned upstream v5.0.0-250818 currently emits this malformed body
-    // shape for URL-encoded curl data; keep the defect explicit so a future
-    // converter fix can update the expected wire payload.
-    body: { "<interface {} Value>": "curl" },
-  }, "curl conversion preserves method, URL query and custom header; form-body defect is tracked separately");
+    body: { from: "curl", enabled: "true" },
+  }, "curl conversion must preserve method, URL query, custom header and URL-encoded form fields through real execution");
 
   // Verify the native HAR converter with a deterministic, locally captured
   // request. Execute the generated YAML and assert the actual wire semantics.
@@ -476,9 +473,8 @@ try {
     header: "har-converted",
     cookie: null,
     contentType: "application/json",
-    // Pinned upstream currently serializes HAR postData into an invalid map key.
-    body: { "<interface {} Value>": "har" },
-  }, "HAR conversion preserves method, URL query and custom header; JSON body defect is tracked separately");
+    body: { from: "har", enabled: true },
+  }, "HAR conversion must preserve method, URL query, custom header and JSON body through real execution");
 
   // Verify the native Postman Collection converter with a deterministic v2.1
   // collection. Run the generated testcase and assert the actual HTTP request.
