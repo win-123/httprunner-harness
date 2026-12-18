@@ -6,6 +6,8 @@ const requiredFiles = [
   "README.md",
   "NOTICE.md",
   "docs/architecture.md",
+  "docs/keploy-integration.md",
+  "plugins/keploy/README.md",
   "docs/product-ux.md",
   "docs/httprunner-compatibility.md",
   "docs/roadmap.md",
@@ -24,6 +26,9 @@ const pkg = JSON.parse(
 );
 assert.equal(pkg.name, "httprunner-harness");
 assert.ok(pkg.workspaces.includes("packages/*"));
+assert.ok(pkg.workspaces.includes("plugins/*"));
+const keployPlugin = JSON.parse(await readFile(new URL("../plugins/keploy/package.json", import.meta.url), "utf8"));
+assert.equal(keployPlugin.name, "@httprunner-harness/keploy");
 
 const contracts = await readFile(
   new URL("../packages/contracts/src/index.ts", import.meta.url),
