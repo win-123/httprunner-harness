@@ -76,6 +76,8 @@ import (
   "math/rand"
 )
 func newParametersIterator(parameters map[string]Parameters, config *TParamsConfig) *ParametersIterator {
+  iterator := &ParametersIterator{}
+  if len(parameters) == 0 { return iterator }
   parametersList := make([]Parameters, 0)
   for paramName := range parameters {
     strategy := config.Strategies[paramName]
@@ -96,6 +98,8 @@ type ParametersIterator struct {}
     assert.match(patched, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
     assert.match(patched, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
     assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") > patched.indexOf("func newParametersIterator("), "the limit clamp must be scoped to the iterator builder, not the earlier initializer");
+    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") > patched.indexOf("iterator.sequentialParameters = GenCartesianProduct(parametersList)"), "the limit clamp must follow Cartesian-product generation");
+    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") < patched.lastIndexOf("return iterator"), "the limit clamp must precede the final iterator return, not an early return");
     assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") < patched.indexOf("type ParametersIterator struct"), "the limit clamp must remain inside newParametersIterator");
     assert.match(patched, /implement unique parameter iteration without replacement/);
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
