@@ -395,6 +395,13 @@ export class HttpRunnerMcpService {
       if (this.spawnPromise === spawnPromise) this.spawnPromise = null;
       this.child = child;
       this.stdoutDecoder = new StringDecoder("utf8");
+      const handleStreamError = error => {
+        if (this.child !== child) return;
+        this.#fail(error, child);
+        try { child.kill(); } catch {}
+      };
+      child.stdout?.once("error", handleStreamError);
+      child.stderr?.once("error", handleStreamError);
       child.stdout?.on("data", chunk => this.#consume(chunk, child));
       child.stderr?.on("data", chunk => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-8192); });
       child.once("error", error => this.#fail(error, child));
