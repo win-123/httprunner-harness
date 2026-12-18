@@ -29,15 +29,24 @@ function waitForRetry(ms, signal) {
 
 function combineSignals(signals) {
   const active = signals.filter(Boolean);
-  if (!active.length) return undefined;
-  if (active.length === 1) return active[0];
+  if (!active.length) return { signal: undefined, dispose() {} };
+  if (active.length === 1) return { signal: active[0], dispose() {} };
   const controller = new AbortController();
+  const listeners = new Map();
   const abort = signal => { if (!controller.signal.aborted) controller.abort(signal.reason); };
   for (const signal of active) {
     if (signal.aborted) { abort(signal); break; }
-    signal.addEventListener("abort", () => abort(signal), { once: true });
+    const listener = () => abort(signal);
+    listeners.set(signal, listener);
+    signal.addEventListener("abort", listener, { once: true });
   }
-  return controller.signal;
+  return {
+    signal: controller.signal,
+    dispose() {
+      for (const [signal, listener] of listeners) signal.removeEventListener("abort", listener);
+      listeners.clear();
+    },
+  };
 }
 
 export async function acquireWorkspaceExecutionLock(workspaceRoot, {
@@ -82,14 +91,20 @@ export async function acquireWorkspaceExecutionLock(workspaceRoot, {
 
   if (signal?.aborted) { await unlock(); throw abortError(signal); }
   let released = false;
+  const combined = combineSignals([signal, compromisedController.signal]);
   return {
-    signal: combineSignals([signal, compromisedController.signal]),
+    signal: combined.signal,
     get compromisedError() { return compromisedError; },
     async release() {
       if (released) return;
       released = true;
-      try { await unlock(); }
-      catch (error) { if (!compromisedError) throw error; }
+      try {
+        await unlock();
+      } catch (error) {
+        if (!compromisedError) throw error;
+      } finally {
+        combined.dispose();
+      }
     },
   };
 }
