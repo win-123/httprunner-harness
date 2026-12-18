@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { createWorkflowTestcaseOverlay } from "./workflow-testcase-overlay.mjs";
+import { acquireWorkspaceExecutionLock } from "./workspace-execution-lock.mjs";
 import { downloadWorkflowArtifact } from "./workflow-download.mjs";
 
 function retainOutputTail(current, chunk, limit = 64 * 1024) {
@@ -105,24 +106,7 @@ async function readBoundedSummary(filePath) {
   }
 }
 
-const workspaceExecutionLocks = new Map();
 
-async function acquireWorkspaceExecutionLock(workspaceRoot) {
-  const key = await realpath(workspaceRoot);
-  const previous = workspaceExecutionLocks.get(key) || Promise.resolve();
-  let release;
-  const current = new Promise(resolve => { release = resolve; });
-  const tail = previous.then(() => current);
-  workspaceExecutionLocks.set(key, tail);
-  await previous;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    release();
-    if (workspaceExecutionLocks.get(key) === tail) workspaceExecutionLocks.delete(key);
-  };
-}
 
 async function captureSummaryFingerprints(workspaceRoot) {
   const rootReal = await realpath(workspaceRoot);
@@ -322,7 +306,8 @@ export async function executeWorkflowSequence({
       const testcaseArgument = overlay?.relative || resolved.relative;
       const args = [testcaseArgument, ...(step.args || []).slice(2)];
       if (!args.includes("--save-tests") && !args.includes("-s")) args.push("--save-tests");
-      releaseWorkspaceExecution = await acquireWorkspaceExecutionLock(cwd);
+      const workspaceLock = await acquireWorkspaceExecutionLock(cwd, { signal });
+      releaseWorkspaceExecution = workspaceLock.release;
       const previousSummaryFingerprints = await captureSummaryFingerprints(cwd);
       const executionStartedAt = Date.now();
       let stdoutOutput = "";
@@ -338,7 +323,7 @@ export async function executeWorkflowSequence({
       try {
         execution = await engineService.executeCommand("run", args, {
           cwd,
-          signal,
+          signal: workspaceLock.signal,
           onOutput: output => {
             if (output.stream === "stdout" && typeof output.text === "string") {
               stdoutTail = retainOutputTail(stdoutTail, output.text);
@@ -369,6 +354,7 @@ export async function executeWorkflowSequence({
         throw new AggregateError([executionError, cleanupError], "HttpRunner execution failed: " + executionError.message + "; temporary testcase cleanup failed: " + cleanupError.message);
       }
       if (executionError) throw executionError;
+      if (workspaceLock.compromisedError) throw workspaceLock.compromisedError;
       if (cleanupError) {
         throw new Error("Temporary testcase overlay cleanup failed: " + cleanupError.message, { cause: cleanupError });
       }
@@ -382,7 +368,7 @@ export async function executeWorkflowSequence({
       } catch (error) {
         throw new Error("Could not safely read HttpRunner execution summary: " + error.message);
       } finally {
-        releaseWorkspaceExecution?.();
+        await releaseWorkspaceExecution?.();
         releaseWorkspaceExecution = null;
       }
       requestOutputs.set(step.nodeId, extracted);
@@ -428,7 +414,7 @@ export async function executeWorkflowSequence({
             error.message + "; temporary testcase overlay cleanup failed: " + cleanupError.message);
         }
       }
-      releaseWorkspaceExecution?.();
+      await releaseWorkspaceExecution?.();
       releaseWorkspaceExecution = null;
       const finishedAt = new Date().toISOString();
       const stepResult = {
