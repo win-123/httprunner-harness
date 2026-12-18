@@ -68,7 +68,8 @@ function convertAssertion(assertion, stepName, warnings) {
   if (type === "header_equal") {
     const header = assertion.key || assertion.field;
     if (!header) return null;
-    return { eq: ['headers."' + String(header).replaceAll('"', '\\"') + '"', expected] };
+    const check = "headers." + JSON.stringify(String(header));
+    return { check, assert: "equals", expect: expected, msg: "Keploy recorded response header " + header };
   }
   warnings.push({
     code: "UNSUPPORTED_ASSERTION",
