@@ -796,6 +796,51 @@ teststeps:
     && lastEngineOutput.includes("step parameter request for 502"),
   `step names must interpolate the active parameter values; output: ${lastEngineOutput.slice(-12000)}`);
 
+  // HttpRunner's native StepConfig.Loops repeats the parameterized step
+  // in outer-loop order: each dataset row is visited once per loop round.
+  const stepLoopPath = path.join(workspace, "step-parameterized-loop.yaml");
+  await writeFile(stepLoopPath, `config:
+  name: real HttpRunner step-level parameterization with loops
+  base_url: ${baseUrl}
+teststeps:
+  - name: "loop parameter request for $case_id"
+    loops: 2
+    parameters:
+      case_id-tenant:
+        - [601, loop-tenant-a]
+        - [602, loop-tenant-b]
+    parameters_setting:
+      pick_order: sequential
+      strategies:
+        case_id-tenant:
+          name: case-id-tenant
+          pick_order: sequential
+      limit: 2
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.id
+        assert: equals
+        expect: $case_id
+      - check: body.tenant
+        assert: equals
+        expect: $tenant
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(stepLoopPath, {}, true, 1, { expectedTeststeps: 4 });
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/601", tenant: "loop-tenant-a" },
+    { pathname: "/dataset/602", tenant: "loop-tenant-b" },
+    { pathname: "/dataset/601", tenant: "loop-tenant-a" },
+    { pathname: "/dataset/602", tenant: "loop-tenant-b" },
+  ], `HttpRunner loops must repeat the complete step-parameter dataset in outer-loop order; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
+
   // The pinned upstream loader reads the project-root .env while loading a
   // testcase, merges it into config.environs, then gives environs precedence
   // over config.variables. Keep this fixture isolated from the host process.
