@@ -125,10 +125,10 @@ type ParametersIterator struct {}
     assert.match(patched, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
     assert.match(patched, /if uniqueOrder && len\(iterator\.sequentialParameters\) > 0 && iterator\.Limit > len\(iterator\.sequentialParameters\)/,
       "all-random overrides have no sequential combinations and must retain their configured iteration limit");
-    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") > patched.indexOf("func newParametersIterator("), "the limit clamp must be scoped to the iterator builder, not the earlier initializer");
-    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") > patched.indexOf("iterator.sequentialParameters = GenCartesianProduct(parametersList)"), "the limit clamp must follow Cartesian-product generation");
-    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") < patched.lastIndexOf("return iterator"), "the limit clamp must precede the final iterator return, not an early return");
-    assert.ok(patched.indexOf("if uniqueOrder && iterator.Limit") < patched.indexOf("type ParametersIterator struct"), "the limit clamp must remain inside newParametersIterator");
+    assert.ok(patched.indexOf("if uniqueOrder && len(iterator.sequentialParameters) > 0 && iterator.Limit") > patched.indexOf("func newParametersIterator("), "the limit clamp must be scoped to the iterator builder, not the earlier initializer");
+    assert.ok(patched.indexOf("if uniqueOrder && len(iterator.sequentialParameters) > 0 && iterator.Limit") > patched.indexOf("iterator.sequentialParameters = GenCartesianProduct(parametersList)"), "the limit clamp must follow Cartesian-product generation");
+    assert.ok(patched.indexOf("if uniqueOrder && len(iterator.sequentialParameters) > 0 && iterator.Limit") < patched.lastIndexOf("return iterator"), "the limit clamp must precede the final iterator return, not an early return");
+    assert.ok(patched.indexOf("if uniqueOrder && len(iterator.sequentialParameters) > 0 && iterator.Limit") < patched.indexOf("type ParametersIterator struct"), "the limit clamp must remain inside newParametersIterator");
     assert.match(patched, /implement unique parameter iteration without replacement/);
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("implement unique parameter iteration without replacement").length - 1, 1);
