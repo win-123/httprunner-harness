@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerMapKeyPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
@@ -103,6 +103,32 @@ type ParametersIterator struct {}
     assert.match(patched, /implement unique parameter iteration without replacement/);
     await applyHttpRunnerUniqueParametersPatch(sourcePath);
     assert.equal((await readFile(sourcePath, "utf8")).split("implement unique parameter iteration without replacement").length - 1, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("parses interface-backed YAML map keys using their actual string value", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-map-keys-"));
+  try {
+    const sourcePath = path.join(root, "parser.go");
+    await writeFile(sourcePath, `package hrp
+import "fmt"
+func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{}) (interface{}, error) {
+  for _, k := range reflect.ValueOf(raw).MapKeys() {
+    parsedKey, err := p.ParseString(k.String(), variablesMapping)
+    if err != nil { return raw, err }
+    _ = parsedKey
+  }
+  return raw, nil
+}
+`);
+    await applyHttpRunnerMapKeyPatch(sourcePath);
+    const patched = await readFile(sourcePath, "utf8");
+    assert.match(patched, /stringify interface-backed YAML map keys before variable parsing/);
+    assert.match(patched, /p\.ParseString\(fmt\.Sprint\(k\.Interface\(\)\), variablesMapping\)/);
+    await applyHttpRunnerMapKeyPatch(sourcePath);
+    assert.equal((await readFile(sourcePath, "utf8")).split("stringify interface-backed YAML map keys before variable parsing").length - 1, 1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
