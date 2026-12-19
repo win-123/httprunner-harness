@@ -2093,6 +2093,59 @@ teststeps:
   assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
     ".env values must override testcase environs and config variables in the real upstream runner");
 
+  // Verify the upstream Go function-plugin path end to end: scaffold a real
+  // Go project, build debugtalk.go into debugtalk.bin, then call its Sum
+  // function from a testcase through the embedded HttpRunner engine.
+  console.log(JSON.stringify({ integrationStage: "go-plugin-project-setup" }));
+  const goPluginRoot = path.join(workspace, "go-plugin-acceptance");
+  const goPluginProjectName = "native-go-plugin-project";
+  const goPluginProject = path.join(goPluginRoot, goPluginProjectName);
+  await mkdir(goPluginRoot, { recursive: true });
+  const goScaffold = await engine.executeCommand("startproject", [
+    goPluginProjectName, "--go",
+  ], { cwd: goPluginRoot, timeoutMs: 30000 });
+  assert.equal(goScaffold.status, "succeeded",
+    "pinned hrp startproject --go must create a Go plugin project: " + JSON.stringify(goScaffold));
+  const goPluginSource = path.join(goPluginProject, "plugin", "debugtalk.go");
+  const goPluginSourceText = await readFile(goPluginSource, "utf8");
+  assert.ok(goPluginSourceText.includes("func Sum("),
+    "Go scaffold must include the canonical Sum custom function");
+  let goPluginBuildOutput = "";
+  console.log(JSON.stringify({ integrationStage: "go-plugin-build-start" }));
+  const goPluginBuild = await engine.executeCommand("build", ["debugtalk.go"], {
+    cwd: path.dirname(goPluginSource), timeoutMs: 300000,
+    onOutput: event => { goPluginBuildOutput = (goPluginBuildOutput + event.text).slice(-32768); },
+  });
+  assert.equal(goPluginBuild.status, "succeeded",
+    "HttpRunner must build the Go plugin into debugtalk.bin: " + JSON.stringify(goPluginBuild) + "; output: " + goPluginBuildOutput);
+  const goPluginBinary = path.join(goPluginProject, "plugin", "debugtalk.bin");
+  const goPluginBinaryStat = await stat(goPluginBinary);
+  assert.ok(goPluginBinaryStat.isFile() && goPluginBinaryStat.size > 0,
+    "Go plugin build must produce a non-empty debugtalk.bin");
+  const goPluginCase = path.join(goPluginProject, "go-custom-function.yaml");
+  await writeFile(goPluginCase, `config:
+  name: real HttpRunner Go plugin custom function
+  base_url: ${baseUrl}
+  variables:
+    go_sum_result: "${"${Sum(19, 23)}"}"
+teststeps:
+  - name: invoke Go plugin function
+    request:
+      method: GET
+      url: /hook-check
+      params:
+        value: "$go_sum_result"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  console.log(JSON.stringify({ integrationStage: "go-plugin-runtime-start" }));
+  await executeOverlay(goPluginCase, {}, true, 1, { cwd: goPluginProject });
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "real HttpRunner must invoke the compiled Go plugin custom function from a testcase");
+
   // Verify the upstream Python function plugin contract, including custom
   // function interpolation and per-step setup/teardown hook ordering. Keep
   // this plugin in an isolated nested project so it cannot affect other cases.
