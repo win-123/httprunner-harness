@@ -254,3 +254,25 @@ test("host approval timeout rejects the SDK request and ignores late authorizati
   assert.equal(sidecar.getState(), "ready");
   await sidecar.close();
 });
+
+
+test("preserves host cancellation and propagates host approval transport errors", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+
+  const cancelled = handler("approval/request", { sessionId: "s-cancelled", toolName: "httprunner.run_testcase" });
+  await new Promise(resolve => setImmediate(resolve));
+  const cancelledRequest = frames().find(frame => frame.method === "approval/request");
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: cancelledRequest.id, result: { outcome: "cancelled" } });
+  assert.deepEqual(await cancelled, { outcome: "cancelled" });
+
+  const failed = handler("approval/request", { sessionId: "s-transport-error", toolName: "httprunner.run_testcase" });
+  await new Promise(resolve => setImmediate(resolve));
+  const failedRequest = frames().find(frame => frame.method === "approval/request" && frame.params.sessionId === "s-transport-error");
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: failedRequest.id, error: { code: -32001, message: "host approval UI unavailable" } });
+  await assert.rejects(failed, /host approval UI unavailable/);
+  await sidecar.close();
+});
