@@ -1451,16 +1451,16 @@ teststeps:
     "JSON-to-pytest conversion must produce exactly one Python testcase; found: " +
       JSON.stringify(injectionJsonPytestCandidates));
   const jsonPytestPath = path.join(workspace, injectionJsonPytestCandidates[0]);
-  const jsonPytestXmlPath = path.join(workspace, "json-pytest-results.xml");
-  const jsonPytestExecution = await engine.executeCommand("pytest", [
-    jsonPytestPath, "-q", "--junitxml=" + jsonPytestXmlPath,
+  const interchangeJsonPytestXmlPath = path.join(workspace, "json-pytest-results.xml");
+  const interchangeJsonPytestExecution = await engine.executeCommand("pytest", [
+    jsonPytestPath, "-q", "--junitxml=" + interchangeJsonPytestXmlPath,
   ], { cwd: workspace, timeoutMs: 120000 });
-  assert.equal(jsonPytestExecution.status, "succeeded",
-    "pytest must execute JSON-converted testcase: " + JSON.stringify(jsonPytestExecution));
-  const jsonPytestXml = await readFile(jsonPytestXmlPath, "utf8");
-  assert.match(jsonPytestXml, /<testsuite[^>]*tests="1"/,
+  assert.equal(interchangeJsonPytestExecution.status, "succeeded",
+    "pytest must execute JSON-converted testcase: " + JSON.stringify(interchangeJsonPytestExecution));
+  const interchangeJsonPytestXml = await readFile(interchangeJsonPytestXmlPath, "utf8");
+  assert.match(interchangeJsonPytestXml, /<testsuite[^>]*tests="1"/,
     "JSON-to-pytest JUnit output must record one testcase");
-  assert.match(jsonPytestXml, /failures="0"/,
+  assert.match(interchangeJsonPytestXml, /failures="0"/,
     "JSON-to-pytest JUnit output must record zero failures");
 
   // A converted testcase with a deliberately wrong assertion must fail
