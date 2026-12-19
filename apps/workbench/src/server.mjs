@@ -24,6 +24,7 @@ import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "@httprunne
 import { HttpRunnerEngineService, HttpRunnerManagedService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createRuntimeInitializationController } from "./runtime-initialization-controller.mjs";
+export { createRuntimeInitializationController };
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
 import { getUixtToolFailure } from "./uixt-result.mjs";
