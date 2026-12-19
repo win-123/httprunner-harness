@@ -6,7 +6,15 @@ const MAX_FRAME_BYTES = 1024 * 1024;
 const DEFAULT_STARTUP_TIMEOUT_MS = 30_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 5_000;
 
-function isSupportedNodeVersion(value) {\n  const match = /^v?(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(value);\n  if (!match) return false;\n  const version = match.slice(1).map(Number);\n  if (version[0] === 24) return version[1] > 22 || version[1] === 22 && version[2] >= 3;\n  return version[0] > 26 || version[0] === 26 && (version[1] > 13 || version[1] === 13 && version[2] >= 1);\n}\n\nfunction validateTimeout(value, label) {
+function isSupportedNodeVersion(value) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (major === 24) return minor > 22 || minor === 22 && patch >= 3;
+  return major > 26 || major === 26 && (minor > 13 || minor === 13 && patch >= 1);
+}
+
+function validateTimeout(value, label) {
   if (!Number.isSafeInteger(value) || value < 100 || value > 120_000) {
     throw new TypeError(label + " must be between 100 and 120000 milliseconds.");
   }
@@ -161,7 +169,7 @@ export function createAgentSidecarSupervisor({
         if (!runtime || typeof runtime.executable !== "string" || !path.isAbsolute(runtime.executable)) {
           throw new Error("Managed Node runtime did not provide an absolute executable path.");
         }
-        if (typeof runtime.version !== "string" || !/^v?(24\.22\.[3-9]|24\.(2[3-9]|[3-9]\d)\.|2[5-9]\.|[3-9]\d\.)/.test(runtime.version)) {
+        if (typeof runtime.version !== "string" || !isSupportedNodeVersion(runtime.version)) {
           throw new Error("Managed Node runtime version is not supported by the Agent SDK.");
         }
         child = spawnImpl(runtime.executable, [sidecarEntrypoint], {
