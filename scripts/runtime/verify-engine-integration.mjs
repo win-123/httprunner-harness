@@ -718,6 +718,7 @@ teststeps:
   await writeFile(autoPopupPath, `config:
   name: enable global auto popup handler
   base_url: ${baseUrl}
+  auto_popup_handler: false
 teststeps:
   - name: execute API request with global UI handler enabled
     request:
@@ -2500,7 +2501,7 @@ teststeps:
       "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
       "real --mcp-config stdio subprocess initialize handshake and testcase execution",
-      "real --enable-auto-popup-handler CLI propagation into parsed testcase configuration",
+      "real --enable-auto-popup-handler CLI override of testcase auto_popup_handler: false",
       "real upstream UIXT MCP initialize and tools/list over stdio",
       "real upstream UIXT list_available_devices tools/call round trip without physical device dependency",
       "managed shutdown of the real upstream MCP process",
