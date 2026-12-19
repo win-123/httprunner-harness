@@ -138,6 +138,10 @@ function getEngineService() {
       const manager = await getProjectPythonEnvironmentManager();
       return (await manager.resolve(cwd))?.venvDir ?? null;
     },
+    acquireProjectPythonEnvironmentLease: async cwd => {
+      const manager = await getProjectPythonEnvironmentManager();
+      return manager.acquireUsageLease(cwd);
+    },
   });
   return engineService;
 }
