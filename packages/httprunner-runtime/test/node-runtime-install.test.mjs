@@ -76,8 +76,8 @@ function fakeSpawn(output = "v24.22.3\n") {
     child.stdout = new PassThrough();
     child.kill = () => true;
     queueMicrotask(() => {
+      child.stdout.once("end", () => child.emit("close", 0, null));
       child.stdout.end(output);
-      child.emit("close", 0, null);
     });
     return child;
   };
