@@ -31,3 +31,14 @@ test("rejects invalid timeout and approval outcomes", async () => {
   assert.equal(broker.respond(approval.id, "rejected"), true);
   assert.deepEqual(await result, { outcome: "rejected" });
 });
+
+test("automatically rejects an approval that is not answered before its deadline", async () => {
+  let approval;
+  const broker = createAgentApprovalBroker({ sendToRenderer: value => { approval = value; }, timeoutMs: 1000 });
+  const startedAt = Date.now();
+  const result = await broker.request({ toolName: "long-running-tool" });
+  assert.deepEqual(result, { outcome: "rejected" });
+  assert.ok(Date.now() - startedAt >= 950);
+  assert.equal(broker.getPendingCount(), 0);
+  assert.equal(broker.respond(approval.id, "allowed-once"), false);
+});

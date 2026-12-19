@@ -109,3 +109,31 @@ test("does not spawn a sidecar when shutdown wins the managed-runtime resolution
   assert.equal(supervisor.getStatus().state, "closed");
 });
 
+
+test("rejects malformed approval requests and unknown sidecar request methods", async () => {
+  const child = fakeChild();
+  const supervisor = createAgentSidecarSupervisor({
+    resolveNodeRuntime: async () => ({ executable: "/managed/node", version: "24.22.3" }),
+    sidecarEntrypoint: "/app/sidecar.mjs",
+    spawnImpl: () => child,
+  });
+  const started = supervisor.start({ workspace: "/w", dshHome: "/d", provider: "p", model: "m" });
+  await new Promise(resolve => setImmediate(resolve));
+  const init = JSON.parse(child.stdin.read().toString().trim());
+  child.respond({ jsonrpc: "2.0", id: init.id, result: { state: "ready" } });
+  await started;
+  child.respond({ jsonrpc: "2.0", id: {}, method: "approval/request", params: {} });
+  child.respond({ jsonrpc: "2.0", id: "unknown-1", method: "host/unknown", params: {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const replies = child.stdin.read().toString().trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(replies, [
+    { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } },
+    { jsonrpc: "2.0", id: "unknown-1", error: { code: -32601, message: "Method not found" } },
+  ]);
+  const closing = supervisor.close();
+  await new Promise(resolve => setImmediate(resolve));
+  const closeFrame = JSON.parse(child.stdin.read().toString().trim());
+  child.respond({ jsonrpc: "2.0", id: closeFrame.id, result: { state: "closed" } });
+  child.close();
+  await closing;
+});

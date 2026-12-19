@@ -88,7 +88,14 @@ export function createAgentSidecarSupervisor({
   async function handleFrame(frame) {
     if (!frame || typeof frame !== "object" || Array.isArray(frame) || frame.jsonrpc !== "2.0") return;
     if (typeof frame.method === "string") {
-      if (frame.method === "approval/request" && (typeof frame.id === "string" || Number.isSafeInteger(frame.id))) {
+      if (frame.method === "approval/request") {
+        if (typeof frame.id !== "string" && !Number.isSafeInteger(frame.id)) {
+          if (frame.id !== undefined) {
+            try { send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } }); }
+            catch (error) { rejectPending(error); }
+          }
+          return;
+        }
         let result;
         try { result = await onApprovalRequest(frame.params); }
         catch { result = { outcome: "rejected" }; }
@@ -96,6 +103,9 @@ export function createAgentSidecarSupervisor({
         catch (error) { rejectPending(error); }
       } else if (frame.id === undefined) {
         try { onNotification(frame.method, frame.params); } catch {}
+      } else {
+        try { send({ jsonrpc: "2.0", id: frame.id, error: { code: -32601, message: "Method not found" } }); }
+        catch (error) { rejectPending(error); }
       }
       return;
     }
