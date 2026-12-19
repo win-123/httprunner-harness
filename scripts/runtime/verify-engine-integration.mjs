@@ -66,6 +66,7 @@ const authenticationCaptures = [];
 const formCaptures = [];
 const uploadCaptures = [];
 const responseMetadataRequests = [];
+const slowRequestCaptures = [];
 const downloadPayload = Buffer.from("%PDF-1.4\nhttprunner-harness-download-fixture\n%%EOF", "utf8");
 const downloadSha256 = crypto.createHash("sha256").update(downloadPayload).digest("hex");
 let lastEngineOutput = "";
@@ -180,13 +181,19 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (pathname === "/slow") {
+    const startedAt = Date.now();
+    const capture = { startedAt, closedAfterMs: null };
+    slowRequestCaptures.push(capture);
     const timer = setTimeout(() => {
       if (res.destroyed) return;
       const body = JSON.stringify({ token: req.headers["x-workflow-token"] || null });
       res.writeHead(statusCode, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
       res.end(body);
     }, 2500);
-    res.once("close", () => clearTimeout(timer));
+    res.once("close", () => {
+      capture.closedAfterMs = Date.now() - startedAt;
+      clearTimeout(timer);
+    });
     return;
   }
   const resourceMatch = pathname.match(/^\/resources\/(\d+)$/);
@@ -510,6 +517,36 @@ teststeps:
   assert.deepEqual(continuedRequests.map(item => item.query.source),
     ["continue-first", "continue-second"],
     "HttpRunner --continue-on-failure must execute the following step after a validation failure");
+
+  // Verify --case-timeout with the upstream engine itself. The HTTP fixture
+  // normally waits 2.5 seconds; a 0.5-second testcase limit must abort it,
+  // emit a failed testcase summary, and close the in-flight response promptly.
+  const caseTimeoutPath = path.join(workspace, "case-timeout.yaml");
+  await writeFile(caseTimeoutPath, `config:
+  name: enforce native testcase timeout
+  base_url: ${baseUrl}
+teststeps:
+  - name: request exceeding testcase timeout
+    request:
+      method: GET
+      url: /slow
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const slowCaptureStart = slowRequestCaptures.length;
+  await executeOverlay(caseTimeoutPath, {}, false, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--case-timeout", "0.5"],
+  });
+  const timedSlowRequests = slowRequestCaptures.slice(slowCaptureStart);
+  assert.equal(timedSlowRequests.length, 1,
+    "native testcase timeout fixture must issue exactly one slow HTTP request");
+  assert.ok(Number.isFinite(timedSlowRequests[0].closedAfterMs),
+    "HttpRunner testcase timeout must close the in-flight HTTP response");
+  assert.ok(timedSlowRequests[0].closedAfterMs < 2000,
+    "HttpRunner --case-timeout must interrupt the 2.5-second request before its normal response");
 
   // Exercise help for every public root command. This catches accidentally
   // omitted command registrations in the embedded binary, beyond root help.
