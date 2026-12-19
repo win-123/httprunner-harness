@@ -70,7 +70,13 @@ test("bridges host approval requests and session notifications", async () => {
   assert.equal(approvalResponse.id, "approval-1");
   assert.deepEqual(approvalResponse.result, { outcome: "allowed-once" });
   assert.equal(notifications[0].method, "session/notification");
-  await supervisor.close();
+  const closing = supervisor.close();
+  await new Promise(resolve => setImmediate(resolve));
+  const closeFrame = JSON.parse(child.stdin.read().toString().trim());
+  assert.equal(closeFrame.method, "close");
+  child.respond({ jsonrpc: "2.0", id: closeFrame.id, result: { state: "closed" } });
+  child.close();
+  assert.equal((await closing).state, "closed");
 });
 
 test("rejects an unmanaged or unsupported Node runtime before spawning", async () => {
