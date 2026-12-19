@@ -15,7 +15,7 @@ test("verifies the real Node executable version without a shell", async () => {
   assert.equal(result.verified, true); assert.equal(result.version, process.version.slice(1));
 });
 test("rejects a mismatched executable version", async () => {
-  await assert.rejects(verifyManagedNodeExecutable({ executablePath: process.execPath, expectedVersion: "24.22.3" }), /version mismatch/);
+  await assert.rejects(verifyManagedNodeExecutable({ executablePath: process.execPath, expectedVersion: "99.99.99" }), /version mismatch/);
 });
 test("rejects a process that exits unsuccessfully", async () => {
   await assert.rejects(verifyManagedNodeExecutable({ executablePath: process.execPath, expectedVersion: process.version.slice(1), spawnImpl: () => fakeChild({ output: "v" + process.version.slice(1) + "\n", code: 2 }) }), /version check failed/);
