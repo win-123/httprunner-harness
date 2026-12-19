@@ -674,11 +674,16 @@ teststeps:
         assert: equals
         expect: pytest-native-token
 `);
+  let pytestConversionOutput = "";
   const pytestConversion = await engine.executeCommand("convert", [
-    "--from-yaml", "--to-pytest", "--output-dir", workspace, pytestYamlPath,
-  ], { cwd: workspace, timeoutMs: 120000 });
+    "--to-pytest", "--output-dir", workspace, pytestYamlPath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestConversionOutput = (pytestConversionOutput + event.text).slice(-32768); },
+  });
   assert.equal(pytestConversion.status, "succeeded",
-    "pinned hrp convert must generate a pytest testcase from YAML: " + JSON.stringify(pytestConversion));
+    "pinned hrp convert must generate a pytest testcase from YAML: " +
+      JSON.stringify(pytestConversion) + "; output: " + pytestConversionOutput.slice(-12000));
   await access(pytestGeneratedPath);
   const generatedPytest = await readFile(pytestGeneratedPath, "utf8");
   assert.match(generatedPytest, /class TestCase/i,
