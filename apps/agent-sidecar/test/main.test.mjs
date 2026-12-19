@@ -153,7 +153,7 @@ test("shutdown during SDK loading prevents late runtime construction", async () 
     },
   });
   await Promise.all([initialization, closing]);
-  const frames = chunks.join("").trim().split("\\n").filter(Boolean).map(line => JSON.parse(line));
+  const frames = chunks.join("").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   assert.equal(constructions, 0);
   assert.ok(frames.some(frame => frame.id === 21 && frame.error));
   assert.equal(sidecar.getState(), "closed");
