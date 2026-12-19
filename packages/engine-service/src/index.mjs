@@ -37,7 +37,7 @@ export class HttpRunnerEngineService {
     }
     if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
-    const pythonPluginCommands = new Set(["run", "pytest", "startproject"]);
+    const pythonPluginCommands = new Set(["build", "run", "pytest", "startproject"]);
     let executionOptions = options;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
     let pythonExecution = null;

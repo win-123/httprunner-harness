@@ -2088,6 +2088,32 @@ test("reports the selected project Python executable and environment in executio
   assert.equal((await promise).status, "succeeded");
 });
 
+test("builds Python plugin assets with the selected project Python environment", async () => {
+  const child = fakeChild(); let received; let state;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async cwd => cwd === "/workspace/plugin-project" ? "/workspace/plugin-project/.venv" : null,
+  });
+  const promise = engine.executeCommand("build", ["debugtalk.py"], {
+    cwd: "/workspace/plugin-project",
+    onState: value => { state = value; },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["--venv", "/workspace/plugin-project/.venv", "build", "debugtalk.py"]);
+  assert.equal(state.command, "build");
+  assert.equal(state.python.source, "project");
+  assert.equal(state.python.venvDir, "/workspace/plugin-project/.venv");
+  assert.equal(
+    state.python.executable,
+    path.join("/workspace/plugin-project/.venv", process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"),
+  );
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
 test("reports the application-managed Python environment when no project environment matches", async () => {
   const child = fakeChild(); let state;
   const engine = new HttpRunnerEngineService({
