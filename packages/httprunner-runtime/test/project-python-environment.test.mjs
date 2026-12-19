@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { ProjectPythonEnvironmentManager } from "../src/project-python-environment.mjs";
 
 function fakeSpawn({ platform = "darwin", failPip = false, calls = [] } = {}) {
@@ -370,13 +370,17 @@ test("cleanup preserves a project environment while a usage lease is active", as
     const lease = await manager.acquireUsageLease(project);
     assert.ok(lease);
     assert.equal(lease.sha256, hashes[1]);
+    const installMarker = path.join(lease.venvDir, ".httprunner-installed-at");
+    const markerMtimeBeforeLeaseChurn = (await stat(installMarker)).mtimeMs;
     await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const current = await manager.inspect(project);
     await manager.install(project, { expectedSha256: current.sha256 });
-    // Make the new install's interpreter timestamp unambiguously newer than
-    // the leased environment; lease file churn must not affect retention order.
+    // Separate install generations so their immutable install timestamps are ordered;
+    // lease file churn must not affect the retention order.
     await new Promise(resolve => setTimeout(resolve, 30));
     const cleanup = await manager.cleanup(project, { keep: 1 });
+    assert.equal((await stat(installMarker)).mtimeMs, markerMtimeBeforeLeaseChurn,
+      "creating and inspecting usage leases must not mutate the immutable install marker");
     assert.ok(cleanup.retained.includes(hashes[1]), "an active usage lease must retain a non-current environment");
     assert.ok(cleanup.removed.includes(hashes[0]));
     await (await import("node:fs/promises")).access(lease.venvPython);
