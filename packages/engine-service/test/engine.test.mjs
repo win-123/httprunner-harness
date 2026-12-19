@@ -201,6 +201,20 @@ test("marks a process as timed out and terminates it", async () => {
   assert.equal(result.status, "timed_out");
   assert.equal(child.killed, true);
 });
+
+test("does not report a false timeout while an exited process stdio is closing", async () => {
+  const child = fakeChild();
+  const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
+  const execution = engine.execute(["pytest", "--help"], { timeoutMs: 15 });
+  await new Promise(resolve => setImmediate(resolve));
+  child.exitCode = 0;
+  child.emit("exit", 0, null);
+  // Simulate Windows pipe handles draining after the process has exited.
+  await new Promise(resolve => setTimeout(resolve, 30));
+  child.emit("close", 0, null);
+  assert.deepEqual(await execution, { status: "succeeded", exitCode: 0, signal: null });
+  assert.equal(child.killed, undefined, "an exited process must not be terminated during stdio drain");
+});
 test("propagates process spawn errors and removes active listeners", async () => {
   const child = fakeChild();
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
