@@ -1444,13 +1444,13 @@ teststeps:
   ], { cwd: workspace, timeoutMs: 120000 });
   assert.equal(jsonToPytest.status, "succeeded",
     "native hrp convert must convert JSON testcase to pytest: " + JSON.stringify(jsonToPytest));
-  const jsonPytestCandidates = (await readdir(workspace)).filter(name =>
+  const injectionJsonPytestCandidates = (await readdir(workspace)).filter(name =>
     name.startsWith("injection") && name.endsWith(".py"),
   );
-  assert.equal(jsonPytestCandidates.length, 1,
+  assert.equal(injectionJsonPytestCandidates.length, 1,
     "JSON-to-pytest conversion must produce exactly one Python testcase; found: " +
-      JSON.stringify(jsonPytestCandidates));
-  const jsonPytestPath = path.join(workspace, jsonPytestCandidates[0]);
+      JSON.stringify(injectionJsonPytestCandidates));
+  const jsonPytestPath = path.join(workspace, injectionJsonPytestCandidates[0]);
   const jsonPytestXmlPath = path.join(workspace, "json-pytest-results.xml");
   const jsonPytestExecution = await engine.executeCommand("pytest", [
     jsonPytestPath, "-q", "--junitxml=" + jsonPytestXmlPath,
