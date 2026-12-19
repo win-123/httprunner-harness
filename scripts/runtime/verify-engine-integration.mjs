@@ -397,7 +397,8 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     await overlay?.cleanup();
   }
   assert.equal(await readFile(testcasePath, "utf8"), original, "the source testcase must remain unchanged");
-  if (overlay) await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");  console.log(JSON.stringify({ integrationStage: "testcase-passed", testcase: caseName }));
+  if (overlay) await assert.rejects(access(overlay.absolute), { code: "ENOENT" }, "the temporary overlay must be removed");
+  console.log(JSON.stringify({ integrationStage: "testcase-passed", testcase: caseName }));
 }
 
 
@@ -796,7 +797,8 @@ teststeps:
 
 
   // Request logging suppression must cover sensitive payloads as well as URL
-  // details. The fixture confirms the real server still receives the complete  // POST request while the unique credential marker never reaches CLI output.
+  // details. The fixture confirms the real server still receives the complete
+  // POST request while the unique credential marker never reaches CLI output.
   const privatePayloadMarker = "private-payload-secret-3a91d7";
   const privatePayloadPath = path.join(workspace, "log-requests-off-payload.yaml");
   await writeFile(privatePayloadPath, `config:
@@ -1195,7 +1197,8 @@ teststeps:
     commandStatus: pytestConversion.status,
     commandOutput: pytestConversionOutput,
     generatedCandidates: pytestGeneratedCandidates,
-  }));  assert.equal(
+  }));
+  assert.equal(
     pytestGeneratedCandidates.length,
     1,
     "YAML-to-pytest conversion must produce exactly one Python testcase; " +
@@ -1594,7 +1597,8 @@ teststeps:
         headers: {
           "X-Harness-Test": "request-shape",
           Cookie: "session=fixture-cookie",
-        },        json: { name: "$payload_name" },
+        },
+        json: { name: "$payload_name" },
       },
       validate: [
         { check: "status_code", assert: "equals", expect: 200 },
@@ -1994,3 +1998,862 @@ teststeps:
   // while random dimensions are sampled independently with replacement.
   const mixedParameterPath = path.join(workspace, "parameterized-mixed-unique-random.yaml");
   await writeFile(mixedParameterPath, `config:
+  name: real HttpRunner mixed unique and random parameter strategy
+  base_url: ${baseUrl}
+  parameters:
+    unique_id: [901, 902, 903, 904, 905]
+    random_id: [911, 912, 913, 914]
+  parameters_setting:
+    pick_order: unique
+    limit: 12
+    strategies:
+      random_id:
+        name: random-id
+        pick_order: random
+teststeps:
+  - name: execute unique and random dimensions together
+    request:
+      method: GET
+      url: /mixed/$unique_id/$random_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(mixedParameterPath, {}, true, 5);
+  assert.equal(parameterRequests.length, 5,
+    `mixed unique + random strategy must execute five unique sequential rows; captured requests: ${JSON.stringify(parameterRequests)}`);
+  const mixedRows = parameterRequests.map(item => {
+    const match = item.pathname.match(/^\/mixed\/(901|902|903|904|905)\/(911|912|913|914)$/);
+    assert.ok(match, `mixed strategy must use configured unique and random values; got ${item.pathname}`);
+    return { uniqueId: match[1], randomId: match[2] };
+  });
+  assert.deepEqual(mixedRows.map(row => row.uniqueId).sort(),
+    ["901", "902", "903", "904", "905"],
+    "mixed unique + random strategy must visit each sequential unique value exactly once");
+
+  // A global unique mode must not erase the iteration limit when every
+  // parameter dimension explicitly overrides its strategy to random. With no
+  // sequential Cartesian rows, upstream random dimensions still run limit times.
+  const allRandomOverridePath = path.join(workspace, "parameterized-unique-all-random-overrides.yaml");
+  await writeFile(allRandomOverridePath, `config:
+  name: real HttpRunner unique with all-random overrides
+  base_url: ${baseUrl}
+  parameters:
+    random_id: [921, 922, 923, 924, 925]
+  parameters_setting:
+    pick_order: unique
+    limit: 5
+    strategies:
+      random_id:
+        name: random-id
+        pick_order: random
+teststeps:
+  - name: execute random override under global unique mode
+    request:
+      method: GET
+      url: /random/$random_id
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(allRandomOverridePath, {}, true, 5);
+  assert.equal(parameterRequests.length, 5,
+    `global unique plus all-random overrides must preserve limit=5; captured requests: ${JSON.stringify(parameterRequests)}`);
+  assert.ok(parameterRequests.every(item =>
+    /^\/random\/(921|922|923|924|925)$/.test(item.pathname)),
+  `all-random overrides must select only configured values; captured requests: ${JSON.stringify(parameterRequests)}`);
+
+  // Step-level parameterization repeats only the configured step. Request
+  // fields are interpolated per parameter row; upstream preserves StepConfig.Name.
+  const stepParameterPath = path.join(workspace, "step-parameterized.yaml");
+  await writeFile(stepParameterPath, `config:
+  name: real HttpRunner step-level parameterization
+  base_url: ${baseUrl}
+teststeps:
+  - name: "step parameter request for $case_id"
+    # Related values must share one composite parameter row. Independent
+    # arrays are expanded as a Cartesian product by upstream HttpRunner.
+    parameters:
+      case_id-tenant:
+        - [501, step-tenant-a]
+        - [502, step-tenant-b]
+    parameters_setting:
+      pick_order: sequential
+      strategies:
+        case_id-tenant:
+          name: case-id-tenant
+          pick_order: sequential
+      limit: 2
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(stepParameterPath, {}, true, 1, { expectedTeststeps: 2 });
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/501", tenant: "step-tenant-a" },
+    { pathname: "/dataset/502", tenant: "step-tenant-b" },
+  ], `step-level parameters must execute each value once and remain scoped to the step; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
+  // Upstream HttpRunner 5.0 expands request fields for each step parameter,
+  // but preserves the literal StepConfig.Name and appends its parameter label
+  // (for example: "[params_501-step-tenant-a]"). Do not require name-template
+  // interpolation: it is not part of the verified upstream behavior.
+
+  // HttpRunner's native StepConfig.Loops repeats the parameterized step
+  // in outer-loop order: each dataset row is visited once per loop round.
+  const stepLoopPath = path.join(workspace, "step-parameterized-loop.yaml");
+  await writeFile(stepLoopPath, `config:
+  name: real HttpRunner step-level parameterization with loops
+  base_url: ${baseUrl}
+teststeps:
+  - name: "loop parameter request for $case_id"
+    loops: 2
+    parameters:
+      case_id-tenant:
+        - [601, loop-tenant-a]
+        - [602, loop-tenant-b]
+    parameters_setting:
+      pick_order: sequential
+      strategies:
+        case_id-tenant:
+          name: case-id-tenant
+          pick_order: sequential
+      limit: 2
+    request:
+      method: GET
+      url: /dataset/$case_id
+      headers:
+        X-Tenant: "$tenant"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  parameterRequests.length = 0;
+  await executeOverlay(stepLoopPath, {}, true, 1, { expectedTeststeps: 4 });
+  assert.deepEqual(parameterRequests, [
+    { pathname: "/dataset/601", tenant: "loop-tenant-a" },
+    { pathname: "/dataset/602", tenant: "loop-tenant-b" },
+    { pathname: "/dataset/601", tenant: "loop-tenant-a" },
+    { pathname: "/dataset/602", tenant: "loop-tenant-b" },
+  ], `HttpRunner loops must repeat the complete step-parameter dataset in outer-loop order; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
+
+
+  // Require an actual HTTP/2 TLS/ALPN exchange, not merely a successful HTTP response.
+  const http2Path = path.join(workspace, "http2-protocol.yaml");
+  const http2FixtureUrl = new URL(http2Fixture.url);
+  await writeFile(http2Path, `config:
+  name: real HttpRunner HTTP/2 protocol coverage
+  base_url: ${http2FixtureUrl.origin}
+teststeps:
+  - name: HTTP/2 POST with query and headers
+    request:
+      method: POST
+      url: /h2
+      http2: true
+      params:
+        source: harness-http2
+      headers:
+        X-Harness-Test: http2-fixture
+        Content-Type: application/json
+      json:
+        name: protocol-v2
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: proto
+        assert: equals
+        expect: HTTP/2.0
+      - check: body.proto
+        assert: equals
+        expect: HTTP/2.0
+      - check: body.method
+        assert: equals
+        expect: POST
+      - check: body.query
+        assert: equals
+        expect: harness-http2
+      - check: body.header
+        assert: equals
+        expect: http2-fixture
+      - check: body.name
+        assert: equals
+        expect: protocol-v2
+`, "utf8");
+  await executeOverlay(http2Path, {}, true, 1, { expectedTeststeps: 1 });
+  // Exercise the pinned upstream WebSocket protocol against a deterministic
+  // local Gorilla WebSocket peer. No public echo service or external network
+  // is involved; the peer echoes text/binary messages and uses Gorilla's
+  // protocol-compliant default ping/pong and close handlers.
+  const websocketPath = path.join(workspace, "websocket-protocol.yaml");
+  const websocketFixtureUrl = new URL(websocketFixture.url);
+  await writeFile(websocketPath, `config:
+  name: real HttpRunner WebSocket protocol coverage
+  base_url: ${websocketFixtureUrl.origin}
+teststeps:
+  - name: open local WebSocket and validate handshake
+    websocket:
+      type: open
+      url: /ws
+      headers:
+        X-Harness-WebSocket: local-fixture
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 101
+      - check: headers.Connection
+        assert: equals
+        expect: Upgrade
+  - name: send WebSocket ping and receive pong
+    websocket:
+      type: ping
+      url: /ws
+      text: harness-ping
+      timeout: 5000
+  - name: write and read text message
+    websocket:
+      type: wr
+      url: /ws
+      text: websocket-roundtrip
+      timeout: 5000
+    validate:
+      - check: body
+        assert: equals
+        expect: websocket-roundtrip
+  - name: write JSON message
+    websocket:
+      type: w
+      url: /ws
+      text: '{"message":"json-roundtrip","count":7}'
+  - name: read JSON message and extract variable
+    websocket:
+      type: r
+      url: /ws
+      timeout: 5000
+    extract:
+      received_message: body.message
+    validate:
+      - check: body.message
+        assert: equals
+        expect: json-roundtrip
+      - check: body.count
+        assert: equals
+        expect: 7
+  - name: reuse extracted variable in another write-read
+    websocket:
+      type: wr
+      url: /ws
+      text: "$received_message"
+      timeout: 5000
+    validate:
+      - check: body
+        assert: equals
+        expect: json-roundtrip
+  - name: close WebSocket with normal closure
+    websocket:
+      type: close
+      url: /ws
+      close_status: 1000
+      timeout: 5000
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 1000
+`);
+  await executeOverlay(websocketPath, {}, true, 1, { expectedTeststeps: 7 });
+
+  // The pinned upstream loader reads the project-root .env while loading a
+  // testcase, merges it into config.environs, then gives environs precedence
+  // over config.variables. Keep this fixture isolated from the host process.
+  await writeFile(path.join(workspace, ".env"), "tenant=from-dotenv\n");
+  const environmentPath = path.join(workspace, "env-loading.yaml");
+  const environmentFixture = await readFile(
+    path.resolve("tests/compatibility/env-loading.yaml"), "utf8",
+  );
+  await writeFile(environmentPath, environmentFixture.replace(
+    "http://127.0.0.1:18080", baseUrl,
+  ));
+  environmentRequests.length = 0;
+  await executeOverlay(environmentPath, { tenant: "from-workflow-overlay" }, true);
+  assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
+    ".env values must override testcase environs and config variables in the real upstream runner");
+
+  // Verify the upstream Go function-plugin path end to end: scaffold a real
+  // Go project, build debugtalk.go into debugtalk.bin, then call its Sum
+  // function from a testcase through the embedded HttpRunner engine.
+  console.log(JSON.stringify({ integrationStage: "go-plugin-project-setup" }));
+  const goPluginRoot = path.join(workspace, "go-plugin-acceptance");
+  const goPluginProjectName = "native-go-plugin-project";
+  const goPluginProject = path.join(goPluginRoot, goPluginProjectName);
+  await mkdir(goPluginRoot, { recursive: true });
+  const goScaffold = await engine.executeCommand("startproject", [
+    goPluginProjectName, "--go",
+  ], { cwd: goPluginRoot, timeoutMs: 30000 });
+  assert.equal(goScaffold.status, "succeeded",
+    "pinned hrp startproject --go must create a Go plugin project: " + JSON.stringify(goScaffold));
+  const goPluginSource = path.join(goPluginProject, "plugin", "debugtalk.go");
+  const goPluginSourceText = await readFile(goPluginSource, "utf8");
+  assert.ok(goPluginSourceText.includes("func Sum("),
+    "Go scaffold must include the canonical Sum custom function");
+  let goPluginBuildOutput = "";
+  console.log(JSON.stringify({ integrationStage: "go-plugin-build-start" }));
+  const goPluginBuild = await engine.executeCommand("build", ["debugtalk.go"], {
+    cwd: path.dirname(goPluginSource), timeoutMs: 300000,
+    onOutput: event => { goPluginBuildOutput = (goPluginBuildOutput + event.text).slice(-32768); },
+  });
+  assert.equal(goPluginBuild.status, "succeeded",
+    "HttpRunner must build the Go plugin into debugtalk.bin: " + JSON.stringify(goPluginBuild) + "; output: " + goPluginBuildOutput);
+  const goPluginBinary = path.join(goPluginProject, "plugin", "debugtalk.bin");
+  const goPluginBinaryStat = await stat(goPluginBinary);
+  assert.ok(goPluginBinaryStat.isFile() && goPluginBinaryStat.size > 0,
+    "Go plugin build must produce a non-empty debugtalk.bin");
+  // Place the testcase beside debugtalk.bin: upstream LocatePlugin searches
+  // upward from the testcase directory and does not recursively search child
+  // directories such as the scaffold's plugin/ folder.
+  const goPluginCase = path.join(path.dirname(goPluginSource), "go-custom-function.yaml");
+  await writeFile(goPluginCase, `config:
+  name: real HttpRunner Go plugin custom function
+  base_url: ${baseUrl}
+  variables:
+    go_sum_result: "${"${Sum(19, 23)}"}"
+teststeps:
+  - name: invoke Go plugin function
+    request:
+      method: GET
+      url: /hook-check
+      params:
+        value: "$go_sum_result"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  console.log(JSON.stringify({ integrationStage: "go-plugin-runtime-start" }));
+  await executeOverlay(goPluginCase, {}, true, 1, { cwd: goPluginProject });
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "real HttpRunner must invoke the compiled Go plugin custom function from a testcase");
+
+  // Verify the upstream Python function plugin contract, including custom
+  // function interpolation and per-step setup/teardown hook ordering. Keep
+  // this plugin in an isolated nested project so it cannot affect other cases.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-project-setup" }));
+  const pluginProject = path.join(workspace, "plugin-project");
+  await (await import("node:fs/promises")).mkdir(pluginProject, { recursive: true });
+  const hookEventsPath = path.join(pluginProject, "hook-events.jsonl");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.16.0\n");
+  const pluginRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  const pluginEnvironment = await projectPythonEnvironmentManager.install(pluginProject, {
+    expectedSha256: pluginRequirements.sha256,
+  });
+  assert.ok(pluginEnvironment.venvPython && pluginEnvironment.venvPython.includes("project-python-envs"),
+    "custom Python dependencies must be installed into the isolated project environment");
+  await writeFile(path.join(pluginProject, "debugtalk.py"), `import json
+from pathlib import Path
+import six
+
+def custom_sum(left, right):
+    return int(six.text_type(left)) + int(six.text_type(right))
+
+def record_hook(event, name):
+    with Path(__file__).with_name("hook-events.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"event": event, "name": name}) + "\\n")
+
+def setup_hook_example(name):
+    record_hook("setup", name)
+
+def teardown_hook_example(name):
+    record_hook("teardown", name)
+`);
+  // Separate Python plugin source generation from subsequent RPC startup.
+  let pluginBuildOutput = "";
+  console.log(JSON.stringify({ integrationStage: "python-plugin-build-start" }));
+  let selectedPluginBuildPython = null;
+  const pluginBuild = await engine.executeCommand("build", ["debugtalk.py"], {
+    cwd: pluginProject, timeoutMs: 120000,
+    onOutput: event => { pluginBuildOutput = (pluginBuildOutput + event.text).slice(-32768); },
+    onState: state => { if (state.status === "running") selectedPluginBuildPython = state.python; },
+  });
+  assert.equal(selectedPluginBuildPython?.source, "project",
+    "HttpRunner plugin build must select the isolated project Python environment");
+  assert.equal(selectedPluginBuildPython?.executable, pluginEnvironment.venvPython,
+    "HttpRunner plugin build metadata must identify the project's Python executable");
+  assert.equal(pluginBuild.status, "succeeded",
+    "HttpRunner must build the Python plugin before execution: " + JSON.stringify(pluginBuild) + "; output: " + pluginBuildOutput);
+  const generatedPluginPath = path.join(pluginProject, ".debugtalk_gen.py");
+  const generatedPlugin = await readFile(generatedPluginPath, "utf8");
+  for (const functionName of ["custom_sum", "setup_hook_example", "teardown_hook_example"]) {
+    assert.ok(generatedPlugin.includes('funppy.register("' + functionName + '", ' + functionName + ')'),
+      "HttpRunner generated Python plugin must register " + functionName + "; generated source: " + generatedPlugin);
+  }
+  const customFunctionPath = path.join(pluginProject, "custom-function-hooks.yaml");
+  await writeFile(customFunctionPath, `config:
+  name: real HttpRunner custom functions and hooks
+  base_url: ${baseUrl}
+  plugin: {}
+  variables:
+    custom_result: "${"${custom_sum(19, 23)}"}"
+teststeps:
+  - name: custom function and hook execution
+    variables:
+      name: hook-fixture
+    setup_hooks:
+      - ${"${setup_hook_example($name)}"}
+    request:
+      method: GET
+      url: /hook-check
+      params:
+        value: "$custom_result"
+    teardown_hooks:
+      - ${"${teardown_hook_example($name)}"}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  let selectedProjectPython = null;
+  console.log(JSON.stringify({ integrationStage: "python-plugin-runtime-start" }));
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") selectedProjectPython = state.python; },
+  });
+  assert.equal(selectedProjectPython?.source, "project",
+    "HttpRunner execution must select the isolated project Python environment");
+  assert.equal(selectedProjectPython?.executable, pluginEnvironment.venvPython,
+    "execution metadata must identify the project environment Python executable");
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "real HttpRunner must evaluate custom Python functions in testcase variables");
+  const hookEvents = (await readFile(hookEventsPath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(hookEvents, [
+    { event: "setup", name: "hook-fixture" },
+    { event: "teardown", name: "hook-fixture" },
+  ], "real HttpRunner must execute setup_hooks before the request and teardown_hooks after it");
+
+  // Verify --log-plugin changes the upstream function-plugin logger from
+  // INFO to DEBUG. Use a distinct plugin path so the process-wide plugin cache
+  // cannot reuse the earlier fixture initialized with the default log level.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-debug-logging" }));
+  const pluginLogProject = path.join(workspace, "plugin-log-project");
+  await mkdir(pluginLogProject, { recursive: true });
+  await writeFile(path.join(pluginLogProject, "requirements.txt"), "six==1.16.0\n");
+  await writeFile(path.join(pluginLogProject, "debugtalk.py"), `def log_plugin_probe():
+    return "plugin-log-enabled"
+`);
+  const pluginLogPath = path.join(pluginLogProject, "plugin-log.yaml");
+  await writeFile(pluginLogPath, `config:
+  name: enable HttpRunner plugin debug logging
+  base_url: ${baseUrl}
+  plugin: {}
+  variables:
+    plugin_result: "\${log_plugin_probe()}"
+teststeps:
+  - name: execute a real Python plugin function
+    request:
+      method: GET
+      url: /hook-check?value=$plugin_result
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  await executeOverlay(pluginLogPath, {}, true, 1, {
+    cwd: pluginLogProject,
+    runArgs: ["--log-plugin"],
+    requiredOutput: ["set plugin log level", "level=DEBUG"],
+  });
+  assert.deepEqual(hookRequests, [{ value: "plugin-log-enabled" }],
+    "HttpRunner --log-plugin must preserve real Python plugin function execution");
+
+  // Change the project dependency generation and prove the real engine resolves
+  // the new environment for both plugin compilation and testcase execution.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-environment-switch" }));
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\n");
+  const updatedRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  assert.notEqual(updatedRequirements.sha256, pluginRequirements.sha256,
+    "a requirements change must produce a distinct project environment generation");
+  const updatedPluginEnvironment = await projectPythonEnvironmentManager.install(pluginProject, {
+    expectedSha256: updatedRequirements.sha256,
+  });
+  assert.notEqual(updatedPluginEnvironment.venvDir, pluginEnvironment.venvDir,
+    "changed requirements must publish a new isolated environment");
+  await (await import("node:fs/promises")).access(pluginEnvironment.venvPython);
+  let switchedBuildPython = null;
+  const switchedBuild = await engine.executeCommand("build", ["debugtalk.py"], {
+    cwd: pluginProject, timeoutMs: 120000,
+    onState: state => { if (state.status === "running") switchedBuildPython = state.python; },
+  });
+  assert.equal(switchedBuild.status, "succeeded",
+    "HttpRunner must rebuild the plugin after a dependency generation change: " + JSON.stringify(switchedBuild));
+  assert.equal(switchedBuildPython?.executable, updatedPluginEnvironment.venvPython,
+    "plugin rebuild must select the newly installed project Python environment");
+  let switchedRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") switchedRunPython = state.python; },
+  });
+  assert.equal(switchedRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "testcase execution must select the newly installed project Python environment");
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "custom functions must continue to work after switching project dependency generations");
+  const switchedInventory = await projectPythonEnvironmentManager.list(pluginProject);
+  assert.equal(switchedInventory.environments.length, 2,
+    "the previous project environment must remain available after a successful switch");
+  assert.equal(switchedInventory.currentSha256, updatedRequirements.sha256,
+    "the new requirements generation must become current");
+
+  // A failed replacement must not damage the last successful generation.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-failed-replacement-recovery" }));
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.14.0\n");
+  const failingRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  const failingEnvironmentManager = new ProjectPythonEnvironmentManager({
+    appDataDir, pythonExecutable: testPythonExecutable, platform: runtimePlatform,
+    spawnImpl: (executable, args, options) => args[0] === "-m" && args[1] === "pip"
+      ? spawn(executable, ["-c", "import sys; sys.stderr.write('simulated plugin dependency failure'); sys.exit(1)"], options)
+      : spawn(executable, args, options),
+  });
+  await assert.rejects(
+    failingEnvironmentManager.install(pluginProject, { expectedSha256: failingRequirements.sha256 }),
+    /simulated plugin dependency failure/,
+    "a failed pip replacement must be surfaced to the caller",
+  );
+  await (await import("node:fs/promises")).access(updatedPluginEnvironment.venvPython);
+  assert.equal(await projectPythonEnvironmentManager.resolve(pluginProject), null,
+    "a failed replacement must not silently run with dependencies that do not match requirements.txt");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\n");
+  const recoveredPluginEnvironment = await projectPythonEnvironmentManager.resolve(pluginProject);
+  assert.equal(recoveredPluginEnvironment?.venvPython, updatedPluginEnvironment.venvPython,
+    "restoring the last successful requirements must make its existing environment reusable");
+  let recoveredRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") recoveredRunPython = state.python; },
+  });
+  assert.equal(recoveredRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "the real HttpRunner engine must resume using the preserved successful environment");
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "custom Python plugin functions must still work after failed replacement recovery");
+
+  console.log(JSON.stringify({ integrationStage: "python-plugin-environment-cleanup" }));
+  const cleanupResult = await projectPythonEnvironmentManager.cleanup(pluginProject, { keep: 1 });
+  assert.equal(cleanupResult.currentSha256, updatedRequirements.sha256,
+    "cleanup must always retain the environment matching the current requirements");
+  assert.equal(cleanupResult.removed.length, 1,
+    "cleanup must remove the superseded generation when retention is one");
+  await (await import("node:fs/promises")).access(updatedPluginEnvironment.venvPython);
+  let postCleanupRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") postCleanupRunPython = state.python; },
+  });
+  assert.equal(postCleanupRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "the current plugin environment must remain executable after cleanup");
+  assert.equal((await projectPythonEnvironmentManager.list(pluginProject)).environments.length, 1,
+    "cleanup inventory must contain only the retained current generation");
+
+  const loginPath = path.join(workspace, "workflow-login.json");
+  const protectedPath = path.join(workspace, "workflow-protected.yaml");
+  const loginTestcase = {
+    config: { name: "real workflow login and token extraction", base_url: baseUrl },
+    teststeps: [{
+      name: "login and export access token",
+      request: { method: "GET", url: "/login" },
+      extract: { access_token: "body.token" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  };
+  await writeFile(loginPath, JSON.stringify(loginTestcase, null, 2));
+  await writeFile(protectedPath, `config:
+  name: real workflow protected request
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: use token from previous request
+    request:
+      method: GET
+      url: /protected
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: real-login-token
+`);
+  const workflowEvents = [];
+  const workflowResult = await executeWorkflowSequence({
+    preflight: { runnable: true, steps: [
+      { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+      { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+        { name: "access_token", fromNodeId: "login", path: "access_token" },
+      ] } },
+      { nodeId: "protected", type: "request", title: "Protected request", args: ["run", "workflow-protected.yaml", "--log-json"] },
+    ] },
+    engineService: engine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => workflowEvents.push(event),
+  });
+  if (workflowResult.status !== "succeeded") {
+    console.error(JSON.stringify({
+      steps: workflowResult.steps,
+      receivedTokens,
+      engineLogs: workflowEvents.filter(event => event.type === "log").map(event => ({ nodeId: event.nodeId, stream: event.stream, text: event.text })),
+    }, null, 2));
+  }
+  assert.equal(workflowResult.status, "succeeded", JSON.stringify(workflowResult.steps));
+  assert.deepEqual(receivedTokens, ["real-login-token"]);
+  assert.deepEqual(workflowResult.contextNames, ["access_token"]);
+  assert.deepEqual(workflowResult.steps.map(step => step.status), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal((await readFile(protectedPath, "utf8")).includes("original-token"), true);
+
+  const slowPath = path.join(workspace, "workflow-slow.yaml");
+  await writeFile(slowPath, `config:
+  name: real workflow cancellation and timeout cleanup
+  base_url: ${baseUrl}
+  variables:
+    access_token: original-token
+teststeps:
+  - name: slow request
+    request:
+      method: GET
+      url: /slow
+      headers:
+        X-Workflow-Token: "$access_token"
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const sequencePreflight = () => ({ runnable: true, steps: [
+    { nodeId: "login", type: "request", title: "Login", args: ["run", "workflow-login.json", "--log-json"] },
+    { nodeId: "extract-token", type: "extract", title: "Extract token", config: { mappings: [
+      { name: "access_token", fromNodeId: "login", path: "access_token" },
+    ] } },
+    { nodeId: "slow", type: "request", title: "Slow request", args: ["run", "workflow-slow.yaml", "--log-json"] },
+  ] });
+  const cancelController = new AbortController();
+  let cancelTimer;
+  const cancelled = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: engine,
+    cwd: workspace,
+    signal: cancelController.signal,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+    onEvent: event => {
+      if (event.type === "step-start" && event.nodeId === "slow") {
+        cancelTimer = setTimeout(() => cancelController.abort(), 150);
+      }
+    },
+  });
+  if (cancelTimer) clearTimeout(cancelTimer);
+  assert.equal(cancelled.status, "cancelled", JSON.stringify(cancelled.steps));
+  assert.equal(cancelled.steps.at(-1).status, "cancelled");
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-")), []);
+
+  const timeoutEngine = new HttpRunnerEngineService({ runtimeManager, defaultTimeoutMs: 700 });
+  const timedOut = await executeWorkflowSequence({
+    preflight: sequencePreflight(),
+    engineService: timeoutEngine,
+    cwd: workspace,
+    resolveTestcase: async relative => ({ relative, absolute: path.join(workspace, relative) }),
+  });
+  assert.equal(timedOut.status, "failed", JSON.stringify(timedOut.steps));
+  assert.equal(timedOut.steps.at(-1).status, "timed_out", JSON.stringify(timedOut.steps));
+  assert.deepEqual((await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-")), []);
+
+  const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-"));
+  assert.deepEqual(leftovers, []);
+
+  // Exercise the pinned upstream HttpRunner HTTP server through the managed
+  // runtime. The upstream server exposes GET /ping and GET / as its ping API.
+  console.log(JSON.stringify({ integrationStage: "native-server-start" }));
+  const portProbe = net.createServer();
+  await new Promise((resolve, reject) => {
+    portProbe.once("error", reject);
+    portProbe.listen(0, "127.0.0.1", resolve);
+  });
+  const serverPort = portProbe.address().port;
+  await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve()));
+  const serverOutput = [];
+  const serverService = new HttpRunnerServerService({
+    runtimeManager,
+    args: ["start", "--port", String(serverPort)],
+    healthUrl: `http://localhost:${serverPort}/ping`,
+    shutdownTimeoutMs: 5000,
+    onOutput: event => { serverOutput.push(event); },
+  });
+  try {
+    const serverStarted = await serverService.start({ cwd: workspace });
+    assert.equal(serverStarted.state, "running", "managed HttpRunner server must start as a child process");
+    assert.ok(serverStarted.pid, "managed HttpRunner server must expose its process id");
+    let serverReadiness = null;
+    const readinessDeadline = Date.now() + 15000;
+    while (Date.now() < readinessDeadline) {
+      serverReadiness = await serverService.checkReadiness({ timeoutMs: 1000 });
+      if (serverReadiness.ready) break;
+      if (!serverService.getStatus().running) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.equal(serverReadiness?.ready, true,
+      "real HttpRunner server /ping health check must return success: " + JSON.stringify({ readiness: serverReadiness, status: serverService.getStatus(), output: serverOutput }));
+    const pingResponse = await fetch(`http://localhost:${serverPort}/ping`);
+    assert.equal(pingResponse.status, 200, "real HttpRunner server /ping must return HTTP 200");
+    const pingBody = await pingResponse.json();
+    assert.equal(pingBody.result, true, "real HttpRunner server /ping must return the upstream success envelope");
+    const rootResponse = await fetch(`http://localhost:${serverPort}/`);
+    assert.equal(rootResponse.status, 200, "real HttpRunner server / must return HTTP 200");
+    const rootBody = await rootResponse.json();
+    assert.equal(rootBody.result, true, "real HttpRunner server / must return the upstream success envelope");
+    const serverStopped = await serverService.stop();
+    assert.equal(serverStopped.state, "stopped", "managed HttpRunner server must stop cleanly");
+    assert.equal(serverStopped.running, false, "managed HttpRunner server process must be reaped");
+    assert.equal(serverService.getStatus().state, "stopped");
+    const afterStop = await serverService.checkReadiness();
+    assert.equal(afterStop.ready, false, "HttpRunner server readiness must fail after shutdown");
+    // A stopped child process must also release its listening socket. Checking
+    // the service state alone can miss an orphaned server process or listener.
+    const releasedSocket = await new Promise(resolve => {
+      const probe = net.createConnection({ host: "127.0.0.1", port: serverPort });
+      probe.once("connect", () => {
+        probe.destroy();
+        resolve(false);
+      });
+      probe.once("error", error => resolve(error.code === "ECONNREFUSED"));
+    });
+    assert.equal(releasedSocket, true,
+      "stopping HttpRunner server must release its TCP port: " + JSON.stringify(serverService.getStatus()));
+    // The same managed service must be restartable after a confirmed shutdown.
+    const restarted = await serverService.start({ cwd: workspace });
+    assert.equal(restarted.state, "running", "managed HttpRunner server must restart after shutdown");
+    let restartedReadiness = null;
+    const restartDeadline = Date.now() + 15000;
+    while (Date.now() < restartDeadline) {
+      restartedReadiness = await serverService.checkReadiness({ timeoutMs: 1000 });
+      if (restartedReadiness.ready) break;
+      if (!serverService.getStatus().running) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.equal(restartedReadiness?.ready, true,
+      "restarted HttpRunner server must become healthy: " + JSON.stringify(restartedReadiness));
+    const restartedStop = await serverService.stop();
+    assert.equal(restartedStop.state, "stopped", "restarted HttpRunner server must stop cleanly");
+  } finally {
+    if (serverService.getStatus().state !== "stopped") await serverService.stop();
+  }
+
+  // Exercise the pinned upstream MCP server over its real stdio transport.
+  // Listing tools is hardware-independent; no device action is invoked here.
+  console.log(JSON.stringify({ integrationStage: "native-mcp-start" }));
+  const mcpService = new HttpRunnerMcpService({ runtimeManager, autoRestart: false });
+  try {
+    const mcpStatus = await mcpService.start();
+    assert.equal(mcpStatus.state, "ready", "real HttpRunner MCP server must complete initialize");
+    assert.equal(mcpStatus.serverInfo.name, "uixt", "real MCP server identity must be preserved");
+    assert.ok(mcpStatus.tools.length > 0, "real MCP server must publish its UIXT tools");
+    assert.ok(mcpStatus.tools.some(tool => tool.name === "tap_xy"), "real MCP tool inventory must include tap_xy");
+    assert.ok(mcpStatus.tools.every(tool => tool.inputSchema && typeof tool.inputSchema === "object"),
+      "every discovered real MCP tool must expose a JSON input schema");
+    // list_available_devices is hardware-independent: it exercises a real
+    // tools/call round trip without selecting or manipulating a physical device.
+    const deviceInventory = await mcpService.callTool("list_available_devices", {});
+    assert.ok(deviceInventory && Array.isArray(deviceInventory.content),
+      "real UIXT list_available_devices call must return an MCP content array");
+    assert.notEqual(deviceInventory.isError, true,
+      "real UIXT list_available_devices call must complete without an MCP tool error");
+    const inventoryText = deviceInventory.content.find(item => item && item.type === "text")?.text;
+    assert.ok(inventoryText, "real UIXT device discovery must return a text result");
+    const inventoryResult = JSON.parse(inventoryText);
+    assert.equal(inventoryResult.action, "list_available_devices");
+    assert.equal(inventoryResult.success, true);
+    assert.ok(typeof inventoryResult.message === "string" && inventoryResult.message.startsWith("Found ") && inventoryResult.message.includes(" available devices"));
+    assert.ok(Number.isInteger(inventoryResult.totalCount) && inventoryResult.totalCount >= 0,
+      "real UIXT device discovery must return a non-negative device count");
+    const stopped = await mcpService.stop();
+    assert.equal(stopped.state, "stopped", "managed MCP shutdown must reap the real upstream process");
+    assert.equal(stopped.running, false);
+  } finally {
+    if (mcpService.getStatus().state !== "stopped") await mcpService.stop();
+  }
+
+  console.log(JSON.stringify({
+    status: "passed",
+    runtimeVersion: runtime.version,
+    sourceCommit: runtime.sourceCommit,
+    checks: [
+      "signed manifest verification and managed runtime installation",
+      "real hrp -v health check",
+      "real upstream root, convert and run CLI help/command-surface smoke checks",
+      "real hrp run with JSON testcase variable injection",
+      "real hrp run with YAML testcase variable injection",
+      "real YAML-to-pytest conversion and hrp pytest execution with JUnit success assertions",
+      "real HTTP/2 TLS/ALPN request with protocol, method, query, header and JSON-body assertions",
+      "real hrp report HTML generation from an execution summary and rejection of empty result folders",
+      "Keploy native HTTP recording conversion and real HttpRunner execution with noise and transport-header filtering",
+      "real two-step extraction and URL variable reuse against local HTTP server",
+      "real HTTP 404 response validation without treating it as an engine crash",
+      "real POST request serialization with query, custom header, cookie, JSON content type and exact JSON body",
+      "real bearer and basic Authorization header transmission with variable interpolation",
+      "real application/x-www-form-urlencoded submission with variable interpolation",
+      "real multipart/form-data file upload with exact filename and file content",
+      "real file-download response filename, content length, SHA-256 header and exact payload validation",
+      "real response-header extraction and cross-step response-cookie persistence",
+      "real native parameterization Cartesian product and sequential iteration limit",
+      "real unique global mode with all parameter strategies overridden to random preserves the configured iteration limit",
+      "parameter-over-config and step-over-parameter variable precedence",
+      "real project-root .env loading and .env-over-environs-over-config variable precedence",
+      "real custom Python function plugin evaluation using a dependency installed only in the isolated project environment",
+      "real setup_hooks and teardown_hooks execution with observable ordering",
+      "failed real hrp run still cleans temporary overlay",
+      "real workflow extraction reads hrp_summary.json",
+      "login token is injected into the next YAML testcase",
+      "workflow temporary overlays are cleaned",
+      "workflow overlays are cleaned after real process cancellation",
+      "workflow overlays are cleaned after real process timeout",
+      "source testcase files remain unchanged",
+      "real --mcp-config stdio subprocess initialize handshake and testcase execution",
+      "real --enable-auto-popup-handler CLI override of testcase auto_popup_handler: false",
+      "real upstream UIXT MCP initialize and tools/list over stdio",
+      "real upstream UIXT list_available_devices tools/call round trip without physical device dependency",
+      "managed shutdown of the real upstream MCP process",
+    ],
+  }, null, 2));
+} finally {
+  for (const fixture of [http2Fixture, websocketFixture]) {
+    if (fixture?.child && fixture.child.exitCode === null && fixture.child.signalCode === null) {
+      fixture.child.kill();
+      await new Promise(resolve => {
+        if (fixture.child.exitCode !== null || fixture.child.signalCode !== null) resolve();
+        else fixture.child.once("exit", resolve);
+      });
+    }
+  }
+  // HttpRunner's HTTP client may leave keep-alive sockets open after the final
+  // assertion. Stop accepting requests, force-close remaining connections, and
+  // wait for the fixture server to finish before removing its workspace.
+  const proxyClosed = new Promise(resolve => proxyServer.close(resolve));
+  proxyServer.closeAllConnections?.();
+  await proxyClosed;
+  const serverClosed = new Promise(resolve => server.close(resolve));
+  server.closeAllConnections?.();
+  await serverClosed;
+  // Windows can briefly retain handles to pytest cache/bytecode files after the CLI exits.
+  // Use Node's bounded recursive-removal retries instead of turning successful
+  // integration checks into a spurious EBUSY cleanup failure.
+  await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+}
