@@ -648,6 +648,60 @@ try {
   await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
     "malformed Postman input must not leave a generated testcase despite the zero exit status");
 
+  // Verify the complete upstream YAML -> pytest conversion and execution path.
+  // The generated Python testcase targets this run's local HTTP fixture so the
+  // acceptance does not depend on a public echo service or external network.
+  console.log(JSON.stringify({ integrationStage: "pytest-start" }));
+  const pytestYamlPath = path.join(workspace, "pytest-native.yaml");
+  const pytestGeneratedPath = path.join(workspace, "pytest-native_test.py");
+  const pytestXmlPath = path.join(workspace, "pytest-native-results.xml");
+  await writeFile(pytestYamlPath, `config:
+  name: real HttpRunner pytest conversion and execution
+  base_url: ${baseUrl}
+  verify: false
+teststeps:
+  - name: assert local pytest request
+    request:
+      method: GET
+      url: /pytest-native
+      headers:
+        X-Workflow-Token: pytest-native-token
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: body.token
+        assert: equals
+        expect: pytest-native-token
+`);
+  const pytestConversion = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-pytest", "--output-dir", workspace, pytestYamlPath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(pytestConversion.status, "succeeded",
+    "pinned hrp convert must generate a pytest testcase from YAML: " + JSON.stringify(pytestConversion));
+  await access(pytestGeneratedPath);
+  const generatedPytest = await readFile(pytestGeneratedPath, "utf8");
+  assert.match(generatedPytest, /class TestCase/i,
+    "YAML-to-pytest conversion must emit a runnable HttpRunner pytest class");
+  assert.match(generatedPytest, /pytest-native-token/,
+    "generated pytest testcase must preserve request headers and expected values");
+  let pytestOutput = "";
+  const pytestExecution = await engine.executeCommand("pytest", [
+    pytestGeneratedPath, "-q", "--junitxml=" + pytestXmlPath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestOutput = (pytestOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestExecution.status, "succeeded",
+    "pinned hrp pytest must execute the generated testcase successfully: " +
+      JSON.stringify(pytestExecution) + "; output: " + pytestOutput.slice(-12000));
+  const pytestXml = await readFile(pytestXmlPath, "utf8");
+  assert.match(pytestXml, /<testsuite[^>]*tests="1"/,
+    "pytest JUnit output must record exactly one collected testcase");
+  assert.match(pytestXml, /failures="0"/,
+    "pytest JUnit output must record zero failures");
+  console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
+
   http2Fixture = await startHttp2FixtureServer();
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
@@ -1731,6 +1785,7 @@ teststeps:
       "real upstream root, convert and run CLI help/command-surface smoke checks",
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
+      "real YAML-to-pytest conversion and hrp pytest execution with JUnit success assertions",
       "real HTTP/2 TLS/ALPN request with protocol, method, query, header and JSON-body assertions",
       "real hrp report HTML generation from an execution summary and rejection of empty result folders",
       "Keploy native HTTP recording conversion and real HttpRunner execution with noise and transport-header filtering",
