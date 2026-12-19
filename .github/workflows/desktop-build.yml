@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/desktop-build.yml"
       - "apps/desktop/**"
+      - "apps/agent-sidecar/**"
+      - "scripts/package-agent-sidecar.mjs"
       - "apps/workbench/**"
       - "packages/**"
       - "plugins/**"
@@ -119,6 +121,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm ci --package-lock=true --no-audit --no-fund
+      - name: Stage isolated Agent sidecar runtime
+        run: node scripts/package-agent-sidecar.mjs
       - name: Embed the signed-runtime trust anchor
         env:
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
