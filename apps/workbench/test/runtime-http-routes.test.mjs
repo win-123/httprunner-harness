@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
 import { createRuntimeHttpRouteHandler } from "../src/runtime-http-routes.mjs";
+import { createRuntimeInitializationController } from "../src/runtime-initialization-controller.mjs";
+import { createApplicationServiceLifecycle } from "../src/service-lifecycle.mjs";
 
 async function withHttpServer(dependencies, callback) {
   const route = createRuntimeHttpRouteHandler(dependencies);
@@ -159,5 +161,85 @@ test("unknown routes are not claimed by the runtime route handler", async () => 
   await withHttpServer(fixture.dependencies, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/not-a-runtime-route`);
     assert.equal(response.status, 404);
+  });
+});
+
+
+test("HTTP service retry recovers a failed managed runtime before starting MCP", async () => {
+  let runtimePhase = "idle";
+  let initializationAttempts = 0;
+  let mcpStarts = 0;
+  let mcpState = "stopped";
+  const manager = {
+    async initialize() {
+      initializationAttempts += 1;
+      runtimePhase = "checking";
+      await Promise.resolve();
+      if (initializationAttempts === 1) {
+        runtimePhase = "failed";
+        throw new Error("Simulated runtime download failure.");
+      }
+      runtimePhase = "ready";
+    },
+    getSnapshot() {
+      return {
+        phase: runtimePhase,
+        ...(runtimePhase === "failed" ? { message: "Simulated runtime download failure." } : {}),
+      };
+    },
+  };
+  const controller = createRuntimeInitializationController(manager, { onError() {} });
+  const mcpService = {
+    async start() {
+      mcpStarts += 1;
+      mcpState = "ready";
+      return { state: "ready", running: true };
+    },
+    async stop() {
+      mcpState = "stopped";
+      return { state: "stopped", running: false };
+    },
+    getStatus() {
+      return { state: mcpState, running: mcpState === "ready" };
+    },
+  };
+  const lifecycle = createApplicationServiceLifecycle({
+    runtimeController: controller,
+    mcpService,
+    onError() {},
+  });
+  const dependencies = {
+    getRuntimeInitializationController: () => controller,
+    getApplicationServiceLifecycle: () => lifecycle,
+  };
+
+  await withHttpServer(dependencies, async baseUrl => {
+    const runtimeResponse = await fetch(`${baseUrl}/api/runtime/status`);
+    assert.equal(runtimeResponse.status, 200);
+    assert.equal((await runtimeResponse.json()).phase, "checking");
+    await controller.promise;
+
+    const failedStartup = await lifecycle.start();
+    assert.equal(failedStartup.state, "failed");
+    assert.equal(failedStartup.runtime.phase, "failed");
+    assert.equal(failedStartup.mcp.state, "stopped");
+    assert.equal(mcpStarts, 0);
+
+    const retryResponse = await fetch(`${baseUrl}/api/services/retry`, { method: "POST" });
+    assert.equal(retryResponse.status, 200);
+    const recovered = await retryResponse.json();
+    assert.equal(recovered.accepted, true);
+    assert.equal(recovered.status.state, "ready");
+    assert.equal(recovered.status.runtime.phase, "ready");
+    assert.equal(recovered.status.mcp.state, "ready");
+    assert.equal(mcpStarts, 1);
+    assert.equal(initializationAttempts, 2);
+
+    const statusResponse = await fetch(`${baseUrl}/api/services/status`);
+    assert.equal(statusResponse.status, 200);
+    const status = await statusResponse.json();
+    assert.equal(status.state, "ready");
+    assert.equal(status.runtime.phase, "ready");
+    assert.equal(status.mcp.state, "ready");
   });
 });
