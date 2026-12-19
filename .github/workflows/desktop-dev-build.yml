@@ -173,7 +173,9 @@ jobs:
           name: HttpRunner Harness development runtime ${{ github.run_number }}
           prerelease: true
           make_latest: false
-          files: |\n            dist/runtime-*\n            dist/node-manifest.json
+          files: |
+            dist/runtime-*
+            dist/node-manifest.json
       - name: Publish signed manifest after binaries
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
