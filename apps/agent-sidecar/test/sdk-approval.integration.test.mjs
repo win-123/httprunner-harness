@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HarnessClient } from "@deepseek-ai/dsh-sdk-client";
+import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
+
+const fakeRuntime = `
+import { createInterface } from "node:readline";
+
+const pending = new Map();
+let nextId = 0;
+const send = frame => process.stdout.write(JSON.stringify(frame) + "\\n");
+const reader = createInterface({ input: process.stdin, crlfDelay: Infinity });
+
+reader.on("line", line => {
+  let frame;
+  try { frame = JSON.parse(line); } catch { return; }
+
+  if (typeof frame.method === "string" && Object.hasOwn(frame, "id")) {
+    if (frame.method === "initialize") {
+      send({ jsonrpc: "2.0", id: frame.id, result: {
+        serverInfo: { name: "approval-fixture", version: "1.0.0" }
+      } });
+    } else if (frame.method === "approval/test") {
+      const id = "approval-" + (++nextId);
+      pending.set(id, frame.id);
+      send({ jsonrpc: "2.0", id, method: "approval/request", params: {
+        sessionId: frame.params.sessionId,
+        toolName: frame.params.toolName
+      } });
+    } else if (frame.method === "shutdown") {
+      send({ jsonrpc: "2.0", id: frame.id, result: {} });
+    } else {
+      send({ jsonrpc: "2.0", id: frame.id, error: { code: -32601, message: "unsupported fixture method" } });
+    }
+    return;
+  }
+
+  if (!Object.hasOwn(frame, "id") || (!Object.hasOwn(frame, "result") && !Object.hasOwn(frame, "error"))) return;
+  const parentId = pending.get(frame.id);
+  if (parentId === undefined) return;
+  pending.delete(frame.id);
+  send(Object.hasOwn(frame, "error")
+    ? { jsonrpc: "2.0", id: parentId, error: frame.error }
+    : { jsonrpc: "2.0", id: parentId, result: frame.result });
+});
+`;
+
+async function withSdkClient(requestApproval, run) {
+  const directory = await mkdtemp(join(tmpdir(), "httprunner-sdk-approval-"));
+  const runtimePath = join(directory, "fake-dsh.mjs");
+  const client = new HarnessClient({
+    dshBin: runtimePath,
+    profile: "sdk",
+    dshHome: join(directory, "dsh-home"),
+    processCwd: directory,
+    initializeTimeoutMs: 2_000,
+    requestTimeoutMs: 2_000,
+    shutdownTimeoutMs: 500,
+    disposeEofGraceMs: 100,
+    disposeGraceMs: 500
+  });
+
+  try {
+    await writeFile(runtimePath, fakeRuntime, "utf8");
+    client.start();
+    client.onRequest(createHarnessApprovalRequestHandler({ requestApproval }));
+    await client.initialize({
+      cwd: directory,
+      provider: "deepseek-official",
+      model: "deepseek-v4-flash",
+      approvalRequests: true
+    });
+    return await run(client);
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("the real SDK client transports allowed-once, rejected, and cancelled approval outcomes", async () => {
+  for (const [decision, expected] of [
+    [true, "allowed-once"],
+    [false, "rejected"],
+    ["cancelled", "cancelled"]
+  ]) {
+    await withSdkClient(async () => decision, async client => {
+      const result = await client.request("approval/test", {
+        sessionId: "sdk-approval-session",
+        toolName: "httprunner.run_testcase"
+      });
+      assert.deepEqual(result, { outcome: expected });
+    });
+  }
+});
+
+test("the real SDK client returns host approval callback failures as protocol errors", async () => {
+  await withSdkClient(async () => {
+    throw new Error("host approval UI unavailable");
+  }, async client => {
+    await assert.rejects(
+      client.request("approval/test", {
+        sessionId: "sdk-approval-error-session",
+        toolName: "httprunner.run_testcase"
+      }),
+      /host approval UI unavailable/
+    );
+  });
+});
