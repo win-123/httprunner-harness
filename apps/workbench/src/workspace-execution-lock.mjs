@@ -1,10 +1,15 @@
 import lockfile from "proper-lockfile";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_STALE_MS = 30 * 1000;
 const DEFAULT_UPDATE_MS = 10 * 1000;
 const RETRY_INTERVAL_MS = 50;
+
+async function isExistingLockDirectory(workspaceRoot) {
+  try { return (await stat(workspaceRoot + ".lock")).isDirectory(); }
+  catch { return false; }
+}
 
 function abortError(signal) {
   if (signal?.reason instanceof Error) return signal.reason;
@@ -79,7 +84,9 @@ export async function acquireWorkspaceExecutionLock(workspaceRoot, {
         },
       });
     } catch (error) {
-      if (error?.code !== "ELOCKED") throw error;
+      const lockDirectoryExists = (error?.code === "EPERM" || error?.code === "EACCES")
+        && await isExistingLockDirectory(canonicalRoot);
+      if (error?.code !== "ELOCKED" && !lockDirectoryExists) throw error;
       if (Date.now() >= deadline) {
         const timeout = new Error("Timed out waiting for another HttpRunner execution in this workspace.");
         timeout.code = "ERR_WORKSPACE_EXECUTION_LOCK_TIMEOUT";
