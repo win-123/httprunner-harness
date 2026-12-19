@@ -1894,6 +1894,33 @@ teststeps:
     assert.equal(serverService.getStatus().state, "stopped");
     const afterStop = await serverService.checkReadiness();
     assert.equal(afterStop.ready, false, "HttpRunner server readiness must fail after shutdown");
+    // A stopped child process must also release its listening socket. Checking
+    // the service state alone can miss an orphaned server process or listener.
+    const releasedSocket = await new Promise(resolve => {
+      const probe = net.createConnection({ host: "127.0.0.1", port: serverPort });
+      probe.once("connect", () => {
+        probe.destroy();
+        resolve(false);
+      });
+      probe.once("error", error => resolve(error.code === "ECONNREFUSED"));
+    });
+    assert.equal(releasedSocket, true,
+      "stopping HttpRunner server must release its TCP port: " + JSON.stringify(serverService.getStatus()));
+    // The same managed service must be restartable after a confirmed shutdown.
+    const restarted = await serverService.start({ cwd: workspace });
+    assert.equal(restarted.state, "running", "managed HttpRunner server must restart after shutdown");
+    let restartedReadiness = null;
+    const restartDeadline = Date.now() + 15000;
+    while (Date.now() < restartDeadline) {
+      restartedReadiness = await serverService.checkReadiness({ timeoutMs: 1000 });
+      if (restartedReadiness.ready) break;
+      if (!serverService.getStatus().running) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.equal(restartedReadiness?.ready, true,
+      "restarted HttpRunner server must become healthy: " + JSON.stringify(restartedReadiness));
+    const restartedStop = await serverService.stop();
+    assert.equal(restartedStop.state, "stopped", "restarted HttpRunner server must stop cleanly");
   } finally {
     if (serverService.getStatus().state !== "stopped") await serverService.stop();
   }
