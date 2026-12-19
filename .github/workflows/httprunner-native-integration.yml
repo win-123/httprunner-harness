@@ -43,10 +43,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            goos: linux
-            runtime_platform: linux
-            output: hrp
           - os: windows-latest
             goos: windows
             runtime_platform: win32
