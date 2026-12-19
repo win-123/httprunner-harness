@@ -12,6 +12,7 @@ export function createAgentSidecar({
   errorOutput = process.stderr,
   sdkLoader = () => import("@deepseek-ai/dsh-sdk-client"),
   runtimeVersion = process.versions.node,
+  approvalTimeoutMs = 65_000,
 } = {}) {
   let harness;
   let state = "stopped";
@@ -37,9 +38,19 @@ export function createAgentSidecar({
   function requestHost(method, params) {
     const id = "host-" + (++requestSequence);
     return new Promise((resolve, reject) => {
-      pendingHostRequests.set(id, { resolve, reject });
+      const timeout = setTimeout(() => {
+        const pending = pendingHostRequests.get(id);
+        if (!pending) return;
+        pendingHostRequests.delete(id);
+        pending.reject(new Error("Host approval timed out; request was rejected."));
+      }, Math.max(1, Number.isFinite(approvalTimeoutMs) ? approvalTimeoutMs : 65_000));
+      pendingHostRequests.set(id, { resolve, reject, timeout });
       try { writeFrame({ jsonrpc: "2.0", id, method, params }); }
-      catch (error) { pendingHostRequests.delete(id); reject(error); }
+      catch (error) {
+        clearTimeout(timeout);
+        pendingHostRequests.delete(id);
+        reject(error);
+      }
     });
   }
 
@@ -124,6 +135,7 @@ export function createAgentSidecar({
     state = "stopping";
     notify("runtime/state", { state });
     for (const [id, pending] of pendingHostRequests) {
+      clearTimeout(pending.timeout);
       pending.reject(new Error("Agent sidecar is shutting down."));
       pendingHostRequests.delete(id);
     }
@@ -166,6 +178,7 @@ export function createAgentSidecar({
       const pending = pendingHostRequests.get(frame.id);
       if (!pending) return;
       pendingHostRequests.delete(frame.id);
+      clearTimeout(pending.timeout);
       if (frame.error) pending.reject(new Error(typeof frame.error.message === "string" ? frame.error.message : "Host approval failed."));
       else pending.resolve(frame.result);
     }
