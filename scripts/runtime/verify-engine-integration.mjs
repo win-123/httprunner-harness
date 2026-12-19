@@ -1202,6 +1202,74 @@ teststeps:
     "pytest collection-only output must identify the generated testcase: " + pytestCollectionOutput.slice(-8000));
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
+  // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
+  // supports JSON testcase input natively; the generated Python test must keep
+  // the request assertions and execute through the embedded hrp pytest command.
+  console.log(JSON.stringify({ integrationStage: "json-pytest-start" }));
+  const jsonPytestSourcePath = path.join(workspace, "pytest-json-native.json");
+  const jsonPytestXmlPath = path.join(workspace, "pytest-json-native-results.xml");
+  await writeFile(jsonPytestSourcePath, JSON.stringify({
+    config: {
+      name: "real HttpRunner JSON to pytest conversion and execution",
+      base_url: baseUrl,
+      verify: false,
+    },
+    teststeps: [{
+      name: "assert local JSON pytest request",
+      request: {
+        method: "GET",
+        url: "/pytest-json-native",
+        headers: { "X-Workflow-Token": "pytest-json-native-token" },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.token", assert: "equals", expect: "pytest-json-native-token" },
+      ],
+    }],
+  }, null, 2));
+  let jsonPytestConversionOutput = "";
+  const jsonPytestConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-pytest", "--output-dir", workspace, jsonPytestSourcePath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { jsonPytestConversionOutput = (jsonPytestConversionOutput + event.text).slice(-32768); },
+  });
+  assert.equal(jsonPytestConversion.status, "succeeded",
+    "pinned hrp convert must generate a pytest testcase from JSON: " +
+      JSON.stringify(jsonPytestConversion) + "; output: " + jsonPytestConversionOutput.slice(-12000));
+  const jsonPytestCandidates = (await readdir(workspace)).filter(name =>
+    /^pytest[-_]json-native.*\\.py$/i.test(name),
+  );
+  assert.equal(jsonPytestCandidates.length, 1,
+    "JSON-to-pytest conversion must produce exactly one Python testcase; " +
+      "output: " + jsonPytestConversionOutput.slice(-12000) +
+      "; candidates: " + JSON.stringify(jsonPytestCandidates));
+  const jsonPytestGeneratedPath = path.join(workspace, jsonPytestCandidates[0]);
+  const generatedJsonPytest = await readFile(jsonPytestGeneratedPath, "utf8");
+  assert.match(generatedJsonPytest, /class TestCase/i,
+    "JSON-to-pytest conversion must emit a runnable HttpRunner pytest class");
+  assert.match(generatedJsonPytest, /pytest-json-native-token/,
+    "JSON-to-pytest conversion must preserve request headers and expected values");
+  let jsonPytestOutput = "";
+  const jsonPytestExecution = await engine.executeCommand("pytest", [
+    jsonPytestGeneratedPath, "-q", "--junitxml=" + jsonPytestXmlPath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { jsonPytestOutput = (jsonPytestOutput + event.text).slice(-65536); },
+  });
+  assert.equal(jsonPytestExecution.status, "succeeded",
+    "pinned hrp pytest must execute the generated JSON testcase successfully: " +
+      JSON.stringify(jsonPytestExecution) + "; output: " + jsonPytestOutput.slice(-12000));
+  const jsonPytestXml = await readFile(jsonPytestXmlPath, "utf8");
+  assert.match(jsonPytestXml, /<testsuite[^>]*tests="1"/,
+    "JSON-generated pytest JUnit output must record exactly one testcase");
+  assert.match(jsonPytestXml, /failures="0"/,
+    "JSON-generated pytest JUnit output must record zero failures");
+  console.log(JSON.stringify({
+    integrationStage: "json-pytest-passed",
+    testcase: path.basename(jsonPytestGeneratedPath),
+  }));
+
   http2Fixture = await startHttp2FixtureServer();
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
