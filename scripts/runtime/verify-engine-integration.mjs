@@ -1503,7 +1503,14 @@ teststeps:
   assert.match(failingPytestXml, /failures="1"/,
     "failing pytest JUnit output must record exactly one failure");
 
-  await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
+  // Keep the original JSON fixture's expectation intact for static
+  // conversion/pytest checks. A separate fixture explicitly expects the
+  // workflow context to override config.variables, matching overlay semantics.
+  const jsonOverlayPath = path.join(workspace, "injection-overlay.json");
+  const jsonOverlayTestcase = JSON.parse(JSON.stringify(jsonTestcase));
+  jsonOverlayTestcase.teststeps[0].validate[0].expect = "injected-json";
+  await writeFile(jsonOverlayPath, JSON.stringify(jsonOverlayTestcase, null, 2));
+  await executeOverlay(jsonOverlayPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
   await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
 
