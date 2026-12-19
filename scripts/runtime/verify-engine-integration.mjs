@@ -1675,10 +1675,16 @@ def teardown_hook_example(name):
   // Separate Python plugin source generation from subsequent RPC startup.
   let pluginBuildOutput = "";
   console.log(JSON.stringify({ integrationStage: "python-plugin-build-start" }));
+  let selectedPluginBuildPython = null;
   const pluginBuild = await engine.executeCommand("build", ["debugtalk.py"], {
     cwd: pluginProject, timeoutMs: 120000,
     onOutput: event => { pluginBuildOutput = (pluginBuildOutput + event.text).slice(-32768); },
+    onState: state => { if (state.status === "running") selectedPluginBuildPython = state.python; },
   });
+  assert.equal(selectedPluginBuildPython?.source, "project",
+    "HttpRunner plugin build must select the isolated project Python environment");
+  assert.equal(selectedPluginBuildPython?.executable, pluginEnvironment.venvPython,
+    "HttpRunner plugin build metadata must identify the project's Python executable");
   assert.equal(pluginBuild.status, "succeeded",
     "HttpRunner must build the Python plugin before execution: " + JSON.stringify(pluginBuild) + "; output: " + pluginBuildOutput);
   const generatedPluginPath = path.join(pluginProject, ".debugtalk_gen.py");
