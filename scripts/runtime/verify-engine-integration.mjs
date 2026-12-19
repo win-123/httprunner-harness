@@ -62,6 +62,7 @@ const parameterRequests = [];
 const environmentRequests = [];
 const hookRequests = [];
 const requestShapeCaptures = [];
+const proxyCaptures = [];
 const authenticationCaptures = [];
 const formCaptures = [];
 const uploadCaptures = [];
@@ -208,6 +209,36 @@ await new Promise((resolve, reject) => {
 });
 const address = server.address();
 const baseUrl = `http://127.0.0.1:${address.port}`;
+
+const proxyServer = http.createServer((req, res) => {
+  let target;
+  try {
+    target = new URL(req.url);
+  } catch {
+    res.writeHead(400).end("proxy expected an absolute request URL");
+    return;
+  }
+  proxyCaptures.push({ method: req.method, host: target.host, pathname: target.pathname, query: target.searchParams.toString() });
+  const forwarded = http.request({
+    hostname: target.hostname,
+    port: Number(target.port),
+    path: target.pathname + target.search,
+    method: req.method,
+    headers: { ...req.headers, host: target.host },
+  }, upstream => {
+    res.writeHead(upstream.statusCode || 502, upstream.headers);
+    upstream.pipe(res);
+  });
+  forwarded.on("error", error => {
+    res.writeHead(502).end(error.message);
+  });
+  req.pipe(forwarded);
+});
+await new Promise((resolve, reject) => {
+  proxyServer.once("error", reject);
+  proxyServer.listen(0, "127.0.0.1", resolve);
+});
+const proxyUrl = `http://127.0.0.1:${proxyServer.address().port}`;
 const runtimeManager = new HttpRunnerRuntimeManager({
   appDataDir,
   manifestUrl: "https://runtime-test.invalid/manifest",
@@ -563,6 +594,36 @@ teststeps:
     assert.match(await readFile(reportPath, "utf8"), /<html[\\s>]/i,
       "HttpRunner --gen-html-report output must be an HTML document");
   }
+
+  // Verify --proxy-url performs a real forward-proxy hop. The proxy records
+  // the absolute target URL, then forwards it to the HTTP fixture; both sides
+  // must observe the same uniquely marked request.
+  const proxyMarker = "proxy-url-real-forward-4c82e1";
+  const proxyPath = path.join(workspace, "proxy-url.yaml");
+  await writeFile(proxyPath, `config:
+  name: route HTTP request through explicit proxy
+  base_url: ${baseUrl}
+teststeps:
+  - name: request through configured forward proxy
+    request:
+      method: GET
+      url: /request-shapes?source=${proxyMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const proxyCaptureStart = proxyCaptures.length;
+  const targetCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(proxyPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--proxy-url", proxyUrl],
+  });
+  assert.deepEqual(proxyCaptures.slice(proxyCaptureStart).map(item => item.pathname + (item.query ? "?" + item.query : "")),
+    ["/request-shapes?source=" + proxyMarker],
+    "HttpRunner --proxy-url must send the absolute target URL through the configured proxy");
+  assert.deepEqual(requestShapeCaptures.slice(targetCaptureStart).map(item => item.query.source),
+    [proxyMarker], "the configured proxy must forward the request to the real HTTP server");
 
   // Verify --log-requests-off against a real request: the server must receive
   // the marker query, while HttpRunner's captured process output must omit it.
@@ -2344,6 +2405,9 @@ teststeps:
   // HttpRunner's HTTP client may leave keep-alive sockets open after the final
   // assertion. Stop accepting requests, force-close remaining connections, and
   // wait for the fixture server to finish before removing its workspace.
+  const proxyClosed = new Promise(resolve => proxyServer.close(resolve));
+  proxyServer.closeAllConnections?.();
+  await proxyClosed;
   const serverClosed = new Promise(resolve => server.close(resolve));
   server.closeAllConnections?.();
   await serverClosed;
