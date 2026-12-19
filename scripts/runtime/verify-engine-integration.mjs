@@ -1238,7 +1238,7 @@ teststeps:
     "pinned hrp convert must generate a pytest testcase from JSON: " +
       JSON.stringify(jsonPytestConversion) + "; output: " + jsonPytestConversionOutput.slice(-12000));
   const jsonPytestCandidates = (await readdir(workspace)).filter(name =>
-    /^pytest[-_]json-native.*\\.py$/i.test(name),
+    name.toLowerCase().startsWith("pytest-json-native") && name.toLowerCase().endsWith(".py"),
   );
   assert.equal(jsonPytestCandidates.length, 1,
     "JSON-to-pytest conversion must produce exactly one Python testcase; " +
