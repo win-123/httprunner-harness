@@ -176,8 +176,8 @@ test("isolates concurrent dependency installations across different projects", a
     const secondProject = path.join(root, "project-two");
     await mkdir(firstProject);
     await mkdir(secondProject);
-    await writeFile(path.join(firstProject, "requirements.txt"), "requests==2.32.3\\n");
-    await writeFile(path.join(secondProject, "requirements.txt"), "six==1.16.0\\n");
+    await writeFile(path.join(firstProject, "requirements.txt"), "requests==2.32.3\n");
+    await writeFile(path.join(secondProject, "requirements.txt"), "six==1.16.0\n");
     const manager = new ProjectPythonEnvironmentManager({
       appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
     });
