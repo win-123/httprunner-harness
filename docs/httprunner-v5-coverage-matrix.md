@@ -6,7 +6,7 @@
 - Version: `v5.0.0-250818`
 - Pinned source commit: `47996ed22fb19dd911e382002cceb898a2897f06`
 - Harness branch at audit: `feature/r2-embedded-mcp`
-- Audit baseline commit: `5727c70ec09a397bc6f3043780eb961c8a568070`
+- Latest native-engine evidence: workflow run [#50450894390](https://github.com/win-123/httprunner-harness/actions/runs/50450894390), commit `9fbbe9199ba1336202f0d2d1b37c4bf7ff4ecd7d`
 
 This matrix separates upstream capability, Harness wiring, and evidence from a real pinned HttpRunner process. A command appearing in the CLI registry is not proof that every option or workflow has passed acceptance.
 
@@ -25,20 +25,20 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | CLI runtime and version health | `cmd/cli`, `hrp -v` | Signed manifest install and real `hrp -v` check in native integration | Real-engine passed |
 | API testcase execution | `run`, JSON/YAML testcase formats | Real JSON/YAML runs, request serialization, assertions, extraction, local HTTP server | Real-engine passed for listed fixtures |
 | HTTP request features | Request model and HTTP runner | Query, headers, cookies, JSON, URL-encoded form, multipart upload, download, response metadata | Real-engine passed for listed fixtures |
-| HTTP/2 protocol | `Request.HTTP2`, dedicated `http2.Transport`, TLS ALPN negotiation | Deterministic local TLS server built from the pinned upstream Go module; real `http2: true` testcase asserts negotiated protocol, method, query, header and JSON body | Windows native-engine acceptance passed; macOS re-run pending |
+| HTTP/2 protocol | `Request.HTTP2`, dedicated `http2.Transport`, TLS ALPN negotiation | Deterministic local TLS server built from the pinned upstream Go module; real `http2: true` testcase asserts negotiated protocol, method, query, header and JSON body | Windows and macOS native-engine acceptance passed |
 | Authentication | HTTP request auth/header support | Bearer and Basic Authorization interpolation fixtures | Real-engine passed for listed fixtures |
 | Variables and environments | Config, testcase and parameter engine | YAML/JSON variables, .env precedence, extraction, workflow variable injection | Real-engine passed for listed fixtures |
 | Parameterization | Parameters iterator | Cartesian product, iteration limit, variable precedence, unique and mixed unique/random fixtures | Real-engine passed for listed fixtures |
 | Hooks and custom functions | Plugin / hook support | Isolated project Python environment, custom Python function, setup/teardown ordering | Real-engine passed for listed fixtures |
 | Workflow orchestration | Harness workflow runner around upstream runs | Multi-step login/token reuse, cancellation, timeout and temporary-overlay cleanup | Connected; listed workflow fixtures passed |
-| WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | `verify-engine-integration.mjs` starts a local Gorilla WebSocket peer and runs a real testcase covering handshake/status+headers, ping/pong, write/read text, JSON read/extraction, variable reuse, and normal close; asserts 7 executed steps | Windows native-engine acceptance passed; macOS/Linux pending |
+| WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | `verify-engine-integration.mjs` starts a local Gorilla WebSocket peer and runs a real testcase covering handshake/status+headers, ping/pong, write/read text, JSON read/extraction, variable reuse, and normal close; asserts 7 executed steps | Windows and macOS native-engine acceptance passed |
 | UIXT MCP service | Upstream `cmd/mcpserver.go`, `uixt/`, and `docs/uixt/mcp-tools.md` | Managed stdio MCP initialize, tools/list schema checks (including `tap_xy`), and managed shutdown | Connected / partial acceptance |
 | Physical Android/iOS UI operations | Upstream UIXT device and driver packages | Workbench device/session/policy/workflow modules exist; native MCP test intentionally does not invoke device actions | Not yet accepted on real devices |
-| CLI conversion — Curl to YAML | Upstream `cmd/convert.go`, `convert/from_curl.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-curl --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require both URL-encoded fields | Windows native-engine acceptance passed; macOS/Linux pending |
-| CLI conversion — HAR to YAML | Upstream `cmd/convert.go`, `convert/from_har.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-har --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require the original JSON object | Windows native-engine acceptance passed; macOS/Linux pending |
-| CLI conversion — Postman to YAML | Upstream `cmd/convert.go`, `convert/from_postman.go` (Postman Collection v2.1 model) | Native integration invokes pinned `hrp convert --from-postman --to-yaml`, then executes generated YAML and checks method, query, custom header and JSON body against the local HTTP fixture | Windows native-engine acceptance passed; macOS/Linux pending |
+| CLI conversion — Curl to YAML | Upstream `cmd/convert.go`, `convert/from_curl.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-curl --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require both URL-encoded fields | Windows and macOS native-engine acceptance passed |
+| CLI conversion — HAR to YAML | Upstream `cmd/convert.go`, `convert/from_har.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-har --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require the original JSON object | Windows and macOS native-engine acceptance passed |
+| CLI conversion — Postman to YAML | Upstream `cmd/convert.go`, `convert/from_postman.go` (Postman Collection v2.1 model) | Native integration invokes pinned `hrp convert --from-postman --to-yaml`, then executes generated YAML and checks method, query, custom header and JSON body against the local HTTP fixture | Windows and macOS native-engine acceptance passed |
 | CLI conversion — Swagger / JMeter | Upstream `convert/from_swagger.go`, `convert/from_jmeter.go`, `convert/README.md` | Upstream Swagger source remains TODO and JMeter source is a stub; upstream README matrix marks both unsupported | Upstream unsupported |
-| Report generation | Upstream `cmd/report.go`, report templates | Native `hrp report` is run against a real execution summary; verifies non-empty HTML output beside `hrp_summary.json`, then verifies an empty result folder fails without leaving a misleading report | Windows native-engine acceptance passed; macOS/Linux pending |
+| Report generation | Upstream `cmd/report.go`, report templates | Native `hrp report` is run against a real execution summary; verifies non-empty HTML output beside `hrp_summary.json`, then verifies an empty result folder fails without leaving a misleading report | Windows and macOS native-engine acceptance passed |
 | Pytest integration | Upstream `cmd/pytest.go` | `pytest` is in one-shot allowlist and uses managed/project Python; no broad pytest plugin matrix in current real-engine suite | Connected; partial acceptance |
 | Go/Python plugins | Upstream plugin APIs and scaffold templates | Python plugin is exercised with isolated project dependencies; patcher contains pinned funplugin compatibility patches | Python path partially accepted; Go plugin not yet verified |
 | Android/iOS CLI utilities | Upstream `adb` and `ios` commands | Both are listed in command registry; no device-backed CLI acceptance evidence in current native integration | Not yet verified |
@@ -50,16 +50,17 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 
 The native integration workflow runs the pinned source-built engine and the same real-engine protocol/conversion acceptance suite on the supported Windows and macOS targets. Linux is not a supported Harness runtime target; its platform-guard rejection is not counted as an HttpRunner protocol failure or as a supported-platform acceptance result. The native integration test verifies the upstream UIXT MCP protocol without requiring a connected phone or simulator. Therefore it proves process startup, MCP initialization, tool discovery, schema presence and shutdown—not that tapping, swiping, screenshots, app installation, browser automation or AI-assisted UI flows work on physical devices.
 
-WebSocket acceptance code is now present in the pinned-engine integration fixture. It uses a deterministic local Gorilla WebSocket peer rather than the public echo endpoint, and asserts seven executed steps spanning handshake, ping/pong, text and JSON messages, extraction/reuse, and close. The remaining gate is to observe a successful run of the workflow containing this fixture on the supported native targets; until that evidence is recorded, do not label WebSocket as fully accepted.
+The latest successful native integration run executes 28 testcase fixtures on each supported target (Windows and macOS). HTTP/2, WebSocket (seven protocol steps), Curl/HAR/Postman conversion, and report generation all pass against the pinned real engine on both targets. Linux is intentionally excluded because it is not a supported Harness runtime target.
 
-## Next acceptance order
+## Remaining first-phase acceptance work
 
-1. Confirm the new HTTP/2 fixture plus existing WebSocket, Curl and HAR fixtures pass on Linux, Windows and macOS; fix any engine or cross-platform fixture issues found.
-2. Confirm the Postman v2.1 conversion fixture passes on Linux, Windows and macOS; keep Swagger/JMeter classified according to actual upstream support.
-3. Add report-generation acceptance from a known summary, then validate generated files and report inventory/preview boundaries.
-4. Add managed-service lifecycle acceptance for `server` and `mcphost`; do not route long-running services through the one-shot command executor.
-5. Add device-backed UIXT acceptance on explicitly provisioned Android/iOS runners. Until then, report device operations as connected but not hardware-accepted.
-6. Expand Go plugin, pytest, adb/ios and shell/scaffold command coverage.
+1. Extend conversion fixtures beyond the currently accepted Curl, HAR and Postman v2.1 paths where HttpRunner 5.0 provides additional supported import/export formats.
+2. Expand the command and option matrix for `hrp run`, `convert`, `report`, project scaffolding, shell completion and documented CLI utilities; current CLI surface smoke checks do not prove every flag/edge case.
+3. Complete pytest integration acceptance, including supported invocation forms, collection, fixtures and failure/report behavior.
+4. Add real Go plugin acceptance and broaden Python plugin compatibility beyond the current isolated dependency/custom-function fixture.
+5. Keep physical Android/iOS operations, interactive `mcphost`, and the HttpRunner server lifecycle explicitly marked partial until their own end-to-end acceptance fixtures exist.
+
+RPC, load testing, and the later platform acceptance phase remain out of scope until the first-phase items are closed, in the user-approved order.
 
 ## Acceptance rule
 
