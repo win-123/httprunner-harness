@@ -6,7 +6,7 @@
 - Version: `v5.0.0-250818`
 - Pinned source commit: `47996ed22fb19dd911e382002cceb898a2897f06`
 - Harness branch at audit: `feature/r2-embedded-mcp`
-- Latest native-engine evidence: workflow run [#50450894390](https://github.com/win-123/httprunner-harness/actions/runs/50450894390), commit `9fbbe9199ba1336202f0d2d1b37c4bf7ff4ecd7d`
+- Latest native-engine evidence at this update: workflow run [#50457782475](https://github.com/win-123/httprunner-harness/actions/runs/50457782475), commit `1fef5159a4b2fee25f4b3924f46a9b2508f3841f` (Windows and macOS jobs were still running when recorded); Linux real-engine workflow [#50457782488](https://github.com/win-123/httprunner-harness/actions/runs/50457782488) completed successfully.
 
 This matrix separates upstream capability, Harness wiring, and evidence from a real pinned HttpRunner process. A command appearing in the CLI registry is not proof that every option or workflow has passed acceptance.
 
@@ -32,7 +32,8 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | Hooks and custom functions | Plugin / hook support | Isolated project Python environment, custom Python function, setup/teardown ordering | Real-engine passed for listed fixtures |
 | Workflow orchestration | Harness workflow runner around upstream runs | Multi-step login/token reuse, cancellation, timeout and temporary-overlay cleanup | Connected; listed workflow fixtures passed |
 | WebSocket protocol | Pinned upstream includes `step_websocket.go` and `examples/hrp/websocket_test.json` (open, ping, read, write, write/read, close) | `verify-engine-integration.mjs` starts a local Gorilla WebSocket peer and runs a real testcase covering handshake/status+headers, ping/pong, write/read text, JSON read/extraction, variable reuse, and normal close; asserts 7 executed steps | Windows and macOS native-engine acceptance passed |
-| UIXT MCP service | Upstream `cmd/mcpserver.go`, `uixt/`, and `docs/uixt/mcp-tools.md` | Managed stdio MCP initialize, tools/list schema checks (including `tap_xy`), and managed shutdown | Connected / partial acceptance |
+| UIXT MCP service | Upstream `cmd/mcpserver.go`, `uixt/`, and `docs/uixt/mcp-tools.md` | Managed stdio MCP initialize, tools/list schema checks (including `tap_xy`), a real `list_available_devices` tools/call round trip without a physical device, and managed shutdown | Fixture implemented; latest Windows/macOS CI evidence pending |
+| Configured external MCP server | Upstream `mcphost.MCPHost`, `Parser.CallMCPTool`, and `XTDriver.CallMCPTool` | Real stdio fixture currently verifies `--mcp-config` initialization and connection; it does not yet prove external `tools/list` and custom `tools/call` through the full HttpRunner parser/driver path | Not yet verified — custom tool invocation, error propagation, cancellation and reconnect remain open |
 | Physical Android/iOS UI operations | Upstream UIXT device and driver packages | Workbench device/session/policy/workflow modules exist; native MCP test intentionally does not invoke device actions | Not yet accepted on real devices |
 | CLI conversion — Curl to YAML | Upstream `cmd/convert.go`, `convert/from_curl.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-curl --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require both URL-encoded fields | Windows and macOS native-engine acceptance passed |
 | CLI conversion — HAR to YAML | Upstream `cmd/convert.go`, `convert/from_har.go`, patched `parser.go` | Native integration invokes pinned `hrp convert --from-har --to-yaml` and executes generated testcase; parser compatibility patch now converts interface-backed YAML map keys through their underlying values; strict assertions require the original JSON object | Windows and macOS native-engine acceptance passed |
@@ -65,3 +66,12 @@ RPC, load testing, and the later platform acceptance phase remain out of scope u
 ## Acceptance rule
 
 Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstream command family and protocol feature has a documented Harness entry point, a reproducible fixture, and passing real-engine evidence on the supported target platforms. This matrix is a living checklist, not a claim of complete compatibility.
+
+
+## Acceptance update — 2026-12-19
+
+- The real-engine workflow for Harness commit `1fef5159a4b2fee25f4b3924f46a9b2508f3841f` completed successfully on Linux (run [#50457782488](https://github.com/win-123/httprunner-harness/actions/runs/50457782488)).
+- The native Windows/macOS integration workflow for the same commit was still in progress when this update was recorded (run [#50457782475](https://github.com/win-123/httprunner-harness/actions/runs/50457782475)); do not count it as passed until both jobs complete successfully.
+- The real-engine suite now includes a managed HttpRunner server lifecycle fixture: startup, HTTP health/root endpoints, graceful stop, TCP port release, restart, and second shutdown. This is a fixture addition, not yet a cross-platform acceptance claim.
+- The auto-popup CLI fixture now explicitly sets testcase `auto_popup_handler: false` and passes `--enable-auto-popup-handler`, checking that the global CLI setting overrides the testcase value. This proves configuration propagation/precedence only; actual popup recognition and closure on a real UI device remain unaccepted.
+- External MCP configuration currently proves stdio process startup, initialize handshake, and connection. It does not yet prove custom external tool discovery and invocation through the complete HttpRunner parser/XTDriver path. Upstream `Parser.CallMCPTool` and `XTDriver.CallMCPTool` are distinct APIs; neither may be inferred from a successful handshake or the built-in UIXT `list_available_devices` call.
