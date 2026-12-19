@@ -63,7 +63,7 @@ test("enforces the maximum number of package entries", async () => {
       { length: PROJECT_PYTHON_DEPENDENCY_LIMITS.maxPackages + 1 },
       (_, index) => "package-" + index,
     );
-    await writeFile(path.join(root, "requirements.txt"), entries.join("\\n") + "\\n");
+    await writeFile(path.join(root, "requirements.txt"), entries.join("\n") + "\n");
     await assert.rejects(inspectProjectPythonRequirements(root), /more than 500 package entries/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -73,7 +73,7 @@ test("rejects invalid UTF-8 and NUL bytes in requirements files", async () => {
   try {
     await writeFile(path.join(root, "requirements.txt"), Buffer.from([0xff, 0xfe, 0xfd]));
     await assert.rejects(inspectProjectPythonRequirements(root), /valid UTF-8/);
-    await writeFile(path.join(root, "requirements.txt"), Buffer.from("requests==2.32.3\\0\\n"));
+    await writeFile(path.join(root, "requirements.txt"), Buffer.from("requests==2.32.3\0\n"));
     await assert.rejects(inspectProjectPythonRequirements(root), /NUL byte/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -82,7 +82,7 @@ test("rejects a symlinked parent directory inside the project", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-deps-"));
   const outside = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-deps-outside-"));
   try {
-    await writeFile(path.join(outside, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(outside, "requirements.txt"), "requests==2.32.3\n");
     await symlink(outside, path.join(root, "linked"), "dir");
     await assert.rejects(
       inspectProjectPythonRequirements(root, "linked/requirements.txt"),
