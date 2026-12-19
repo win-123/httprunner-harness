@@ -277,7 +277,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     // Each invocation gets an isolated summary selection; stale reports from
     // earlier testcase runs must never determine this testcase's outcome.
     for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
-    const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests"], {
+    const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests", ...(options.runArgs ?? [])], {
       cwd: executionCwd, timeoutMs: 120000,
       onOutput: event => {
         output = (output + event.text).slice(-1024 * 1024);
@@ -476,6 +476,40 @@ try {
     "--continue-on-failure", "--save-tests", "--case-timeout",
     "--mcp-config", "--enable-auto-popup-handler",
   ], "run");
+
+  // Verify --continue-on-failure against the real pinned engine: the first
+  // step deliberately fails validation, but the second HTTP request must run.
+  const continueOnFailurePath = path.join(workspace, "continue-on-failure.yaml");
+  await writeFile(continueOnFailurePath, `config:
+  name: continue after failed step
+  base_url: ${baseUrl}
+teststeps:
+  - name: deliberate validation failure
+    request:
+      method: GET
+      url: /request-shapes?source=continue-first
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 418
+  - name: request after failure
+    request:
+      method: GET
+      url: /request-shapes?source=continue-second
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const captureStart = requestShapeCaptures.length;
+  await executeOverlay(continueOnFailurePath, {}, false, 1, {
+    expectedTeststeps: 2,
+    runArgs: ["--continue-on-failure"],
+  });
+  const continuedRequests = requestShapeCaptures.slice(captureStart);
+  assert.deepEqual(continuedRequests.map(item => item.query.source),
+    ["continue-first", "continue-second"],
+    "HttpRunner --continue-on-failure must execute the following step after a validation failure");
 
   // Exercise help for every public root command. This catches accidentally
   // omitted command registrations in the embedded binary, beyond root help.
