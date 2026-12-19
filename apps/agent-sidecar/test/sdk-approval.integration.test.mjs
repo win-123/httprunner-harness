@@ -136,7 +136,7 @@ test("the real SDK client keeps concurrent approval decisions correlated to thei
 });
 
 test("the real SDK client fails closed when the runtime transport exits during approval", async () => {
-  await withSdkClient(async () => true, async client => {
+  await withSdkClient(() => new Promise(() => {}), async client => {
     const request = client.request("approval/exit", {
       sessionId: "sdk-transport-loss-session",
       toolName: "httprunner.run_testcase"
@@ -146,7 +146,7 @@ test("the real SDK client fails closed when the runtime transport exits during a
 });
 
 test("the real SDK client times out unanswered approval requests without granting them", async () => {
-  await withSdkClient(async () => true, async client => {
+  await withSdkClient(() => new Promise(() => {}), async client => {
     await assert.rejects(
       client.request("approval/hang", {
         sessionId: "sdk-timeout-session",
