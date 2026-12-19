@@ -94,6 +94,8 @@ jobs:
           test -s "$GITHUB_WORKSPACE/dist/hrp"
       - name: Verify XTDriver external MCP call contract without physical devices
         run: node scripts/runtime/verify-uixt-mcp-contract.mjs
+      - name: Verify configured external MCP host and parser round trip
+        run: node scripts/runtime/verify-mcp-host-parser-e2e.mjs
       - name: Verify pinned HttpRunner CLI on Linux (desktop runtime is Windows/macOS only)
         working-directory: upstream/httprunner
         shell: bash
