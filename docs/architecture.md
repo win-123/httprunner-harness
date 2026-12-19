@@ -63,6 +63,10 @@ Current implementation note: the repository already contains the HttpRunner runt
 
 Extend DeepSeek Harness through documented packages, plugin registrations, and supported extension points. Avoid maintaining a private fork of the agent loop unless a proven extension gap requires it. Pin the upstream revision used for each integration and record compatibility changes. DeepSeek Harness is in developer preview, so integration tests must guard against upstream breaking changes.
 
+## Agent runtime integration
+
+The current upstream DeepSeek Harness Node.js floor is newer than the Node runtime embedded by this desktop host. Do not load it in-process or claim the Cordis adapter is a running Agent. The accepted runtime-host decision, process boundary, protocol spike, and merge gates are documented in [DeepSeek Harness runtime integration](./agent-runtime-integration.md).
+
 ## HttpRunner integration
 
 Treat `hrp` as an application-managed, independently versioned runtime. The HttpRunner Harness adapter is responsible for:
