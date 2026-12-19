@@ -193,6 +193,10 @@ export class ProjectPythonEnvironmentManager {
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
         const python = path.join(dir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
         await access(python);
+        // Usage lease files are created inside the environment directory. Sort by
+        // the interpreter's stable install timestamp, not directory mtime, which
+        // lease creation/removal would otherwise refresh.
+        const interpreterInfo = await stat(python);
         const storageKey = entry.name;
         const isCurrent = storageKey === environmentPathKey(currentSha256 || "", this.platform);
         environments.push({
@@ -202,7 +206,7 @@ export class ProjectPythonEnvironmentManager {
           storageKey,
           venvDir: dir,
           current: isCurrent,
-          modifiedAt: info.mtime.toISOString(),
+          modifiedAt: interpreterInfo.mtime.toISOString(),
         });
       } catch {}
     }

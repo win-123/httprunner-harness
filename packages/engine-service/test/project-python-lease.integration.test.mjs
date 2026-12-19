@@ -19,7 +19,7 @@ function fixtureSpawn() {
         fs.mkdirSync(path.dirname(python), { recursive: true });
         fs.writeFileSync(python, "managed python fixture");
       }
-    `, ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    `, "--", ...args], { stdio: ["ignore", "ignore", "pipe"] });
     return child;
   };
 }

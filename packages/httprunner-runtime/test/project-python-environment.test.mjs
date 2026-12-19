@@ -373,6 +373,9 @@ test("cleanup preserves a project environment while a usage lease is active", as
     await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\n");
     const current = await manager.inspect(project);
     await manager.install(project, { expectedSha256: current.sha256 });
+    // Make the new install's interpreter timestamp unambiguously newer than
+    // the leased environment; lease file churn must not affect retention order.
+    await new Promise(resolve => setTimeout(resolve, 30));
     const cleanup = await manager.cleanup(project, { keep: 1 });
     assert.ok(cleanup.retained.includes(hashes[1]), "an active usage lease must retain a non-current environment");
     assert.ok(cleanup.removed.includes(hashes[0]));
