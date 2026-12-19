@@ -1717,6 +1717,7 @@ if (agentPanel && window.httprunnerAgent) {
   agentPanel.hidden = false;
   const agentStatus = $("agentRuntimeStatus");
   const agentConversation = $("agentConversation");
+  const agentSessionId = "workbench-main";
   const agentMessage = (role, content) => {
     const line = document.createElement("div");
     line.style.marginBottom = "10px";
@@ -1752,8 +1753,8 @@ if (agentPanel && window.httprunnerAgent) {
     $("agentPrompt").value = "";
     $("agentStatus").textContent = "Agent 正在处理…";
     try {
-      const result = await window.httprunnerAgent.prompt(input);
-      const output = result?.text ?? result?.content ?? result?.message ?? result;
+      const result = await window.httprunnerAgent.prompt(input, agentSessionId);
+      const output = result?.finalResponse ?? result?.text ?? result?.content ?? result?.message ?? result;
       agentMessage("Agent", output);
       $("agentStatus").textContent = "回复完成。";
     } catch (error) {

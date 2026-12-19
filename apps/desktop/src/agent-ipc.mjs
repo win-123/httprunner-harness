@@ -8,7 +8,7 @@ export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSend
       throw error;
     }
   };
-  ipcMain.handle("httprunner-agent:status", event => {
+  ipcMain.handle("httprunner-agent:status", async event => {
     authorize(event);
     const supervisor = getSupervisor();
     return supervisor ? supervisor.getStatus() : { state: "idle", pid: null };
