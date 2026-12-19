@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PassThrough } from "node:stream";
+import { createAgentSidecar } from "../src/main.mjs";
+
+function setup(runtimeVersion = "24.22.3") {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const errorOutput = new PassThrough();
+  const chunks = [];
+  output.on("data", chunk => chunks.push(chunk.toString()));
+  const calls = [];
+  const harness = {
+    client: {
+      start() { calls.push("client.start"); },
+      onRequest(handler) { calls.push({ approvalHandler: handler }); },
+    },
+    async start() { calls.push("harness.start"); },
+    async run(value, options) {
+      calls.push({ input: value, options });
+      options.onNotification({ method: "session.event", params: { sessionId: "s1" } });
+      return { sessionId: options.sessionId ?? "s1", finalResponse: "ok", finishReason: "completed", events: [], notifications: [] };
+    },
+    async close() { calls.push("harness.close"); },
+  };
+  const sidecar = createAgentSidecar({
+    input, output, errorOutput, runtimeVersion,
+    sdkLoader: async () => ({ DeepSeekHarness: class {
+      constructor(options) { calls.push({ options }); Object.assign(this, harness); }
+    } }),
+  });
+  const frames = () => chunks.join("").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  return { sidecar, calls, frames };
+}
+
+test("initializes SDK profile with pinned runtime options and approval bridge", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  assert.equal(sidecar.getState(), "ready");
+  const options = calls.find(item => item.options)?.options;
+  assert.equal(options.profile, "sdk");
+  assert.equal(options.approvalRequests, true);
+  assert.equal(options.cwd, "/workspace");
+  assert.ok(calls.includes("client.start"));
+  assert.ok(calls.includes("harness.start"));
+  assert.ok(frames().some(frame => frame.id === 1 && frame.result?.state === "ready"));
+  await sidecar.close();
+});
+
+test("routes prompt results and session notifications to the host", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 2, method: "prompt", params: { input: "run smoke", sessionId: "s1" } });
+  assert.equal(calls.find(item => item.input)?.input, "run smoke");
+  assert.equal(calls.find(item => item.input)?.options.sessionId, "s1");
+  assert.ok(frames().some(frame => frame.method === "session/notification"));
+  assert.ok(frames().some(frame => frame.id === 2 && frame.result?.finalResponse === "ok"));
+  await sidecar.close();
+});
+
+test("approval requests are answered by the host and default to rejection", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+  assert.equal(typeof handler, "function");
+  const pending = handler("approval/request", { sessionId: "s1", toolName: "httprunner.run_testcase" });
+  await new Promise(resolve => setImmediate(resolve));
+  const request = frames().find(frame => frame.method === "approval/request");
+  assert.equal(request.params.toolName, "httprunner.run_testcase");
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome: "rejected" } });
+  assert.equal(await pending, false);
+  await sidecar.close();
+});
+
+test("rejects unsupported Node versions, malformed initialization, and unknown methods", async () => {
+  const unsupported = setup("22.0.0");
+  await unsupported.sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  assert.match(unsupported.frames().find(frame => frame.id === 1)?.error?.message ?? "", /requires managed Node.js/);
+
+  const { sidecar, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 2, method: "initialize", params: {} });
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 3, method: "unknown", params: {} });
+  assert.ok(frames().some(frame => frame.id === 2 && frame.error));
+  assert.equal(frames().find(frame => frame.id === 3)?.error?.code, -32601);
+});

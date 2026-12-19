@@ -1,0 +1,14 @@
+{
+  "name": "@httprunner-harness/agent-sidecar",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Managed Node 24+ process host for the DeepSeek Harness SDK runtime",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-sdk-client": "0.3.0-rc.4"
+  }
+}
