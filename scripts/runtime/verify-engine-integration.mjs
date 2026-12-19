@@ -625,6 +625,92 @@ teststeps:
   assert.deepEqual(requestShapeCaptures.slice(targetCaptureStart).map(item => item.query.source),
     [proxyMarker], "the configured proxy must forward the request to the real HTTP server");
 
+  // Verify --mcp-config starts and initializes a real stdio MCP server.
+  // The fixture records the initialize handshake outside stdout so protocol
+  // framing/log noise cannot be mistaken for a successful connection.
+  const mcpFixturePath = path.join(workspace, "mcp-config-fixture.mjs");
+  const mcpConfigPath = path.join(workspace, "mcp-config.json");
+  const mcpHandshakePath = path.join(workspace, "mcp-config-initialize.json");
+  await writeFile(mcpFixturePath, `import { writeFileSync } from "node:fs";
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", chunk => {
+  input += chunk;
+  for (;;) {
+    const newline = input.indexOf("\\n");
+    if (newline < 0) break;
+    const line = input.slice(0, newline).trim();
+    input = input.slice(newline + 1);
+    if (!line) continue;
+    const message = JSON.parse(line);
+    if (message.method === "initialize") {
+      writeFileSync(process.env.MCP_FIXTURE_MARKER, JSON.stringify({
+        method: message.method,
+        protocolVersion: message.params?.protocolVersion ?? null
+      }));
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          protocolVersion: message.params?.protocolVersion ?? "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "httprunner-harness-mcp-fixture", version: "1.0.0" }
+        }
+      }) + "\\n");
+    } else if (message.method === "tools/list") {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0", id: message.id,
+        result: { tools: [{ name: "fixture_echo", description: "Return fixture input", inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } }] }
+      }) + "\\n");
+    } else if (message.method === "tools/call") {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0", id: message.id,
+        result: { content: [{ type: "text", text: String(message.params?.arguments?.value ?? "") }] }
+      }) + "\\n");
+    } else if (message.id !== undefined) {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }) + "\\n");
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`, "utf8");
+  await writeFile(mcpConfigPath, JSON.stringify({
+    mcpServers: {
+      fixture: {
+        command: process.execPath,
+        args: [mcpFixturePath],
+        env: { MCP_FIXTURE_MARKER: mcpHandshakePath },
+      },
+    },
+  }, null, 2));
+  const mcpTestcasePath = path.join(workspace, "mcp-config.yaml");
+  await writeFile(mcpTestcasePath, `config:
+  name: initialize configured stdio MCP server
+  base_url: ${baseUrl}
+teststeps:
+  - name: execute API request after MCP initialization
+    request:
+      method: GET
+      url: /request-shapes?source=mcp-config-initialized
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const mcpRequestStart = requestShapeCaptures.length;
+  await executeOverlay(mcpTestcasePath, {}, true, 1, {
+    runArgs: ["--mcp-config", mcpConfigPath],
+    requiredOutput: ["mcp server loaded", "connected to server fixture"],
+  });
+  const mcpHandshake = JSON.parse(await readFile(mcpHandshakePath, "utf8"));
+  assert.equal(mcpHandshake.method, "initialize",
+    "the configured MCP subprocess must receive a real initialize request");
+  assert.ok(typeof mcpHandshake.protocolVersion === "string" && mcpHandshake.protocolVersion.length > 0,
+    "the MCP initialize handshake must negotiate a protocol version");
+  assert.deepEqual(requestShapeCaptures.slice(mcpRequestStart).map(item => item.query.source),
+    ["mcp-config-initialized"],
+    "the API testcase must execute after the MCP server initializes successfully");
+
   // Verify --log-requests-off against a real request: the server must receive
   // the marker query, while HttpRunner's captured process output must omit it.
   const logRequestsOffMarker = "private-request-log-marker-7f3c9a";
@@ -2387,6 +2473,7 @@ teststeps:
       "workflow overlays are cleaned after real process cancellation",
       "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
+      "real --mcp-config stdio subprocess initialize handshake and testcase execution",
       "real upstream UIXT MCP initialize and tools/list over stdio",
       "real upstream UIXT list_available_devices tools/call round trip without physical device dependency",
       "managed shutdown of the real upstream MCP process",
