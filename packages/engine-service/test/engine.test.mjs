@@ -892,6 +892,9 @@ test("explicit MCP shutdown cancels a scheduled automatic restart", async () => 
   });
   await service.start();
   children[0].emit("close", 1, null);
+  // Restart scheduling follows async process-exit reconciliation; let its
+  // promise continuation run before asserting the externally visible state.
+  await Promise.resolve();
   assert.equal(service.getStatus().state, "restarting");
   assert.ok(service.restartTimer, "unexpected exit should schedule recovery");
   const stopped = await service.stop();
