@@ -301,6 +301,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       },
       onState: options.onState,
     });
+    if (options.forbiddenOutput) {
+      assert.ok(!output.includes(options.forbiddenOutput),
+        `HttpRunner request-log suppression must hide ${options.forbiddenOutput} from process output; captured output: ${output.slice(-12000)}`);
+    }
     // A deliberately failing testcase may make HttpRunner return exit 1
     // under failfast. Accept that process result only for negative fixtures;
     // the structured summary below remains authoritative and must prove that
@@ -555,6 +559,32 @@ teststeps:
     assert.match(await readFile(reportPath, "utf8"), /<html[\\s>]/i,
       "HttpRunner --gen-html-report output must be an HTML document");
   }
+
+  // Verify --log-requests-off against a real request: the server must receive
+  // the marker query, while HttpRunner's captured process output must omit it.
+  const logRequestsOffMarker = "private-request-log-marker-7f3c9a";
+  const logRequestsOffPath = path.join(workspace, "log-requests-off.yaml");
+  await writeFile(logRequestsOffPath, `config:
+  name: suppress request details in logs
+  base_url: ${baseUrl}
+teststeps:
+  - name: send request with private log marker
+    request:
+      method: GET
+      url: /request-shapes?source=${logRequestsOffMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const logRequestsOffCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(logRequestsOffPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--log-requests-off"],
+    forbiddenOutput: logRequestsOffMarker,
+  });
+  assert.deepEqual(requestShapeCaptures.slice(logRequestsOffCaptureStart).map(item => item.query.source),
+    [logRequestsOffMarker], "HttpRunner --log-requests-off must not prevent the actual HTTP request");
 
   // Verify --continue-on-failure against the real pinned engine: the first
   // step deliberately fails validation, but the second HTTP request must run.
