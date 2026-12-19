@@ -103,3 +103,94 @@ export async function downloadVerifiedNodeRuntimeArchive({
     throw error;
   }
 }
+
+/**
+ * Installs the Node executable selected by a verified, signed release manifest.
+ * The public entrypoint never accepts an arbitrary archive path.
+ */
+export async function installVerifiedNodeRuntime({
+  appDataDir,
+  manifestEnvelope,
+  publicKeyPem,
+  platform = process.platform,
+  arch = process.arch,
+  fetchImpl = globalThis.fetch,
+  spawnImpl,
+  onProgress,
+  verificationTimeoutMs = 10_000,
+}) {
+  if (typeof appDataDir !== "string" || !path.isAbsolute(appDataDir)) {
+    throw new Error("Managed Node runtime requires an absolute application data directory.");
+  }
+  const manifest = verifySignedNodeRuntimeManifest(manifestEnvelope, publicKeyPem);
+  const artifact = getNodeRuntimeArtifact(platform, arch, manifest);
+  const runtimeRoot = path.join(appDataDir, "runtime");
+  const installRoot = path.join(runtimeRoot, "node");
+  const versionRoot = path.join(installRoot, "node-" + artifact.version + "-" + artifact.target);
+  const executablePath = path.join(versionRoot, platform === "win32" ? "node.exe" : "node");
+  await mkdir(runtimeRoot, { recursive: true, mode: 0o700 });
+
+  const lockPath = path.join(runtimeRoot, ".node-runtime-install.lock");
+  let lock;
+  try {
+    lock = await open(lockPath, "wx", 0o600);
+  } catch (error) {
+    if (error.code === "EEXIST") {
+      throw new Error("Another managed Node runtime installation is already in progress.");
+    }
+    throw error;
+  }
+
+  try {
+    try {
+      const existing = await stat(executablePath);
+      if (!existing.isFile()) throw new Error("Existing managed Node runtime path is not a regular file.");
+      const verified = await verifyManagedNodeExecutable({
+        executablePath,
+        expectedVersion: artifact.version,
+        spawnImpl,
+        timeoutMs: verificationTimeoutMs,
+      });
+      return { ...verified, target: artifact.target, installRoot: versionRoot, reused: true };
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw new Error("Existing managed Node runtime cannot be safely reused: " + error.message);
+      }
+    }
+
+    const downloaded = await downloadVerifiedNodeRuntimeArchive({
+      appDataDir, manifestEnvelope, publicKeyPem, platform, arch, fetchImpl, onProgress,
+    });
+    const installed = await extractNodeRuntimeExecutable({
+      archivePath: downloaded.archivePath,
+      installRoot,
+      version: artifact.version,
+      platform,
+      arch,
+    });
+    try {
+      const verified = await verifyManagedNodeExecutable({
+        executablePath: installed.executablePath,
+        expectedVersion: artifact.version,
+        spawnImpl,
+        timeoutMs: verificationTimeoutMs,
+      });
+      return {
+        ...verified,
+        target: artifact.target,
+        installRoot: path.dirname(installed.executablePath),
+        reused: false,
+      };
+    } catch (error) {
+      await rm(path.dirname(installed.executablePath), { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  } finally {
+    try {
+      await lock.close();
+    } finally {
+      await rm(lockPath, { force: true });
+    }
+  }
+}
+
