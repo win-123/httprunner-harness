@@ -480,8 +480,9 @@ try {
     "--to-json", "--to-yaml", "--to-pytest", "--output-dir", "--profile",
   ], "convert");
   await verifyCliHelp(["run", "--help"], [
-    "--continue-on-failure", "--save-tests", "--case-timeout",
-    "--mcp-config", "--enable-auto-popup-handler",
+    "--continue-on-failure", "--log-requests-off", "--http-stat",
+    "--log-plugin", "--proxy-url", "--save-tests", "--gen-html-report",
+    "--case-timeout", "--mcp-config", "--enable-auto-popup-handler",
   ], "run");
 
   // Verify --continue-on-failure against the real pinned engine: the first
