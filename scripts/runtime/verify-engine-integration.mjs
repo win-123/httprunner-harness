@@ -342,6 +342,21 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
 }
 
 
+async function startHttp2FixtureServer() {
+  const sourcePath = path.join(workspace, "http2-fixture-server.go");
+  await writeFile(sourcePath, "package main\nimport (\n  \"crypto/rand\"\n  \"crypto/rsa\"\n  \"crypto/tls\"\n  \"crypto/x509\"\n  \"crypto/x509/pkix\"\n  \"encoding/json\"\n  \"encoding/pem\"\n  \"fmt\"\n  \"math/big\"\n  \"net\"\n  \"net/http\"\n  \"time\"\n  \"golang.org/x/net/http2\"\n)\nfunc main() {\n  key, err := rsa.GenerateKey(rand.Reader, 2048); if err != nil { panic(err) }\n  template := x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: \"127.0.0.1\"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.ParseIP(\"127.0.0.1\")}}\n  der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key); if err != nil { panic(err) }\n  certPEM := pem.EncodeToMemory(&pem.Block{Type: \"CERTIFICATE\", Bytes: der})\n  keyPEM := pem.EncodeToMemory(&pem.Block{Type: \"RSA PRIVATE KEY\", Bytes: x509.MarshalPKCS1PrivateKey(key)})\n  certificate, err := tls.X509KeyPair(certPEM, keyPEM); if err != nil { panic(err) }\n  mux := http.NewServeMux()\n  mux.HandleFunc(\"/h2\", func(w http.ResponseWriter, r *http.Request) {\n    var body map[string]interface{}; if r.Body != nil { _ = json.NewDecoder(r.Body).Decode(&body) }\n    w.Header().Set(\"Content-Type\", \"application/json\")\n    _ = json.NewEncoder(w).Encode(map[string]interface{}{\"proto\": r.Proto, \"method\": r.Method, \"query\": r.URL.Query().Get(\"source\"), \"header\": r.Header.Get(\"X-Harness-Test\"), \"name\": body[\"name\"]})\n  })\n  server := &http.Server{Handler: mux, TLSConfig: &tls.Config{Certificates: []tls.Certificate{certificate}, NextProtos: []string{\"h2\"}}}\n  if err := http2.ConfigureServer(server, &http2.Server{}); err != nil { panic(err) }\n  listener, err := net.Listen(\"tcp\", \"127.0.0.1:0\"); if err != nil { panic(err) }\n  fmt.Printf(\"HTTP2_FIXTURE_READY=https://%s/h2\\n\", listener.Addr().String())\n  if err := server.Serve(tls.NewListener(listener, server.TLSConfig)); err != nil && err != http.ErrServerClosed { panic(err) }\n}\n", "utf8");
+  const fixtureExecutable = path.join(workspace, runtimePlatform === "win32" ? "http2-fixture-server.exe" : "http2-fixture-server");
+  execFileSync("go", ["build", "-o", fixtureExecutable, sourcePath], { cwd: path.resolve("upstream/httprunner"), stdio: "pipe" });
+  const child = spawn(fixtureExecutable, [], { cwd: path.resolve("upstream/httprunner"), stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "", stderr = "";
+  return await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill(); reject(new Error("Timed out starting local HTTP/2 fixture server: " + stderr.slice(-4000))); }, 120000);
+    child.stdout.on("data", chunk => { stdout += chunk.toString("utf8"); const match = stdout.match(/HTTP2_FIXTURE_READY=(https:\/\/[^\s]+)/); if (match) { clearTimeout(timer); resolve({ child, url: match[1] }); } });
+    child.stderr.on("data", chunk => { stderr = (stderr + chunk.toString("utf8")).slice(-12000); });
+    child.once("error", error => { clearTimeout(timer); reject(error); });
+    child.once("exit", (code, signal) => { if (stdout.includes("HTTP2_FIXTURE_READY=")) return; clearTimeout(timer); reject(new Error("HTTP/2 fixture server exited before readiness (code=" + code + ", signal=" + signal + "): " + stderr)); });
+  });
+}
 async function startWebSocketFixtureServer() {
   const sourcePath = path.join(workspace, "websocket-fixture-server.go");
   await writeFile(sourcePath, `package main
@@ -423,6 +438,7 @@ func main() {
 }
 
 let websocketFixture = null;
+let http2Fixture = null;
 
 try {
   const runtime = await runtimeManager.initialize();
@@ -632,6 +648,7 @@ try {
   await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
     "malformed Postman input must not leave a generated testcase despite the zero exit status");
 
+  http2Fixture = await startHttp2FixtureServer();
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
   const yamlPath = path.join(workspace, "injection.yaml");
@@ -1323,6 +1340,49 @@ teststeps:
   ], `HttpRunner loops must repeat the complete step-parameter dataset in outer-loop order; captured requests: ${JSON.stringify(parameterRequests)}; output: ${lastEngineOutput.slice(-12000)}`);
 
 
+  // Require an actual HTTP/2 TLS/ALPN exchange, not merely a successful HTTP response.
+  const http2Path = path.join(workspace, "http2-protocol.yaml");
+  const http2FixtureUrl = new URL(http2Fixture.url);
+  await writeFile(http2Path, `config:
+  name: real HttpRunner HTTP/2 protocol coverage
+  base_url: ${http2FixtureUrl.origin}
+teststeps:
+  - name: HTTP/2 POST with query and headers
+    request:
+      method: POST
+      url: /h2
+      http2: true
+      params:
+        source: harness-http2
+      headers:
+        X-Harness-Test: http2-fixture
+        Content-Type: application/json
+      json:
+        name: protocol-v2
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+      - check: proto
+        assert: equals
+        expect: HTTP/2.0
+      - check: body.proto
+        assert: equals
+        expect: HTTP/2.0
+      - check: body.method
+        assert: equals
+        expect: POST
+      - check: body.query
+        assert: equals
+        expect: harness-http2
+      - check: body.header
+        assert: equals
+        expect: http2-fixture
+      - check: body.name
+        assert: equals
+        expect: protocol-v2
+`, "utf8");
+  await executeOverlay(http2Path, {}, true, 1, { expectedTeststeps: 1 });
   // Exercise the pinned upstream WebSocket protocol against a deterministic
   // local Gorilla WebSocket peer. No public echo service or external network
   // is involved; the peer echoes text/binary messages and uses Gorilla's

@@ -25,6 +25,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | CLI runtime and version health | `cmd/cli`, `hrp -v` | Signed manifest install and real `hrp -v` check in native integration | Real-engine passed |
 | API testcase execution | `run`, JSON/YAML testcase formats | Real JSON/YAML runs, request serialization, assertions, extraction, local HTTP server | Real-engine passed for listed fixtures |
 | HTTP request features | Request model and HTTP runner | Query, headers, cookies, JSON, URL-encoded form, multipart upload, download, response metadata | Real-engine passed for listed fixtures |
+| HTTP/2 protocol | `Request.HTTP2`, dedicated `http2.Transport`, TLS ALPN negotiation | Deterministic local TLS server built from the pinned upstream Go module; real `http2: true` testcase asserts negotiated protocol, method, query, header and JSON body | Fixture added; CI evidence pending |
 | Authentication | HTTP request auth/header support | Bearer and Basic Authorization interpolation fixtures | Real-engine passed for listed fixtures |
 | Variables and environments | Config, testcase and parameter engine | YAML/JSON variables, .env precedence, extraction, workflow variable injection | Real-engine passed for listed fixtures |
 | Parameterization | Parameters iterator | Cartesian product, iteration limit, variable precedence, unique and mixed unique/random fixtures | Real-engine passed for listed fixtures |
@@ -53,7 +54,7 @@ WebSocket acceptance code is now present in the pinned-engine integration fixtur
 
 ## Next acceptance order
 
-1. Confirm existing WebSocket, Curl and HAR fixtures pass on Linux, Windows and macOS; fix any engine or cross-platform fixture issues found.
+1. Confirm the new HTTP/2 fixture plus existing WebSocket, Curl and HAR fixtures pass on Linux, Windows and macOS; fix any engine or cross-platform fixture issues found.
 2. Confirm the Postman v2.1 conversion fixture passes on Linux, Windows and macOS; keep Swagger/JMeter classified according to actual upstream support.
 3. Add report-generation acceptance from a known summary, then validate generated files and report inventory/preview boundaries.
 4. Add managed-service lifecycle acceptance for `server` and `mcphost`; do not route long-running services through the one-shot command executor.
