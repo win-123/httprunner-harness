@@ -1456,11 +1456,19 @@ teststeps:
       JSON.stringify(injectionJsonPytestCandidates));
   const jsonPytestPath = path.join(workspace, injectionJsonPytestCandidates[0]);
   const interchangeJsonPytestXmlPath = path.join(workspace, "json-pytest-results.xml");
+  let interchangeJsonPytestOutput = "";
   const interchangeJsonPytestExecution = await engine.executeCommand("pytest", [
     jsonPytestPath, "-q", "--junitxml=" + interchangeJsonPytestXmlPath,
-  ], { cwd: workspace, timeoutMs: 120000 });
+  ], {
+    cwd: workspace,
+    timeoutMs: 120000,
+    onOutput: event => {
+      interchangeJsonPytestOutput = (interchangeJsonPytestOutput + event.text).slice(-24000);
+    },
+  });
   assert.equal(interchangeJsonPytestExecution.status, "succeeded",
-    "pytest must execute JSON-converted testcase: " + JSON.stringify(interchangeJsonPytestExecution));
+    "pytest must execute JSON-converted testcase: " + JSON.stringify(interchangeJsonPytestExecution) +
+      "; output: " + interchangeJsonPytestOutput.slice(-16000));
   const interchangeJsonPytestXml = await readFile(interchangeJsonPytestXmlPath, "utf8");
   assert.match(interchangeJsonPytestXml, /<testsuite[^>]*tests="1"/,
     "JSON-to-pytest JUnit output must record one testcase");
