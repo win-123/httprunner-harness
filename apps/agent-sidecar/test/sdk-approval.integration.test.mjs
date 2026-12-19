@@ -30,10 +30,14 @@ reader.on("line", line => {
         sessionId: frame.params.sessionId,
         toolName: frame.params.toolName
       } });
-    } else if (frame.method === "approval/hang") {
-      // Intentionally leave the request unanswered to exercise SDK timeout handling.
-    } else if (frame.method === "approval/exit") {
-      process.exit(17);
+    } else if (frame.method === "approval/hang" || frame.method === "approval/exit") {
+      const id = "approval-" + (++nextId);
+      pending.set(id, frame.id);
+      send({ jsonrpc: "2.0", id, method: "approval/request", params: {
+        sessionId: frame.params.sessionId,
+        toolName: frame.params.toolName
+      } });
+      if (frame.method === "approval/exit") setTimeout(() => process.exit(17), 20);
     } else if (frame.method === "shutdown") {
       send({ jsonrpc: "2.0", id: frame.id, result: {} });
     } else {
