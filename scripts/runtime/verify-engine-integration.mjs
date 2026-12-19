@@ -700,7 +700,7 @@ teststeps:
   const mcpRequestStart = requestShapeCaptures.length;
   await executeOverlay(mcpTestcasePath, {}, true, 1, {
     runArgs: ["--mcp-config", mcpConfigPath],
-    requiredOutput: ["mcp server loaded", "connected to server fixture"],
+    requiredOutput: ["mcp server loaded", "connected to MCP server", '"server":"fixture"' ],
   });
   const mcpHandshake = JSON.parse(await readFile(mcpHandshakePath, "utf8"));
   assert.equal(mcpHandshake.method, "initialize",
