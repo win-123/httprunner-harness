@@ -1175,3 +1175,31 @@ test("finds the final HttpRunner summary notice after verbose output exceeds the
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("serializes separate workflow executions that target the same workspace", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "harness-workflow-sequence-lock-"));
+  let active = 0;
+  let maximumActive = 0;
+  const engineService = {
+    async executeCommand() {
+      active += 1;
+      maximumActive = Math.max(maximumActive, active);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      active -= 1;
+      return { status: "succeeded", exitCode: 0, signal: null };
+    },
+  };
+  try {
+    const execute = () => executeWorkflowSequence({
+      preflight: plan(1), engineService, resolveTestcase: resolve, cwd,
+    });
+    const results = await Promise.all([execute(), execute()]);
+    assert.deepEqual(results.map(result => result.status), ["succeeded", "succeeded"]);
+    assert.equal(maximumActive, 1, "two workflows must not execute HttpRunner concurrently in one workspace");
+  } finally {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
