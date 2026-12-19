@@ -1310,7 +1310,7 @@ teststeps:
     "    events.append('teardown')",
     "    events_path.write_text(json.dumps(events), encoding='utf-8')",
     "",
-  ].join("\\n"));
+  ].join("\n"));
   let pytestFixtureOutput = "";
   const pytestFixtureExecution = await engine.executeCommand("pytest", [
     fixtureTestcasePath, "-q",
