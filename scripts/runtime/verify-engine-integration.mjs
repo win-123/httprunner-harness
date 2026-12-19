@@ -1287,6 +1287,49 @@ teststeps:
     testcase: path.basename(jsonPytestGeneratedPath),
   }));
 
+  // Run the generated HttpRunner pytest testcase in an isolated directory
+  // with an autouse fixture. This verifies pytest's conftest discovery and
+  // fixture setup/teardown lifecycle around a real HttpRunner request.
+  console.log(JSON.stringify({ integrationStage: "pytest-fixture-start" }));
+  const pytestFixtureDir = path.join(workspace, "pytest-fixture-acceptance");
+  await mkdir(pytestFixtureDir, { recursive: true });
+  const fixtureTestcasePath = path.join(pytestFixtureDir, path.basename(jsonPytestGeneratedPath));
+  await writeFile(fixtureTestcasePath, await readFile(jsonPytestGeneratedPath, "utf8"));
+  const fixtureEventsPath = path.join(pytestFixtureDir, "fixture-events.json");
+  await writeFile(path.join(pytestFixtureDir, "conftest.py"), [
+    "import json",
+    "from pathlib import Path",
+    "import pytest",
+    "",
+    "@pytest.fixture(autouse=True)",
+    "def httprunner_harness_lifecycle_fixture():",
+    "    events_path = Path(__file__).parent / 'fixture-events.json'",
+    "    events_path.write_text(json.dumps(['setup']), encoding='utf-8')",
+    "    yield",
+    "    events = json.loads(events_path.read_text(encoding='utf-8'))",
+    "    events.append('teardown')",
+    "    events_path.write_text(json.dumps(events), encoding='utf-8')",
+    "",
+  ].join("\\n"));
+  let pytestFixtureOutput = "";
+  const pytestFixtureExecution = await engine.executeCommand("pytest", [
+    fixtureTestcasePath, "-q",
+  ], {
+    cwd: pytestFixtureDir, timeoutMs: 120000,
+    onOutput: event => { pytestFixtureOutput = (pytestFixtureOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestFixtureExecution.status, "succeeded",
+    "hrp pytest must discover and execute standard pytest conftest fixtures: " +
+      JSON.stringify(pytestFixtureExecution) + "; output: " + pytestFixtureOutput.slice(-12000));
+  const pytestFixtureEvents = JSON.parse(await readFile(fixtureEventsPath, "utf8"));
+  assert.deepEqual(pytestFixtureEvents, ["setup", "teardown"],
+    "pytest autouse fixture must run both setup and teardown around the HttpRunner testcase");
+  console.log(JSON.stringify({
+    integrationStage: "pytest-fixture-passed",
+    events: pytestFixtureEvents,
+    testcase: path.basename(fixtureTestcasePath),
+  }));
+
   http2Fixture = await startHttp2FixtureServer();
   websocketFixture = await startWebSocketFixtureServer();
   const jsonPath = path.join(workspace, "injection.json");
