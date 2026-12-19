@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { getNodeRuntimeArtifact, verifySignedNodeRuntimeManifest } from "./node-runtime.mjs";
+import { extractNodeRuntimeExecutable } from "./node-runtime-archive.mjs";
+import { verifyManagedNodeExecutable } from "./node-runtime-verify.mjs";
 
 const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 
