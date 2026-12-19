@@ -365,6 +365,7 @@ test("cleanup preserves a project environment while a usage lease is active", as
       const inspection = await manager.inspect(project);
       hashes.push(inspection.sha256);
       await manager.install(project, { expectedSha256: inspection.sha256 });
+      await new Promise(resolve => setTimeout(resolve, 25));
     }
     const lease = await manager.acquireUsageLease(project);
     assert.ok(lease);
