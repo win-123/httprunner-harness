@@ -141,3 +141,29 @@ test("keeps concurrent tool approvals isolated when decisions arrive out of orde
   assert.equal(broker.getPendingCount(), 0);
   await supervisor.close();
 });
+
+test("forwards an expired desktop approval as a rejection and blocks late authorization", async () => {
+  const child = createFakeChild();
+  let rendererApproval;
+  const broker = createAgentApprovalBroker({
+    sendToRenderer: approval => { rendererApproval = approval; },
+    timeoutMs: 1000,
+  });
+  const supervisor = createAgentSidecarSupervisor({
+    resolveNodeRuntime: async () => ({ executable: "/managed/node", version: "24.22.3" }),
+    sidecarEntrypoint: "/app/sidecar.mjs",
+    spawnImpl: () => child,
+    onApprovalRequest: params => broker.request(params),
+  });
+  await supervisor.start({ workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash" });
+  const prompt = supervisor.prompt("run the selected case", "session-timeout");
+  for (let attempt = 0; attempt < 20 && !rendererApproval; attempt += 1) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.ok(rendererApproval);
+  assert.deepEqual(await prompt, { finalResponse: "tool decision received" });
+  assert.equal(child.approvalOutcome, "rejected");
+  assert.equal(broker.respond(rendererApproval.id, "allowed-once"), false);
+  assert.equal(broker.getPendingCount(), 0);
+  await supervisor.close();
+});
