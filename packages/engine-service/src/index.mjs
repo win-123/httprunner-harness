@@ -282,6 +282,8 @@ export class HttpRunnerManagedService {
   }
 }
 
+export { HttpRunnerManagedService as HttpRunnerServerService };
+
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 const MCP_MAX_LINE_BYTES = 1024 * 1024;
 

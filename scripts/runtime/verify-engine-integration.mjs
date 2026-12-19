@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../../packages/httprunner-runtime/src/index.mjs";
-import { HttpRunnerEngineService, HttpRunnerMcpService } from "../../packages/engine-service/src/index.mjs";
+import { HttpRunnerEngineService, HttpRunnerMcpService, HttpRunnerServerService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
 import { parseHttpRunnerSummary } from "@httprunner-harness/results";
@@ -1846,6 +1847,56 @@ teststeps:
 
   const leftovers = (await (await import("node:fs/promises")).readdir(workspace)).filter(name => name.startsWith("harness-workflow-"));
   assert.deepEqual(leftovers, []);
+
+  // Exercise the pinned upstream HttpRunner HTTP server through the managed
+  // runtime. The upstream server exposes GET /ping and GET / as its ping API.
+  console.log(JSON.stringify({ integrationStage: "native-server-start" }));
+  const portProbe = net.createServer();
+  await new Promise((resolve, reject) => {
+    portProbe.once("error", reject);
+    portProbe.listen(0, "127.0.0.1", resolve);
+  });
+  const serverPort = portProbe.address().port;
+  await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve()));
+  const serverOutput = [];
+  const serverService = new HttpRunnerServerService({
+    runtimeManager,
+    args: ["start", "--port", String(serverPort)],
+    healthUrl: `http://localhost:${serverPort}/ping`,
+    shutdownTimeoutMs: 5000,
+    onOutput: event => { serverOutput.push(event); },
+  });
+  try {
+    const serverStarted = await serverService.start({ cwd: workspace });
+    assert.equal(serverStarted.state, "running", "managed HttpRunner server must start as a child process");
+    assert.ok(serverStarted.pid, "managed HttpRunner server must expose its process id");
+    let serverReadiness = null;
+    const readinessDeadline = Date.now() + 15000;
+    while (Date.now() < readinessDeadline) {
+      serverReadiness = await serverService.checkReadiness({ timeoutMs: 1000 });
+      if (serverReadiness.ready) break;
+      if (!serverService.getStatus().running) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.equal(serverReadiness?.ready, true,
+      "real HttpRunner server /ping health check must return success: " + JSON.stringify({ readiness: serverReadiness, status: serverService.getStatus(), output: serverOutput }));
+    const pingResponse = await fetch(`http://localhost:${serverPort}/ping`);
+    assert.equal(pingResponse.status, 200, "real HttpRunner server /ping must return HTTP 200");
+    const pingBody = await pingResponse.json();
+    assert.equal(pingBody.result, true, "real HttpRunner server /ping must return the upstream success envelope");
+    const rootResponse = await fetch(`http://localhost:${serverPort}/`);
+    assert.equal(rootResponse.status, 200, "real HttpRunner server / must return HTTP 200");
+    const rootBody = await rootResponse.json();
+    assert.equal(rootBody.result, true, "real HttpRunner server / must return the upstream success envelope");
+    const serverStopped = await serverService.stop();
+    assert.equal(serverStopped.state, "stopped", "managed HttpRunner server must stop cleanly");
+    assert.equal(serverStopped.running, false, "managed HttpRunner server process must be reaped");
+    assert.equal(serverService.getStatus().state, "stopped");
+    const afterStop = await serverService.checkReadiness();
+    assert.equal(afterStop.ready, false, "HttpRunner server readiness must fail after shutdown");
+  } finally {
+    if (serverService.getStatus().state !== "stopped") await serverService.stop();
+  }
 
   // Exercise the pinned upstream MCP server over its real stdio transport.
   // Listing tools is hardware-independent; no device action is invoked here.
