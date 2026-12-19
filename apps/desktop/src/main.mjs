@@ -3,11 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
+import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
 let mainWindow;
-let shutdownWorkbench;
+let shutdownWorkbench;\nlet managedNodeRuntime;
 let quitting = false;
 
 async function showShutdownDialog(options) {
@@ -82,6 +83,12 @@ app.whenReady().then(async () => {
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
     process.env.HTTPRUNNER_HARNESS_WORKSPACE =
       process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
+    managedNodeRuntime = await prepareManagedNodeRuntime({
+      appDataDir: app.getPath("userData"),
+      onProgress: progress => console.info("[desktop] Managed Node runtime:", progress),
+    });
+    process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
+    process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
     process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
       process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
       BUILT_IN_RUNTIME_MANIFEST_URL ||
@@ -102,7 +109,7 @@ app.whenReady().then(async () => {
     await dialog.showMessageBox({
       type: "error",
       title: "HttpRunner Harness could not start",
-      message: "The local workbench could not be started.",
+      message: "The managed runtime or local workbench could not be started.",
       detail: error.message,
     });
     app.quit();
