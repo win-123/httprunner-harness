@@ -48,6 +48,15 @@ footer{margin-top:18px;color:#647895;font-size:11px}
   <textarea id="agentPrompt" rows="3" maxlength="32768" placeholder="例如：帮我分析当前项目的接口测试用例结构。" style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px"></textarea>
   <div class="actions"><button class="primary" id="agentSend">发送给 Agent</button><button class="secondary" id="agentRefresh">刷新状态</button></div>
   <div class="status" id="agentStatus" role="status">Agent 未配置时，仍可正常使用 HttpRunner 工作台。</div>
+  <details style="margin-top:14px;border-top:1px solid #263651;padding-top:12px">
+    <summary style="cursor:pointer;color:#b9c9df;font-size:13px">Agent 模型与密钥设置</summary>
+    <div class="muted" style="margin-top:9px">当前版本接入 DeepSeek 官方 Provider。API Key 通过操作系统安全存储加密保存；读取时只返回是否已配置，不会回传密钥。保存后重启桌面应用生效。</div>
+    <label for="agentProvider">Provider</label><select id="agentProvider" disabled><option value="deepseek-official">DeepSeek 官方</option></select>
+    <label for="agentModel">Model ID</label><input id="agentModel" maxlength="200" value="deepseek-v4-flash" placeholder="deepseek-v4-flash">
+    <label for="agentApiKey">API Key（保存后清空输入框）</label><input id="agentApiKey" type="password" maxlength="4096" autocomplete="new-password" placeholder="输入 DeepSeek API Key">
+    <div class="actions"><button class="primary" id="agentConfigSave">安全保存配置</button><button class="secondary" id="agentConfigClear">清除已保存配置</button></div>
+    <div class="status" id="agentConfigStatus" role="status">正在读取配置状态…</div>
+  </details>
 </section>
 
 <div class="grid">
@@ -1760,6 +1769,38 @@ if (agentPanel && window.httprunnerAgent) {
       $("agentSend").click();
     }
   });
+  async function refreshAgentConfig() {
+    try {
+      const config = await window.httprunnerAgent.getConfig();
+      $("agentModel").value = config.model || "deepseek-v4-flash";
+      $("agentConfigStatus").textContent = config.configured
+        ? "已保存：" + config.provider + " / " + config.model + "；API Key 已加密保存且不会回传。重启应用后生效。"
+        : "尚未配置 API Key。请填写后安全保存。";
+    } catch (error) { $("agentConfigStatus").textContent = "读取配置失败：" + error.message; }
+  }
+  $("agentConfigSave").addEventListener("click", async () => {
+    const model = $("agentModel").value.trim();
+    const apiKey = $("agentApiKey").value;
+    if (!model || !apiKey.trim()) { $("agentConfigStatus").textContent = "请填写 Model ID 和 API Key。"; return; }
+    const button = $("agentConfigSave");
+    button.disabled = true;
+    try {
+      const saved = await window.httprunnerAgent.saveConfig({ provider: "deepseek-official", model, apiKey });
+      $("agentApiKey").value = "";
+      $("agentConfigStatus").textContent = "配置已通过操作系统安全存储加密保存：" + saved.provider + " / " + saved.model + "。请重启桌面应用启用 Agent。";
+    } catch (error) { $("agentConfigStatus").textContent = "保存失败：" + error.message; }
+    finally { button.disabled = false; }
+  });
+  $("agentConfigClear").addEventListener("click", async () => {
+    if (!window.confirm("确定清除已保存的 Agent API Key 和模型配置吗？")) return;
+    try {
+      await window.httprunnerAgent.clearConfig();
+      $("agentApiKey").value = "";
+      $("agentConfigStatus").textContent = "已清除本机保存的配置。";
+      $("agentSend").disabled = true;
+    } catch (error) { $("agentConfigStatus").textContent = "清除失败：" + error.message; }
+  });
+  void refreshAgentConfig();
   void refreshAgentStatus();
 }
 

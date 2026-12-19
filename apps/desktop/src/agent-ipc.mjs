@@ -1,8 +1,6 @@
 const MAX_PROMPT_LENGTH = 32 * 1024;
-
-export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSender }) {
-  if (!ipcMain || typeof ipcMain.handle !== "function" || typeof getSupervisor !== "function"
-    || typeof isTrustedSender !== "function") throw new TypeError("Agent IPC dependencies are required.");
+export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSender, configStore }) {
+  if (!ipcMain || typeof ipcMain.handle !== "function" || typeof getSupervisor !== "function" || typeof isTrustedSender !== "function") throw new TypeError("Agent IPC dependencies are required.");
   const authorize = event => {
     if (!isTrustedSender(event?.sender, event?.senderFrame)) {
       const error = new Error("Untrusted renderer cannot access the Agent runtime.");
@@ -17,11 +15,9 @@ export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSend
   });
   ipcMain.handle("httprunner-agent:prompt", async (event, payload) => {
     authorize(event);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)
-      || typeof payload.input !== "string" || !payload.input.trim()
-      || payload.input.length > MAX_PROMPT_LENGTH
-      || (payload.sessionId !== undefined && (typeof payload.sessionId !== "string"
-        || !payload.sessionId.trim() || payload.sessionId.length > 256))) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.input !== "string"
+      || !payload.input.trim() || payload.input.length > MAX_PROMPT_LENGTH
+      || (payload.sessionId !== undefined && (typeof payload.sessionId !== "string" || !payload.sessionId.trim() || payload.sessionId.length > 256))) {
       const error = new TypeError("Agent prompt must contain non-empty text up to 32 KiB and an optional valid session ID.");
       error.code = "AGENT_IPC_INVALID_INPUT";
       throw error;
@@ -34,4 +30,17 @@ export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSend
     }
     return supervisor.prompt(payload.input, payload.sessionId);
   });
+  if (configStore) {
+    ipcMain.handle("httprunner-agent:config:get", async event => { authorize(event); return configStore.getPublicConfig(); });
+    ipcMain.handle("httprunner-agent:config:save", async (event, payload) => {
+      authorize(event);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        const error = new TypeError("Agent config payload is invalid.");
+        error.code = "AGENT_CONFIG_INVALID";
+        throw error;
+      }
+      return configStore.save(payload);
+    });
+    ipcMain.handle("httprunner-agent:config:clear", async event => { authorize(event); return configStore.clear(); });
+  }
 }

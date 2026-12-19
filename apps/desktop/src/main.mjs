@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, shell, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, shell, ipcMain, safeStorage } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
@@ -6,6 +6,7 @@ import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runt
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
+import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { access } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,7 @@ let mainWindow;
 let shutdownWorkbench;
 let managedNodeRuntime;
 let agentSidecarSupervisor;
+let agentConfigStore;
 let quitting = false;
 
 async function showShutdownDialog(options) {
@@ -86,8 +88,10 @@ app.whenReady().then(async () => {
   try {
     app.setAppUserModelId("com.httprunner.harness");
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
+    agentConfigStore = createAgentConfigStore({ safeStorage, filePath: path.join(app.getPath("userData"), "agent-config.enc") });
     registerAgentIpcHandlers({
       ipcMain,
+      configStore: agentConfigStore,
       getSupervisor: () => agentSidecarSupervisor,
       isTrustedSender: sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
         && sender === mainWindow.webContents),
@@ -101,8 +105,11 @@ app.whenReady().then(async () => {
     process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
 
-    const agentProvider = process.env.HTTPRUNNER_AGENT_PROVIDER;
-    const agentModel = process.env.HTTPRUNNER_AGENT_MODEL;
+    let savedAgentConfig = null;
+    try { savedAgentConfig = await agentConfigStore.getRuntimeConfig(); }
+    catch (configError) { console.error("[desktop] Agent secure configuration is unavailable:", configError.message); }
+    const agentProvider = savedAgentConfig?.provider || process.env.HTTPRUNNER_AGENT_PROVIDER;
+    const agentModel = savedAgentConfig?.model || process.env.HTTPRUNNER_AGENT_MODEL;
     if (agentProvider && agentModel) {
       const sidecarRoot = app.isPackaged
         ? path.join(process.resourcesPath, "agent-sidecar")
@@ -130,6 +137,7 @@ app.whenReady().then(async () => {
           dshHome: path.join(app.getPath("userData"), "agent-home"),
           provider: agentProvider,
           model: agentModel,
+          env: savedAgentConfig?.apiKey ? { DEEPSEEK_API_KEY: savedAgentConfig.apiKey } : {},
         });
         console.info("[desktop] Agent sidecar started with managed Node.js", managedNodeRuntime.version);
       } catch (agentError) {

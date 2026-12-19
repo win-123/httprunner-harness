@@ -7,4 +7,7 @@ contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
     input,
     ...(sessionId === undefined ? {} : { sessionId }),
   }),
+  getConfig: () => ipcRenderer.invoke("httprunner-agent:config:get"),
+  saveConfig: config => ipcRenderer.invoke("httprunner-agent:config:save", config),
+  clearConfig: () => ipcRenderer.invoke("httprunner-agent:config:clear"),
 }));
