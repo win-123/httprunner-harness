@@ -13,6 +13,7 @@ on:
       - "packages/result-model/**"
       - "plugins/keploy/**"
       - "scripts/runtime/**"
+      - "scripts/runtime/verify-uixt-mcp-contract.mjs"
       - "package.json"
       - "package-lock.json"
   pull_request:
@@ -91,6 +92,8 @@ jobs:
           echo "HTTPRUNNER_RUNTIME_VERSION=$HTTPRUNNER_RUNTIME_VERSION" >> "$GITHUB_ENV"
           go build -trimpath -ldflags="-s -w -X github.com/httprunner/httprunner/v5/internal/version.GitCommit=$HTTPRUNNER_SOURCE_COMMIT -X github.com/httprunner/httprunner/v5/internal/version.GitBranch=httprunner-harness-integration -X github.com/httprunner/httprunner/v5/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "$GITHUB_WORKSPACE/dist/hrp" ./cmd/cli
           test -s "$GITHUB_WORKSPACE/dist/hrp"
+      - name: Verify XTDriver external MCP call contract without physical devices
+        run: node scripts/runtime/verify-uixt-mcp-contract.mjs
       - name: Verify pinned HttpRunner CLI on Linux (desktop runtime is Windows/macOS only)
         working-directory: upstream/httprunner
         shell: bash
