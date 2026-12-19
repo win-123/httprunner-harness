@@ -38,7 +38,7 @@ test("enforces the Agent SDK Node engine range and rejects Node 25", () => {
 
 test("rejects malformed metadata, unsupported targets, and untrusted artifact URLs", () => {
   assert.throws(() => validateNodeRuntimeManifest(null), /Invalid managed Node runtime manifest/);
-  assert.throws(() => getNodeRuntimeArtifact("linux", "x64", fixture()), /exactly the four supported targets/);
+  assert.throws(() => getNodeRuntimeArtifact("linux", "x64", fixture()), /No managed Node runtime published for linux-x64/);
   const wrongDigest = fixture(); wrongDigest.artifacts["darwin-x64"].sha256 = "bad";
   assert.throws(() => validateNodeRuntimeManifest(wrongDigest), /Invalid managed Node runtime artifact/);
   const wrongHost = fixture(); wrongHost.artifacts["darwin-x64"].url = wrongHost.artifacts["darwin-x64"].url.replace("nodejs.org", "example.com");
