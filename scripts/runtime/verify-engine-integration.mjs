@@ -1296,14 +1296,14 @@ teststeps:
   assert.equal(jsonPytestConversion.status, "succeeded",
     "pinned hrp convert must generate a pytest testcase from JSON: " +
       JSON.stringify(jsonPytestConversion) + "; output: " + jsonPytestConversionOutput.slice(-12000));
-  const jsonPytestCandidates = (await readdir(workspace)).filter(name =>
+  const nativeJsonPytestCandidates = (await readdir(workspace)).filter(name =>
     name.toLowerCase().replaceAll("_", "-").startsWith("pytest-json-native") && name.toLowerCase().endsWith(".py"),
   );
-  assert.equal(jsonPytestCandidates.length, 1,
+  assert.equal(nativeJsonPytestCandidates.length, 1,
     "JSON-to-pytest conversion must produce exactly one Python testcase; " +
       "output: " + jsonPytestConversionOutput.slice(-12000) +
-      "; candidates: " + JSON.stringify(jsonPytestCandidates));
-  const jsonPytestGeneratedPath = path.join(workspace, jsonPytestCandidates[0]);
+      "; candidates: " + JSON.stringify(nativeJsonPytestCandidates));
+  const jsonPytestGeneratedPath = path.join(workspace, nativeJsonPytestCandidates[0]);
   const generatedJsonPytest = await readFile(jsonPytestGeneratedPath, "utf8");
   assert.match(generatedJsonPytest, /class TestCase/i,
     "JSON-to-pytest conversion must emit a runnable HttpRunner pytest class");
