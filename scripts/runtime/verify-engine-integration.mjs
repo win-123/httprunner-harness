@@ -774,6 +774,51 @@ teststeps:
   assert.match(failureYaml, /expect: 201/);
   await writeFile(failurePath, failureYaml);
 
+  // Validate the native JSON/YAML interchange in both directions. Each
+  // converted testcase is executed by the pinned engine, not merely parsed.
+  const jsonToYaml = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", workspace, jsonPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(jsonToYaml.status, "succeeded",
+    "native hrp convert must convert JSON testcase to YAML: " + JSON.stringify(jsonToYaml));
+  const jsonToYamlPath = path.join(workspace, "injection_test.yaml");
+  await access(jsonToYamlPath);
+  await executeOverlay(jsonToYamlPath, { workflow_token: "injected-json" }, true);
+
+  const yamlToJson = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-json", "--output-dir", workspace, yamlPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(yamlToJson.status, "succeeded",
+    "native hrp convert must convert YAML testcase to JSON: " + JSON.stringify(yamlToJson));
+  const yamlToJsonPath = path.join(workspace, "injection_test.json");
+  await access(yamlToJsonPath);
+  await executeOverlay(yamlToJsonPath, { workflow_token: "injected-yaml" }, true);
+
+  // JSON -> pytest must produce a real runnable test and a clean JUnit report.
+  const jsonToPytest = await engine.executeCommand("convert", [
+    "--from-json", "--to-pytest", "--output-dir", workspace, jsonPath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(jsonToPytest.status, "succeeded",
+    "native hrp convert must convert JSON testcase to pytest: " + JSON.stringify(jsonToPytest));
+  const jsonPytestCandidates = (await readdir(workspace)).filter(name =>
+    name.startsWith("injection") && name.endsWith(".py"),
+  );
+  assert.equal(jsonPytestCandidates.length, 1,
+    "JSON-to-pytest conversion must produce exactly one Python testcase; found: " +
+      JSON.stringify(jsonPytestCandidates));
+  const jsonPytestPath = path.join(workspace, jsonPytestCandidates[0]);
+  const jsonPytestXmlPath = path.join(workspace, "json-pytest-results.xml");
+  const jsonPytestExecution = await engine.executeCommand("pytest", [
+    jsonPytestPath, "-q", "--junitxml=" + jsonPytestXmlPath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(jsonPytestExecution.status, "succeeded",
+    "pytest must execute JSON-converted testcase: " + JSON.stringify(jsonPytestExecution));
+  const jsonPytestXml = await readFile(jsonPytestXmlPath, "utf8");
+  assert.match(jsonPytestXml, /<testsuite[^>]*tests="1"/,
+    "JSON-to-pytest JUnit output must record one testcase");
+  assert.match(jsonPytestXml, /failures="0"/,
+    "JSON-to-pytest JUnit output must record zero failures");
+
   await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
   await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
