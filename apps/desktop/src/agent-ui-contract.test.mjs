@@ -12,7 +12,7 @@ const [html, preload, ipc] = await Promise.all([
 test("desktop workbench exposes an Agent conversation UI only when the secure preload bridge exists", () => {
   assert.match(html, /id="agentWorkbench"[^>]*hidden/);
   assert.match(html, /window\.httprunnerAgent/);
-  assert.match(html, /httprunnerAgent\.prompt\(input\)/);
+  assert.match(html, /httprunnerAgent\.prompt\(input, agentSessionId\)/);
   assert.match(html, /textContent = typeof content === "string"/);
   assert.match(html, /maxlength="32768"/);
 });
