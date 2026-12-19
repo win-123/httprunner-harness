@@ -199,6 +199,29 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
 });
 
+test("concurrent host approvals keep request ids and outcomes isolated", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+  const first = handler("approval/request", { sessionId: "session-first", toolName: "httprunner.run_testcase" });
+  const second = handler("approval/request", { sessionId: "session-second", toolName: "httprunner.run_testcase" });
+  await new Promise(resolve => setImmediate(resolve));
+  const requests = frames().filter(frame => frame.method === "approval/request");
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[0].id, requests[1].id);
+  const firstRequest = requests.find(frame => frame.params.sessionId === "session-first");
+  const secondRequest = requests.find(frame => frame.params.sessionId === "session-second");
+  assert.ok(firstRequest);
+  assert.ok(secondRequest);
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: secondRequest.id, result: { outcome: "allowed-once" } });
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: firstRequest.id, result: { outcome: "rejected" } });
+  assert.deepEqual(await first, { outcome: "rejected" });
+  assert.deepEqual(await second, { outcome: "allowed-once" });
+  await sidecar.close();
+});
+
 test("host approval timeout rejects the SDK request and ignores late authorization", async () => {
   const { sidecar, calls, frames } = setup("24.22.3", 100);
   await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
