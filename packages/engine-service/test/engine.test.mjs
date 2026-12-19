@@ -2233,3 +2233,43 @@ test("terminates the MCP process when a tool call times out", async () => {
   assert.equal(service.getStatus().state, "stopped");
   assert.equal(service.child, null);
 });
+
+test("holds a project Python usage lease until the HttpRunner child closes", async () => {
+  const child = fakeChild(); let received; let released = 0;
+  const venvDir = "/data/project-venv";
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async () => venvDir,
+    acquireProjectPythonEnvironmentLease: async () => ({
+      venvDir,
+      release: async () => { released++; },
+    }),
+  });
+  const promise = engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace/project" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(released, 0, "the lease remains active while the child is running");
+  assert.deepEqual(received[0], ["--venv", venvDir, "run", "case.yaml"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+  assert.equal(released, 1, "the lease is released after child close");
+});
+
+test("releases a project Python usage lease when process startup fails", async () => {
+  let released = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => { throw new Error("spawn failed"); } },
+    pythonRuntimeManager: {
+      initialize: async () => ({ executable: "/managed/python", binDir: "/managed/bin", venvDir: "/managed/global-venv" }),
+    },
+    resolveProjectPythonEnvironment: async () => "/data/project-venv",
+    acquireProjectPythonEnvironmentLease: async () => ({
+      venvDir: "/data/project-venv",
+      release: async () => { released++; },
+    }),
+  });
+  await assert.rejects(engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace/project" }), /spawn failed/);
+  assert.equal(released, 1);
+});

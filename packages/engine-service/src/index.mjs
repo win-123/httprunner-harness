@@ -20,12 +20,13 @@ const ONE_SHOT_COMMANDS = new Set(["adb", "build", "completion", "convert", "hel
 const HTTPRUNNER_COMMAND_ALIASES = Object.freeze({ scaffold: "startproject" });
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
-  constructor({ runtimeManager, pythonRuntimeManager, resolveProjectPythonEnvironment, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
+  constructor({ runtimeManager, pythonRuntimeManager, resolveProjectPythonEnvironment, acquireProjectPythonEnvironmentLease, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
     this.pythonRuntimeManager = pythonRuntimeManager || null;
     this.resolveProjectPythonEnvironment = typeof resolveProjectPythonEnvironment === "function" ? resolveProjectPythonEnvironment : null;
+    this.acquireProjectPythonEnvironmentLease = typeof acquireProjectPythonEnvironmentLease === "function" ? acquireProjectPythonEnvironmentLease : null;
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
@@ -39,6 +40,7 @@ export class HttpRunnerEngineService {
     if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const pythonPluginCommands = new Set(["build", "run", "pytest", "startproject"]);
     let executionOptions = options;
+    let usageLease = null;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
     let pythonExecution = null;
     if (pythonPluginCommands.has(resolvedCommand) && this.pythonRuntimeManager) {
@@ -60,6 +62,13 @@ export class HttpRunnerEngineService {
             throw new Error("Project Python environment resolver returned an invalid virtual environment path.");
           }
           pythonVenvPath = projectVenvPath;
+          if (this.acquireProjectPythonEnvironmentLease) {
+            usageLease = await this.acquireProjectPythonEnvironmentLease(options.cwd);
+            if (!usageLease || typeof usageLease.release !== "function" || usageLease.venvDir !== projectVenvPath) {
+              await usageLease?.release?.();
+              throw new Error("Project Python environment lease does not match the selected virtual environment.");
+            }
+          }
           pythonExecution = {
             source: "project",
             executable: path.join(projectVenvPath, process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"),
@@ -76,6 +85,7 @@ export class HttpRunnerEngineService {
           PATH: [managedPython.binDir, basePath].filter(Boolean).join(path.delimiter),
           HTTPRUNNER_MANAGED_PYTHON: managedPython.executable,
         },
+        releaseProjectPythonEnvironmentLease: usageLease ? usageLease.release : undefined,
         onState: state => originalOnState({
           ...state,
           command: resolvedCommand,
@@ -88,22 +98,28 @@ export class HttpRunnerEngineService {
     const commandArgs = pythonPluginCommands.has(resolvedCommand) && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
       : [resolvedCommand, ...args];
-    return this.execute(commandArgs, executionOptions);
+    try { return await this.execute(commandArgs, executionOptions); }
+    catch (error) { await usageLease?.release?.(); throw error; }
   }
-  async execute(args, { cwd, env, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {} } = {}) {
+  async execute(args, { cwd, env, signal, timeoutMs = this.defaultTimeoutMs, onOutput = () => {}, onState = () => {}, releaseProjectPythonEnvironmentLease } = {}) {
     if (!Array.isArray(args) || args.length === 0 || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("HttpRunner command arguments must be a non-empty string array.");
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1) throw new RangeError("timeoutMs must be a positive finite number.");
     if (signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const child = await this.runtimeManager.spawnHrp(args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let settled = false, timedOut = false, abortListener, timer, terminationTimer;
+    let settled = false, timedOut = false, abortListener, timer, terminationTimer, leaseReleased = false;
+    const releaseLease = async () => {
+      if (leaseReleased) return;
+      leaseReleased = true;
+      await releaseProjectPythonEnvironmentLease?.();
+    };
     return await new Promise((resolve, reject) => {
       const cleanup = () => {
         if (timer) clearTimeout(timer);
         if (terminationTimer) clearTimeout(terminationTimer);
         if (signal && abortListener) signal.removeEventListener("abort", abortListener);
       };
-      const finish = result => { if (settled) return; settled = true; cleanup(); resolve(result); };
-      const fail = error => { if (settled) return; settled = true; cleanup(); reject(error); };
+      const finish = result => { if (settled) return; settled = true; cleanup(); Promise.resolve(releaseLease()).then(() => resolve(result), reject); };
+      const fail = error => { if (settled) return; settled = true; cleanup(); Promise.resolve(releaseLease()).then(() => reject(error), releaseError => reject(new AggregateError([error, releaseError], "HttpRunner execution failed and its project Python lease could not be released."))); };
       const stop = () => {
         if (settled || child.exitCode !== null && child.exitCode !== undefined) return;
         if (!child.killed) {
