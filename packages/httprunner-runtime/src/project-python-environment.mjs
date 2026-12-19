@@ -193,10 +193,12 @@ export class ProjectPythonEnvironmentManager {
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
         const python = path.join(dir, this.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python"));
         await access(python);
-        // Usage lease files are created inside the environment directory. Sort by
-        // the interpreter's stable install timestamp, not directory mtime, which
-        // lease creation/removal would otherwise refresh.
-        const interpreterInfo = await stat(python);
+        // Usage lease files are created inside the environment directory. Prefer
+        // an immutable install marker so lease creation/removal cannot change the
+        // retention order. Fall back to directory mtime for older environments.
+        let installedInfo;
+        try { installedInfo = await stat(path.join(dir, ".httprunner-installed-at")); }
+        catch (error) { if (error.code !== "ENOENT") throw error; installedInfo = info; }
         const storageKey = entry.name;
         const isCurrent = storageKey === environmentPathKey(currentSha256 || "", this.platform);
         environments.push({
@@ -206,7 +208,7 @@ export class ProjectPythonEnvironmentManager {
           storageKey,
           venvDir: dir,
           current: isCurrent,
-          modifiedAt: interpreterInfo.mtime.toISOString(),
+          modifiedAt: installedInfo.mtime.toISOString(),
         });
       } catch {}
     }
@@ -327,6 +329,10 @@ export class ProjectPythonEnvironmentManager {
         await access(targetPython);
       }
       await access(targetPython);
+      // Persist the install timestamp independently of directory activity and
+      // interpreter symlink metadata. Cleanup uses this immutable marker to rank
+      // generations even while usage leases are being created and released.
+      await writeFile(path.join(target, ".httprunner-installed-at"), String(Date.now()), { flag: "wx", mode: 0o600 });
       return { installed: true, reused: false, ...inspection, venvDir: target, venvPython: targetPython };
       } finally {
         await rm(stage, { recursive: true, force: true });
