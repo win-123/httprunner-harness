@@ -1774,6 +1774,38 @@ teststeps:
   assert.equal(switchedInventory.currentSha256, updatedRequirements.sha256,
     "the new requirements generation must become current");
 
+  // A failed replacement must not damage the last successful generation.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-failed-replacement-recovery" }));
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.14.0\n");
+  const failingRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  const failingEnvironmentManager = new ProjectPythonEnvironmentManager({
+    appDataDir, pythonExecutable: testPythonExecutable, platform: runtimePlatform,
+    spawnImpl: (executable, args, options) => args[0] === "-m" && args[1] === "pip"
+      ? spawn(executable, ["-c", "import sys; sys.stderr.write('simulated plugin dependency failure'); sys.exit(1)"], options)
+      : spawn(executable, args, options),
+  });
+  await assert.rejects(
+    failingEnvironmentManager.install(pluginProject, { expectedSha256: failingRequirements.sha256 }),
+    /simulated plugin dependency failure/,
+    "a failed pip replacement must be surfaced to the caller",
+  );
+  await (await import("node:fs/promises")).access(updatedPluginEnvironment.venvPython);
+  assert.equal(await projectPythonEnvironmentManager.resolve(pluginProject), null,
+    "a failed replacement must not silently run with dependencies that do not match requirements.txt");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\n");
+  const recoveredPluginEnvironment = await projectPythonEnvironmentManager.resolve(pluginProject);
+  assert.equal(recoveredPluginEnvironment?.venvPython, updatedPluginEnvironment.venvPython,
+    "restoring the last successful requirements must make its existing environment reusable");
+  let recoveredRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") recoveredRunPython = state.python; },
+  });
+  assert.equal(recoveredRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "the real HttpRunner engine must resume using the preserved successful environment");
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "custom Python plugin functions must still work after failed replacement recovery");
+
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
   const loginTestcase = {
