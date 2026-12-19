@@ -90,3 +90,22 @@ test("rejects an unmanaged or unsupported Node runtime before spawning", async (
   assert.equal(spawned, false);
   assert.equal(supervisor.getStatus().state, "failed");
 });
+
+test("does not spawn a sidecar when shutdown wins the managed-runtime resolution race", async () => {
+  let resolveRuntime;
+  let spawnCount = 0;
+  const supervisor = createAgentSidecarSupervisor({
+    resolveNodeRuntime: () => new Promise(resolve => { resolveRuntime = resolve; }),
+    sidecarEntrypoint: "/app/sidecar.mjs",
+    spawnImpl: () => { spawnCount += 1; return fakeChild(); },
+  });
+  const starting = supervisor.start({ workspace: "/w", dshHome: "/d", provider: "p", model: "m" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(supervisor.getStatus().state, "starting");
+  assert.deepEqual(await supervisor.close(), { state: "closed" });
+  resolveRuntime({ executable: "/managed/node", version: "v24.22.3" });
+  await assert.rejects(starting, /startup was cancelled/);
+  assert.equal(spawnCount, 0);
+  assert.equal(supervisor.getStatus().state, "closed");
+});
+

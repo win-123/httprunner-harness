@@ -146,10 +146,11 @@ export function createAgentSidecarSupervisor({
   }
 
   function waitForClose(timeoutMs) {
+    let timer;
     return Promise.race([
       childClosed,
-      new Promise(resolve => setTimeout(() => resolve(false), timeoutMs)),
-    ]);
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   async function start(config) {
@@ -166,6 +167,7 @@ export function createAgentSidecarSupervisor({
     startPromise = (async () => {
       try {
         const runtime = await resolveNodeRuntime();
+        if (state !== "starting") throw new Error("Agent sidecar startup was cancelled.");
         if (!runtime || typeof runtime.executable !== "string" || !path.isAbsolute(runtime.executable)) {
           throw new Error("Managed Node runtime did not provide an absolute executable path.");
         }
@@ -226,13 +228,16 @@ export function createAgentSidecarSupervisor({
           model: config.model,
           ...(config.patches === undefined ? {} : { patches: config.patches }),
         });
+        if (state !== "starting") throw new Error("Agent sidecar startup was cancelled during initialization.");
         if (result?.state !== "ready") throw new Error("Agent sidecar did not report ready after initialization.");
         state = "ready";
         return { state, serverInfo: result.serverInfo ?? null };
       } catch (error) {
-        state = "failed";
+        if (state !== "closing" && state !== "closed") state = "failed";
         rejectPending(error);
-        try { child?.kill(); } catch {}
+        if (state !== "closing" && state !== "closed") {
+          try { child?.kill(); } catch {}
+        }
         throw error;
       } finally {
         startPromise = null;
