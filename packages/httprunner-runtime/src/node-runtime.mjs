@@ -10,6 +10,9 @@ function parseVersion(value) {
     throw new Error("Node runtime version must use a supported stable release.");
   }
   const [major, minor, patch] = value.split(".").map(Number);
+  if (major === 25) {
+    throw new Error("Node.js 25 is not supported by the Agent SDK runtime.");
+  }
   if (major === 24 && (minor < 22 || (minor === 22 && patch < 3))) {
     throw new Error("Node runtime must satisfy ^24.22.3 or >=26.13.1.");
   }

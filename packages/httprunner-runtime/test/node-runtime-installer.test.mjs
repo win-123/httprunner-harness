@@ -46,6 +46,13 @@ function response(url, bytes, { contentLength = String(bytes.length), finalUrl =
   };
 }
 
+async function assertDownloadDirectoryWasNotCreated(root) {
+  await assert.rejects(
+    readdir(path.join(root, "runtime", "node-downloads")),
+    { code: "ENOENT" },
+  );
+}
+
 test("downloads a signed Node archive, verifies SHA-256, and atomically publishes it", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-node-download-"));
   try {
@@ -93,7 +100,7 @@ test("rejects incorrect content length, redirects, and HTTP errors before publis
     await assert.rejects(downloadVerifiedNodeRuntimeArchive({
       ...args, fetchImpl: async () => ({ ok: false, status: 503, body: null }),
     }), /HTTP 503/);
-    assert.deepEqual(await readdir(path.join(root, "runtime", "node-downloads")), []);
+    await assertDownloadDirectoryWasNotCreated(root);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
