@@ -299,7 +299,7 @@ The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is
 - Lock-loss notification is combined with the caller's cancellation signal and propagated to the engine service. Releasing the lock is idempotent; the release path now removes the abort listeners registered by the combined-signal helper.
 - Automated regression coverage is in `apps/workbench/test/workspace-execution-lock.test.mjs`: six competing child processes, abort while waiting, bounded timeout, and stale-lock recovery after forced child termination.
 - Implementation commits: [ce28c7c](https://github.com/win-123/httprunner-harness/commit/ce28c7cd3c05f9d73e67ef976896afe239eb5403), [d2e700d](https://github.com/win-123/httprunner-harness/commit/d2e700db5d19587c2c35712ffa5a0e1930dcd07f), and [62c2297](https://github.com/win-123/httprunner-harness/commit/62c2297085309bc1a90ecd30aa387f8322da916a).
-- Verification status: **IMPLEMENTED; Windows CI VERIFIED; macOS CI PENDING**. In native-platform workflow [50266263906](https://github.com/win-123/httprunner-harness/actions/runs/50266263906), the Windows cross-process workspace execution lock job completed successfully. The first attempt's macOS jobs were cancelled before steps ran; a second attempt was started, but its macOS lock job was also cancelled before steps ran. Do not mark cross-platform lock acceptance complete until the macOS lock test actually executes and passes.
+- Verification status: **IMPLEMENTED; Windows and macOS CI VERIFIED**. Native-platform workflow [50266263906](https://github.com/win-123/httprunner-harness/actions/runs/50266263906) completed successfully on attempt 3. Both Windows and macOS cross-process workspace execution lock jobs passed. The macOS job log confirms all four test cases passed: independent process serialization, abort while waiting, bounded timeout, and stale-lock recovery after forced child termination (4 passed, 0 failed). Other runtime, workspace-file and history-lock matrix jobs also completed successfully. This is CI evidence on hosted runners, not physical end-user-device acceptance.
 - Scope limitation: this is a same-machine local filesystem coordination mechanism. Network filesystems and cross-host locking semantics are not claimed or accepted by this test suite.
 
 ## Development release verification addendum (2026-12-19)
@@ -313,3 +313,10 @@ The architecture is **DECIDED, NOT IMPLEMENTED**. Before any cleanup behavior is
   - `HttpRunner.Harness-0.2.0-universal.zip`: `0c0744a8c6b7d880396c30f135d7699c7044709f248b7516edebb455d4be65c0`
 - These are **development builds**, not production-signed/notarized releases. Automated packaging and asset verification do not establish physical installation, first-launch runtime initialization, upgrade/uninstall or macOS Gatekeeper acceptance.
 - The latest general CI workflow [50266263861](https://github.com/win-123/httprunner-harness/actions/runs/50266263861) passed both validation/test and source-bundle jobs on commit `cc9699d69d3abe251db86cc022dbcb062b769f7a`.
+
+## Cross-platform workspace lock acceptance (2026-12-19)
+
+- Native-platform workflow [50266263906](https://github.com/win-123/httprunner-harness/actions/runs/50266263906) completed successfully on attempt 3 for commit `cc9699d69d3abe251db86cc022dbcb062b769f7a`.
+- Windows and macOS workspace execution lock jobs both passed. The macOS job log records all four tests passing: independent Node.js process serialization, abortable waiting while preserving the active lock, bounded acquisition timeout, and stale-lock recovery after forced process termination. Result: 4 passed, 0 failed.
+- Runtime tests, workspace file tests and Workbench history-lock matrix jobs also completed successfully in this workflow.
+- This verifies the covered behavior on hosted Windows/macOS CI runners. It does not replace physical-machine application installation and runtime lifecycle testing.
