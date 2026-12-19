@@ -122,6 +122,11 @@ export function createHttpRunnerAgentToolExecutor({
         return { commands: await listCommands() };
       }
 
+      // Approval is checked before any workspace/path resolution for execution requests.
+      if (name === "httprunner.run_testcase" && !approved) {
+        throw toolError("APPROVAL_REQUIRED", "Running a testcase requires explicit user approval.");
+      }
+
       const testcase = validateWorkspaceTestcasePath(input.testcase);
       const resolved = await resolveTestcase(testcase);
       if (!resolved || resolved.relativePath !== testcase) {
@@ -132,9 +137,6 @@ export function createHttpRunnerAgentToolExecutor({
         return await inspectTestcase(testcase, resolved);
       }
 
-      if (!approved) {
-        throw toolError("APPROVAL_REQUIRED", "Running a testcase requires explicit user approval.");
-      }
       const result = await engineService.executeCommand("run", [resolved.relativePath, "--log-json"], {
         cwd,
         signal,

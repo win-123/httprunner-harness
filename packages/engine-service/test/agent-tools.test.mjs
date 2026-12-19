@@ -49,12 +49,19 @@ test("inspects a testcase through the workspace resolver without executing it", 
   assert.equal(calls.length, 0);
 });
 
-test("requires explicit approval before executing a testcase", async () => {
-  const { executor, calls } = fixture();
+test("requires explicit approval before resolving or executing a testcase", async () => {
+  let resolverCalls = 0;
+  const { executor, calls } = fixture({
+    resolveTestcase: async relativePath => {
+      resolverCalls += 1;
+      return { relativePath };
+    },
+  });
   await assert.rejects(
     executor.invoke("httprunner.run_testcase", { testcase: "tests/smoke.yaml" }),
     error => error.code === "APPROVAL_REQUIRED",
   );
+  assert.equal(resolverCalls, 0);
   assert.equal(calls.length, 0);
 });
 
