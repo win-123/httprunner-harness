@@ -4,11 +4,15 @@ import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
+import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
+import { access } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
 let mainWindow;
-let shutdownWorkbench;\nlet managedNodeRuntime;
+let shutdownWorkbench;
+let managedNodeRuntime;
+let agentSidecarSupervisor;
 let quitting = false;
 
 async function showShutdownDialog(options) {
@@ -89,6 +93,47 @@ app.whenReady().then(async () => {
     });
     process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
+
+    const agentProvider = process.env.HTTPRUNNER_AGENT_PROVIDER;
+    const agentModel = process.env.HTTPRUNNER_AGENT_MODEL;
+    if (agentProvider && agentModel) {
+      const sidecarRoot = app.isPackaged
+        ? path.join(process.resourcesPath, "agent-sidecar")
+        : path.resolve(here, "../../../build/agent-sidecar");
+      const sidecarEntrypoint = path.join(sidecarRoot, "apps", "agent-sidecar", "src", "main.mjs");
+      try {
+        await access(sidecarEntrypoint);
+        agentSidecarSupervisor = createAgentSidecarSupervisor({
+          resolveNodeRuntime: async () => ({
+            executable: managedNodeRuntime.executable,
+            version: managedNodeRuntime.version,
+          }),
+          sidecarEntrypoint,
+          onApprovalRequest: async approval => {
+            console.warn("[desktop] Agent tool approval denied because no interactive approval UI is configured.", approval?.toolName || "unknown tool");
+            return { outcome: "rejected" };
+          },
+          onNotification: (method, params) => {
+            if (method === "runtime/log") console.info("[agent-sidecar]", params?.message || "");
+            else console.info("[agent-sidecar]", method, params);
+          },
+        });
+        await agentSidecarSupervisor.start({
+          workspace: process.env.HTTPRUNNER_HARNESS_WORKSPACE,
+          dshHome: path.join(app.getPath("userData"), "agent-home"),
+          provider: agentProvider,
+          model: agentModel,
+        });
+        console.info("[desktop] Agent sidecar started with managed Node.js", managedNodeRuntime.version);
+      } catch (agentError) {
+        console.error("[desktop] Agent sidecar could not be started; the HttpRunner workbench will remain available:", agentError);
+        try { await agentSidecarSupervisor?.close(); } catch {}
+        agentSidecarSupervisor = null;
+      }
+    } else {
+      console.info("[desktop] Agent sidecar is idle; configure HTTPRUNNER_AGENT_PROVIDER and HTTPRUNNER_AGENT_MODEL to enable it.");
+    }
+
     process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL =
       process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
       BUILT_IN_RUNTIME_MANIFEST_URL ||
@@ -101,6 +146,9 @@ app.whenReady().then(async () => {
     await createWindow(getListeningPort(server));
   } catch (error) {
     console.error("[desktop] Startup failed:", error);
+    try { await agentSidecarSupervisor?.close(); } catch (sidecarError) {
+      console.error("[desktop] Agent sidecar cleanup after startup failure:", sidecarError);
+    }
     if (shutdownWorkbench) {
       await shutdownWorkbench();
     } else if (server?.listening) {
@@ -141,6 +189,10 @@ app.on("before-quit", event => {
   quitting = true;
   void (async () => {
     try {
+      if (agentSidecarSupervisor) {
+        await agentSidecarSupervisor.close();
+        agentSidecarSupervisor = null;
+      }
       const result = shutdownWorkbench ? await shutdownWorkbench() : null;
       if (result?.stopped === false) {
         quitting = false;
