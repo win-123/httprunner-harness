@@ -67,8 +67,10 @@ func TestHarnessXTDriverCallMCPToolSuccessAndArguments(t *testing.T) {
     if err != nil { t.Fatalf("CallMCPTool returned error: %v", err) }
     if got != fake.result { t.Fatal("CallMCPTool did not return the MCP result") }
     if fake.request.Params.Name != "fixture_echo" { t.Fatalf("tool name = %q", fake.request.Params.Name) }
-    if fake.request.Params.Arguments["message"] != "hello" || fake.request.Params.Arguments["count"] != 3 {
-        t.Fatalf("arguments were not passed through: %#v", fake.request.Params.Arguments)
+    arguments, ok := fake.request.Params.Arguments.(map[string]any)
+    if !ok { t.Fatalf("arguments have unexpected type %T: %#v", fake.request.Params.Arguments, fake.request.Params.Arguments) }
+    if arguments["message"] != "hello" || arguments["count"] != 3 {
+        t.Fatalf("arguments were not passed through: %#v", arguments)
     }
 }
 
