@@ -1731,6 +1731,8 @@ teststeps:
       "real upstream root, convert and run CLI help/command-surface smoke checks",
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
+      "real HTTP/2 TLS/ALPN request with protocol, method, query, header and JSON-body assertions",
+      "real hrp report HTML generation from an execution summary and rejection of empty result folders",
       "Keploy native HTTP recording conversion and real HttpRunner execution with noise and transport-header filtering",
       "real two-step extraction and URL variable reuse against local HTTP server",
       "real HTTP 404 response validation without treating it as an engine crash",
@@ -1759,15 +1761,14 @@ teststeps:
     ],
   }, null, 2));
 } finally {
-  if (websocketFixture?.child && websocketFixture.child.exitCode === null && websocketFixture.child.signalCode === null) {
-    websocketFixture.child.kill();
-    await new Promise(resolve => {
-      if (websocketFixture.child.exitCode !== null || websocketFixture.child.signalCode !== null) {
-        resolve();
-      } else {
-        websocketFixture.child.once("exit", resolve);
-      }
-    });
+  for (const fixture of [http2Fixture, websocketFixture]) {
+    if (fixture?.child && fixture.child.exitCode === null && fixture.child.signalCode === null) {
+      fixture.child.kill();
+      await new Promise(resolve => {
+        if (fixture.child.exitCode !== null || fixture.child.signalCode !== null) resolve();
+        else fixture.child.once("exit", resolve);
+      });
+    }
   }
   // HttpRunner's HTTP client may leave keep-alive sockets open after the final
   // assertion. Stop accepting requests, force-close remaining connections, and
