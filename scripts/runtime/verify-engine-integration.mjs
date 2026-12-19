@@ -1941,6 +1941,42 @@ teststeps:
     { event: "teardown", name: "hook-fixture" },
   ], "real HttpRunner must execute setup_hooks before the request and teardown_hooks after it");
 
+  // Verify --log-plugin changes the upstream function-plugin logger from
+  // INFO to DEBUG. Use a distinct plugin path so the process-wide plugin cache
+  // cannot reuse the earlier fixture initialized with the default log level.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-debug-logging" }));
+  const pluginLogProject = path.join(workspace, "plugin-log-project");
+  await mkdir(pluginLogProject, { recursive: true });
+  await writeFile(path.join(pluginLogProject, "requirements.txt"), "six==1.16.0\\n");
+  await writeFile(path.join(pluginLogProject, "debugtalk.py"), `def log_plugin_probe():
+    return "plugin-log-enabled"
+`);
+  const pluginLogPath = path.join(pluginLogProject, "plugin-log.yaml");
+  await writeFile(pluginLogPath, `config:
+  name: enable HttpRunner plugin debug logging
+  base_url: ${baseUrl}
+  plugin: {}
+  variables:
+    plugin_result: "\${log_plugin_probe()}"
+teststeps:
+  - name: execute a real Python plugin function
+    request:
+      method: GET
+      url: /hook-check?value=$plugin_result
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  hookRequests.length = 0;
+  await executeOverlay(pluginLogPath, {}, true, 1, {
+    cwd: pluginLogProject,
+    runArgs: ["--log-plugin"],
+    requiredOutput: ["set plugin log level", "level=DEBUG"],
+  });
+  assert.deepEqual(hookRequests, [{ value: "plugin-log-enabled" }],
+    "HttpRunner --log-plugin must preserve real Python plugin function execution");
+
   // Change the project dependency generation and prove the real engine resolves
   // the new environment for both plugin compilation and testcase execution.
   console.log(JSON.stringify({ integrationStage: "python-plugin-environment-switch" }));
