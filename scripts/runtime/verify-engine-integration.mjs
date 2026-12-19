@@ -591,7 +591,7 @@ teststeps:
   for (const reportPath of generatedRunReports) {
     const reportInfo = await stat(reportPath);
     assert.ok(reportInfo.size > 0, "HttpRunner --gen-html-report must create a non-empty HTML report");
-    assert.match(await readFile(reportPath, "utf8"), /<html[\\s>]/i,
+    assert.match(await readFile(reportPath, "utf8"), /<html[\s>]/i,
       "HttpRunner --gen-html-report output must be an HTML document");
   }
 
