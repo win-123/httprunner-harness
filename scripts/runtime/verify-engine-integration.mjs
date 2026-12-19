@@ -1252,6 +1252,35 @@ teststeps:
   assert.match(jsonPytestXml, /failures="0"/,
     "JSON-to-pytest JUnit output must record zero failures");
 
+  // A converted testcase with a deliberately wrong assertion must fail
+  // through the managed pytest command and retain the failure in JUnit XML.
+  // This closes the negative-path gap: successful collection alone is not
+  // sufficient evidence that pytest failures propagate to the caller.
+  const failingPytestConversion = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-pytest", "--output-dir", workspace, failurePath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(failingPytestConversion.status, "succeeded",
+    "HttpRunner must convert a deliberately failing YAML testcase to pytest: " +
+      JSON.stringify(failingPytestConversion));
+  const failingPytestCandidates = (await readdir(workspace)).filter(name =>
+    /^failure.*\.py$/i.test(name),
+  );
+  assert.equal(failingPytestCandidates.length, 1,
+    "failing YAML-to-pytest conversion must produce exactly one Python testcase; found: " +
+      JSON.stringify(failingPytestCandidates));
+  const failingPytestXmlPath = path.join(workspace, "failing-pytest-results.xml");
+  const failingPytestExecution = await engine.executeCommand("pytest", [
+    path.join(workspace, failingPytestCandidates[0]), "-q", "--junitxml=" + failingPytestXmlPath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(failingPytestExecution.status, "failed",
+    "pytest must propagate a failed converted assertion as a non-zero command result: " +
+      JSON.stringify(failingPytestExecution));
+  const failingPytestXml = await readFile(failingPytestXmlPath, "utf8");
+  assert.match(failingPytestXml, /<testsuite[^>]*tests="1"/,
+    "failing pytest JUnit output must record exactly one testcase");
+  assert.match(failingPytestXml, /failures="1"/,
+    "failing pytest JUnit output must record exactly one failure");
+
   await executeOverlay(jsonPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
   await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
