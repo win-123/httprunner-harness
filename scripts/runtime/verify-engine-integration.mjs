@@ -484,7 +484,7 @@ try {
   ]) {
     await verifyCliHelp([command, "--help"], [], command);
   }
-  await verifyCliHelp(["pytest", "--help"], ["--capture", "--junitxml"], "pytest");
+  await verifyCliHelp(["pytest", "--help"], ["--capture=", "--junit-xml"], "pytest");
   await verifyCliHelp(["report", "--help"], [], "report");
   await verifyCliHelp(["server", "--help"], [], "server");
   await verifyCliHelp(["mcp-server", "--help"], [], "mcp-server");
@@ -1937,5 +1937,8 @@ teststeps:
   const serverClosed = new Promise(resolve => server.close(resolve));
   server.closeAllConnections?.();
   await serverClosed;
-  await rm(workspace, { recursive: true, force: true });
+  // Windows can briefly retain handles to pytest cache/bytecode files after the CLI exits.
+  // Use Node's bounded recursive-removal retries instead of turning successful
+  // integration checks into a spurious EBUSY cleanup failure.
+  await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }
