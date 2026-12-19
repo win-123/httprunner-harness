@@ -1806,6 +1806,23 @@ teststeps:
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "custom Python plugin functions must still work after failed replacement recovery");
 
+  console.log(JSON.stringify({ integrationStage: "python-plugin-environment-cleanup" }));
+  const cleanupResult = await projectPythonEnvironmentManager.cleanup(pluginProject, { keep: 1 });
+  assert.equal(cleanupResult.currentSha256, updatedRequirements.sha256,
+    "cleanup must always retain the environment matching the current requirements");
+  assert.equal(cleanupResult.removed.length, 1,
+    "cleanup must remove the superseded generation when retention is one");
+  await (await import("node:fs/promises")).access(updatedPluginEnvironment.venvPython);
+  let postCleanupRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") postCleanupRunPython = state.python; },
+  });
+  assert.equal(postCleanupRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "the current plugin environment must remain executable after cleanup");
+  assert.equal((await projectPythonEnvironmentManager.list(pluginProject)).environments.length, 1,
+    "cleanup inventory must contain only the retained current generation");
+
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
   const loginTestcase = {

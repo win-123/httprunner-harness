@@ -167,6 +167,38 @@ test("uses shortened Windows storage paths consistently for inventory and cleanu
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("isolates concurrent dependency installations across different projects", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-parallel-"));
+  const calls = [];
+  try {
+    const data = path.join(root, "data");
+    const firstProject = path.join(root, "project-one");
+    const secondProject = path.join(root, "project-two");
+    await mkdir(firstProject);
+    await mkdir(secondProject);
+    await writeFile(path.join(firstProject, "requirements.txt"), "requests==2.32.3\\n");
+    await writeFile(path.join(secondProject, "requirements.txt"), "six==1.16.0\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn({ calls }),
+    });
+    const [firstInspection, secondInspection] = await Promise.all([
+      manager.inspect(firstProject), manager.inspect(secondProject),
+    ]);
+    const [first, second] = await Promise.all([
+      manager.install(firstProject, { expectedSha256: firstInspection.sha256 }),
+      manager.install(secondProject, { expectedSha256: secondInspection.sha256 }),
+    ]);
+    assert.notEqual(first.venvDir, second.venvDir,
+      "different projects must never share a project Python environment");
+    assert.equal(first.installed, true);
+    assert.equal(second.installed, true);
+    assert.equal(calls.length, 6,
+      "both independent projects must complete venv creation, pip installation, and path repair");
+    assert.equal((await manager.resolve(firstProject)).venvDir, first.venvDir);
+    assert.equal((await manager.resolve(secondProject)).venvDir, second.venvDir);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("serializes concurrent installs for the same project and requirements hash", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-"));
   const calls = [];
