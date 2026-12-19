@@ -109,3 +109,20 @@ test("the real SDK client returns host approval callback failures as protocol er
     );
   });
 });
+
+test("the real SDK client keeps concurrent approval decisions correlated to their requests", async () => {
+  await withSdkClient(async approval => approval.toolName === "httprunner.allow" , async client => {
+    const [allowed, rejected] = await Promise.all([
+      client.request("approval/test", {
+        sessionId: "parallel-allow-session",
+        toolName: "httprunner.allow"
+      }),
+      client.request("approval/test", {
+        sessionId: "parallel-reject-session",
+        toolName: "httprunner.reject"
+      })
+    ]);
+    assert.deepEqual(allowed, { outcome: "allowed-once" });
+    assert.deepEqual(rejected, { outcome: "rejected" });
+  });
+});
