@@ -653,7 +653,7 @@ try {
   // acceptance does not depend on a public echo service or external network.
   console.log(JSON.stringify({ integrationStage: "pytest-start" }));
   const pytestYamlPath = path.join(workspace, "pytest-native.yaml");
-  const pytestGeneratedPath = path.join(workspace, "pytest-native_test.py");
+  let pytestGeneratedPath = path.join(workspace, "pytest-native_test.py");
   const pytestXmlPath = path.join(workspace, "pytest-native-results.xml");
   await writeFile(pytestYamlPath, `config:
   name: real HttpRunner pytest conversion and execution
@@ -684,6 +684,27 @@ teststeps:
   assert.equal(pytestConversion.status, "succeeded",
     "pinned hrp convert must generate a pytest testcase from YAML: " +
       JSON.stringify(pytestConversion) + "; output: " + pytestConversionOutput.slice(-12000));
+  // Do not assume the upstream Python generator uses the exact filename
+  // predicted by the Go converter. Inspect actual artifacts and retain the
+  // converter output in CI logs; a zero exit status alone is not acceptance.
+  const pytestWorkspaceEntries = await readdir(workspace);
+  const pytestGeneratedCandidates = pytestWorkspaceEntries.filter(name =>
+    name.startsWith("pytest-native") && name.endsWith(".py"),
+  );
+  console.log(JSON.stringify({
+    integrationStage: "pytest-conversion-artifacts",
+    commandStatus: pytestConversion.status,
+    commandOutput: pytestConversionOutput,
+    generatedCandidates: pytestGeneratedCandidates,
+  }));
+  assert.equal(
+    pytestGeneratedCandidates.length,
+    1,
+    "YAML-to-pytest conversion must produce exactly one Python testcase; " +
+      "output: " + pytestConversionOutput.slice(-12000) +
+      "; workspace entries: " + JSON.stringify(pytestWorkspaceEntries),
+  );
+  pytestGeneratedPath = path.join(workspace, pytestGeneratedCandidates[0]);
   await access(pytestGeneratedPath);
   const generatedPytest = await readFile(pytestGeneratedPath, "utf8");
   assert.match(generatedPytest, /class TestCase/i,
