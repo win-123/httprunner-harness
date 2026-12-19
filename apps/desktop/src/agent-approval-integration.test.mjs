@@ -80,11 +80,11 @@ test("keeps concurrent tool approvals isolated when decisions arrive out of orde
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
   child.kill = () => true;
-  child.respond = frame => child.stdout.write(JSON.stringify(frame) + "\\n");
+  child.respond = frame => child.stdout.write(JSON.stringify(frame) + "\n");
   child.outcomes = new Map();
   child.promptRequestId = null;
   child.stdin.on("data", chunk => {
-    for (const line of chunk.toString().trim().split("\\n").filter(Boolean)) {
+    for (const line of chunk.toString().trim().split("\n").filter(Boolean)) {
       const frame = JSON.parse(line);
       if (frame.method === "initialize") {
         child.respond({ jsonrpc: "2.0", id: frame.id, result: { state: "ready" } });
