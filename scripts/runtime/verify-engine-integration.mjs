@@ -53,7 +53,7 @@ const fetchImpl = async url => {
   };
 };
 
-const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-"));
+const workspace = await realpath(await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-")));
 const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
 const resourceRequests = [];
