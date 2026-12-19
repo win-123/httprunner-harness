@@ -505,6 +505,13 @@ try {
     contentType: "application/x-www-form-urlencoded",
     body: { from: "curl", enabled: "true" },
   }, "curl conversion must preserve method, URL query, custom header and URL-encoded form fields through real execution");
+  const curlJsonConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-json", "--output-dir", workspace, curlSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(curlJsonConversion.status, "succeeded", "curl input must convert to JSON");
+  const curlJsonPath = path.join(workspace, "curl-recording_test.json");
+  await access(curlJsonPath);
+  await executeOverlay(curlJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
   // Verify the native HAR converter with a deterministic, locally captured
   // request. Execute the generated YAML and assert the actual wire semantics.
@@ -561,6 +568,13 @@ try {
     contentType: "application/json",
     body: { from: "har", enabled: true },
   }, "HAR conversion must preserve method, URL query, custom header and JSON body through real execution");
+  const harJsonConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-json", "--output-dir", workspace, harSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(harJsonConversion.status, "succeeded", "HAR input must convert to JSON");
+  const harJsonPath = path.join(workspace, "recording_test.json");
+  await access(harJsonPath);
+  await executeOverlay(harJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
   // Verify the native Postman Collection converter with a deterministic v2.1
   // collection. Run the generated testcase and assert the actual HTTP request.
@@ -611,6 +625,13 @@ try {
     contentType: "application/json",
     body: { from: "postman", enabled: true },
   }, "Postman conversion must preserve method, URL query, custom header and JSON body through real execution");
+  const postmanJsonConversion = await engine.executeCommand("convert", [
+    "--from-postman", "--to-json", "--output-dir", workspace, postmanSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(postmanJsonConversion.status, "succeeded", "Postman input must convert to JSON");
+  const postmanJsonPath = path.join(workspace, "postman-collection_test.json");
+  await access(postmanJsonPath);
+  await executeOverlay(postmanJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
   // The pinned upstream CLI compatibility patch must propagate conversion
   // failures to a non-zero process result and must not leave partial output.
