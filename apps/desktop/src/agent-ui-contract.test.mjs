@@ -24,3 +24,13 @@ test("preload bridge exposes only status and prompt methods and main process val
   assert.match(ipc, /isTrustedSender\(event\?\.sender, event\?\.senderFrame\)/);
   assert.match(ipc, /MAX_PROMPT_LENGTH = 32 \* 1024/);
 });
+
+test("approval UI is connected to a one-time decision-only preload and trusted IPC route", async () => {
+  assert.match(html, /id="agentApprovalPanel"/);
+  assert.match(html, /仅允许本次/);
+  assert.match(html, /agentApprovalReject/);
+  assert.match(preload, /respondToApproval: \(id, outcome\)/);
+  assert.match(preload, /onApprovalRequest: callback/);
+  assert.match(ipc, /httprunner-agent:approval:respond/);
+  assert.match(ipc, /\["allowed-once", "rejected"\]/);
+});
