@@ -1740,7 +1740,7 @@ teststeps:
   // Change the project dependency generation and prove the real engine resolves
   // the new environment for both plugin compilation and testcase execution.
   console.log(JSON.stringify({ integrationStage: "python-plugin-environment-switch" }));
-  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\\n");
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\n");
   const updatedRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
   assert.notEqual(updatedRequirements.sha256, pluginRequirements.sha256,
     "a requirements change must produce a distinct project environment generation");
