@@ -469,8 +469,8 @@ try {
     "mcp-server", "mcphost", "pytest", "report", "run", "server", "startproject", "wiki",
   ], "root");
   await verifyCliHelp(["convert", "--help"], [
-    "--from-har", "--from-postman", "--from-curl",
-    "--to-yaml", "--to-pytest", "--output-dir", "--profile",
+    "--from-json", "--from-yaml", "--from-har", "--from-postman", "--from-curl",
+    "--to-json", "--to-yaml", "--to-pytest", "--output-dir", "--profile",
   ], "convert");
   await verifyCliHelp(["run", "--help"], [
     "--continue-on-failure", "--save-tests", "--case-timeout",
