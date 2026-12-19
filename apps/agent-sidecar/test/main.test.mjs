@@ -74,7 +74,7 @@ test("approval requests are answered by the host and default to rejection", asyn
   const request = frames().find(frame => frame.method === "approval/request");
   assert.equal(request.params.toolName, "httprunner.run_testcase");
   await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome: "rejected" } });
-  assert.equal(await pending, false);
+  assert.deepEqual(await pending, { outcome: "rejected" });
   await sidecar.close();
 });
 
