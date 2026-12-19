@@ -130,10 +130,15 @@ test("GET application service status returns the runtime and MCP state over HTTP
 test("POST application service retry awaits and returns the lifecycle recovery result", async () => {
   const fixture = createDependencies();
   let resolveRetry;
-  fixture.lifecycle.retry = () => new Promise(resolve => { resolveRetry = resolve; });
+  let signalRetryCalled;
+  const retryCalled = new Promise(resolve => { signalRetryCalled = resolve; });
+  fixture.lifecycle.retry = () => {
+    signalRetryCalled();
+    return new Promise(resolve => { resolveRetry = resolve; });
+  };
   await withHttpServer(fixture.dependencies, async baseUrl => {
     const pendingResponse = fetch(`${baseUrl}/api/services/retry`, { method: "POST" });
-    await new Promise(resolve => setImmediate(resolve));
+    await retryCalled;
     resolveRetry({
       accepted: false,
       status: { state: "failed", runtime: { phase: "failed" }, mcp: { state: "stopped" } },
