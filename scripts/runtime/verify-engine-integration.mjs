@@ -676,7 +676,7 @@ teststeps:
 `);
   let pytestConversionOutput = "";
   const pytestConversion = await engine.executeCommand("convert", [
-    "--to-pytest", "--output-dir", workspace, pytestYamlPath,
+    "--from-yaml", "--to-pytest", "--output-dir", workspace, pytestYamlPath,
   ], {
     cwd: workspace, timeoutMs: 120000,
     onOutput: event => { pytestConversionOutput = (pytestConversionOutput + event.text).slice(-32768); },
