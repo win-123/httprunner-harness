@@ -873,3 +873,5 @@ export function validateMcpToolArguments(tool, value) {
 export { createHttpRunnerAgentToolExecutor, listHttpRunnerAgentTools } from "./agent-tools.mjs";
 
 export { createHttpRunnerCordisPlugin } from "./cordis-agent-plugin.mjs";
+
+export { createHarnessApprovalRequestHandler } from "./harness-approval-broker.mjs";
