@@ -40,6 +40,16 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <aside><div class="brand">HttpRunner Harness</div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
 <main>
 <div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+
+<section class="card" id="agentWorkbench" style="margin-bottom:18px" hidden>
+  <div class="top" style="margin-bottom:10px"><div><h2 style="margin:0">AI Agent 助手</h2><div class="muted">通过受管 Agent Sidecar 进行对话；工具操作仍受主进程审批策略控制。</div></div><div class="pill" id="agentRuntimeStatus">检查 Agent 状态…</div></div>
+  <div class="logs" id="agentConversation" role="log" aria-live="polite" style="height:220px;white-space:pre-wrap">你好！可以描述你希望分析或执行的测试任务。</div>
+  <label for="agentPrompt">发送消息</label>
+  <textarea id="agentPrompt" rows="3" maxlength="32768" placeholder="例如：帮我分析当前项目的接口测试用例结构。" style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px"></textarea>
+  <div class="actions"><button class="primary" id="agentSend">发送给 Agent</button><button class="secondary" id="agentRefresh">刷新状态</button></div>
+  <div class="status" id="agentStatus" role="status">Agent 未配置时，仍可正常使用 HttpRunner 工作台。</div>
+</section>
+
 <div class="grid">
 <section class="card">
 <h2>运行 HttpRunner 用例</h2>
@@ -1692,5 +1702,66 @@ $("pythonDependencyInstall").addEventListener("click", async () => {
       + (inspectedPythonDependencies ? " 请检查原因后重试。" : " 依赖文件可能已变化，请重新检查。");
   } finally { $("pythonDependencyInspect").disabled = false; }
 });
+
+const agentPanel = $("agentWorkbench");
+if (agentPanel && window.httprunnerAgent) {
+  agentPanel.hidden = false;
+  const agentStatus = $("agentRuntimeStatus");
+  const agentConversation = $("agentConversation");
+  const agentMessage = (role, content) => {
+    const line = document.createElement("div");
+    line.style.marginBottom = "10px";
+    const heading = document.createElement("strong");
+    heading.textContent = role + "：";
+    const body = document.createElement("span");
+    body.textContent = typeof content === "string" ? content : JSON.stringify(content, null, 2);
+    line.append(heading, body);
+    agentConversation.append(line);
+    agentConversation.scrollTop = agentConversation.scrollHeight;
+  };
+  async function refreshAgentStatus() {
+    try {
+      const status = await window.httprunnerAgent.getStatus();
+      agentStatus.textContent = "Agent：" + (status.state || "unknown") + (status.pid ? " · PID " + status.pid : "");
+      $("agentSend").disabled = status.state !== "ready";
+      $("agentStatus").textContent = status.state === "ready"
+        ? "Agent 已就绪，可以发送消息。"
+        : "Agent 当前未就绪；请先配置 Provider / Model 并启动受管 Sidecar。";
+    } catch (error) {
+      agentStatus.textContent = "Agent 状态不可用";
+      $("agentStatus").textContent = error.message;
+      $("agentSend").disabled = true;
+    }
+  }
+  $("agentRefresh").addEventListener("click", () => refreshAgentStatus());
+  $("agentSend").addEventListener("click", async () => {
+    const input = $("agentPrompt").value.trim();
+    if (!input) { $("agentStatus").textContent = "请输入消息。"; return; }
+    const button = $("agentSend");
+    button.disabled = true;
+    agentMessage("你", input);
+    $("agentPrompt").value = "";
+    $("agentStatus").textContent = "Agent 正在处理…";
+    try {
+      const result = await window.httprunnerAgent.prompt(input);
+      const output = result?.text ?? result?.content ?? result?.message ?? result;
+      agentMessage("Agent", output);
+      $("agentStatus").textContent = "回复完成。";
+    } catch (error) {
+      agentMessage("系统", error.message);
+      $("agentStatus").textContent = "请求失败：" + error.message;
+    } finally {
+      await refreshAgentStatus();
+    }
+  });
+  $("agentPrompt").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      $("agentSend").click();
+    }
+  });
+  void refreshAgentStatus();
+}
+
 </script>
 </body></html>
