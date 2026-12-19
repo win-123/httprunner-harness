@@ -1,5 +1,5 @@
 const MAX_PROMPT_LENGTH = 32 * 1024;
-export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSender, configStore }) {
+export function registerAgentIpcHandlers({ ipcMain, getSupervisor, getApprovalBroker = () => null, isTrustedSender, configStore }) {
   if (!ipcMain || typeof ipcMain.handle !== "function" || typeof getSupervisor !== "function" || typeof isTrustedSender !== "function") throw new TypeError("Agent IPC dependencies are required.");
   const authorize = event => {
     if (!isTrustedSender(event?.sender, event?.senderFrame)) {
@@ -8,6 +8,13 @@ export function registerAgentIpcHandlers({ ipcMain, getSupervisor, isTrustedSend
       throw error;
     }
   };
+  ipcMain.handle("httprunner-agent:approval:respond", async (event, payload) => {
+    authorize(event);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.id !== "string" || !["allowed-once", "rejected"].includes(payload.outcome)) {
+      const error = new TypeError("Agent approval response is invalid."); error.code = "AGENT_APPROVAL_INVALID"; throw error;
+    }
+    return Boolean(getApprovalBroker()?.respond(payload.id, payload.outcome));
+  });
   ipcMain.handle("httprunner-agent:status", async event => {
     authorize(event);
     const supervisor = getSupervisor();

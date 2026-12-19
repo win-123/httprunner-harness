@@ -10,4 +10,11 @@ contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
   getConfig: () => ipcRenderer.invoke("httprunner-agent:config:get"),
   saveConfig: config => ipcRenderer.invoke("httprunner-agent:config:save", config),
   clearConfig: () => ipcRenderer.invoke("httprunner-agent:config:clear"),
+  respondToApproval: (id, outcome) => ipcRenderer.invoke("httprunner-agent:approval:respond", { id, outcome }),
+  onApprovalRequest: callback => {
+    if (typeof callback !== "function") throw new TypeError("Approval callback must be a function.");
+    const listener = (_event, approval) => callback(approval);
+    ipcRenderer.on("httprunner-agent:approval:request", listener);
+    return () => ipcRenderer.removeListener("httprunner-agent:approval:request", listener);
+  },
 }));

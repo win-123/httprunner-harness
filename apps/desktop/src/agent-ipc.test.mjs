@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 
-function setup({ trusted = true, supervisor = null } = {}) {
+function setup({ trusted = true, supervisor = null, approvalBroker = null } = {}) {
   const handlers = new Map();
   registerAgentIpcHandlers({
     ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
     getSupervisor: () => supervisor,
+    getApprovalBroker: () => approvalBroker,
     isTrustedSender: () => trusted,
   });
   return handlers;
@@ -44,4 +45,20 @@ test("rejects oversized, empty, malformed, or unavailable Agent prompts", async 
   const idle = setup();
   await assert.rejects(idle.get("httprunner-agent:prompt")(event, { input: "hello" }), { code: "AGENT_NOT_READY" });
   assert.deepEqual(await idle.get("httprunner-agent:status")(event), { state: "idle", pid: null });
+});
+
+test("authorizes one-time approval responses and rejects malformed or stale decisions", async () => {
+  const calls = [];
+  const broker = { respond: (id, outcome) => { calls.push({ id, outcome }); return id === "pending"; } };
+  const handlers = setup({ approvalBroker: broker });
+  const event = { sender: {} };
+  assert.equal(await handlers.get("httprunner-agent:approval:respond")(event, { id: "pending", outcome: "allowed-once" }), true);
+  assert.equal(await handlers.get("httprunner-agent:approval:respond")(event, { id: "stale", outcome: "rejected" }), false);
+  await assert.rejects(handlers.get("httprunner-agent:approval:respond")(event, { id: "pending", outcome: "allow-all" }), { code: "AGENT_APPROVAL_INVALID" });
+  assert.deepEqual(calls, [{ id: "pending", outcome: "allowed-once" }, { id: "stale", outcome: "rejected" }]);
+});
+
+test("untrusted renderers cannot answer tool approval requests", async () => {
+  const handlers = setup({ trusted: false, approvalBroker: { respond: () => { throw new Error("must not run"); } } });
+  await assert.rejects(handlers.get("httprunner-agent:approval:respond")({ sender: {} }, { id: "x", outcome: "rejected" }), { code: "AGENT_IPC_FORBIDDEN" });
 });

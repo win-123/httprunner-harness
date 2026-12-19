@@ -48,6 +48,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
   <textarea id="agentPrompt" rows="3" maxlength="32768" placeholder="例如：帮我分析当前项目的接口测试用例结构。" style="width:100%;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:10px"></textarea>
   <div class="actions"><button class="primary" id="agentSend">发送给 Agent</button><button class="secondary" id="agentRefresh">刷新状态</button></div>
   <div class="status" id="agentStatus" role="status">Agent 未配置时，仍可正常使用 HttpRunner 工作台。</div>
+  <div id="agentApprovalPanel" class="status" role="alert" aria-live="assertive" hidden style="margin-top:10px;border:1px solid #b7791f;padding:12px;border-radius:9px">
+    <strong>Agent 请求执行工具</strong><div id="agentApprovalTool" style="margin-top:6px;font-weight:600"></div>
+    <div id="agentApprovalReason" class="muted" style="margin-top:4px"></div>
+    <div class="actions"><button class="primary" id="agentApprovalAllow">仅允许本次</button><button class="danger" id="agentApprovalReject">拒绝</button></div>
+    <div class="muted">60 秒未处理、窗口关闭或请求失效时，系统自动拒绝。</div>
+  </div>
   <details style="margin-top:14px;border-top:1px solid #263651;padding-top:12px">
     <summary style="cursor:pointer;color:#b9c9df;font-size:13px">Agent 模型与密钥设置</summary>
     <div class="muted" style="margin-top:9px">当前版本接入 DeepSeek 官方 Provider。API Key 通过操作系统安全存储加密保存；读取时只返回是否已配置，不会回传密钥。保存后重启桌面应用生效。</div>
@@ -1743,6 +1749,27 @@ if (agentPanel && window.httprunnerAgent) {
       $("agentSend").disabled = true;
     }
   }
+  let pendingApprovalId = null;
+  async function answerAgentApproval(outcome) {
+    const id = pendingApprovalId; if (!id) return;
+    pendingApprovalId = null; $("agentApprovalPanel").hidden = true;
+    $("agentApprovalAllow").disabled = true; $("agentApprovalReject").disabled = true;
+    try {
+      const accepted = await window.httprunnerAgent.respondToApproval(id, outcome);
+      $("agentStatus").textContent = accepted ? (outcome === "allowed-once" ? "已仅允许本次工具操作。" : "已拒绝工具操作。") : "审批请求已过期或已处理，默认拒绝。";
+    } catch (error) { $("agentStatus").textContent = "提交审批结果失败：" + error.message; }
+    finally { $("agentApprovalAllow").disabled = false; $("agentApprovalReject").disabled = false; }
+  }
+  if (typeof window.httprunnerAgent.onApprovalRequest === "function") window.httprunnerAgent.onApprovalRequest(approval => {
+    if (!approval || typeof approval.id !== "string") return;
+    if (pendingApprovalId) void answerAgentApproval("rejected");
+    pendingApprovalId = approval.id;
+    $("agentApprovalTool").textContent = approval.toolName || "未命名工具";
+    $("agentApprovalReason").textContent = approval.reason || "Agent 请求执行一项工具操作。";
+    $("agentApprovalPanel").hidden = false; $("agentStatus").textContent = "等待你确认 Agent 工具操作。";
+  });
+  $("agentApprovalAllow").addEventListener("click", () => answerAgentApproval("allowed-once"));
+  $("agentApprovalReject").addEventListener("click", () => answerAgentApproval("rejected"));
   $("agentRefresh").addEventListener("click", () => refreshAgentStatus());
   $("agentSend").addEventListener("click", async () => {
     const input = $("agentPrompt").value.trim();

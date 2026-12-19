@@ -7,6 +7,7 @@ import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
+import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
 import { access } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,7 @@ let shutdownWorkbench;
 let managedNodeRuntime;
 let agentSidecarSupervisor;
 let agentConfigStore;
+let agentApprovalBroker;
 let quitting = false;
 
 async function showShutdownDialog(options) {
@@ -67,6 +69,7 @@ async function createWindow(port) {
     if (!window.isDestroyed()) window.show();
   });
   window.on("closed", () => {
+    agentApprovalBroker?.rejectAll();
     if (mainWindow === window) mainWindow = null;
   });
   try {
@@ -89,10 +92,15 @@ app.whenReady().then(async () => {
     app.setAppUserModelId("com.httprunner.harness");
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
     agentConfigStore = createAgentConfigStore({ safeStorage, filePath: path.join(app.getPath("userData"), "agent-config.enc") });
+    agentApprovalBroker = createAgentApprovalBroker({ sendToRenderer: approval => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) throw new Error("No trusted workbench window is available.");
+      mainWindow.webContents.send("httprunner-agent:approval:request", approval);
+    } });
     registerAgentIpcHandlers({
       ipcMain,
       configStore: agentConfigStore,
       getSupervisor: () => agentSidecarSupervisor,
+      getApprovalBroker: () => agentApprovalBroker,
       isTrustedSender: sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
         && sender === mainWindow.webContents),
     });
@@ -123,10 +131,7 @@ app.whenReady().then(async () => {
             version: managedNodeRuntime.version,
           }),
           sidecarEntrypoint,
-          onApprovalRequest: async approval => {
-            console.warn("[desktop] Agent tool approval denied because no interactive approval UI is configured.", approval?.toolName || "unknown tool");
-            return { outcome: "rejected" };
-          },
+          onApprovalRequest: approval => agentApprovalBroker.request(approval),
           onNotification: (method, params) => {
             if (method === "runtime/log") console.info("[agent-sidecar]", params?.message || "");
             else console.info("[agent-sidecar]", method, params);
@@ -204,6 +209,7 @@ app.on("before-quit", event => {
   quitting = true;
   void (async () => {
     try {
+      agentApprovalBroker?.rejectAll();
       if (agentSidecarSupervisor) {
         await agentSidecarSupervisor.close();
         agentSidecarSupervisor = null;
