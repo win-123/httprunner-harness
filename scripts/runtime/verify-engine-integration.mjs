@@ -485,6 +485,34 @@ try {
     "--case-timeout", "--mcp-config", "--enable-auto-popup-handler",
   ], "run");
 
+  // Verify --save-tests as an actual output switch. Without the flag the
+  // testcase must execute successfully but must not persist hrp_summary.json.
+  const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
+  await writeFile(saveTestsOffPath, `config:
+  name: do not persist test summary without save-tests
+  base_url: ${baseUrl}
+teststeps:
+  - name: execute without saved summary
+    request:
+      method: GET
+      url: /request-shapes?source=save-tests-disabled
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const saveTestsCaptureStart = requestShapeCaptures.length;
+  const saveTestsDisabledResult = await engine.executeCommand("run", [
+    path.relative(workspace, saveTestsOffPath).split(path.sep).join("/"), "--log-json",
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(saveTestsDisabledResult.status, "succeeded",
+    "HttpRunner run without --save-tests must still execute successfully");
+  assert.deepEqual(requestShapeCaptures.slice(saveTestsCaptureStart).map(item => item.query.source),
+    ["save-tests-disabled"], "HttpRunner must execute the testcase when summary persistence is disabled");
+  assert.deepEqual(await findSummaryFiles(workspace), [],
+    "HttpRunner must not persist hrp_summary.json when --save-tests is omitted");
+
   // Verify --continue-on-failure against the real pinned engine: the first
   // step deliberately fails validation, but the second HTTP request must run.
   const continueOnFailurePath = path.join(workspace, "continue-on-failure.yaml");
