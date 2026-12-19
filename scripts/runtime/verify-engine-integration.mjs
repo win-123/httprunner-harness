@@ -1947,7 +1947,7 @@ teststeps:
   console.log(JSON.stringify({ integrationStage: "python-plugin-debug-logging" }));
   const pluginLogProject = path.join(workspace, "plugin-log-project");
   await mkdir(pluginLogProject, { recursive: true });
-  await writeFile(path.join(pluginLogProject, "requirements.txt"), "six==1.16.0\\n");
+  await writeFile(path.join(pluginLogProject, "requirements.txt"), "six==1.16.0\n");
   await writeFile(path.join(pluginLogProject, "debugtalk.py"), `def log_plugin_probe():
     return "plugin-log-enabled"
 `);
