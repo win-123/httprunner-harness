@@ -60,6 +60,51 @@ test("denied approval never invokes the testcase executor", async () => {
   assert.equal(calls[0][0], "approval");
 });
 
+test("propagates executor failures without converting them into success results", async () => {
+  const failure = new Error("managed HttpRunner runtime failed");
+  const plugin = createHttpRunnerCordisPlugin({
+    defineTool: definition => definition,
+    executor: { invoke: async () => { throw failure; } },
+    requestApproval: async () => true,
+  });
+  const registrations = [];
+  plugin.apply({ tools: { register: tool => registrations.push(tool) } });
+  await assert.rejects(
+    registrations[0].execute({}),
+    error => error === failure,
+  );
+});
+
+test("propagates approval-provider failures and never starts testcase execution", async () => {
+  const approvalFailure = new Error("approval service unavailable");
+  const calls = [];
+  const plugin = createHttpRunnerCordisPlugin({
+    defineTool: definition => definition,
+    executor: { invoke: async (...args) => { calls.push(args); return { status: "succeeded" }; } },
+    requestApproval: async () => { throw approvalFailure; },
+  });
+  const registrations = [];
+  plugin.apply({ tools: { register: tool => registrations.push(tool) } });
+  await assert.rejects(
+    registrations[2].execute({ testcase: "tests/smoke.yaml" }),
+    error => error === approvalFailure,
+  );
+  assert.equal(calls.length, 0, "approval infrastructure failure must fail closed");
+});
+
+test("renders structured tool results as JSON text without losing fields", async () => {
+  const payload = { status: "failed", exitCode: 2, details: { testcase: "tests/smoke.json" } };
+  const plugin = createHttpRunnerCordisPlugin({
+    defineTool: definition => definition,
+    executor: { invoke: async () => payload },
+    requestApproval: async () => true,
+  });
+  const registrations = [];
+  plugin.apply({ tools: { register: tool => registrations.push(tool) } });
+  const rendered = registrations[0].output.render({}, payload);
+  assert.deepEqual(rendered, [{ type: "text", text: JSON.stringify(payload) }]);
+});
+
 test("requires the host approval provider and executor", () => {
   assert.throws(() => createHttpRunnerCordisPlugin({ defineTool() {} }), /executor/);
   assert.throws(() => createHttpRunnerCordisPlugin({
