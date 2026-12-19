@@ -194,47 +194,6 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   await prompt;
   assert.equal(harnessClosed, true);
   assert.equal(sidecar.getState(), "closed");
-  const frames = chunks.join("").trim().split("\\n").filter(Boolean).map(line => JSON.parse(line));
+  const frames = chunks.join("").trim().split(/\\r?\\n/).filter(Boolean).map(line => JSON.parse(line));
   assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
-});        await new Promise(resolve => setImmediate(resolve));
-        runReject = () => approval.catch(() => {});
-        return approval.then(() => ({ finalResponse: "unexpected" }));
-      }
-      async close() { harnessClosed = true; }
-    } }),
-  });
-  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
-    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
-  } });
-  const prompt = sidecar.handleFrame({ jsonrpc: "2.0", id: 2, method: "prompt", params: { input: "run selected case", sessionId: "shutdown-session" } });
-  for (let attempt = 0; attempt < 20 && !runReject; attempt += 1) await new Promise(resolve => setImmediate(resolve));
-  assert.equal(typeof runReject, "function", "the SDK prompt should be waiting for host approval");
-  assert.ok(chunks.join("").includes("approval/request"));
-  await sidecar.close();
-  await prompt;
-  assert.equal(harnessClosed, true);
-  assert.equal(sidecar.getState(), "closed");
-  const frames = chunks.join("").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-  assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
-});
-
-test("forwards each SDK approval outcome through the host bridge without widening authority", async t => {
-  for (const outcome of ["allowed-once", "rejected", "cancelled"]) {
-    await t.test(outcome, async () => {
-      const { sidecar, calls, frames } = setup();
-      await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
-        workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
-      } });
-      const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
-      const pending = handler("approval/request", {
-        sessionId: "s1", toolName: "httprunner.run_testcase", callId: "call-" + outcome,
-      });
-      await new Promise(resolve => setImmediate(resolve));
-      const request = frames().find(frame => frame.method === "approval/request");
-      assert.ok(request);
-      await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome } });
-      assert.deepEqual(await pending, { outcome });
-      await sidecar.close();
-    });
-  }
 });
