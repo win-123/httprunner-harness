@@ -10,9 +10,16 @@ extraResources:
     to: process-identity-helper
     filter:
       - process-identity-helper*
+  - from: build/agent-sidecar
+    to: agent-sidecar
+    filter:
+      - apps/agent-sidecar/src/**/*
+      - packages/engine-service/src/harness-approval-broker.mjs
+      - node_modules/**/*
+      - package.json
+      - package-lock.json
 files:
   - apps/desktop/**/*
-  - apps/agent-sidecar/**/*
   - apps/workbench/**/*
   - packages/**/*
   - plugins/**/*
@@ -39,6 +46,8 @@ win:
     - target: nsis
       arch:
         - x64
+    - target: nsis
+      arch:
         - arm64
 nsis:
   oneClick: false
