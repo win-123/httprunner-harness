@@ -1,4 +1,5 @@
-export { downloadVerifiedNodeRuntimeArchive } from "./node-runtime-installer.mjs";
+export { downloadVerifiedNodeRuntimeArchive, installVerifiedNodeRuntime } from "./node-runtime-installer.mjs";
+export { verifyManagedNodeExecutable } from "./node-runtime-verify.mjs";
 export { extractNodeRuntimeExecutable } from "./node-runtime-archive.mjs";
 export { validateNodeRuntimeManifest, verifySignedNodeRuntimeManifest, getNodeRuntimeArtifact, isSupportedAgentNodeVersion } from "./node-runtime.mjs";
 export { PythonRuntimeManager, resolveManagedPythonPaths, createManagedPythonEnvironment } from "./python-runtime-installer.mjs";
