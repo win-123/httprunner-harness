@@ -124,3 +124,37 @@ test("closing the sidecar rejects outstanding host approval requests", async () 
   await assert.rejects(pending, /shutting down/);
   assert.equal(sidecar.getState(), "closed");
 });
+
+test("shutdown during SDK loading prevents late runtime construction", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const errorOutput = new PassThrough();
+  const chunks = [];
+  output.on("data", chunk => chunks.push(chunk.toString()));
+  let resolveSdk;
+  const sdkPromise = new Promise(resolve => { resolveSdk = resolve; });
+  let constructions = 0;
+  const sidecar = createAgentSidecar({
+    input, output, errorOutput,
+    runtimeVersion: "24.22.3",
+    sdkLoader: () => sdkPromise,
+  });
+  const initialization = sidecar.handleFrame({
+    jsonrpc: "2.0", id: 21, method: "initialize", params: {
+      workspace: "/workspace", dshHome: "/data/dsh",
+      provider: "deepseek-official", model: "deepseek-v4-flash",
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const closing = sidecar.close();
+  resolveSdk({
+    DeepSeekHarness: class {
+      constructor() { constructions += 1; }
+    },
+  });
+  await Promise.all([initialization, closing]);
+  const frames = chunks.join("").trim().split("\\n").filter(Boolean).map(line => JSON.parse(line));
+  assert.equal(constructions, 0);
+  assert.ok(frames.some(frame => frame.id === 21 && frame.error));
+  assert.equal(sidecar.getState(), "closed");
+});
