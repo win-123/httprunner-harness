@@ -3,7 +3,7 @@ import test from "node:test";
 import { PassThrough } from "node:stream";
 import { createAgentSidecar } from "../src/main.mjs";
 
-function setup(runtimeVersion = "24.22.3") {
+function setup(runtimeVersion = "24.22.3", approvalTimeoutMs = 65_000) {
   const input = new PassThrough();
   const output = new PassThrough();
   const errorOutput = new PassThrough();
@@ -24,7 +24,7 @@ function setup(runtimeVersion = "24.22.3") {
     async close() { calls.push("harness.close"); },
   };
   const sidecar = createAgentSidecar({
-    input, output, errorOutput, runtimeVersion,
+    input, output, errorOutput, runtimeVersion, approvalTimeoutMs,
     sdkLoader: async () => ({ DeepSeekHarness: class {
       constructor(options) { calls.push({ options }); Object.assign(this, harness); }
     } }),
@@ -196,4 +196,20 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   assert.equal(sidecar.getState(), "closed");
   const frames = chunks.join("").trim().split(String.fromCharCode(10)).filter(Boolean).map(line => JSON.parse(line));
   assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
+});
+
+test("host approval timeout rejects the SDK request and ignores late authorization", async () => {
+  const { sidecar, calls, frames } = setup("24.22.3", 5);
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+  const pending = handler("approval/request", { sessionId: "s-timeout", toolName: "httprunner.run_testcase" });
+  await new Promise(resolve => setImmediate(resolve));
+  const request = frames().find(frame => frame.method === "approval/request");
+  assert.ok(request);
+  await assert.rejects(pending, /Host approval timed out/);
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome: "allowed-once" } });
+  assert.equal(sidecar.getState(), "ready");
+  await sidecar.close();
 });
