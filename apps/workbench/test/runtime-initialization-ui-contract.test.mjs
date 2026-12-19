@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const root = new URL("../../../", import.meta.url);
+const [html, server, lifecycle] = await Promise.all([
+  readFile(new URL("apps/workbench/web/index.html", root), "utf8"),
+  readFile(new URL("apps/workbench/src/server.mjs", root), "utf8"),
+  readFile(new URL("apps/workbench/src/service-lifecycle.mjs", root), "utf8"),
+]);
+
+test("workbench polls controller-backed runtime status and renders initialization errors", () => {
+  assert.match(html, /fetch\("\/api\/runtime\/status"\)/);
+  assert.match(html, /function renderRuntime\(state\)/);
+  assert.match(html, /state\.message/);
+  assert.match(html, /runtimeRetry/);
+  assert.match(server, /url\.pathname === "\/api\/runtime\/status"[\s\S]{0,260}getRuntimeInitializationController\(\)\.getSnapshot\(\)/);
+});
+
+test("runtime recovery UI submits service retry and renders the returned runtime snapshot", () => {
+  assert.match(html, /fetch\("\/api\/services\/retry",\{method:"POST"\}\)/);
+  assert.match(html, /renderRuntime\(result\.status\.runtime\|\|result\.status\)/);
+  assert.match(server, /url\.pathname === "\/api\/services\/retry"[\s\S]{0,180}getApplicationServiceLifecycle\(\)\.retry\(\)/);
+});
+
+test("runtime retry endpoint preserves accepted and conflict response details", () => {
+  assert.match(server, /url\.pathname === "\/api\/runtime\/retry"[\s\S]{0,260}result\.statusCode/);
+  assert.match(server, /result\.accepted/);
+  assert.match(server, /result\.error/);
+});
+
+test("application lifecycle waits for runtime initialization before starting MCP", () => {
+  assert.match(lifecycle, /Promise\.resolve\(runtimePromise\)\.then\(async \(\) =>/);
+  assert.match(lifecycle, /runtime\.phase !== "ready"/);
+  assert.match(lifecycle, /runtimeController\.retry\(\)/);
+  assert.match(lifecycle, /return mcpService\.start\(\)/);
+});
