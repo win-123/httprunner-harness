@@ -825,9 +825,9 @@ teststeps:
     ["continue-first", "continue-second"],
     "HttpRunner --continue-on-failure must execute the following step after a validation failure");
 
-  // Verify --case-timeout with the upstream engine itself. The HTTP fixture
-  // normally waits 2.5 seconds; a 0.5-second testcase limit must abort it,
-  // emit a failed testcase summary, and close the in-flight response promptly.
+  // Verify --case-timeout at the upstream runner's testcase-step boundary.
+  // HttpRunner checks the case timer before each step (not while a step is in
+  // flight), so the slow first request completes and the second step must not run.
   const caseTimeoutPath = path.join(workspace, "case-timeout.yaml");
   await writeFile(caseTimeoutPath, `config:
   name: enforce native testcase timeout
@@ -850,10 +850,10 @@ teststeps:
   const timedSlowRequests = slowRequestCaptures.slice(slowCaptureStart);
   assert.equal(timedSlowRequests.length, 1,
     "native testcase timeout fixture must issue exactly one slow HTTP request");
-  assert.ok(Number.isFinite(timedSlowRequests[0].closedAfterMs),
-    "HttpRunner testcase timeout must close the in-flight HTTP response");
-  assert.ok(timedSlowRequests[0].closedAfterMs < 2000,
-    "HttpRunner --case-timeout must interrupt the 2.5-second request before its normal response");
+  assert.ok(timedSlowRequests[0].closedAfterMs >= 2000,
+    "HttpRunner --case-timeout is checked between steps; the in-flight request should complete");
+  assert.equal(requestShapeCaptures.filter(item => item.query.source === "case-timeout-followup").length, 0,
+    "HttpRunner --case-timeout must stop execution before the next testcase step");
 
   // Exercise help for every public root command. This catches accidentally
   // omitted command registrations in the embedded binary, beyond root help.
