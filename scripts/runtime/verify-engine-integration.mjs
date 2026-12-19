@@ -2122,7 +2122,10 @@ teststeps:
   const goPluginBinaryStat = await stat(goPluginBinary);
   assert.ok(goPluginBinaryStat.isFile() && goPluginBinaryStat.size > 0,
     "Go plugin build must produce a non-empty debugtalk.bin");
-  const goPluginCase = path.join(goPluginProject, "go-custom-function.yaml");
+  // Place the testcase beside debugtalk.bin: upstream LocatePlugin searches
+  // upward from the testcase directory and does not recursively search child
+  // directories such as the scaffold's plugin/ folder.
+  const goPluginCase = path.join(path.dirname(goPluginSource), "go-custom-function.yaml");
   await writeFile(goPluginCase, `config:
   name: real HttpRunner Go plugin custom function
   base_url: ${baseUrl}
