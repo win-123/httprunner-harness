@@ -1863,7 +1863,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/runtime/status") {
       startRuntimeInitialization();
-      return json(res, 200, getRuntimeManager().getSnapshot());
+      return json(res, 200, getRuntimeInitializationController().getSnapshot());
     }
     if (req.method === "POST" && url.pathname === "/api/runtime/retry") {
       const result = getRuntimeInitializationController().retry();
