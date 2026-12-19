@@ -91,3 +91,36 @@ test("rejects unsupported Node versions, malformed initialization, and unknown m
   assert.ok(frames().some(frame => frame.id === 2 && frame.error));
   assert.equal(frames().find(frame => frame.id === 3)?.error?.code, -32601);
 });
+
+test("concurrent initialize requests share one SDK startup", async () => {
+  const { sidecar, calls, frames } = setup();
+  const params = {
+    workspace: "/workspace", dshHome: "/data/dsh",
+    provider: "deepseek-official", model: "deepseek-v4-flash",
+  };
+  await Promise.all([
+    sidecar.handleFrame({ jsonrpc: "2.0", id: 10, method: "initialize", params }),
+    sidecar.handleFrame({ jsonrpc: "2.0", id: 11, method: "initialize", params }),
+  ]);
+  assert.equal(calls.filter(call => call === "harness.start").length, 1);
+  assert.ok(frames().some(frame => frame.id === 10 && frame.result?.state === "ready"));
+  assert.ok(frames().some(frame => frame.id === 11 && frame.result?.state === "ready"));
+  await sidecar.close();
+});
+
+test("closing the sidecar rejects outstanding host approval requests", async () => {
+  const { sidecar, calls, frames } = setup();
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh",
+    provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+  const pending = handler("approval/request", {
+    sessionId: "s1", toolName: "httprunner.run_testcase",
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(frames().some(frame => frame.method === "approval/request"));
+  await sidecar.close();
+  await assert.rejects(pending, /shutting down/);
+  assert.equal(sidecar.getState(), "closed");
+});
