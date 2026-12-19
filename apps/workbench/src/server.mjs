@@ -24,6 +24,7 @@ import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "@httprunne
 import { HttpRunnerEngineService, HttpRunnerManagedService, HttpRunnerMcpService, listHttpRunnerCommands } from "@httprunner-harness/engine";
 import { createApplicationServiceLifecycle } from "./service-lifecycle.mjs";
 import { createRuntimeInitializationController } from "./runtime-initialization-controller.mjs";
+import { createRuntimeHttpRouteHandler } from "./runtime-http-routes.mjs";
 export { createRuntimeInitializationController };
 import { createDeviceOperationQueue } from "./device-operation-queue.mjs";
 import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale } from "./device-state.mjs";
@@ -1079,12 +1080,18 @@ function startRuntimeInitialization() {
 async function getHrpStatus() {
   return getRuntimeInitializationController().getSnapshot();
 }
+const handleRuntimeHttpRoute = createRuntimeHttpRouteHandler({
+  getRuntimeInitializationController,
+  getApplicationServiceLifecycle,
+});
 
 const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
   if (shuttingDown) return json(res, 503, { error: "Workbench is shutting down. Retry after it is available." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
+    const runtimeRoute = await handleRuntimeHttpRoute(req.method, url.pathname);
+    if (runtimeRoute) return json(res, runtimeRoute.statusCode, runtimeRoute.body);
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, createWorkbenchHealthResponse());
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
@@ -1211,8 +1218,6 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/capabilities") return json(res, 200, { commands: listHttpRunnerCommands() });
     if (req.method === "GET" && url.pathname === "/api/mcp/uixt/status") return json(res, 200, getMcpService().getStatus());
-    if (req.method === "GET" && url.pathname === "/api/services/status") return json(res, 200, getApplicationServiceLifecycle().getStatus());
-    if (req.method === "POST" && url.pathname === "/api/services/retry") return json(res, 200, await getApplicationServiceLifecycle().retry());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/start") return json(res, 200, await getApplicationServiceLifecycle().start());
     if (req.method === "POST" && url.pathname === "/api/mcp/uixt/stop") {
       // Cancellation must bypass the device queue so it can terminate the
@@ -1861,14 +1866,6 @@ const server = http.createServer(async (req, res) => {
       startRuntimeInitialization();
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId: runScheduler.activeRunId, queue: runScheduler.getSnapshot() });
-    }
-    if (req.method === "GET" && url.pathname === "/api/runtime/status") {
-      startRuntimeInitialization();
-      return json(res, 200, getRuntimeInitializationController().getSnapshot());
-    }
-    if (req.method === "POST" && url.pathname === "/api/runtime/retry") {
-      const result = getRuntimeInitializationController().retry();
-      return json(res, result.statusCode, { accepted: result.accepted, status: result.status, ...(result.error ? { error: result.error } : {}) });
     }
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
