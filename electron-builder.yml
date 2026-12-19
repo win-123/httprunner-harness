@@ -12,6 +12,7 @@ extraResources:
       - process-identity-helper*
 files:
   - apps/desktop/**/*
+  - apps/agent-sidecar/**/*
   - apps/workbench/**/*
   - packages/**/*
   - plugins/**/*
