@@ -833,7 +833,7 @@ teststeps:
     query: { source: privatePayloadMarker },
     header: privatePayloadMarker,
     cookie: null,
-    contentType: "application/json",
+    contentType: "application/json; charset=utf-8",
     body: { credential: privatePayloadMarker },
   }, "the server must receive the exact sensitive payload while request logging is disabled");
 
