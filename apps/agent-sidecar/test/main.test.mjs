@@ -194,6 +194,6 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   await prompt;
   assert.equal(harnessClosed, true);
   assert.equal(sidecar.getState(), "closed");
-  const frames = chunks.join("").trim().split(/\\r?\\n/).filter(Boolean).map(line => JSON.parse(line));
+  const frames = chunks.join("").trim().split(String.fromCharCode(10)).filter(Boolean).map(line => JSON.parse(line));
   assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
 });
