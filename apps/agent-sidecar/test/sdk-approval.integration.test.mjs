@@ -30,6 +30,10 @@ reader.on("line", line => {
         sessionId: frame.params.sessionId,
         toolName: frame.params.toolName
       } });
+    } else if (frame.method === "approval/hang") {
+      // Intentionally leave the request unanswered to exercise SDK timeout handling.
+    } else if (frame.method === "approval/exit") {
+      process.exit(17);
     } else if (frame.method === "shutdown") {
       send({ jsonrpc: "2.0", id: frame.id, result: {} });
     } else {
@@ -48,7 +52,7 @@ reader.on("line", line => {
 });
 `;
 
-async function withSdkClient(requestApproval, run) {
+async function withSdkClient(requestApproval, run, clientOptions = {}) {
   const directory = await mkdtemp(join(tmpdir(), "httprunner-sdk-approval-"));
   const runtimePath = join(directory, "fake-dsh.mjs");
   const client = new HarnessClient({
@@ -57,7 +61,7 @@ async function withSdkClient(requestApproval, run) {
     dshHome: join(directory, "dsh-home"),
     processCwd: directory,
     initializeTimeoutMs: 2_000,
-    requestTimeoutMs: 2_000,
+    requestTimeoutMs: clientOptions.requestTimeoutMs ?? 2_000,
     shutdownTimeoutMs: 500,
     disposeEofGraceMs: 100,
     disposeGraceMs: 500
@@ -125,4 +129,26 @@ test("the real SDK client keeps concurrent approval decisions correlated to thei
     assert.deepEqual(allowed, { outcome: "allowed-once" });
     assert.deepEqual(rejected, { outcome: "rejected" });
   });
+});
+
+test("the real SDK client fails closed when the runtime transport exits during approval", async () => {
+  await withSdkClient(async () => true, async client => {
+    const request = client.request("approval/exit", {
+      sessionId: "sdk-transport-loss-session",
+      toolName: "httprunner.run_testcase"
+    });
+    await assert.rejects(request, /closed|exited|transport|process/i);
+  });
+});
+
+test("the real SDK client times out unanswered approval requests without granting them", async () => {
+  await withSdkClient(async () => true, async client => {
+    await assert.rejects(
+      client.request("approval/hang", {
+        sessionId: "sdk-timeout-session",
+        toolName: "httprunner.run_testcase"
+      }),
+      /timed out|timeout/i
+    );
+  }, { requestTimeoutMs: 150 });
 });
