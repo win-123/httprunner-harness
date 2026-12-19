@@ -1382,13 +1382,12 @@ teststeps:
     teststeps: [{
       name: "assert injected request header",
       request: { method: "GET", url: "/echo", headers: { "X-Workflow-Token": "$workflow_token" } },
-      // This fixture isolates JSON variable interpolation. HttpRunner's
-      // JSON-to-YAML converter currently serializes status-code expectations
-      // as strings, while the runtime status_code is numeric; keep the
-      // assertion focused on the injected request value rather than that
-      // unrelated scalar-type conversion behavior.
+      // This fixture verifies that JSON-to-pytest preserves the testcase's
+      // own configured variable. Workflow-context overrides are tested
+      // separately by executeOverlay below; they are not implicit inputs to
+      // a static JSON-to-pytest conversion.
       validate: [
-        { check: "body.token", assert: "equals", expect: "injected-json" },
+        { check: "body.token", assert: "equals", expect: "original-json" },
       ],
     }],
   };
