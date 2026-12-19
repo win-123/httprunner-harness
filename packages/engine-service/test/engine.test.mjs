@@ -862,6 +862,47 @@ test("clears discovered MCP capabilities after an unexpected child exit", async 
   assert.match(status.error, /exited/);
 });
 
+test("explicit MCP shutdown cancels a scheduled automatic restart", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager,
+    autoRestart: true,
+    restartDelayMs: 100,
+    restartStableMs: 10000,
+    maxRestartAttempts: 3,
+  });
+  await service.start();
+  children[0].emit("close", 1, null);
+  assert.equal(service.getStatus().state, "restarting");
+  assert.ok(service.restartTimer, "unexpected exit should schedule recovery");
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(children.length, 1, "explicit shutdown must prevent the scheduled replacement process");
+  assert.equal(service.getStatus().state, "stopped");
+  assert.equal(service.restartTimer, null);
+});
+
 test("ignores late events from an exited MCP child after restart", async () => {
   const children = [];
   const runtimeManager = { spawnHrp: async () => {
