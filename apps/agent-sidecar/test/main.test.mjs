@@ -200,16 +200,17 @@ test("closing during an active prompt rejects the prompt waiting on host approva
 });
 
 test("host approval timeout rejects the SDK request and ignores late authorization", async () => {
-  const { sidecar, calls, frames } = setup("24.22.3", 5);
+  const { sidecar, calls, frames } = setup("24.22.3", 100);
   await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
     workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
   } });
   const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
   const pending = handler("approval/request", { sessionId: "s-timeout", toolName: "httprunner.run_testcase" });
+  const rejection = assert.rejects(pending, /Host approval timed out/);
   await new Promise(resolve => setImmediate(resolve));
   const request = frames().find(frame => frame.method === "approval/request");
   assert.ok(request);
-  await assert.rejects(pending, /Host approval timed out/);
+  await rejection;
   await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome: "allowed-once" } });
   assert.equal(sidecar.getState(), "ready");
   await sidecar.close();
