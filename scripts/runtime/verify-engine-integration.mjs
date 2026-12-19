@@ -1737,6 +1737,43 @@ teststeps:
     { event: "teardown", name: "hook-fixture" },
   ], "real HttpRunner must execute setup_hooks before the request and teardown_hooks after it");
 
+  // Change the project dependency generation and prove the real engine resolves
+  // the new environment for both plugin compilation and testcase execution.
+  console.log(JSON.stringify({ integrationStage: "python-plugin-environment-switch" }));
+  await writeFile(path.join(pluginProject, "requirements.txt"), "six==1.15.0\\n");
+  const updatedRequirements = await projectPythonEnvironmentManager.inspect(pluginProject);
+  assert.notEqual(updatedRequirements.sha256, pluginRequirements.sha256,
+    "a requirements change must produce a distinct project environment generation");
+  const updatedPluginEnvironment = await projectPythonEnvironmentManager.install(pluginProject, {
+    expectedSha256: updatedRequirements.sha256,
+  });
+  assert.notEqual(updatedPluginEnvironment.venvDir, pluginEnvironment.venvDir,
+    "changed requirements must publish a new isolated environment");
+  await (await import("node:fs/promises")).access(pluginEnvironment.venvPython);
+  let switchedBuildPython = null;
+  const switchedBuild = await engine.executeCommand("build", ["debugtalk.py"], {
+    cwd: pluginProject, timeoutMs: 120000,
+    onState: state => { if (state.status === "running") switchedBuildPython = state.python; },
+  });
+  assert.equal(switchedBuild.status, "succeeded",
+    "HttpRunner must rebuild the plugin after a dependency generation change: " + JSON.stringify(switchedBuild));
+  assert.equal(switchedBuildPython?.executable, updatedPluginEnvironment.venvPython,
+    "plugin rebuild must select the newly installed project Python environment");
+  let switchedRunPython = null;
+  await executeOverlay(customFunctionPath, {}, true, 1, {
+    cwd: pluginProject,
+    onState: state => { if (state.status === "running") switchedRunPython = state.python; },
+  });
+  assert.equal(switchedRunPython?.executable, updatedPluginEnvironment.venvPython,
+    "testcase execution must select the newly installed project Python environment");
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "custom functions must continue to work after switching project dependency generations");
+  const switchedInventory = await projectPythonEnvironmentManager.list(pluginProject);
+  assert.equal(switchedInventory.environments.length, 2,
+    "the previous project environment must remain available after a successful switch");
+  assert.equal(switchedInventory.currentSha256, updatedRequirements.sha256,
+    "the new requirements generation must become current");
+
   const loginPath = path.join(workspace, "workflow-login.json");
   const protectedPath = path.join(workspace, "workflow-protected.yaml");
   const loginTestcase = {
