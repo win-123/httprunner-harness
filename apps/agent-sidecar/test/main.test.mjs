@@ -199,6 +199,22 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
 });
 
+test("only the exact allowed-once host outcome is forwarded as SDK approval", async () => {
+  for (const outcome of ["approved", "allow", true, "allowed", null, undefined]) {
+    const { sidecar, calls, frames } = setup();
+    await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+      workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+    } });
+    const handler = calls.find(item => item.approvalHandler)?.approvalHandler;
+    const pending = handler("approval/request", { sessionId: "s-invalid-outcome", toolName: "httprunner.run_testcase" });
+    await new Promise(resolve => setImmediate(resolve));
+    const request = frames().find(frame => frame.method === "approval/request");
+    await sidecar.handleFrame({ jsonrpc: "2.0", id: request.id, result: { outcome } });
+    assert.deepEqual(await pending, { outcome: "rejected" }, "non-canonical approval values must fail closed");
+    await sidecar.close();
+  }
+});
+
 test("concurrent host approvals keep request ids and outcomes isolated", async () => {
   const { sidecar, calls, frames } = setup();
   await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
