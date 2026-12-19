@@ -172,6 +172,7 @@ test("closing during an active prompt rejects the prompt waiting on host approva
   const runStarted = new Promise(resolve => { signalRunStarted = resolve; });
   const sidecar = createAgentSidecar({
     input, output, errorOutput,
+    runtimeVersion: "24.22.3",
     sdkLoader: async () => ({ DeepSeekHarness: class {
       constructor() { this.client = { start() {}, onRequest(handler) { approvalHandler = handler; } }; }
       async start() {}
