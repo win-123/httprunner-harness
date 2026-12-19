@@ -6,14 +6,14 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 
 function fakeChild() {
   const child = new EventEmitter();
-  child.pid = 4321;
+  child.pid = 4321;\n  child.exitCode = null;\n  child.signalCode = null;
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
   child.killed = false;
   child.kill = signal => { child.killed = true; child.signal = signal; return true; };
   child.respond = frame => child.stdout.write(JSON.stringify(frame) + "\n");
-  child.close = (code = 0, signal = null) => child.emit("close", code, signal);
+  child.close = (code = 0, signal = null) => { child.exitCode = code; child.signalCode = signal; child.emit("close", code, signal); };
   return child;
 }
 
