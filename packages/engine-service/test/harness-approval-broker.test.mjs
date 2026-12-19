@@ -52,6 +52,40 @@ test("rejects unsupported server request methods", async () => {
   await assert.rejects(handler("unknown/request", request), { code: "UNSUPPORTED_HARNESS_REQUEST" });
 });
 
+test("only a literal boolean true grants approval; outcome-shaped values fail closed", async () => {
+  for (const decision of [
+    "allowed-once",
+    { outcome: "allowed-once" },
+    { approved: true },
+    1,
+    "true",
+    "allow",
+    "approved",
+  ]) {
+    const handler = createHarnessApprovalRequestHandler({ requestApproval: async () => decision });
+    assert.deepEqual(
+      await handler("approval/request", request),
+      { outcome: "rejected" },
+      "host adapter values must not be confused with the SDK wire outcome",
+    );
+  }
+});
+
+test("propagates host callback failures instead of converting them into approval", async () => {
+  const handler = createHarnessApprovalRequestHandler({
+    requestApproval: async () => { throw new Error("renderer disconnected"); },
+  });
+  await assert.rejects(
+    handler("approval/request", request),
+    /renderer disconnected/,
+  );
+});
+
+test("maps an explicit host rejection without granting the operation", async () => {
+  const handler = createHarnessApprovalRequestHandler({ requestApproval: async () => false });
+  assert.deepEqual(await handler("approval/request", request), { outcome: "rejected" });
+});
+
 test("requires a host approval callback", () => {
   assert.throws(() => createHarnessApprovalRequestHandler(), /host approval request callback/);
 });
