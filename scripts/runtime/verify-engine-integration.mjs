@@ -305,6 +305,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       assert.ok(!output.includes(options.forbiddenOutput),
         `HttpRunner request-log suppression must hide ${options.forbiddenOutput} from process output; captured output: ${output.slice(-12000)}`);
     }
+    for (const expectedOutput of options.requiredOutput ?? []) {
+      assert.ok(output.includes(expectedOutput),
+        `HttpRunner output must include ${expectedOutput}; captured output: ${output.slice(-16000)}`);
+    }
     // A deliberately failing testcase may make HttpRunner return exit 1
     // under failfast. Accept that process result only for negative fixtures;
     // the structured summary below remains authoritative and must prove that
@@ -585,6 +589,33 @@ teststeps:
   });
   assert.deepEqual(requestShapeCaptures.slice(logRequestsOffCaptureStart).map(item => item.query.source),
     [logRequestsOffMarker], "HttpRunner --log-requests-off must not prevent the actual HTTP request");
+
+  // Verify --http-stat emits the real per-request latency trace and does not
+  // alter request execution. The pinned engine's httpstat logger exposes its
+  // structured duration map alongside the human-readable phase breakdown.
+  const httpStatMarker = "http-stat-real-request-91bd42";
+  const httpStatPath = path.join(workspace, "http-stat.yaml");
+  await writeFile(httpStatPath, `config:
+  name: report HTTP latency statistics
+  base_url: ${baseUrl}
+teststeps:
+  - name: request with HTTP latency tracing
+    request:
+      method: GET
+      url: /request-shapes?source=${httpStatMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const httpStatCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(httpStatPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--http-stat"],
+    requiredOutput: ["HTTP latency statistics", "httpstat(ms)", "Total"],
+  });
+  assert.deepEqual(requestShapeCaptures.slice(httpStatCaptureStart).map(item => item.query.source),
+    [httpStatMarker], "HttpRunner --http-stat must execute the HTTP request exactly once");
 
   // Verify --continue-on-failure against the real pinned engine: the first
   // step deliberately fails validation, but the second HTTP request must run.
