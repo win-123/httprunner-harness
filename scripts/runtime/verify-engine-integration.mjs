@@ -711,6 +711,32 @@ teststeps:
     ["mcp-config-initialized"],
     "the API testcase must execute after the MCP server initializes successfully");
 
+  // Verify the global auto-popup CLI flag reaches the parsed testcase
+  // configuration in a real hrp run. This API-only fixture proves CLI
+  // propagation; actual device popup dismissal remains a device-level test.
+  const autoPopupPath = path.join(workspace, "auto-popup-handler.yaml");
+  await writeFile(autoPopupPath, `config:
+  name: enable global auto popup handler
+  base_url: ${baseUrl}
+teststeps:
+  - name: execute API request with global UI handler enabled
+    request:
+      method: GET
+      url: /request-shapes?source=auto-popup-handler-enabled
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const autoPopupCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(autoPopupPath, {}, true, 1, {
+    runArgs: ["--enable-auto-popup-handler"],
+    requiredOutput: ["EnableAutoPopupHandler", "applied global auto popup handler setting"],
+  });
+  assert.deepEqual(requestShapeCaptures.slice(autoPopupCaptureStart).map(item => item.query.source),
+    ["auto-popup-handler-enabled"],
+    "HttpRunner must execute the testcase while applying the global auto-popup handler setting");
+
   // Verify --log-requests-off against a real request: the server must receive
   // the marker query, while HttpRunner's captured process output must omit it.
   const logRequestsOffMarker = "private-request-log-marker-7f3c9a";
@@ -2474,6 +2500,7 @@ teststeps:
       "workflow overlays are cleaned after real process timeout",
       "source testcase files remain unchanged",
       "real --mcp-config stdio subprocess initialize handshake and testcase execution",
+      "real --enable-auto-popup-handler CLI propagation into parsed testcase configuration",
       "real upstream UIXT MCP initialize and tools/list over stdio",
       "real upstream UIXT list_available_devices tools/call round trip without physical device dependency",
       "managed shutdown of the real upstream MCP process",
