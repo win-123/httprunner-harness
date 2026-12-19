@@ -94,7 +94,10 @@ export class HttpRunnerEngineService {
         }),
       };
     }
-    if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
+    if (options.signal?.aborted) {
+      await usageLease?.release?.();
+      return { status: "cancelled", exitCode: null, signal: null };
+    }
     const commandArgs = pythonPluginCommands.has(resolvedCommand) && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
       : [resolvedCommand, ...args];
