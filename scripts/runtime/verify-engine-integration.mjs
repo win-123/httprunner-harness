@@ -1185,6 +1185,21 @@ teststeps:
     "pytest JUnit output must record exactly one collected testcase");
   assert.match(pytestXml, /failures="0"/,
     "pytest JUnit output must record zero failures");
+  // The wrapper intentionally disables Cobra flag parsing so standard
+  // pytest arguments pass through unchanged. Verify a collection-only
+  // invocation separately from execution, including a pytest-native option.
+  let pytestCollectionOutput = "";
+  const pytestCollection = await engine.executeCommand("pytest", [
+    pytestGeneratedPath, "--collect-only", "--capture=no", "-q",
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestCollectionOutput = (pytestCollectionOutput + event.text).slice(-32768); },
+  });
+  assert.equal(pytestCollection.status, "succeeded",
+    "hrp pytest must pass collection-only and capture options through to pytest: " +
+      JSON.stringify(pytestCollection) + "; output: " + pytestCollectionOutput.slice(-8000));
+  assert.ok(pytestCollectionOutput.includes(path.basename(pytestGeneratedPath)),
+    "pytest collection-only output must identify the generated testcase: " + pytestCollectionOutput.slice(-8000));
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   http2Fixture = await startHttp2FixtureServer();
