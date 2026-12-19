@@ -561,7 +561,7 @@ try {
   await access(path.join(scaffoldProjectPath, ".env"));
   await access(path.join(scaffoldProjectPath, ".gitignore"));
   await access(path.join(scaffoldProjectPath, "har", ".keep"));
-  await access(path.join(scaffoldProjectPath, "logs", ".keep"));
+  await access(path.join(scaffoldProjectPath, "results", ".keep"));
 
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
