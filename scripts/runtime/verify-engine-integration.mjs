@@ -510,11 +510,18 @@ try {
   // flag/exit-code parity; the full golden CLI matrix remains a release gate.
   async function verifyCliHelp(args, expected, label) {
     let output = "";
-    const result = await engine.execute(args, {
+    const executionOptions = {
       cwd: workspace,
       timeoutMs: 15000,
       onOutput: event => { output = (output + event.text).slice(-128 * 1024); },
-    });
+    };
+    // pytest is a Python-plugin command. Route its help invocation through
+    // executeCommand so the app-managed Python venv is injected; calling the
+    // low-level process API here makes upstream hrp create/install its own
+    // per-user Python environment during a supposedly embedded-runtime check.
+    const result = args[0] === "pytest"
+      ? await engine.executeCommand("pytest", args.slice(1), executionOptions)
+      : await engine.execute(args, executionOptions);
     assert.equal(result.status, "succeeded",
       "upstream " + label + " help must exit successfully: " + JSON.stringify(result) + "; output: " + output.slice(-8000));
     for (const fragment of expected) {
