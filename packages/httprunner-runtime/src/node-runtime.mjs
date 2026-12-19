@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 const SUPPORTED_TARGETS = Object.freeze(["darwin-arm64", "darwin-x64", "win32-arm64", "win32-x64"]);
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
-const VERSION = /^(24|26|27|28|29|30)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/;
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 function parseVersion(value) {
   if (typeof value !== "string" || !VERSION.test(value)) {
@@ -16,7 +16,7 @@ function parseVersion(value) {
   if (major === 26 && (minor < 13 || (minor === 13 && patch < 1))) {
     throw new Error("Node runtime must satisfy ^24.22.3 or >=26.13.1.");
   }
-  if (major === 25) throw new Error("Node.js 25 is not an approved Agent runtime line.");
+  if (major !== 24 && major < 26) throw new Error("Node runtime must satisfy ^24.22.3 or >=26.13.1.");
   return { major, minor, patch };
 }
 
@@ -40,7 +40,7 @@ export function validateNodeRuntimeManifest(manifest) {
   if (!manifest || manifest.schemaVersion !== 1 ||
       manifest.product !== "httprunner-harness" || manifest.runtime !== "Node.js" ||
       typeof manifest.version !== "string" || typeof manifest.releaseDate !== "string" ||
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(manifest.releaseDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(manifest.releaseDate) ||
       !manifest.artifacts || typeof manifest.artifacts !== "object" || Array.isArray(manifest.artifacts)) {
     throw new Error("Invalid managed Node runtime manifest.");
   }
