@@ -795,6 +795,48 @@ teststeps:
   assert.deepEqual(requestShapeCaptures.slice(logRequestsOffCaptureStart).map(item => item.query.source),
     [logRequestsOffMarker], "HttpRunner --log-requests-off must not prevent the actual HTTP request");
 
+
+  // Request logging suppression must cover sensitive payloads as well as URL
+  // details. The fixture confirms the real server still receives the complete
+  // POST request while the unique credential marker never reaches CLI output.
+  const privatePayloadMarker = "private-payload-secret-3a91d7";
+  const privatePayloadPath = path.join(workspace, "log-requests-off-payload.yaml");
+  await writeFile(privatePayloadPath, `config:
+  name: suppress sensitive request payload logging
+  base_url: ${baseUrl}
+teststeps:
+  - name: post sensitive payload with request logging disabled
+    request:
+      method: POST
+      url: /request-shapes?source=${privatePayloadMarker}
+      headers:
+        X-Harness-Test: ${privatePayloadMarker}
+        Content-Type: application/json
+      json:
+        credential: ${privatePayloadMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const privatePayloadCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(privatePayloadPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--log-requests-off"],
+    forbiddenOutput: privatePayloadMarker,
+  });
+  const privatePayloadCaptures = requestShapeCaptures.slice(privatePayloadCaptureStart);
+  assert.equal(privatePayloadCaptures.length, 1,
+    "request logging suppression must not skip the actual POST request");
+  assert.deepEqual(privatePayloadCaptures[0], {
+    method: "POST",
+    query: { source: privatePayloadMarker },
+    header: privatePayloadMarker,
+    cookie: null,
+    contentType: "application/json",
+    body: { credential: privatePayloadMarker },
+  }, "the server must receive the exact sensitive payload while request logging is disabled");
+
   // Verify --http-stat emits the real per-request latency trace and does not
   // alter request execution. The pinned engine's httpstat logger exposes its
   // structured duration map alongside the human-readable phase breakdown.
