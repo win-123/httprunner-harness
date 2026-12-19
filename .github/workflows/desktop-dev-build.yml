@@ -119,6 +119,7 @@ jobs:
       contents: write
     outputs:
       public_key: ${{ steps.signing.outputs.public_key }}
+      node_public_key: ${{ steps.signing.outputs.node_public_key }}
     steps:
       - name: Checkout harness
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -145,7 +146,13 @@ jobs:
           const publicPem = pair.publicKey.export({ type: "spki", format: "pem" });
           writeFileSync(process.env.RUNNER_TEMP + "/httprunner-dev-signing-key.pem", privatePem, { mode: 0o600 });
           process.stdout.write("::add-mask::" + privatePem.replace(/\n/g, "%0A") + "\n");
+          const nodePair = crypto.generateKeyPairSync("ed25519");
+          const nodePrivatePem = nodePair.privateKey.export({ type: "pkcs8", format: "pem" });
+          const nodePublicPem = nodePair.publicKey.export({ type: "spki", format: "pem" });
+          writeFileSync(process.env.RUNNER_TEMP + "/httprunner-node-dev-signing-key.pem", nodePrivatePem, { mode: 0o600 });
+          process.stdout.write("::add-mask::" + nodePrivatePem.replace(/\n/g, "%0A") + "\n");
           appendFileSync(process.env.GITHUB_OUTPUT, "public_key<<KEY_EOF\n" + publicPem + "KEY_EOF\n");
+          appendFileSync(process.env.GITHUB_OUTPUT, "node_public_key<<NODE_KEY_EOF\n" + nodePublicPem + "NODE_KEY_EOF\n");
           NODE
       - name: Create signed development manifest
         env:
@@ -156,7 +163,8 @@ jobs:
         shell: bash
         run: |
           HTTPRUNNER_MANIFEST_PRIVATE_KEY="$(cat "$RUNNER_TEMP/httprunner-dev-signing-key.pem")" node scripts/runtime/create-manifest.mjs
-          rm -f "$RUNNER_TEMP/httprunner-dev-signing-key.pem"
+          HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY="$(cat "$RUNNER_TEMP/httprunner-node-dev-signing-key.pem")" node scripts/runtime/create-node-manifest.mjs
+          rm -f "$RUNNER_TEMP/httprunner-dev-signing-key.pem" "$RUNNER_TEMP/httprunner-node-dev-signing-key.pem"
       - name: Publish runtime binaries first
         id: release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
@@ -165,7 +173,7 @@ jobs:
           name: HttpRunner Harness development runtime ${{ github.run_number }}
           prerelease: true
           make_latest: false
-          files: dist/runtime-*
+          files: |\n            dist/runtime-*\n            dist/node-manifest.json
       - name: Publish signed manifest after binaries
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
@@ -205,6 +213,8 @@ jobs:
         env:
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.public_key }}
           HTTPRUNNER_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/manifest.json
+          HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.node_public_key }}
+          HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/node-manifest.json
         run: node scripts/runtime/embed-public-key.mjs
       - name: Build and stage native process identity helper
         shell: pwsh
@@ -253,6 +263,8 @@ jobs:
         env:
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.public_key }}
           HTTPRUNNER_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/manifest.json
+          HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.node_public_key }}
+          HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/node-manifest.json
         run: node scripts/runtime/embed-public-key.mjs
       - name: Build universal native process identity helper
         run: |
@@ -382,6 +394,8 @@ jobs:
     env:
       HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.public_key }}
       HTTPRUNNER_RELEASE_TAG: httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}
+      HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.node_public_key }}
+      HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/node-manifest.json
     steps:
       - name: Checkout harness
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -393,3 +407,5 @@ jobs:
         run: gh release download "$HTTPRUNNER_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir dist
       - name: Verify manifest signature, runtime hashes and installer architectures
         run: node scripts/verify-development-release.mjs
+      - name: Verify independent signed Node runtime manifest
+        run: node scripts/runtime/verify-node-manifest.mjs
