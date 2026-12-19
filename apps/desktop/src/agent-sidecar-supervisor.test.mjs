@@ -6,7 +6,9 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 
 function fakeChild() {
   const child = new EventEmitter();
-  child.pid = 4321;\n  child.exitCode = null;\n  child.signalCode = null;
+  child.pid = 4321;
+  child.exitCode = null;
+  child.signalCode = null;
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
