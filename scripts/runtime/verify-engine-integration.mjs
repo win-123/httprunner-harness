@@ -476,6 +476,20 @@ try {
     "--mcp-config", "--enable-auto-popup-handler",
   ], "run");
 
+  // Exercise help for every public root command. This catches accidentally
+  // omitted command registrations in the embedded binary, beyond root help.
+  for (const command of [
+    "adb", "build", "completion", "ios", "mcp-server", "mcphost",
+    "pytest", "report", "server", "startproject", "wiki",
+  ]) {
+    await verifyCliHelp([command, "--help"], [], command);
+  }
+  await verifyCliHelp(["pytest", "--help"], ["--capture", "--junitxml"], "pytest");
+  await verifyCliHelp(["report", "--help"], [], "report");
+  await verifyCliHelp(["server", "--help"], [], "server");
+  await verifyCliHelp(["mcp-server", "--help"], [], "mcp-server");
+  await verifyCliHelp(["mcphost", "--help"], [], "mcphost");
+
   // Verify the built-in HttpRunner converter itself, not a Harness-side
   // reimplementation: convert a representative curl command to YAML, then
   // execute the generated testcase with the same pinned hrp binary.
