@@ -512,7 +512,11 @@ try {
     let output = "";
     const executionOptions = {
       cwd: workspace,
-      timeoutMs: 15000,
+      // The first Windows pytest invocation may bootstrap the bundled
+      // HttpRunner Python plugin environment. The observed cold start took
+      // about 18 seconds, so keep a bounded 60-second allowance for this
+      // one-time initialization without weakening other CLI help timeouts.
+      timeoutMs: args[0] === "pytest" ? 60000 : 15000,
       onOutput: event => { output = (output + event.text).slice(-128 * 1024); },
     };
     // pytest is a Python-plugin command. Route its help invocation through
