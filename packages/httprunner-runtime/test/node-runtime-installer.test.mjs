@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { downloadVerifiedNodeRuntimeArchive } from "../src/node-runtime-installer.mjs";
 
-function signedFixture({ bytes = Buffer.from("verified-node-runtime-archive"), target = "darwin-arm64" } = {}) {
+function signedFixture({ bytes = Buffer.alloc(1024 * 1024 + 16, 0x5a), target = "darwin-arm64" } = {}) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   const version = "24.22.3";
   const artifacts = {};
@@ -70,7 +70,7 @@ test("rejects tampered archive bytes and removes partial files", async () => {
     await assert.rejects(downloadVerifiedNodeRuntimeArchive({
       appDataDir: root, manifestEnvelope: fixture.manifestEnvelope,
       publicKeyPem: fixture.publicKeyPem, platform: "darwin", arch: "arm64",
-      fetchImpl: async url => response(url, Buffer.from("tampered")),
+      fetchImpl: async url => response(url, Buffer.alloc(fixture.bytes.length, 0x41)),
     }), /SHA-256 verification failed/);
     assert.deepEqual(await readdir(path.join(root, "runtime", "node-downloads")), []);
   } finally { await rm(root, { recursive: true, force: true }); }
