@@ -1200,6 +1200,23 @@ teststeps:
       JSON.stringify(pytestCollection) + "; output: " + pytestCollectionOutput.slice(-8000));
   assert.ok(pytestCollectionOutput.includes(path.basename(pytestGeneratedPath)),
     "pytest collection-only output must identify the generated testcase: " + pytestCollectionOutput.slice(-8000));
+
+  // Pytest also accepts options before the positional testcase path. Verify
+  // hrp's passthrough wrapper preserves this common CI invocation form rather
+  // than only supporting the testcase-first form above.
+  let pytestOptionsFirstOutput = "";
+  const pytestOptionsFirst = await engine.executeCommand("pytest", [
+    "--collect-only", "--capture=no", "-q", pytestGeneratedPath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestOptionsFirstOutput = (pytestOptionsFirstOutput + event.text).slice(-32768); },
+  });
+  assert.equal(pytestOptionsFirst.status, "succeeded",
+    "hrp pytest must accept standard pytest options before the testcase path: " +
+      JSON.stringify(pytestOptionsFirst) + "; output: " + pytestOptionsFirstOutput.slice(-8000));
+  assert.ok(pytestOptionsFirstOutput.includes(path.basename(pytestGeneratedPath)),
+    "options-first pytest collection must identify the generated testcase: " +
+      pytestOptionsFirstOutput.slice(-8000));
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
