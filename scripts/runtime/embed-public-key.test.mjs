@@ -55,3 +55,49 @@ test("rejects insecure or credential-bearing runtime manifest URLs", async () =>
   assert.throws(() => validateManifestUrl("https://user:pass@example.test/manifest.json"), /must use HTTPS/);
   assert.throws(() => validateManifestUrl("not a URL"), /valid HTTPS URL/);
 });
+
+
+test("embeds an independent Node runtime trust anchor and manifest URL", async () => {
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { embedPublicKey } = await import("./embed-public-key.mjs");
+  const httpKey = publicPem();
+  const nodeKey = publicPem();
+  const dir = await mkdtemp(path.join(os.tmpdir(), "runtime-anchor-"));
+  const output = path.join(dir, "trust-anchor.mjs");
+  try {
+    await embedPublicKey({
+      pem: httpKey,
+      manifestUrl: "https://example.test/httprunner/manifest.json",
+      nodePem: nodeKey,
+      nodeManifestUrl: "https://example.test/node/manifest.json",
+      output,
+    });
+    const source = await readFile(output, "utf8");
+    assert.match(source, /BUILT_IN_NODE_RUNTIME_PUBLIC_KEY/);
+    assert.ok(source.includes(JSON.stringify(nodeKey)));
+    assert.ok(source.includes("https://example.test/node/manifest.json"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("requires a complete and independent Node runtime trust anchor", async () => {
+  const { embedPublicKey } = await import("./embed-public-key.mjs");
+  const key = publicPem();
+  await assert.rejects(embedPublicKey({
+    pem: publicPem(),
+    manifestUrl: "https://example.test/httprunner.json",
+    nodePem: key,
+    nodeManifestUrl: null,
+    output: "/tmp/unused-trust-anchor.mjs",
+  }), /requires both/);
+  await assert.rejects(embedPublicKey({
+    pem: key,
+    manifestUrl: "https://example.test/httprunner.json",
+    nodePem: key,
+    nodeManifestUrl: "https://example.test/node.json",
+    output: "/tmp/unused-trust-anchor.mjs",
+  }), /distinct signing key/);
+});

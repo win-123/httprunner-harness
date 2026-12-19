@@ -63,11 +63,23 @@ export function validateManifestUrl(value) {
 export async function embedPublicKey({
   pem = publicKeyFromEnvironment(),
   manifestUrl = process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL || DEFAULT_RUNTIME_MANIFEST_URL,
+  nodePem = process.env.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY,
+  nodeManifestUrl = process.env.HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL,
   output = path.resolve("packages/httprunner-runtime/src/trust-anchor.mjs"),
 } = {}) {
   const keys = validatePublicKeys(pem);
   const trustedManifestUrl = validateManifestUrl(manifestUrl);
-  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\nexport const BUILT_IN_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedManifestUrl)};\n`;
+  const hasNodeKey = nodePem !== undefined && nodePem !== null && nodePem !== "";
+  const hasNodeUrl = nodeManifestUrl !== undefined && nodeManifestUrl !== null && nodeManifestUrl !== "";
+  if (hasNodeKey !== hasNodeUrl) {
+    throw new Error("Node runtime trust anchor requires both a public key and a manifest URL.");
+  }
+  const nodeKey = hasNodeKey ? validatePublicKey(nodePem) : null;
+  if (nodeKey && keys.includes(nodeKey)) {
+    throw new Error("Node runtime must use a distinct signing key from the HttpRunner runtime.");
+  }
+  const trustedNodeManifestUrl = hasNodeUrl ? validateManifestUrl(nodeManifestUrl) : null;
+  const source = `// Generated during trusted desktop packaging. Do not edit by hand.\nexport const BUILT_IN_RUNTIME_PUBLIC_KEY = ${JSON.stringify(keys[0])};\nexport const BUILT_IN_RUNTIME_PUBLIC_KEYS = Object.freeze(${JSON.stringify(keys)});\nexport const BUILT_IN_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedManifestUrl)};\nexport const BUILT_IN_NODE_RUNTIME_PUBLIC_KEY = ${JSON.stringify(nodeKey)};\nexport const BUILT_IN_NODE_RUNTIME_MANIFEST_URL = ${JSON.stringify(trustedNodeManifestUrl)};\n`;
   await writeFile(output, source, { encoding: "utf8", mode: 0o600 });
   return output;
 }
