@@ -725,7 +725,7 @@ teststeps:
   // converter output in CI logs; a zero exit status alone is not acceptance.
   const pytestWorkspaceEntries = await readdir(workspace);
   const pytestGeneratedCandidates = pytestWorkspaceEntries.filter(name =>
-    /^pytest[-_]native.*\\.py$/i.test(name),
+    /^pytest[-_]native.*\.py$/i.test(name),
   );
   console.log(JSON.stringify({
     integrationStage: "pytest-conversion-artifacts",
