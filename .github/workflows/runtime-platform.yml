@@ -31,7 +31,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: '24.22.3'
       - name: Test runtime manager on native filesystem
         run: node --test packages/httprunner-runtime/test/runtime-manager.test.mjs
       - name: Test signed Node runtime manifest on native platform
@@ -55,7 +55,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: '24.22.3'
       - name: Test Workbench history locking on native filesystem
         run: node --test apps/workbench/test/run-store.test.mjs
 
@@ -75,7 +75,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: '24.22.3'
       - name: Test workspace file safety and browser UI on native filesystem
         run: node --test apps/workbench/test/workspace-files.test.mjs apps/workbench/test/workflow-download-ui.test.mjs
 
@@ -95,7 +95,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: '24.22.3'
       - name: Install workspace dependencies
         run: npm ci --package-lock=true --no-audit --no-fund
       - name: Test cross-process workspace execution locking
