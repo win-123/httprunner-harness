@@ -548,6 +548,14 @@ teststeps:
       - check: status_code
         assert: equals
         expect: 200
+  - name: must not run after testcase timeout
+    request:
+      method: GET
+      url: /request-shapes?source=case-timeout-followup
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
 `);
   for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
   const saveTestsCaptureStart = requestShapeCaptures.length;
