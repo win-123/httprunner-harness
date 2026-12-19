@@ -344,8 +344,12 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     // under failfast. Accept that process result only for negative fixtures;
     // the structured summary below remains authoritative and must prove that
     // the expected validation failure actually occurred.
-    assert.ok(result.status === "succeeded" || (!expectedSuccess && result.status === "failed"),
+    assert.ok(result.status === "succeeded" || (!expectedSuccess && result.status === "failed") || (options.allowFailedProcess === true && result.status === "failed"),
       `HttpRunner process did not complete for ${path.basename(testcasePath)}: ${result.status} (exit ${result.exitCode}); output: ${output.slice(-8000)}`);
+    if (Number.isInteger(options.expectedExitCode)) {
+      assert.equal(result.exitCode, options.expectedExitCode,
+        `HttpRunner must return exit code ${options.expectedExitCode} for ${path.basename(testcasePath)}; output: ${output.slice(-8000)}`);
+    }
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
     const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
@@ -852,8 +856,14 @@ teststeps:
         expect: 200
 `);
   const slowCaptureStart = slowRequestCaptures.length;
-  await executeOverlay(caseTimeoutPath, {}, false, 1, {
+  await executeOverlay(caseTimeoutPath, {}, true, 1, {
     expectedTeststeps: 1,
+    // The upstream runner reports a testcase-step timeout as a non-zero CLI
+    // exit while retaining a successful summary for the completed first step.
+    // The timeout contract is that no subsequent step executes.
+    allowFailedProcess: true,
+    expectedExitCode: 39,
+    requiredOutput: ["session runner timeout"],
     runArgs: ["--case-timeout", "0.5"],
   });
   const timedSlowRequests = slowRequestCaptures.slice(slowCaptureStart);
