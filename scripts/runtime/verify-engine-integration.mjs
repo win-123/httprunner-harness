@@ -537,6 +537,32 @@ try {
     "--case-timeout", "--mcp-config", "--enable-auto-popup-handler",
   ], "run");
 
+  // Exercise the real upstream project scaffold command, not just its help.
+  // Use --empty to avoid introducing Python/Go plugin toolchain dependencies;
+  // verify the canonical project metadata and JSON testcase are usable files.
+  const scaffoldRoot = path.join(workspace, "scaffold-acceptance");
+  const scaffoldProjectName = "native-empty-project";
+  const scaffoldProjectPath = path.join(scaffoldRoot, scaffoldProjectName);
+  await mkdir(scaffoldRoot, { recursive: true });
+  const scaffoldResult = await engine.executeCommand("startproject", [
+    scaffoldProjectName, "--empty",
+  ], { cwd: scaffoldRoot, timeoutMs: 30000 });
+  assert.equal(scaffoldResult.status, "succeeded",
+    "pinned hrp startproject --empty must create a project: " + JSON.stringify(scaffoldResult));
+  const scaffoldMetadata = JSON.parse(await readFile(path.join(scaffoldProjectPath, "proj.json"), "utf8"));
+  assert.equal(scaffoldMetadata.project_name, scaffoldProjectName,
+    "scaffold metadata must preserve the requested project name");
+  assert.ok(typeof scaffoldMetadata.hrp_version === "string" && scaffoldMetadata.hrp_version.length > 0,
+    "scaffold metadata must include the pinned HttpRunner version");
+  const scaffoldJsonPath = path.join(scaffoldProjectPath, "testcases", "requests.json");
+  const scaffoldJson = JSON.parse(await readFile(scaffoldJsonPath, "utf8"));
+  assert.ok(scaffoldJson.config && Array.isArray(scaffoldJson.teststeps),
+    "empty scaffold must include a valid JSON HttpRunner testcase");
+  await access(path.join(scaffoldProjectPath, ".env"));
+  await access(path.join(scaffoldProjectPath, ".gitignore"));
+  await access(path.join(scaffoldProjectPath, "har", ".keep"));
+  await access(path.join(scaffoldProjectPath, "logs", ".keep"));
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
