@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, shell, ipcMain } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
+import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { access } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -85,6 +86,12 @@ app.whenReady().then(async () => {
   try {
     app.setAppUserModelId("com.httprunner.harness");
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
+    registerAgentIpcHandlers({
+      ipcMain,
+      getSupervisor: () => agentSidecarSupervisor,
+      isTrustedSender: sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
+        && sender === mainWindow.webContents),
+    });
     process.env.HTTPRUNNER_HARNESS_WORKSPACE =
       process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
     managedNodeRuntime = await prepareManagedNodeRuntime({
