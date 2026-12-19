@@ -41,7 +41,7 @@ test("authenticates release metadata before invoking the managed runtime install
   });
   assert.equal(result.manifestVersion, "24.22.3");
   assert.equal(result.target, "darwin-arm64");
-  assert.equal(installArgs.manifestEnvelope, envelope);
+  assert.deepEqual(installArgs.manifestEnvelope, envelope);
 });
 
 test("rejects an invalid signature without invoking the installer", async () => {
