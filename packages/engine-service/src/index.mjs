@@ -109,7 +109,7 @@ export class HttpRunnerEngineService {
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1) throw new RangeError("timeoutMs must be a positive finite number.");
     if (signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const child = await this.runtimeManager.spawnHrp(args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let settled = false, timedOut = false, abortListener, timer, terminationTimer, leaseReleased = false;
+    let settled = false, timedOut = false, processExited = false, abortListener, timer, terminationTimer, leaseReleased = false;
     const releaseLease = async () => {
       if (leaseReleased) return;
       leaseReleased = true;
@@ -124,7 +124,7 @@ export class HttpRunnerEngineService {
       const finish = result => { if (settled) return; settled = true; cleanup(); Promise.resolve(releaseLease()).then(() => resolve(result), reject); };
       const fail = error => { if (settled) return; settled = true; cleanup(); Promise.resolve(releaseLease()).then(() => reject(error), releaseError => reject(new AggregateError([error, releaseError], "HttpRunner execution failed and its project Python lease could not be released."))); };
       const stop = () => {
-        if (settled || child.exitCode !== null && child.exitCode !== undefined) return;
+        if (settled || processExited || child.exitCode !== null && child.exitCode !== undefined) return;
         if (!child.killed) {
           try { child.kill("SIGTERM"); }
           catch { try { child.kill("SIGKILL"); } catch {} }
@@ -150,9 +150,20 @@ export class HttpRunnerEngineService {
         });
       }
       child.once("error", fail);
+      // "exit" precedes "close": the latter waits for stdio to drain. Once the
+      // process has exited, that drain period must not be reported as a timeout.
+      child.once("exit", () => {
+        processExited = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (terminationTimer) { clearTimeout(terminationTimer); terminationTimer = null; }
+      });
       child.once("close", (code, childSignal) => { const status = timedOut ? "timed_out" : signal?.aborted ? "cancelled" : code === 0 ? "succeeded" : "failed"; finish({ status, exitCode: code, signal: childSignal }); });
       abortListener = stop; signal?.addEventListener("abort", abortListener, { once: true }); if (signal?.aborted) stop();
-      timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+      timer = setTimeout(() => {
+        if (settled || processExited || child.exitCode !== null && child.exitCode !== undefined) return;
+        timedOut = true;
+        stop();
+      }, timeoutMs);
     });
   }
 }
