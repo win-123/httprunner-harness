@@ -158,3 +158,41 @@ test("shutdown during SDK loading prevents late runtime construction", async () 
   assert.ok(frames.some(frame => frame.id === 21 && frame.error));
   assert.equal(sidecar.getState(), "closed");
 });
+
+test("closing during an active prompt rejects the prompt waiting on host approval", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const errorOutput = new PassThrough();
+  const chunks = [];
+  output.on("data", chunk => chunks.push(chunk.toString()));
+  let approvalHandler;
+  let harnessClosed = false;
+  let runReject;
+  const sidecar = createAgentSidecar({
+    input, output, errorOutput,
+    sdkLoader: async () => ({ DeepSeekHarness: class {
+      constructor() { this.client = { start() {}, onRequest(handler) { approvalHandler = handler; } }; }
+      async start() {}
+      async run() {
+        const approval = approvalHandler("approval/request", { sessionId: "shutdown-session", toolName: "httprunner.run_testcase" });
+        await new Promise(resolve => setImmediate(resolve));
+        runReject = () => approval.catch(() => {});
+        return approval.then(() => ({ finalResponse: "unexpected" }));
+      }
+      async close() { harnessClosed = true; }
+    } }),
+  });
+  await sidecar.handleFrame({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    workspace: "/workspace", dshHome: "/data/dsh", provider: "deepseek-official", model: "deepseek-v4-flash",
+  } });
+  const prompt = sidecar.handleFrame({ jsonrpc: "2.0", id: 2, method: "prompt", params: { input: "run selected case", sessionId: "shutdown-session" } });
+  for (let attempt = 0; attempt < 20 && !runReject; attempt += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof runReject, "function", "the SDK prompt should be waiting for host approval");
+  assert.ok(chunks.join("").includes("approval/request"));
+  await sidecar.close();
+  await prompt;
+  assert.equal(harnessClosed, true);
+  assert.equal(sidecar.getState(), "closed");
+  const frames = chunks.join("").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  assert.ok(frames.some(frame => frame.id === 2 && frame.error), "the interrupted prompt should return a JSON-RPC error");
+});
