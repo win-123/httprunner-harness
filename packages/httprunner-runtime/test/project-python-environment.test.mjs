@@ -348,3 +348,37 @@ test("terminates a project dependency command that exceeds its execution timeout
     );
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("cleanup preserves a project environment while a usage lease is active", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-lease-"));
+  try {
+    const project = path.join(root, "project");
+    const data = path.join(root, "data");
+    await mkdir(project);
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: data, pythonExecutable: "/managed/python", spawnImpl: fakeSpawn(),
+    });
+    const hashes = [];
+    for (const version of ["2.32.1", "2.32.2"]) {
+      await writeFile(path.join(project, "requirements.txt"), "requests==" + version + "\\n");
+      const inspection = await manager.inspect(project);
+      hashes.push(inspection.sha256);
+      await manager.install(project, { expectedSha256: inspection.sha256 });
+    }
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const current = await manager.inspect(project);
+    await manager.install(project, { expectedSha256: current.sha256 });
+    const lease = await manager.acquireUsageLease(project);
+    assert.ok(lease);
+    assert.equal(lease.sha256, current.sha256);
+    const cleanup = await manager.cleanup(project, { keep: 1 });
+    assert.ok(cleanup.retained.includes(current.sha256));
+    assert.ok(cleanup.removed.includes(hashes[0]));
+    await (await import("node:fs/promises")).access(lease.venvPython);
+    await lease.release();
+    const afterRelease = await manager.cleanup(project, { keep: 1 });
+    assert.equal(afterRelease.removed.length, 1);
+    assert.equal((await manager.list(project)).environments.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

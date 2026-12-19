@@ -147,6 +147,31 @@ export class ProjectPythonEnvironmentManager {
   }
 
 
+  async acquireUsageLease(projectRoot, relativePath = "requirements.txt") {
+    const environment = await this.resolve(projectRoot, relativePath);
+    if (!environment) return null;
+    const releaseLock = await acquireCrossProcessLock(environment.venvDir);
+    const leasePath = path.join(environment.venvDir, ".usage-lease-" + process.pid + "-" + crypto.randomUUID() + ".json");
+    try {
+      await writeFile(leasePath, JSON.stringify({
+        pid: process.pid,
+        token: crypto.randomUUID(),
+        createdAt: Date.now(),
+      }), { flag: "wx", mode: 0o600 });
+    } finally {
+      await releaseLock();
+    }
+    let released = false;
+    return {
+      ...environment,
+      release: async () => {
+        if (released) return;
+        released = true;
+        await rm(leasePath, { force: true });
+      },
+    };
+  }
+
   async list(projectRoot, relativePath = "requirements.txt") {
     const root = await realpath(projectRoot);
     const projectId = crypto.createHash("sha256").update(root).digest("hex");
@@ -201,6 +226,24 @@ export class ProjectPythonEnvironmentManager {
       try {
         const info = await lstat(target);
         if (!info.isDirectory() || info.isSymbolicLink()) continue;
+        const entries = await readdir(target);
+        let inUse = false;
+        for (const name of entries.filter(value => value.startsWith(".usage-lease-") && value.endsWith(".json"))) {
+          const leasePath = path.join(target, name);
+          let lease;
+          try { lease = JSON.parse(await readFile(leasePath, "utf8")); }
+          catch { inUse = true; continue; }
+          if (!Number.isInteger(lease.pid) || lease.pid < 1) { inUse = true; continue; }
+          try { process.kill(lease.pid, 0); inUse = true; }
+          catch (error) {
+            if (error.code === "ESRCH") await rm(leasePath, { force: true });
+            else inUse = true;
+          }
+        }
+        if (inUse) {
+          retained.add(item.storageKey);
+          continue;
+        }
         await rm(target, { recursive: true, force: false });
         removed.push(item.storageKey);
       } catch (error) {
