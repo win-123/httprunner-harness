@@ -2326,13 +2326,18 @@ teststeps:
     "Go scaffold must include the canonical Sum custom function");
   let goPluginBuildOutput = "";
   console.log(JSON.stringify({ integrationStage: "go-plugin-build-start" }));
-  const goPluginBuild = await engine.executeCommand("build", ["debugtalk.go"], {
+  const goPluginBuild = await engine.executeCommand("build", ["debugtalk.go", "-o", goPluginProject], {
     cwd: path.dirname(goPluginSource), timeoutMs: 300000,
     onOutput: event => { goPluginBuildOutput = (goPluginBuildOutput + event.text).slice(-32768); },
   });
   assert.equal(goPluginBuild.status, "succeeded",
     "HttpRunner must build the Go plugin into debugtalk.bin: " + JSON.stringify(goPluginBuild) + "; output: " + goPluginBuildOutput);
-  const goPluginBinary = path.join(goPluginProject, "plugin", "debugtalk.bin");
+  // HttpRunner's documented Go plugin layout places debugtalk.bin at the
+  // project root (the same root used for testcase execution), even though the
+  // scaffold keeps debugtalk.go under plugin/. Without -o, hrp build writes
+  // the binary beside the source and the engine cannot discover it from the
+  // project root.
+  const goPluginBinary = path.join(goPluginProject, "debugtalk.bin");
   const goPluginBinaryStat = await stat(goPluginBinary);
   assert.ok(goPluginBinaryStat.isFile() && goPluginBinaryStat.size > 0,
     "Go plugin build must produce a non-empty debugtalk.bin");
@@ -2342,7 +2347,7 @@ teststeps:
   // Place the testcase beside debugtalk.bin: upstream LocatePlugin searches
   // upward from the testcase directory and does not recursively search child
   // directories such as the scaffold's plugin/ folder.
-  const goPluginCase = path.join(path.dirname(goPluginSource), "go-custom-function.yaml");
+  const goPluginCase = path.join(goPluginProject, "go-custom-function.yaml");
   await writeFile(goPluginCase, `config:
   name: real HttpRunner Go plugin custom function
   base_url: ${baseUrl}
