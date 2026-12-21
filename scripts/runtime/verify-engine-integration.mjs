@@ -2367,7 +2367,8 @@ teststeps:
 `);
   hookRequests.length = 0;
   console.log(JSON.stringify({ integrationStage: "go-plugin-runtime-start" }));
-  await executeOverlay(goPluginCase, {}, true, 1, { cwd: goPluginProject });
+  // Enable upstream plugin-process debug logs so registration/handshake failures are visible in CI output.
+  await executeOverlay(goPluginCase, {}, true, 1, { cwd: goPluginProject, runArgs: ["--log-plugin"] });
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "real HttpRunner must invoke the compiled Go plugin custom function from a testcase");
 
