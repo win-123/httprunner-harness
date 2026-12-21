@@ -2351,6 +2351,7 @@ teststeps:
   await writeFile(goPluginCase, `config:
   name: real HttpRunner Go plugin custom function
   base_url: ${baseUrl}
+  plugin: {}
   variables:
     go_sum_result: "${"${Sum(19, 23)}"}"
 teststeps:
