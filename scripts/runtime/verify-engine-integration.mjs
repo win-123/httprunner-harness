@@ -2337,8 +2337,8 @@ teststeps:
   assert.ok(goPluginBinaryStat.isFile() && goPluginBinaryStat.size > 0,
     "Go plugin build must produce a non-empty debugtalk.bin");
   const goPluginGeneratedSource = await readFile(path.join(path.dirname(goPluginSource), "debugtalk_gen.go"), "utf8");
-  assert.match(goPluginGeneratedSource, /Register\("sum",\s*Sum\)/,
-    "HttpRunner Go plugin build must register the scaffold Sum function using its normalized lowercase name");
+  assert.match(goPluginGeneratedSource, /Register\("Sum",\s*Sum\)/,
+    "HttpRunner Go plugin build must register the scaffold Sum function using its exported Go name");
   // Place the testcase beside debugtalk.bin: upstream LocatePlugin searches
   // upward from the testcase directory and does not recursively search child
   // directories such as the scaffold's plugin/ folder.
@@ -2347,7 +2347,7 @@ teststeps:
   name: real HttpRunner Go plugin custom function
   base_url: ${baseUrl}
   variables:
-    go_sum_result: "${"${sum(19, 23)}"}"
+    go_sum_result: "${"${Sum(19, 23)}"}"
 teststeps:
   - name: invoke Go plugin function
     request:
