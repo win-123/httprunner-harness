@@ -71,6 +71,11 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     const runner = await readFile(path.join(root, "runner.go"), "utf8");
     const response = await readFile(path.join(root, "step_request_response.go"), "utf8");
     assert.match(runner, /CLI mode keeps a nil testing reporter/);
+    const yamlConverter = await readFile(path.join(convertDir, "to_yaml.go"), "utf8");
+    assert.match(yamlConverter, /case hrp\.Validator:/,
+      "JSON numeric expectations must be normalized after compatibility conversion wraps validators in hrp.Validator");
+    assert.match(yamlConverter, /item\.Expect = normalizeJSONNumberForYAML\(item\.Expect\)/);
+    assert.match(yamlConverter, /hrp "github\.com\/httprunner\/httprunner\/v5"/);
     const convertCommand = await readFile(path.join(cmdDir, "convert.go"), "utf8");
     assert.match(convertCommand, /propagate testcase conversion errors to the CLI exit status/);
     assert.match(convertCommand, /return errors\.Wrapf\(err, "convert case failed: %s", file\)/);
