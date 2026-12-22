@@ -951,6 +951,32 @@ teststeps:
     "--to-yaml must take precedence over --to-json when both are enabled");
   await executeOverlay(precedenceYamlOutput, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
 
+  // Both documented YAML suffixes are valid source extensions.
+  const ymlAliasInput = path.join(workspace, "convert-yml-alias.yml");
+  const ymlAliasOutput = path.join(workspace, "convert-yml-alias-output");
+  await mkdir(ymlAliasOutput, { recursive: true });
+  await writeFile(ymlAliasInput, `config:
+  name: yaml yml extension alias
+  base_url: ${baseUrl}
+teststeps:
+  - name: yml extension testcase
+    request:
+      method: GET
+      url: /request-shapes?source=yml-alias
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const ymlAliasConversion = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-json", "--output-dir", ymlAliasOutput, ymlAliasInput,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(ymlAliasConversion.status, "succeeded",
+    "hrp convert must accept .yml as a YAML source extension: " + JSON.stringify(ymlAliasConversion));
+  const ymlAliasJsonOutput = path.join(ymlAliasOutput, "convert-yml-alias_test.json");
+  await access(ymlAliasJsonOutput);
+  await executeOverlay(ymlAliasJsonOutput, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
