@@ -785,8 +785,8 @@ try {
     mkdir(unmatchedConvertDir, { recursive: true }),
     mkdir(emptyConvertOutput, { recursive: true }),
     mkdir(unmatchedConvertOutput, { recursive: true }),
-    writeFile(path.join(unmatchedConvertDir, "only.yaml"), "config: {}\\nteststeps: []\\n"),
   ]);
+  await writeFile(path.join(unmatchedConvertDir, "only.yaml"), "config: {}\\nteststeps: []\\n");
   const emptyDirectoryConversion = await engine.executeCommand("convert", [
     "--from-json", "--to-json", "--output-dir", emptyConvertOutput, emptyConvertDir,
   ], { cwd: workspace, timeoutMs: 30000 });
@@ -858,6 +858,27 @@ try {
   await assert.rejects(access(path.join(workspace, "convert-missing-output-dir_test.yaml")), { code: "ENOENT" },
     "failed conversion must not silently fall back to the source directory");
 
+  // A missing input path with a supported extension must be treated as a
+  // conversion error, not silently skipped as an unsupported file.
+  const missingInputPath = path.join(workspace, "convert-input-file-does-not-exist.json");
+  const missingInputOutputDir = path.join(workspace, "convert-missing-input-output");
+  const missingInputOutput = path.join(missingInputOutputDir, "convert-input-file-does-not-exist_test.yaml");
+  await mkdir(missingInputOutputDir, { recursive: true });
+  let missingInputText = "";
+  const missingInputConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", missingInputOutputDir, missingInputPath,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { missingInputText = (missingInputText + event.text).slice(-32768); },
+  });
+  assert.equal(missingInputConversion.status, "failed",
+    "hrp convert must fail for a nonexistent supported input path: " +
+      JSON.stringify(missingInputConversion) + "; output: " + missingInputText.slice(-12000));
+  assert.match(missingInputText, /convert case failed/i,
+    "missing input path must emit the conversion failure diagnostic");
+  await assert.rejects(access(missingInputOutput), { code: "ENOENT" },
+    "failed conversion must not create an output testcase for a missing input");
+
   // Directory conversion continues after a bad entry: the lexically earlier
   // valid testcase is emitted, the malformed testcase is skipped, and the
   // command reports the aggregate failure through a non-zero exit status.
@@ -866,6 +887,8 @@ try {
   await Promise.all([
     mkdir(mixedConvertInput, { recursive: true }),
     mkdir(mixedConvertOutput, { recursive: true }),
+  ]);
+  await Promise.all([
     writeFile(path.join(mixedConvertInput, "a-valid.json"), JSON.stringify(makeBatchCase("mixed-valid"), null, 2)),
     writeFile(path.join(mixedConvertInput, "z-invalid.json"), "{ invalid json"),
   ]);

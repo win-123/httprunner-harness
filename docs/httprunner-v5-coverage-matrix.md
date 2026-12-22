@@ -172,3 +172,11 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Inspected the pinned upstream CLI: `hrp convert` accepts one or more positional paths and processes them in argument order; each directory contributes its immediate entries. The converter derives output filenames from the source basename plus `_test`, under `--output-dir` when supplied.
 - The JSON output path is written through the upstream file-dump helper. Added real-engine tests to establish the observable collision contract rather than relying on filename assumptions: multiple explicit inputs with the same basename target one output, the later argument wins, and an already-existing output file is replaced.
 - Both resulting artifacts are executed by the pinned engine after conversion. These cases remain pending acceptance until the current real-engine workflow passes.
+
+
+## Convert missing-path and fixture-ordering correction — 2026-12-22
+
+- The full pinned real-engine suite on Linux completed successfully for Harness commit `202cbd8c`, including the newly added Curl `.curl` alias and missing-`--output-dir` conversion fixtures.
+- Native Windows executed the same suite but stopped during test-fixture setup: directory creation and a file write were scheduled concurrently, allowing the write to race ahead of its parent directory. This is a test-harness ordering defect, not an HttpRunner conversion failure. The affected directory and mixed-batch fixtures are being changed to await directory creation before writing their files.
+- Added a focused missing-input-path fixture: a nonexistent `.json` path is passed explicitly with `--from-json --to-yaml`; the CLI must return failure, emit `convert case failed`, and leave no output file.
+- Windows and macOS native acceptance for these latest conversion fixtures remains pending until the corrected workflow completes successfully.
