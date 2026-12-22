@@ -580,12 +580,12 @@ try {
   // generated artifact. This proves JSON is a first-class runtime format,
   // not merely a project-scaffold or import/export side effect.
   const jsonNativeDir = path.join(workspace, "json-native-roundtrip");
-  const jsonToYamlDir = path.join(workspace, "json-native-to-yaml");
-  const yamlToJsonDir = path.join(workspace, "json-yaml-to-json");
+  const nativeRoundTripJsonToYamlResultDir = path.join(workspace, "json-native-to-yaml");
+  const nativeRoundTripYamlToJsonResultDir = path.join(workspace, "json-yaml-to-json");
   await Promise.all([
     mkdir(jsonNativeDir, { recursive: true }),
-    mkdir(jsonToYamlDir, { recursive: true }),
-    mkdir(yamlToJsonDir, { recursive: true }),
+    mkdir(nativeRoundTripJsonToYamlResultDir, { recursive: true }),
+    mkdir(nativeRoundTripYamlToJsonResultDir, { recursive: true }),
   ]);
   const jsonNativePath = path.join(jsonNativeDir, "native-json-input.json");
   await writeFile(jsonNativePath, JSON.stringify({
@@ -620,35 +620,35 @@ try {
     body: { format: "json", enabled: true },
   }, "native JSON execution must preserve method, query, headers and JSON request body");
 
-  const jsonToYaml = await engine.executeCommand("convert", [
-    "--from-json", "--to-yaml", "--output-dir", jsonToYamlDir, jsonNativePath,
+  const nativeRoundTripJsonToYamlResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", nativeRoundTripJsonToYamlResultDir, jsonNativePath,
   ], { cwd: workspace, timeoutMs: 30000 });
-  assert.equal(jsonToYaml.status, "succeeded",
-    "pinned hrp convert must convert a native JSON testcase to YAML: " + JSON.stringify(jsonToYaml));
-  const generatedYamlCandidates = (await readdir(jsonToYamlDir)).filter(name => name.toLowerCase().endsWith(".yaml") || name.toLowerCase().endsWith(".yml"));
-  assert.equal(generatedYamlCandidates.length, 1,
+  assert.equal(nativeRoundTripJsonToYamlResult.status, "succeeded",
+    "pinned hrp convert must convert a native JSON testcase to YAML: " + JSON.stringify(nativeRoundTripJsonToYamlResult));
+  const nativeRoundTripYamlCandidates = (await readdir(nativeRoundTripJsonToYamlResultDir)).filter(name => name.toLowerCase().endsWith(".yaml") || name.toLowerCase().endsWith(".yml"));
+  assert.equal(nativeRoundTripYamlCandidates.length, 1,
     "JSON-to-YAML conversion must produce exactly one YAML testcase");
-  const generatedYamlPath = path.join(jsonToYamlDir, generatedYamlCandidates[0]);
-  await access(generatedYamlPath);
+  const nativeRoundTripYamlPath = path.join(nativeRoundTripJsonToYamlResultDir, nativeRoundTripYamlCandidates[0]);
+  await access(nativeRoundTripYamlPath);
   requestShapeCaptures.length = 0;
-  await executeOverlay(generatedYamlPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  await executeOverlay(nativeRoundTripYamlPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
   assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
     "the YAML converted from JSON must execute the same request");
 
-  const yamlToJson = await engine.executeCommand("convert", [
-    "--from-yaml", "--to-json", "--output-dir", yamlToJsonDir, generatedYamlPath,
+  const nativeRoundTripYamlToJsonResult = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-json", "--output-dir", nativeRoundTripYamlToJsonResultDir, nativeRoundTripYamlPath,
   ], { cwd: workspace, timeoutMs: 30000 });
-  assert.equal(yamlToJson.status, "succeeded",
-    "pinned hrp convert must convert the generated YAML testcase back to JSON: " + JSON.stringify(yamlToJson));
-  const generatedJsonCandidates = (await readdir(yamlToJsonDir)).filter(name => name.toLowerCase().endsWith(".json"));
-  assert.equal(generatedJsonCandidates.length, 1,
+  assert.equal(nativeRoundTripYamlToJsonResult.status, "succeeded",
+    "pinned hrp convert must convert the generated YAML testcase back to JSON: " + JSON.stringify(nativeRoundTripYamlToJsonResult));
+  const nativeRoundTripJsonCandidates = (await readdir(nativeRoundTripYamlToJsonResultDir)).filter(name => name.toLowerCase().endsWith(".json"));
+  assert.equal(nativeRoundTripJsonCandidates.length, 1,
     "YAML-to-JSON conversion must produce exactly one JSON testcase");
-  const generatedJsonPath = path.join(yamlToJsonDir, generatedJsonCandidates[0]);
-  const generatedJson = JSON.parse(await readFile(generatedJsonPath, "utf8"));
-  assert.ok(generatedJson.config && Array.isArray(generatedJson.teststeps),
+  const nativeRoundTripJsonPath = path.join(nativeRoundTripYamlToJsonResultDir, nativeRoundTripJsonCandidates[0]);
+  const nativeRoundTripJson = JSON.parse(await readFile(nativeRoundTripJsonPath, "utf8"));
+  assert.ok(nativeRoundTripJson.config && Array.isArray(nativeRoundTripJson.teststeps),
     "YAML-to-JSON output must retain the canonical HttpRunner testcase structure");
   requestShapeCaptures.length = 0;
-  await executeOverlay(generatedJsonPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  await executeOverlay(nativeRoundTripJsonPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
   assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
     "the JSON converted back from YAML must execute the same request");
 
