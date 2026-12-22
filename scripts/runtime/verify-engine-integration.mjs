@@ -2500,7 +2500,7 @@ teststeps:
   await executeOverlay(pluginLogPath, {}, true, 1, {
     cwd: pluginLogProject,
     runArgs: ["--log-plugin"],
-    requiredOutput: ["set plugin log level", "level=DEBUG"],
+    requiredOutput: ["set plugin log level", "level=debug"],
   });
   assert.deepEqual(hookRequests, [{ value: "plugin-log-enabled" }],
     "HttpRunner --log-plugin must preserve real Python plugin function execution");
