@@ -361,7 +361,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
 }
 
 `;
-    const saveMarker = yamlMapMarker + "\\n\\treflect.ValueOf(testCase).Elem().Set(normalizeYAMLMapKeys(reflect.ValueOf(testCase).Elem()))\\n";
+    const saveMarker = yamlMapMarker + "\n\treflect.ValueOf(testCase).Elem().Set(normalizeYAMLMapKeys(reflect.ValueOf(testCase).Elem()))\n";
     runner = runner.replace("// saveJSONCase saves the original JSON case content to the results directory", yamlMapHelper + "// saveJSONCase saves the original JSON case content to the results directory");
     runner = runner.replace(saveAnchor, saveMarker + saveAnchor);
   }
