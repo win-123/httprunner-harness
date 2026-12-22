@@ -602,7 +602,7 @@ try {
         json: { format: "json", enabled: true },
       },
       validate: [
-        { check: "status_code", assert: "equals", expect: "200" },
+        { check: "status_code", assert: "equals", expect: 200 },
         { check: "body.body.format", assert: "equals", expect: "json" },
       ],
     }],
