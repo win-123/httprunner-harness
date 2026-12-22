@@ -262,7 +262,7 @@ export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
 }
 
 `;
-  source = source.replace(oldFunc, helper + marker + '\n' + oldFunc.replace('yamlPath := c.genOutputPath(suffixYAML)', 'for _, step := range c.tCase.Steps {\n\t\tif step == nil || step.Request == nil { continue }\n\t\tfor _, validator := range step.Request.Validators {\n\t\t\tif validator != nil { validator.Expect = normalizeJSONNumberForYAML(validator.Expect) }\n\t\t}\n\t}\n\tyamlPath := c.genOutputPath(suffixYAML)'));
+  source = source.replace(oldFunc, helper + marker + '\n' + oldFunc.replace('yamlPath := c.genOutputPath(suffixYAML)', 'for _, step := range c.tCase.Steps {\n\t\tif step == nil { continue }\n\t\tfor index, validator := range step.Validators {\n\t\t\tstep.Validators[index] = normalizeJSONNumberForYAML(validator)\n\t\t}\n\t}\n\tyamlPath := c.genOutputPath(suffixYAML)'));
   await writeFile(sourcePath, source, "utf8");
   return { jsonNumberYAMLPatched: true };
 }
