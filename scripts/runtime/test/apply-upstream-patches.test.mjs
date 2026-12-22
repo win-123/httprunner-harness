@@ -16,7 +16,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     await writeFile(path.join(convertDir, "to_yaml.go"), `package convert
 import "github.com/httprunner/httprunner/v5/internal/builtin"
 func (c *TCaseConverter) toYAML() (string, error) {
-  yamlPath := c.genOutputPath(suffixYAML)
+	yamlPath := c.genOutputPath(suffixYAML)
   _ = builtin.X
   return yamlPath, nil
 }
