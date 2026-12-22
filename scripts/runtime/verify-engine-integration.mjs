@@ -828,6 +828,36 @@ try {
       malformed.name + " input must not leave a generated testcase");
   }
 
+  // A missing --output-dir must fail explicitly rather than silently succeeding
+  // or writing the generated testcase beside the source file.
+  const missingOutputDirInput = path.join(workspace, "convert-missing-output-dir.json");
+  const missingOutputDir = path.join(workspace, "convert-output-dir-does-not-exist");
+  const missingOutputDirOutput = path.join(missingOutputDir, "convert-missing-output-dir_test.yaml");
+  await writeFile(missingOutputDirInput, JSON.stringify({
+    config: { name: "missing output directory", base_url: baseUrl },
+    teststeps: [{
+      name: "output path validation",
+      request: { method: "GET", url: "/request-shapes?source=missing-output-dir" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  let missingOutputDirText = "";
+  const missingOutputDirConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", missingOutputDir, missingOutputDirInput,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { missingOutputDirText = (missingOutputDirText + event.text).slice(-32768); },
+  });
+  assert.equal(missingOutputDirConversion.status, "failed",
+    "hrp convert must report a non-zero result when --output-dir does not exist: " +
+      JSON.stringify(missingOutputDirConversion) + "; output: " + missingOutputDirText.slice(-12000));
+  assert.match(missingOutputDirText, /convert case failed/i,
+    "missing --output-dir must emit the conversion failure diagnostic");
+  await assert.rejects(access(missingOutputDirOutput), { code: "ENOENT" },
+    "failed conversion must not create output under a nonexistent directory");
+  await assert.rejects(access(path.join(workspace, "convert-missing-output-dir_test.yaml")), { code: "ENOENT" },
+    "failed conversion must not silently fall back to the source directory");
+
   // Directory conversion continues after a bad entry: the lexically earlier
   // valid testcase is emitted, the malformed testcase is skipped, and the
   // command reports the aggregate failure through a non-zero exit status.
