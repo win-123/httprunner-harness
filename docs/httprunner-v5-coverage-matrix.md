@@ -155,3 +155,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - The fixture verifies that both matching JSON files in the directory are converted, a nonmatching YAML file is skipped, a nested JSON file is not recursively converted, input files remain unchanged, and both generated JSON testcases execute successfully against the local HTTP fixture server.
 - The tested behavior matches upstream `cmd/convert.go`: it reads the directory's immediate entries, then filters by the selected source format's extensions. It is intentionally non-recursive.
 - CI result for the prior `--profile` acceptance commit `2af7f681`: Linux real-engine integration completed successfully. The new directory fixture is pending CI on this commit.
+
+## Convert invalid-input and batch-error acceptance — 2026-12-22
+
+- Inspected the pinned upstream cmd/convert.go: directory entries are processed in sorted order, nonmatching extensions are skipped, and conversion errors are logged while iteration continues. The Harness-pinned CLI compatibility patch adapts the command result so conversion failures are reported as a non-zero command result.
+- Added real-engine fixtures for malformed JSON and YAML, empty input directories, directories with no matching source extensions, and mixed directories containing a valid testcase followed by malformed JSON.
+- The expected batch contract is explicit: empty/no-match directories succeed without output; malformed single-file conversions fail without a generated testcase; a mixed directory keeps the successful earlier output, skips the invalid entry, and returns a failed command result.
+- These are test assertions added to the integration suite; count them as accepted only after the matching real-engine workflow passes.

@@ -774,6 +774,88 @@ try {
   assert.deepEqual((await readdir(convertBatchInputDir)).sort(), ["batch-alpha.json", "batch-beta.json", "ignored.yaml", "nested"],
     "directory conversion must leave input files untouched");
 
+  // Empty directories and directories without a matching source extension
+  // are accepted as no-op conversions by the pinned upstream CLI.
+  const emptyConvertDir = path.join(workspace, "convert-empty-input");
+  const unmatchedConvertDir = path.join(workspace, "convert-unmatched-input");
+  const emptyConvertOutput = path.join(workspace, "convert-empty-output");
+  const unmatchedConvertOutput = path.join(workspace, "convert-unmatched-output");
+  await Promise.all([
+    mkdir(emptyConvertDir, { recursive: true }),
+    mkdir(unmatchedConvertDir, { recursive: true }),
+    mkdir(emptyConvertOutput, { recursive: true }),
+    mkdir(unmatchedConvertOutput, { recursive: true }),
+    writeFile(path.join(unmatchedConvertDir, "only.yaml"), "config: {}\\nteststeps: []\\n"),
+  ]);
+  const emptyDirectoryConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--output-dir", emptyConvertOutput, emptyConvertDir,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(emptyDirectoryConversion.status, "succeeded",
+    "empty directory conversion must be a successful no-op: " + JSON.stringify(emptyDirectoryConversion));
+  assert.deepEqual(await readdir(emptyConvertOutput), [],
+    "empty directory conversion must not create testcase outputs");
+  const unmatchedDirectoryConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--output-dir", unmatchedConvertOutput, unmatchedConvertDir,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(unmatchedDirectoryConversion.status, "succeeded",
+    "directory with no matching source extensions must be a successful no-op: " + JSON.stringify(unmatchedDirectoryConversion));
+  assert.deepEqual(await readdir(unmatchedConvertOutput), [],
+    "directory with no matching source extensions must not create testcase outputs");
+
+  // Malformed JSON and YAML files must surface conversion failures and must
+  // not leave partial generated testcases.
+  for (const malformed of [
+    { name: "malformed-json", extension: ".json", fromFlag: "--from-json", content: "{ invalid json", output: "malformed-json_test.yaml" },
+    { name: "malformed-yaml", extension: ".yaml", fromFlag: "--from-yaml", content: "config: [unterminated", output: "malformed-yaml_test.json" },
+  ]) {
+    const malformedPath = path.join(workspace, malformed.name + malformed.extension);
+    const malformedOutputDir = path.join(workspace, malformed.name + "-output");
+    await mkdir(malformedOutputDir, { recursive: true });
+    await writeFile(malformedPath, malformed.content);
+    let malformedOutputText = "";
+    const malformedConversion = await engine.executeCommand("convert", [
+      malformed.fromFlag, malformed.name === "malformed-json" ? "--to-yaml" : "--to-json",
+      "--output-dir", malformedOutputDir, malformedPath,
+    ], {
+      cwd: workspace, timeoutMs: 30000,
+      onOutput: event => { malformedOutputText = (malformedOutputText + event.text).slice(-32768); },
+    });
+    assert.equal(malformedConversion.status, "failed",
+      malformed.name + " input must produce a non-zero CLI result: " + JSON.stringify(malformedConversion));
+    assert.match(malformedOutputText, /convert case failed/i,
+      malformed.name + " input must emit the upstream conversion diagnostic");
+    await assert.rejects(access(path.join(malformedOutputDir, malformed.output)), { code: "ENOENT" },
+      malformed.name + " input must not leave a generated testcase");
+  }
+
+  // Directory conversion continues after a bad entry: the lexically earlier
+  // valid testcase is emitted, the malformed testcase is skipped, and the
+  // command reports the aggregate failure through a non-zero exit status.
+  const mixedConvertInput = path.join(workspace, "convert-mixed-input");
+  const mixedConvertOutput = path.join(workspace, "convert-mixed-output");
+  await Promise.all([
+    mkdir(mixedConvertInput, { recursive: true }),
+    mkdir(mixedConvertOutput, { recursive: true }),
+    writeFile(path.join(mixedConvertInput, "a-valid.json"), JSON.stringify(makeBatchCase("mixed-valid"), null, 2)),
+    writeFile(path.join(mixedConvertInput, "z-invalid.json"), "{ invalid json"),
+  ]);
+  let mixedConvertOutputText = "";
+  const mixedDirectoryConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--output-dir", mixedConvertOutput, mixedConvertInput,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { mixedConvertOutputText = (mixedConvertOutputText + event.text).slice(-32768); },
+  });
+  assert.equal(mixedDirectoryConversion.status, "failed",
+    "mixed directory conversion must report a failure when any source file is malformed: " + JSON.stringify(mixedDirectoryConversion));
+  assert.match(mixedConvertOutputText, /convert case failed/i,
+    "mixed directory conversion must emit a diagnostic for the malformed entry");
+  const mixedOutputNames = await readdir(mixedConvertOutput);
+  assert.deepEqual(mixedOutputNames, ["a-valid_test.json"],
+    "mixed directory conversion must retain the successful output and skip the malformed file");
+  await executeOverlay(path.join(mixedConvertOutput, "a-valid_test.json"), {}, true, 1,
+    { cwd: workspace, expectedTeststeps: 1 });
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
