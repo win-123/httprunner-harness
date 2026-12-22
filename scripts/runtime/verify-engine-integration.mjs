@@ -1407,6 +1407,20 @@ teststeps:
   await access(curlJsonPath);
   await executeOverlay(curlJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
+  // The CLI also documents .curl as an accepted source suffix (in addition to .txt).
+  const curlAliasPath = path.join(workspace, "curl-recording-alias.curl");
+  const curlAliasOutputDir = path.join(workspace, "curl-recording-alias-output");
+  await mkdir(curlAliasOutputDir, { recursive: true });
+  await writeFile(curlAliasPath, curlCommand);
+  const curlAliasConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-json", "--output-dir", curlAliasOutputDir, curlAliasPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(curlAliasConversion.status, "succeeded",
+    "hrp convert must accept .curl as a Curl source extension: " + JSON.stringify(curlAliasConversion));
+  const curlAliasJsonPath = path.join(curlAliasOutputDir, "curl-recording-alias_test.json");
+  await access(curlAliasJsonPath);
+  await executeOverlay(curlAliasJsonPath, {}, true, 1, { expectedTeststeps: 1 });
+
   // Verify the native HAR converter with a deterministic, locally captured
   // request. Execute the generated YAML and assert the actual wire semantics.
   const harSourcePath = path.join(workspace, "recording.har");
