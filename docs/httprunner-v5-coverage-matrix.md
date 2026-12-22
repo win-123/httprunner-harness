@@ -24,6 +24,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 |---|---|---|---|
 | CLI runtime and version health | `cmd/cli`, `hrp -v` | Signed manifest install and real `hrp -v` check in native integration | Real-engine passed |
 | API testcase execution | `run`, JSON/YAML testcase formats | Real JSON/YAML runs, request serialization, assertions, extraction, local HTTP server | Real-engine passed for listed fixtures |
+| Native testcase interchange — JSON ↔ YAML | Upstream `convert --from-json --to-yaml` and `--from-yaml --to-json` | `verify-engine-integration.mjs` converts a hand-authored JSON testcase to YAML and back, then executes both converted artifacts; a second JSON/YAML variable-injection fixture also executes both directions | Linux real-engine passed in #51041116894; native Windows/macOS confirmation pending |
 | HTTP request features | Request model and HTTP runner | Query, headers, cookies, JSON, URL-encoded form, multipart upload, download, response metadata | Real-engine passed for listed fixtures |
 | HTTP/2 protocol | `Request.HTTP2`, dedicated `http2.Transport`, TLS ALPN negotiation | Deterministic local TLS server built from the pinned upstream Go module; real `http2: true` testcase asserts negotiated protocol, method, query, header and JSON body | Windows and macOS native-engine acceptance passed |
 | Authentication | HTTP request auth/header support | Bearer and Basic Authorization interpolation fixtures | Real-engine passed for listed fixtures |
@@ -40,7 +41,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | CLI conversion — Postman to YAML | Upstream `cmd/convert.go`, `convert/from_postman.go` (Postman Collection v2.1 model) | Native integration invokes pinned `hrp convert --from-postman --to-yaml`, then executes generated YAML and checks method, query, custom header and JSON body against the local HTTP fixture | Windows and macOS native-engine acceptance passed |
 | CLI conversion — Swagger / JMeter | Upstream `convert/from_swagger.go`, `convert/from_jmeter.go`, `convert/README.md` | Upstream Swagger source remains TODO and JMeter source is a stub; upstream README matrix marks both unsupported | Upstream unsupported |
 | Report generation | Upstream `cmd/report.go`, report templates | Native `hrp report` is run against a real execution summary; verifies non-empty HTML output beside `hrp_summary.json`, then verifies an empty result folder fails without leaving a misleading report | Windows and macOS native-engine acceptance passed |
-| Pytest integration | Upstream `cmd/pytest.go` | `pytest` is in one-shot allowlist and uses managed/project Python; no broad pytest plugin matrix in current real-engine suite | Connected; partial acceptance |
+| Pytest integration | Upstream `cmd/pytest.go` and `convert --to-pytest` | Managed/project Python invocation; YAML → pytest and JSON → pytest conversion; generated tests execute through `hrp pytest`; JUnit success/failure assertions, collection-only, options-first invocation, and pytest fixture setup/teardown are exercised | Linux real-engine passed in #51041116894; native Windows/macOS confirmation pending; broad third-party pytest plugin compatibility remains open |
 | Go/Python plugins | Upstream plugin APIs and scaffold templates | Python plugin is exercised with isolated project dependencies; patcher contains pinned funplugin compatibility patches | Python path partially accepted; Go plugin not yet verified |
 | Android/iOS CLI utilities | Upstream `adb` and `ios` commands | Both are listed in command registry; no device-backed CLI acceptance evidence in current native integration | Not yet verified |
 | MCP host (`mcphost`) | Upstream `cmd/mcphost.go` | Command is classified as managed-service, not one-shot; interactive host compatibility not covered by current real-engine suite | Not yet verified |
@@ -57,7 +58,7 @@ The latest successful native integration run executes 28 testcase fixtures on ea
 
 1. Extend conversion fixtures beyond the currently accepted Curl, HAR and Postman v2.1 paths where HttpRunner 5.0 provides additional supported import/export formats.
 2. Expand the command and option matrix for `hrp run`, `convert`, `report`, project scaffolding, shell completion and documented CLI utilities; current CLI surface smoke checks do not prove every flag/edge case.
-3. Complete pytest integration acceptance, including supported invocation forms, collection, fixtures and failure/report behavior.
+3. Expand pytest integration beyond the current accepted CLI invocation, collection, fixture, JSON/YAML conversion, and JUnit success/failure fixtures; broader third-party pytest plugin compatibility remains open.
 4. Add real Go plugin acceptance and broaden Python plugin compatibility beyond the current isolated dependency/custom-function fixture.
 5. Keep physical Android/iOS operations and interactive `mcphost` explicitly marked partial. The HttpRunner server lifecycle fixture now passes in the Linux real-engine workflow; retain native Windows/macOS confirmation as an open platform gate.
 
@@ -100,3 +101,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - The full integration script includes the managed HttpRunner server lifecycle checks: start, health/root endpoints, stop, port release, restart, and second stop. Since the complete script step passed, these Linux assertions passed as part of the run.
 - The native Windows/macOS workflow [#51041116923](https://github.com/win-123/httprunner-harness/actions/runs/51041116923) is not yet complete: Windows is executing the real-engine integration step; macOS remains queued. Do not mark either native target as accepted for this commit yet.
 - This update records Linux real-engine evidence only. It does not close the full HttpRunner 5.0 compatibility goal; JSON/YAML conversion round trips, the expanded CLI option matrix, pytest, Go plugin coverage, and hardware-dependent UIXT actions remain open as applicable.
+
+
+## Acceptance clarification — JSON interchange and pytest conversion (2026-12-22)
+
+- The current real-engine integration script already covers native JSON → YAML → JSON round trips and executes the generated YAML and JSON artifacts.
+- It also covers JSON → pytest conversion, executes the generated Python test through the managed `hrp pytest` command, and asserts JUnit success; separate YAML → pytest and deliberate assertion-failure fixtures verify failure propagation.
+- These checks are included in the successful Linux real-engine run [#51041116894](https://github.com/win-123/httprunner-harness/actions/runs/51041116894). The current Windows/macOS native run [#51041116923](https://github.com/win-123/httprunner-harness/actions/runs/51041116923) has not yet completed, so cross-platform acceptance remains pending.
