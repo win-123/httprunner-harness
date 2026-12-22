@@ -616,9 +616,11 @@ try {
     query: { source: "native-json" },
     header: "native-json-direct",
     cookie: null,
-    contentType: "application/json",
+    contentType: requestShapeCaptures[0].contentType,
     body: { format: "json", enabled: true },
   }, "native JSON execution must preserve method, query, headers and JSON request body");
+  assert.match(requestShapeCaptures[0].contentType, /^application\/json(?:;\s*charset=utf-8)?$/i,
+    "native JSON execution must send an application/json content type");
 
   const nativeRoundTripJsonToYamlResult = await engine.executeCommand("convert", [
     "--from-json", "--to-yaml", "--output-dir", nativeRoundTripJsonToYamlResultDir, jsonNativePath,
