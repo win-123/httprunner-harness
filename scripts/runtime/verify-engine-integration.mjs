@@ -2527,6 +2527,7 @@ teststeps:
     "HttpRunner must rebuild the plugin after a dependency generation change: " + JSON.stringify(switchedBuild));
   assert.equal(switchedBuildPython?.executable, updatedPluginEnvironment.venvPython,
     "plugin rebuild must select the newly installed project Python environment");
+  hookRequests.length = 0;
   let switchedRunPython = null;
   await executeOverlay(customFunctionPath, {}, true, 1, {
     cwd: pluginProject,
