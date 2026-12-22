@@ -31,6 +31,34 @@ test("executes supported commands through the managed runtime", async () => {
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
   assert.deepEqual(received[0], ["convert", "case.json", "-o", "case.yaml"]);
 });
+test("forwards HttpRunner run CLI flags and values without rewriting or dropping arguments", async () => {
+  const child = fakeChild(); let received;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: {
+      pythonVenvPath: "/app-data/runtime/python-venv",
+      spawnHrp: async (...args) => { received = args; return child; },
+    },
+  });
+  const args = [
+    "suite.yaml",
+    "--failfast",
+    "--log-requests-off",
+    "--http-stat",
+    "--log-plugin",
+    "--proxy-url", "http://127.0.0.1:8888",
+    "--case-timeout", "12",
+    "--mcp-config", "./mcp.json",
+    "--gen-html-report",
+  ];
+  const promise = engine.executeCommand("run", args, { cwd: "/workspace/project" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["--venv", "/app-data/runtime/python-venv", "run", ...args],
+    "the managed Python venv prefix must not mutate upstream run flags or their values");
+  assert.equal(received[1].cwd, "/workspace/project");
+  child.emit("close", 0, null);
+  assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
+});
+
 test("passes the application-managed Python venv to Python plugin commands", async () => {
   const child = fakeChild(); let received;
   const pythonVenvPath = "/app-data/runtime/python-venv";
