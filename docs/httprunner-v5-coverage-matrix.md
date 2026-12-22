@@ -140,3 +140,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 
 - The managed-engine argument-forwarding fixture uses the upstream-supported `--continue-on-failure` flag. An initial draft used `--failfast`, which is not part of the pinned HttpRunner v5 `run --help` surface; that draft was corrected before treating the fixture as acceptance evidence.
 - The real-engine integration script already contains behavioral fixtures for `--gen-html-report`, `--proxy-url`, `--log-requests-off`, `--http-stat`, `--continue-on-failure` and `--case-timeout`. These assert generated reports, actual proxy hops, suppressed sensitive request output, latency statistics, subsequent-step execution after a failed validation, and timeout behavior respectively.
+
+
+## Convert profile option acceptance — 2026-12-22
+
+- Inspected the pinned upstream `cmd/convert.go` and `convert/main.go`: `--profile` loads a profile that adds or replaces request headers and cookies on every converted step. With `override: true`, the converter clears each step's existing header/cookie maps before applying the profile; without it, profile values are merged.
+- Added native real-engine fixtures for both modes. Each fixture converts a JSON testcase to JSON using `--profile` and an explicit `--output-dir`, inspects the emitted artifact, then executes it against the local HTTP server and verifies actual headers/cookies on the wire.
+- This adds behavioral coverage for `--profile` and confirms `--output-dir` in the same flow. It does not claim a passing result until the new real-engine workflow completes.
