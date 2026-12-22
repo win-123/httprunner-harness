@@ -6,7 +6,7 @@
 - Version: `v5.0.0-250818`
 - Pinned source commit: `47996ed22fb19dd911e382002cceb898a2897f06`
 - Harness branch at audit: `feature/r2-embedded-mcp`
-- Latest real-engine evidence at this update: Linux workflow [#50458897438](https://github.com/win-123/httprunner-harness/actions/runs/50458897438), commit `3f8d92e257fcf28bd3f99e406308847ad1b9751d`, completed successfully, including XTDriver MCP contract, configured external MCPHost → Parser round trip, and real CLI execution. Windows/macOS native workflow [#50458897443](https://github.com/win-123/httprunner-harness/actions/runs/50458897443) was still running; its platform-specific MCP and real-engine results are not yet accepted.
+- Latest real-engine evidence (2026-12-22): Linux workflow [#51041116894](https://github.com/win-123/httprunner-harness/actions/runs/51041116894), commit `4e40dbadc69451ec234eb8776f39112476a1e898`, completed successfully. All Linux job steps passed, including the pinned CLI build, XTDriver MCP contract, configured external MCPHost → Parser round trip, the full real-engine/workflow suite, and final CLI version/help checks. The native Windows/macOS workflow [#51041116923](https://github.com/win-123/httprunner-harness/actions/runs/51041116923) is still running; Windows real-engine execution is in progress and macOS is queued, so neither native target is accepted for this commit yet.
 
 This matrix separates upstream capability, Harness wiring, and evidence from a real pinned HttpRunner process. A command appearing in the CLI registry is not proof that every option or workflow has passed acceptance.
 
@@ -44,7 +44,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | Go/Python plugins | Upstream plugin APIs and scaffold templates | Python plugin is exercised with isolated project dependencies; patcher contains pinned funplugin compatibility patches | Python path partially accepted; Go plugin not yet verified |
 | Android/iOS CLI utilities | Upstream `adb` and `ios` commands | Both are listed in command registry; no device-backed CLI acceptance evidence in current native integration | Not yet verified |
 | MCP host (`mcphost`) | Upstream `cmd/mcphost.go` | Command is classified as managed-service, not one-shot; interactive host compatibility not covered by current real-engine suite | Not yet verified |
-| HttpRunner server | Upstream `server` command | Classified as managed-service; no end-to-end server lifecycle fixture identified in current real-engine suite | Not yet verified |
+| HttpRunner server | Upstream `server` command | Managed-service lifecycle fixture in `verify-engine-integration.mjs`: start, `/ping` and `/` health checks, graceful stop, TCP port release, restart, second shutdown. The full Linux real-engine job #51041116894 passed with this fixture; native Windows/macOS confirmation is pending. | Linux real-engine passed; native confirmation pending |
 | Shell completion / scaffold / docs | Upstream completion, startproject and wiki commands | Commands are in one-shot allowlist; not included in current native integration assertions | Not yet verified |
 
 ## Confirmed test boundary
@@ -59,7 +59,7 @@ The latest successful native integration run executes 28 testcase fixtures on ea
 2. Expand the command and option matrix for `hrp run`, `convert`, `report`, project scaffolding, shell completion and documented CLI utilities; current CLI surface smoke checks do not prove every flag/edge case.
 3. Complete pytest integration acceptance, including supported invocation forms, collection, fixtures and failure/report behavior.
 4. Add real Go plugin acceptance and broaden Python plugin compatibility beyond the current isolated dependency/custom-function fixture.
-5. Keep physical Android/iOS operations, interactive `mcphost`, and the HttpRunner server lifecycle explicitly marked partial until their own end-to-end acceptance fixtures exist.
+5. Keep physical Android/iOS operations and interactive `mcphost` explicitly marked partial. The HttpRunner server lifecycle fixture now passes in the Linux real-engine workflow; retain native Windows/macOS confirmation as an open platform gate.
 
 RPC, load testing, and the later platform acceptance phase remain out of scope until the first-phase items are closed, in the user-approved order.
 
@@ -92,3 +92,11 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - The native Windows/macOS workflow [#50458897443](https://github.com/win-123/httprunner-harness/actions/runs/50458897443) remained in progress at this update. macOS CLI build completed and its XTDriver contract test was running; Windows dependency setup completed and CLI build was running. Neither native platform is counted as passing this new MCP acceptance yet.
 - The four-platform HttpRunner runtime build verification [#50458897472](https://github.com/win-123/httprunner-harness/actions/runs/50458897472), CI [#50458897466](https://github.com/win-123/httprunner-harness/actions/runs/50458897466), runtime platform tests [#50458897432](https://github.com/win-123/httprunner-harness/actions/runs/50458897432), and desktop installer workflow [#50458897511](https://github.com/win-123/httprunner-harness/actions/runs/50458897511) completed successfully. Four runtime binaries and the signed development manifest were published by the development runtime workflow.
 - This closes the Linux external MCP host/parser test gap, not the entire HttpRunner 5.0 compatibility goal. Physical-device UI operations, full pytest matrix, Go plugin acceptance, CLI option edge cases, and native Windows/macOS confirmation remain open.
+
+
+## Acceptance update — 2026-12-22 (commit 4e40dbad)
+
+- Linux real-engine workflow [#51041116894](https://github.com/win-123/httprunner-harness/actions/runs/51041116894) completed successfully. Every job step passed, including the full `verify-engine-integration.mjs` run, final pinned CLI version/help checks, and integration-log artifact upload.
+- The full integration script includes the managed HttpRunner server lifecycle checks: start, health/root endpoints, stop, port release, restart, and second stop. Since the complete script step passed, these Linux assertions passed as part of the run.
+- The native Windows/macOS workflow [#51041116923](https://github.com/win-123/httprunner-harness/actions/runs/51041116923) is not yet complete: Windows is executing the real-engine integration step; macOS remains queued. Do not mark either native target as accepted for this commit yet.
+- This update records Linux real-engine evidence only. It does not close the full HttpRunner 5.0 compatibility goal; JSON/YAML conversion round trips, the expanded CLI option matrix, pytest, Go plugin coverage, and hardware-dependent UIXT actions remain open as applicable.
