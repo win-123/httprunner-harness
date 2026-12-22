@@ -2808,6 +2808,7 @@ teststeps:
   const serverOutput = [];
   const serverService = new HttpRunnerServerService({
     runtimeManager,
+    command: "server",
     args: ["start", "--port", String(serverPort)],
     healthUrl: `http://localhost:${serverPort}/ping`,
     shutdownTimeoutMs: 5000,
