@@ -907,6 +907,50 @@ try {
   await executeOverlay(overwriteOutputPath, {}, true, 1,
     { cwd: workspace, expectedTeststeps: 1 });
 
+  // Verify the CLI's documented default format and flag precedence.
+  // The pinned command initializes JSON as both defaults, then gives YAML
+  // explicit flags precedence when conflicting source/target flags are set.
+  const defaultConvertInput = path.join(workspace, "convert-default.json");
+  const defaultConvertOutput = path.join(workspace, "convert-default-output");
+  await mkdir(defaultConvertOutput, { recursive: true });
+  await writeFile(defaultConvertInput, JSON.stringify(makeBatchCase("default-format"), null, 2));
+  const defaultConversion = await engine.executeCommand("convert", [
+    "--output-dir", defaultConvertOutput, defaultConvertInput,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(defaultConversion.status, "succeeded",
+    "hrp convert without format flags must use the JSON-to-JSON defaults: " + JSON.stringify(defaultConversion));
+  const defaultJsonOutput = path.join(defaultConvertOutput, "convert-default_test.json");
+  await access(defaultJsonOutput);
+  await executeOverlay(defaultJsonOutput, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+
+  const precedenceYamlInput = path.join(workspace, "convert-precedence.yaml");
+  const precedenceOutput = path.join(workspace, "convert-precedence-output");
+  await mkdir(precedenceOutput, { recursive: true });
+  await writeFile(precedenceYamlInput, `config:
+  name: cli flag precedence yaml
+  base_url: ${baseUrl}
+teststeps:
+  - name: precedence fixture
+    request:
+      method: GET
+      url: /request-shapes?source=flag-precedence
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const precedenceConversion = await engine.executeCommand("convert", [
+    "--from-json", "--from-yaml", "--to-json", "--to-yaml",
+    "--output-dir", precedenceOutput, precedenceYamlInput,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(precedenceConversion.status, "succeeded",
+    "hrp convert must resolve conflicting format flags using upstream precedence: " + JSON.stringify(precedenceConversion));
+  const precedenceYamlOutput = path.join(precedenceOutput, "convert-precedence_test.yaml");
+  await access(precedenceYamlOutput);
+  await assert.rejects(access(path.join(precedenceOutput, "convert-precedence_test.json")), { code: "ENOENT" },
+    "--to-yaml must take precedence over --to-json when both are enabled");
+  await executeOverlay(precedenceYamlOutput, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
