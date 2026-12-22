@@ -128,3 +128,9 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - The existing `verify-engine-integration.mjs` fixture already exercises the pinned upstream Go plugin lifecycle: `hrp startproject --go`, `hrp build debugtalk.go -o <project>`, generated `debugtalk_gen.go` registration, non-empty project-root `debugtalk.bin`, and a real testcase invoking `Sum(19, 23)` with the result observed by the local HTTP fixture.
 - Because the full real-engine script passed in Linux workflow [#51041116894](https://github.com/win-123/httprunner-harness/actions/runs/51041116894) and native Windows job [#51041116923](https://github.com/win-123/httprunner-harness/actions/runs/51041116923), Go plugin build and invocation are accepted on those targets. The macOS job in #51041116923 remains queued; no macOS result is claimed.
 - This closes the basic Go custom-function plugin build/invocation gap only. Plugin process failure/timeout behavior and broad third-party Python plugin compatibility still require dedicated acceptance.
+
+
+## CLI run argument-forwarding acceptance — 2026-12-22
+
+- Added a focused `HttpRunnerEngineService` unit test proving that `run` receives and forwards the supplied testcase path and upstream flags unchanged after the app-managed Python `--venv` prefix is applied. The fixture covers `--failfast`, `--log-requests-off`, `--http-stat`, `--log-plugin`, `--proxy-url` with its value, `--case-timeout` with its value, `--mcp-config` with its value, and `--gen-html-report`.
+- This verifies argument preservation at the managed-engine boundary only. It does not claim each upstream flag's semantic effect has been independently exercised against the real engine; those require dedicated real-engine fixtures or existing feature-specific evidence.
