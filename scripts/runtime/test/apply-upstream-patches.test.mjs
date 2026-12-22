@@ -23,7 +23,7 @@ func (c *TCaseConverter) toYAML() (string, error) {
 `);
     await writeFile(path.join(convertDir, "from_yaml.go"), `package convert
 import (
-  "reflect"
+	"reflect"
 )
 func LoadYAMLCase(path string) (*hrp.TestCaseDef, error) {
   caseJSON := new(hrp.TestCaseDef)
