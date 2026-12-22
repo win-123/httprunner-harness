@@ -637,11 +637,12 @@ try {
   assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
     "the YAML converted from JSON must execute the same request");
 
+  const nativeRoundTripConvertOutput = [];
   const nativeRoundTripYamlToJsonResult = await engine.executeCommand("convert", [
     "--from-yaml", "--to-json", "--output-dir", nativeRoundTripYamlToJsonResultDir, nativeRoundTripYamlPath,
-  ], { cwd: workspace, timeoutMs: 30000 });
+  ], { cwd: workspace, timeoutMs: 30000, onOutput: event => nativeRoundTripConvertOutput.push(event) });
   assert.equal(nativeRoundTripYamlToJsonResult.status, "succeeded",
-    "pinned hrp convert must convert the generated YAML testcase back to JSON: " + JSON.stringify(nativeRoundTripYamlToJsonResult));
+    "pinned hrp convert must convert the generated YAML testcase back to JSON: " + JSON.stringify({ result: nativeRoundTripYamlToJsonResult, output: nativeRoundTripConvertOutput }));
   const nativeRoundTripJsonCandidates = (await readdir(nativeRoundTripYamlToJsonResultDir)).filter(name => name.toLowerCase().endsWith(".json"));
   assert.equal(nativeRoundTripJsonCandidates.length, 1,
     "YAML-to-JSON conversion must produce exactly one JSON testcase");
