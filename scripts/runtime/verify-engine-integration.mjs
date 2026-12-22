@@ -655,6 +655,84 @@ try {
   assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
     "the JSON converted back from YAML must execute the same request");
 
+  // Verify the upstream convert --profile contract against real HTTP requests.
+  // A normal profile merges headers/cookies; override:true replaces both maps.
+  const profileSourcePath = path.join(workspace, "profile-convert-input.json");
+  await writeFile(profileSourcePath, JSON.stringify({
+    config: { name: "convert profile merge behavior", base_url: baseUrl },
+    teststeps: [{
+      name: "send request with source headers and cookies",
+      request: {
+        method: "GET", url: "/request-shapes?source=profile-merge",
+        headers: { "X-Harness-Test": "source-header", "X-Source-Only": "keep-me" },
+        cookies: { source_cookie: "source-value" },
+      },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  const mergeProfilePath = path.join(workspace, "merge-profile.json");
+  await writeFile(mergeProfilePath, JSON.stringify({
+    headers: { "X-Profile-Test": "merged-header" },
+    cookies: { profile_cookie: "profile-value" },
+  }, null, 2));
+  const mergeProfileDir = path.join(workspace, "profile-merge-output");
+  await mkdir(mergeProfileDir, { recursive: true });
+  const mergeProfileConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--profile", mergeProfilePath,
+    "--output-dir", mergeProfileDir, profileSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(mergeProfileConversion.status, "succeeded",
+    "convert --profile must apply a valid merge profile");
+  const mergeProfileOutputPath = path.join(mergeProfileDir, "profile-convert-input_test.json");
+  const mergeProfileOutput = JSON.parse(await readFile(mergeProfileOutputPath, "utf8"));
+  assert.equal(mergeProfileOutput.teststeps[0].request.headers["X-Source-Only"], "keep-me",
+    "default profile behavior must preserve source headers");
+  assert.equal(mergeProfileOutput.teststeps[0].request.headers["X-Profile-Test"], "merged-header",
+    "default profile behavior must add profile headers");
+  assert.equal(mergeProfileOutput.teststeps[0].request.cookies.source_cookie, "source-value",
+    "default profile behavior must preserve source cookies");
+  assert.equal(mergeProfileOutput.teststeps[0].request.cookies.profile_cookie, "profile-value",
+    "default profile behavior must add profile cookies");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(mergeProfileOutputPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures[0].header, "source-header",
+    "profile merge conversion must retain the original request header at runtime");
+  assert.match(requestShapeCaptures[0].cookie, /source_cookie=source-value/,
+    "profile merge conversion must send the original cookie at runtime");
+  assert.match(requestShapeCaptures[0].cookie, /profile_cookie=profile-value/,
+    "profile merge conversion must send the added profile cookie at runtime");
+
+  const overrideProfilePath = path.join(workspace, "override-profile.json");
+  await writeFile(overrideProfilePath, JSON.stringify({
+    override: true,
+    headers: { "X-Profile-Test": "replacement-header" },
+    cookies: { replacement_cookie: "replacement-value" },
+  }, null, 2));
+  const overrideProfileDir = path.join(workspace, "profile-override-output");
+  await mkdir(overrideProfileDir, { recursive: true });
+  const overrideProfileConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--profile", overrideProfilePath,
+    "--output-dir", overrideProfileDir, profileSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(overrideProfileConversion.status, "succeeded",
+    "convert --profile must apply override:true profiles");
+  const overrideProfileOutputPath = path.join(overrideProfileDir, "profile-convert-input_test.json");
+  const overrideProfileOutput = JSON.parse(await readFile(overrideProfileOutputPath, "utf8"));
+  assert.deepEqual(overrideProfileOutput.teststeps[0].request.headers, {
+    "X-Profile-Test": "replacement-header",
+  }, "override:true must replace rather than merge request headers");
+  assert.deepEqual(overrideProfileOutput.teststeps[0].request.cookies, {
+    replacement_cookie: "replacement-value",
+  }, "override:true must replace rather than merge request cookies");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(overrideProfileOutputPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures[0].header, null,
+    "override:true conversion must not send a source-only header");
+  assert.match(requestShapeCaptures[0].cookie, /replacement_cookie=replacement-value/,
+    "override:true conversion must send the replacement cookie");
+  assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
+    "override:true conversion must not send source cookies");
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
