@@ -41,7 +41,7 @@ test("forwards HttpRunner run CLI flags and values without rewriting or dropping
   });
   const args = [
     "suite.yaml",
-    "--failfast",
+    "--continue-on-failure",
     "--log-requests-off",
     "--http-stat",
     "--log-plugin",
