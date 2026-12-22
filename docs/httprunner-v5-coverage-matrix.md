@@ -134,3 +134,9 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 
 - Added a focused `HttpRunnerEngineService` unit test proving that `run` receives and forwards the supplied testcase path and upstream flags unchanged after the app-managed Python `--venv` prefix is applied. The fixture covers `--failfast`, `--log-requests-off`, `--http-stat`, `--log-plugin`, `--proxy-url` with its value, `--case-timeout` with its value, `--mcp-config` with its value, and `--gen-html-report`.
 - This verifies argument preservation at the managed-engine boundary only. It does not claim each upstream flag's semantic effect has been independently exercised against the real engine; those require dedicated real-engine fixtures or existing feature-specific evidence.
+
+
+### CLI argument validation correction
+
+- The managed-engine argument-forwarding fixture uses the upstream-supported `--continue-on-failure` flag. An initial draft used `--failfast`, which is not part of the pinned HttpRunner v5 `run --help` surface; that draft was corrected before treating the fixture as acceptance evidence.
+- The real-engine integration script already contains behavioral fixtures for `--gen-html-report`, `--proxy-url`, `--log-requests-off`, `--http-stat`, `--continue-on-failure` and `--case-timeout`. These assert generated reports, actual proxy hops, suppressed sensitive request output, latency statistics, subsequent-step execution after a failed validation, and timeout behavior respectively.
