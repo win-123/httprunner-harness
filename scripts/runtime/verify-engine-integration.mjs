@@ -2504,6 +2504,9 @@ teststeps:
   });
   assert.deepEqual(hookRequests, [{ value: "plugin-log-enabled" }],
     "HttpRunner --log-plugin must preserve real Python plugin function execution");
+  // Keep the following dependency-generation assertion independent from the
+  // preceding --log-plugin testcase, which uses the same local HTTP fixture.
+  hookRequests.length = 0;
 
   // Change the project dependency generation and prove the real engine resolves
   // the new environment for both plugin compilation and testcase execution.
