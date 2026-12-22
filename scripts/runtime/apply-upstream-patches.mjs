@@ -235,6 +235,38 @@ export async function applyHttpRunnerMapKeyPatch(sourcePath) {
   return { mapKeyParsingPatched: true };
 }
 
+export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
+  let source = (await readFile(sourcePath, "utf8")).replace(/\r\n/g, "\n");
+  const marker = "// HttpRunner Harness: preserve JSON numeric validator expectations when converting to YAML.";
+  if (source.includes(marker)) return { jsonNumberYAMLPatched: true };
+  const oldImport = 'import "github.com/httprunner/httprunner/v5/internal/builtin"';
+  if (!source.includes(oldImport)) throw new Error("Pinned HttpRunner convert/to_yaml.go imports changed; refusing an unreviewed patch.");
+  source = source.replace(oldImport, 'import (\n\t"encoding/json"\n\t"github.com/httprunner/httprunner/v5/internal/builtin"\n)');
+  const oldFunc = 'func (c *TCaseConverter) toYAML() (string, error) {\n\tyamlPath := c.genOutputPath(suffixYAML)';
+  if (!source.includes(oldFunc)) throw new Error("Pinned HttpRunner TCaseConverter.toYAML implementation changed.");
+  const helper = `func normalizeJSONNumberForYAML(value interface{}) interface{} {
+  switch item := value.(type) {
+  case json.Number:
+    if integer, err := item.Int64(); err == nil { return integer }
+    if decimal, err := item.Float64(); err == nil { return decimal }
+    return item.String()
+  case map[string]interface{}:
+    for key, nested := range item { item[key] = normalizeJSONNumberForYAML(nested) }
+    return item
+  case []interface{}:
+    for index, nested := range item { item[index] = normalizeJSONNumberForYAML(nested) }
+    return item
+  default:
+    return value
+  }
+}
+
+`;
+  source = source.replace(oldFunc, helper + marker + '\n' + oldFunc.replace('yamlPath := c.genOutputPath(suffixYAML)', 'for _, step := range c.tCase.Steps {\n\t\tif step == nil || step.Request == nil { continue }\n\t\tfor _, validator := range step.Request.Validators {\n\t\t\tif validator != nil { validator.Expect = normalizeJSONNumberForYAML(validator.Expect) }\n\t\t}\n\t}\n\tyamlPath := c.genOutputPath(suffixYAML)'));
+  await writeFile(sourcePath, source, "utf8");
+  return { jsonNumberYAMLPatched: true };
+}
+
 export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   const root = path.resolve(sourceRoot);
   const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
@@ -298,7 +330,7 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
 
   await applyHttpRunnerUniqueParametersPatch(path.join(root, "parameters.go"));
   await applyHttpRunnerMapKeyPatch(path.join(root, "parser.go"));
-  await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));
+  await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));\n  await applyHttpRunnerJSONNumberYAMLPatch(path.join(root, "convert", "to_yaml.go"));
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
