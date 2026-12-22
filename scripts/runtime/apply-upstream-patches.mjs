@@ -330,7 +330,8 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
 
   await applyHttpRunnerUniqueParametersPatch(path.join(root, "parameters.go"));
   await applyHttpRunnerMapKeyPatch(path.join(root, "parser.go"));
-  await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));\n  await applyHttpRunnerJSONNumberYAMLPatch(path.join(root, "convert", "to_yaml.go"));
+  await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));
+  await applyHttpRunnerJSONNumberYAMLPatch(path.join(root, "convert", "to_yaml.go"));
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
