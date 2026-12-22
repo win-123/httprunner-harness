@@ -21,6 +21,19 @@ func (c *TCaseConverter) toYAML() (string, error) {
   return yamlPath, nil
 }
 `);
+    await writeFile(path.join(convertDir, "from_yaml.go"), `package convert
+import (
+  "reflect"
+)
+func LoadYAMLCase(path string) (*hrp.TestCaseDef, error) {
+  caseJSON := new(hrp.TestCaseDef)
+  err := hrp.LoadFileObject(path, caseJSON)
+  if err != nil { return nil, err }
+  err = hrp.ConvertCaseCompatibility(caseJSON)
+  if err != nil { return nil, err }
+  return caseJSON, nil
+}
+`);
     await writeFile(path.join(cmdDir, "convert.go"), `package cmd
 import "github.com/pkg/errors"
 func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, outputType OutputType) error {
