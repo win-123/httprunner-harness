@@ -241,7 +241,7 @@ export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
   if (source.includes(marker)) return { jsonNumberYAMLPatched: true };
   const oldImport = 'import "github.com/httprunner/httprunner/v5/internal/builtin"';
   if (!source.includes(oldImport)) throw new Error("Pinned HttpRunner convert/to_yaml.go imports changed; refusing an unreviewed patch.");
-  source = source.replace(oldImport, 'import (\n\t"encoding/json"\n\t"github.com/httprunner/httprunner/v5/internal/builtin"\n)');
+  source = source.replace(oldImport, 'import (\n\t"encoding/json"\n\thrp "github.com/httprunner/httprunner/v5"\n\t"github.com/httprunner/httprunner/v5/internal/builtin"\n)');
   const oldFunc = 'func (c *TCaseConverter) toYAML() (string, error) {\n\tyamlPath := c.genOutputPath(suffixYAML)';
   if (!source.includes(oldFunc)) throw new Error("Pinned HttpRunner TCaseConverter.toYAML implementation changed.");
   const helper = `func normalizeJSONNumberForYAML(value interface{}) interface{} {
@@ -250,6 +250,13 @@ export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
     if integer, err := item.Int64(); err == nil { return integer }
     if decimal, err := item.Float64(); err == nil { return decimal }
     return item.String()
+  case hrp.Validator:
+    item.Expect = normalizeJSONNumberForYAML(item.Expect)
+    return item
+  case *hrp.Validator:
+    if item == nil { return nil }
+    item.Expect = normalizeJSONNumberForYAML(item.Expect)
+    return item
   case map[string]interface{}:
     for key, nested := range item { item[key] = normalizeJSONNumberForYAML(nested) }
     return item
