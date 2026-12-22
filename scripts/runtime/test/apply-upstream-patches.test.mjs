@@ -49,8 +49,9 @@ func newParametersIterator(parameters map[string]Parameters, config *TParamsConf
 type ParametersIterator struct {}
 `);
     await writeFile(path.join(root, "runner.go"),
-      "package hrp\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
-      "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n");
+      "package hrp\r\nimport \"fmt\"\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
+      "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n" +
+      "type fixtureCase struct { Payload interface{} }\r\nfunc (c *fixtureCase) Dump2JSON(path string) error { return nil }\r\n// saveJSONCase saves the original JSON case content to the results directory\r\nfunc saveJSONCase(casePath string) error {\r\n\ttestCase := &fixtureCase{}\r\n\tjsonCasePath := casePath\r\n\tvar err error\r\n\terr = testCase.Dump2JSON(jsonCasePath)\r\n\treturn err\r\n}\r\n");
     await writeFile(path.join(root, "parser.go"), `package hrp
 import "fmt"
 func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{}) (interface{}, error) {
@@ -71,6 +72,10 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     const runner = await readFile(path.join(root, "runner.go"), "utf8");
     const response = await readFile(path.join(root, "step_request_response.go"), "utf8");
     assert.match(runner, /CLI mode keeps a nil testing reporter/);
+    assert.match(runner, /normalize YAML map keys before JSON testcase persistence/);
+    assert.match(runner, /reflect\.ValueOf\(testCase\)\.Elem\(\)\.Set\(normalizeYAMLMapKeys/);
+    assert.match(runner, /reflect\.TypeOf\(map\[string\]interface\{\}\{\}\)/);
+    assert.match(runner, /fmt\.Sprint\(iter\.Key\(\)\.Interface\(\)\)/);
     const yamlConverter = await readFile(path.join(convertDir, "to_yaml.go"), "utf8");
     assert.match(yamlConverter, /case hrp\.Validator:/,
       "JSON numeric expectations must be normalized after compatibility conversion wraps validators in hrp.Validator");
