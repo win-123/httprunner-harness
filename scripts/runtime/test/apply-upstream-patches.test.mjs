@@ -11,7 +11,7 @@ test("patches CLI validation reporting safely and is idempotent", async () => {
     await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
     const cmdDir = path.join(root, "cmd");
     await mkdir(cmdDir, { recursive: true });
-    await writeFile(path.join(cmdDir, "convert.go"), `package cmd
+    const convertDir = path.join(root, "convert");\n    await mkdir(convertDir, { recursive: true });\n    await writeFile(path.join(convertDir, "to_yaml.go"), `package convert\nimport "github.com/httprunner/httprunner/v5/internal/builtin"\nfunc (c *TCaseConverter) toYAML() (string, error) {\n  yamlPath := c.genOutputPath(suffixYAML)\n  _ = builtin.X\n  return yamlPath, nil\n}\n`);\n    await writeFile(path.join(cmdDir, "convert.go"), `package cmd
 import "github.com/pkg/errors"
 func convertCase(caseConverter *TCaseConverter, file string, fromType FromType, outputType OutputType) error {
 			if err := caseConverter.Convert(file, fromType, outputType); err != nil {
