@@ -147,3 +147,11 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Inspected the pinned upstream `cmd/convert.go` and `convert/main.go`: `--profile` loads a profile that adds or replaces request headers and cookies on every converted step. With `override: true`, the converter clears each step's existing header/cookie maps before applying the profile; without it, profile values are merged.
 - Added native real-engine fixtures for both modes. Each fixture converts a JSON testcase to JSON using `--profile` and an explicit `--output-dir`, inspects the emitted artifact, then executes it against the local HTTP server and verifies actual headers/cookies on the wire.
 - This adds behavioral coverage for `--profile` and confirms `--output-dir` in the same flow. It does not claim a passing result until the new real-engine workflow completes.
+
+
+## Convert directory-input acceptance — 2026-12-22
+
+- Added a pinned real-engine fixture that passes a directory (not individual file paths) to `hrp convert` with `--from-json` and an explicit `--output-dir`.
+- The fixture verifies that both matching JSON files in the directory are converted, a nonmatching YAML file is skipped, a nested JSON file is not recursively converted, input files remain unchanged, and both generated JSON testcases execute successfully against the local HTTP fixture server.
+- The tested behavior matches upstream `cmd/convert.go`: it reads the directory's immediate entries, then filters by the selected source format's extensions. It is intentionally non-recursive.
+- CI result for the prior `--profile` acceptance commit `2af7f681`: Linux real-engine integration completed successfully. The new directory fixture is pending CI on this commit.

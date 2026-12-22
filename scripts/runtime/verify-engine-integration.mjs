@@ -733,6 +733,47 @@ try {
   assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
     "override:true conversion must not send source cookies");
 
+  // Verify directory input semantics: convert every matching file in the
+  // selected directory, ignore other extensions, and do not recurse.
+  const convertBatchInputDir = path.join(workspace, "convert-batch-input");
+  const convertBatchNestedDir = path.join(convertBatchInputDir, "nested");
+  const convertBatchOutputDir = path.join(workspace, "convert-batch-output");
+  await Promise.all([
+    mkdir(convertBatchNestedDir, { recursive: true }),
+    mkdir(convertBatchOutputDir, { recursive: true }),
+  ]);
+  const makeBatchCase = name => ({
+    config: { name: "directory convert " + name, base_url: baseUrl },
+    teststeps: [{
+      name: "execute converted directory testcase " + name,
+      request: { method: "GET", url: "/ping" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  });
+  await Promise.all([
+    writeFile(path.join(convertBatchInputDir, "batch-alpha.json"), JSON.stringify(makeBatchCase("alpha"), null, 2)),
+    writeFile(path.join(convertBatchInputDir, "batch-beta.json"), JSON.stringify(makeBatchCase("beta"), null, 2)),
+    writeFile(path.join(convertBatchInputDir, "ignored.yaml"), "config: {}\\nteststeps: []\\n"),
+    writeFile(path.join(convertBatchNestedDir, "nested.json"), JSON.stringify(makeBatchCase("nested"), null, 2)),
+  ]);
+  const batchConvertResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--output-dir", convertBatchOutputDir, convertBatchInputDir,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(batchConvertResult.status, "succeeded",
+    "hrp convert must accept a directory and convert its matching JSON files: " + JSON.stringify(batchConvertResult));
+  const batchOutputNames = (await readdir(convertBatchOutputDir)).sort();
+  assert.deepEqual(batchOutputNames, ["batch-alpha_test.json", "batch-beta_test.json"],
+    "directory conversion must convert only matching files in the current directory, skip other extensions, and not recurse");
+  for (const outputName of batchOutputNames) {
+    const convertedPath = path.join(convertBatchOutputDir, outputName);
+    const convertedCase = JSON.parse(await readFile(convertedPath, "utf8"));
+    assert.ok(convertedCase.config && Array.isArray(convertedCase.teststeps),
+      "each batch output must be a valid HttpRunner JSON testcase: " + outputName);
+    await executeOverlay(convertedPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  }
+  assert.deepEqual((await readdir(convertBatchInputDir)).sort(), ["batch-alpha.json", "batch-beta.json", "ignored.yaml", "nested"],
+    "directory conversion must leave input files untouched");
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
