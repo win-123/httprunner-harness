@@ -574,6 +574,84 @@ try {
   await access(path.join(scaffoldProjectPath, "har", ".keep"));
   await access(path.join(scaffoldProjectPath, "results", ".keep"));
 
+
+  // Exercise a hand-authored JSON testcase directly, then round-trip it
+  // through the upstream JSON -> YAML -> JSON converter and execute each
+  // generated artifact. This proves JSON is a first-class runtime format,
+  // not merely a project-scaffold or import/export side effect.
+  const jsonNativeDir = path.join(workspace, "json-native-roundtrip");
+  const jsonToYamlDir = path.join(workspace, "json-native-to-yaml");
+  const yamlToJsonDir = path.join(workspace, "json-yaml-to-json");
+  await Promise.all([
+    mkdir(jsonNativeDir, { recursive: true }),
+    mkdir(jsonToYamlDir, { recursive: true }),
+    mkdir(yamlToJsonDir, { recursive: true }),
+  ]);
+  const jsonNativePath = path.join(jsonNativeDir, "native-json-input.json");
+  await writeFile(jsonNativePath, JSON.stringify({
+    config: {
+      name: "native JSON testcase direct execution and round trip",
+      base_url: baseUrl,
+    },
+    teststeps: [{
+      name: "send request from native JSON testcase",
+      request: {
+        method: "POST",
+        url: "/request-shapes?source=native-json",
+        headers: { "X-Harness-Test": "native-json-direct" },
+        json: { format: "json", enabled: true },
+      },
+      validate: [
+        { check: "status_code", assert: "equals", expect: 200 },
+        { check: "body.body.format", assert: "equals", expect: "json" },
+      ],
+    }],
+  }, null, 2));
+  requestShapeCaptures.length = 0;
+  await executeOverlay(jsonNativePath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
+    "a hand-authored JSON testcase must execute through the pinned HttpRunner CLI");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "native-json" },
+    header: "native-json-direct",
+    cookie: null,
+    contentType: "application/json",
+    body: { format: "json", enabled: true },
+  }, "native JSON execution must preserve method, query, headers and JSON request body");
+
+  const jsonToYaml = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", jsonToYamlDir, jsonNativePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(jsonToYaml.status, "succeeded",
+    "pinned hrp convert must convert a native JSON testcase to YAML: " + JSON.stringify(jsonToYaml));
+  const generatedYamlCandidates = (await readdir(jsonToYamlDir)).filter(name => name.toLowerCase().endsWith(".yaml") || name.toLowerCase().endsWith(".yml"));
+  assert.equal(generatedYamlCandidates.length, 1,
+    "JSON-to-YAML conversion must produce exactly one YAML testcase");
+  const generatedYamlPath = path.join(jsonToYamlDir, generatedYamlCandidates[0]);
+  await access(generatedYamlPath);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(generatedYamlPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
+    "the YAML converted from JSON must execute the same request");
+
+  const yamlToJson = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-json", "--output-dir", yamlToJsonDir, generatedYamlPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(yamlToJson.status, "succeeded",
+    "pinned hrp convert must convert the generated YAML testcase back to JSON: " + JSON.stringify(yamlToJson));
+  const generatedJsonCandidates = (await readdir(yamlToJsonDir)).filter(name => name.toLowerCase().endsWith(".json"));
+  assert.equal(generatedJsonCandidates.length, 1,
+    "YAML-to-JSON conversion must produce exactly one JSON testcase");
+  const generatedJsonPath = path.join(yamlToJsonDir, generatedJsonCandidates[0]);
+  const generatedJson = JSON.parse(await readFile(generatedJsonPath, "utf8"));
+  assert.ok(generatedJson.config && Array.isArray(generatedJson.teststeps),
+    "YAML-to-JSON output must retain the canonical HttpRunner testcase structure");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(generatedJsonPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
+    "the JSON converted back from YAML must execute the same request");
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
