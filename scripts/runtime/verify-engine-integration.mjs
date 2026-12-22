@@ -2649,6 +2649,8 @@ teststeps:
   const recoveredPluginEnvironment = await projectPythonEnvironmentManager.resolve(pluginProject);
   assert.equal(recoveredPluginEnvironment?.venvPython, updatedPluginEnvironment.venvPython,
     "restoring the last successful requirements must make its existing environment reusable");
+  // Isolate the recovery execution from the prior dependency-generation run.
+  hookRequests.length = 0;
   let recoveredRunPython = null;
   await executeOverlay(customFunctionPath, {}, true, 1, {
     cwd: pluginProject,
