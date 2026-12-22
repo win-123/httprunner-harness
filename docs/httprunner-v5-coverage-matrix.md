@@ -162,3 +162,9 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Added real-engine fixtures for malformed JSON and YAML, empty input directories, directories with no matching source extensions, and mixed directories containing a valid testcase followed by malformed JSON.
 - The expected batch contract is explicit: empty/no-match directories succeed without output; malformed single-file conversions fail without a generated testcase; a mixed directory keeps the successful earlier output, skips the invalid entry, and returns a failed command result.
 - These are test assertions added to the integration suite; count them as accepted only after the matching real-engine workflow passes.
+
+## Convert multi-input and output-collision acceptance — 2026-12-22
+
+- Inspected the pinned upstream CLI: `hrp convert` accepts one or more positional paths and processes them in argument order; each directory contributes its immediate entries. The converter derives output filenames from the source basename plus `_test`, under `--output-dir` when supplied.
+- The JSON output path is written through the upstream file-dump helper. Added real-engine tests to establish the observable collision contract rather than relying on filename assumptions: multiple explicit inputs with the same basename target one output, the later argument wins, and an already-existing output file is replaced.
+- Both resulting artifacts are executed by the pinned engine after conversion. These cases remain pending acceptance until the current real-engine workflow passes.
