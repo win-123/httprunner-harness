@@ -292,6 +292,80 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     throw new Error("Pinned HttpRunner NewRunner implementation changed; refusing an unreviewed patch.");
   }
 
+  // YAML v2 decodes nested mappings as map[interface{}]interface{}.
+  // encoding/json cannot marshal those maps; normalize the loaded testcase tree
+  // before HttpRunner persists its JSON testcase copy.
+  const yamlMapMarker = "// HttpRunner Harness: normalize YAML map keys before JSON testcase persistence.";
+  if (!runner.includes(yamlMapMarker)) {
+    const saveAnchor = "\terr = testCase.Dump2JSON(jsonCasePath)";
+    if (!runner.includes(saveAnchor)) {
+      throw new Error("Pinned HttpRunner saveJSONCase persistence call changed; refusing an unreviewed YAML map normalization patch.");
+    }
+    const yamlMapHelper = `func normalizeYAMLMapKeys(value reflect.Value) reflect.Value {
+  if !value.IsValid() { return value }
+  switch value.Kind() {
+  case reflect.Interface:
+    if value.IsNil() { return value }
+    normalized := normalizeYAMLMapKeys(value.Elem())
+    result := reflect.New(value.Type()).Elem()
+    result.Set(normalized)
+    return result
+  case reflect.Ptr:
+    if value.IsNil() { return value }
+    result := reflect.New(value.Type().Elem())
+    result.Elem().Set(normalizeYAMLMapKeys(value.Elem()))
+    return result
+  case reflect.Struct:
+    result := reflect.New(value.Type()).Elem()
+    result.Set(value)
+    for index := 0; index < value.NumField(); index++ {
+      if result.Field(index).CanSet() && value.Type().Field(index).IsExported() {
+        result.Field(index).Set(normalizeYAMLMapKeys(value.Field(index)))
+      }
+    }
+    return result
+  case reflect.Map:
+    if value.IsNil() { return value }
+    if value.Type().Key().Kind() != reflect.String {
+      result := reflect.MakeMap(reflect.TypeOf(map[string]interface{}{}))
+      iter := value.MapRange()
+      for iter.Next() {
+        key := fmt.Sprint(iter.Key().Interface())
+        nested := normalizeYAMLMapKeys(iter.Value())
+        result.SetMapIndex(reflect.ValueOf(key), nested)
+      }
+      return result
+    }
+    result := reflect.MakeMapWithSize(value.Type(), value.Len())
+    iter := value.MapRange()
+    for iter.Next() {
+      result.SetMapIndex(iter.Key(), normalizeYAMLMapKeys(iter.Value()))
+    }
+    return result
+  case reflect.Slice:
+    if value.IsNil() { return value }
+    result := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+    for index := 0; index < value.Len(); index++ {
+      result.Index(index).Set(normalizeYAMLMapKeys(value.Index(index)))
+    }
+    return result
+  case reflect.Array:
+    result := reflect.New(value.Type()).Elem()
+    for index := 0; index < value.Len(); index++ {
+      result.Index(index).Set(normalizeYAMLMapKeys(value.Index(index)))
+    }
+    return result
+  default:
+    return value
+  }
+}
+
+`;
+    const saveMarker = yamlMapMarker + "\\n\\treflect.ValueOf(testCase).Elem().Set(normalizeYAMLMapKeys(reflect.ValueOf(testCase).Elem()))\\n";
+    runner = runner.replace("// saveJSONCase saves the original JSON case content to the results directory", yamlMapHelper + "// saveJSONCase saves the original JSON case content to the results directory");
+    runner = runner.replace(saveAnchor, saveMarker + saveAnchor);
+  }
+
   // Each testcase-level parameter iteration must start from pristine step
   // definitions. ParseStep mutates request fields while resolving variables;
   // reusing those objects leaks the first iteration's values into later runs.
