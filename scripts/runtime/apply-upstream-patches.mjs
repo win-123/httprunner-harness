@@ -413,6 +413,96 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   await applyHttpRunnerMapKeyPatch(path.join(root, "parser.go"));
   await applyHttpRunnerConvertErrorPatch(path.join(root, "cmd", "convert.go"));
   await applyHttpRunnerJSONNumberYAMLPatch(path.join(root, "convert", "to_yaml.go"));
+  // YAML v2 also decodes interface-backed mappings inside TestCaseDef fields.
+  // Normalize the loaded tree in the converter itself so YAML -> JSON and
+  // YAML -> pytest share the same safe representation (not only runner saves).
+  const yamlConvertMarker = "// HttpRunner Harness: normalize YAML maps before testcase conversion.";
+  const yamlSourcePath = path.join(root, "convert", "from_yaml.go");
+  let yamlSource = (await readFile(yamlSourcePath, "utf8")).replace(/\\r\\n/g, "\\n");
+  if (!yamlSource.includes(yamlConvertMarker)) {
+    const importAnchor = 'import (\\n\\t"reflect"';
+    if (!yamlSource.includes(importAnchor)) {
+      throw new Error("Pinned HttpRunner convert/from_yaml.go imports changed; refusing an unreviewed YAML conversion patch.");
+    }
+    yamlSource = yamlSource.replace(importAnchor, 'import (\\n\\t"fmt"\\n\\t"reflect"');
+    const functionAnchor = "func LoadYAMLCase(path string) (*hrp.TestCaseDef, error) {";
+    if (!yamlSource.includes(functionAnchor)) {
+      throw new Error("Pinned HttpRunner LoadYAMLCase implementation changed; refusing an unreviewed YAML conversion patch.");
+    }
+    const helper = `// HttpRunner Harness: normalize YAML maps before testcase conversion.
+func normalizeYAMLMapKeysForConversion(value reflect.Value) reflect.Value {
+  if !value.IsValid() { return value }
+  switch value.Kind() {
+  case reflect.Interface:
+    if value.IsNil() { return value }
+    normalized := normalizeYAMLMapKeysForConversion(value.Elem())
+    result := reflect.New(value.Type()).Elem()
+    result.Set(normalized)
+    return result
+  case reflect.Ptr:
+    if value.IsNil() { return value }
+    result := reflect.New(value.Type().Elem())
+    result.Elem().Set(normalizeYAMLMapKeysForConversion(value.Elem()))
+    return result
+  case reflect.Struct:
+    result := reflect.New(value.Type()).Elem()
+    result.Set(value)
+    for index := 0; index < value.NumField(); index++ {
+      if result.Field(index).CanSet() && value.Type().Field(index).IsExported() {
+        result.Field(index).Set(normalizeYAMLMapKeysForConversion(value.Field(index)))
+      }
+    }
+    return result
+  case reflect.Map:
+    if value.IsNil() { return value }
+    if value.Type().Key().Kind() != reflect.String {
+      result := reflect.MakeMap(reflect.TypeOf(map[string]interface{}{}))
+      iter := value.MapRange()
+      for iter.Next() {
+        key := fmt.Sprint(iter.Key().Interface())
+        result.SetMapIndex(reflect.ValueOf(key), normalizeYAMLMapKeysForConversion(iter.Value()))
+      }
+      return result
+    }
+    result := reflect.MakeMapWithSize(value.Type(), value.Len())
+    iter := value.MapRange()
+    for iter.Next() {
+      result.SetMapIndex(iter.Key(), normalizeYAMLMapKeysForConversion(iter.Value()))
+    }
+    return result
+  case reflect.Slice:
+    if value.IsNil() { return value }
+    result := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+    for index := 0; index < value.Len(); index++ {
+      result.Index(index).Set(normalizeYAMLMapKeysForConversion(value.Index(index)))
+    }
+    return result
+  case reflect.Array:
+    result := reflect.New(value.Type()).Elem()
+    for index := 0; index < value.Len(); index++ {
+      result.Index(index).Set(normalizeYAMLMapKeysForConversion(value.Index(index)))
+    }
+    return result
+  default:
+    return value
+  }
+}
+
+`;
+    yamlSource = yamlSource.replace(functionAnchor, helper + functionAnchor);
+    const loadAnchor = '\\terr := hrp.LoadFileObject(path, caseJSON)\\n\\tif err != nil {';
+    if (!yamlSource.includes(loadAnchor)) {
+      throw new Error("Pinned HttpRunner YAML load call changed; refusing an unreviewed YAML conversion patch.");
+    }
+    yamlSource = yamlSource.replace(loadAnchor, '\\terr := hrp.LoadFileObject(path, caseJSON)\\n\\tif err != nil {');
+    const compatibilityAnchor = '\\terr = hrp.ConvertCaseCompatibility(caseJSON)';
+    if (!yamlSource.includes(compatibilityAnchor)) {
+      throw new Error("Pinned HttpRunner YAML compatibility conversion call changed; refusing an unreviewed YAML conversion patch.");
+    }
+    yamlSource = yamlSource.replace(compatibilityAnchor, yamlConvertMarker + '\\n\\treflect.ValueOf(caseJSON).Elem().Set(normalizeYAMLMapKeysForConversion(reflect.ValueOf(caseJSON).Elem()))\\n' + compatibilityAnchor);
+    await writeFile(yamlSourcePath, yamlSource, "utf8");
+  }
+
 
   const loggerPath = path.join(root, "logger.go");
   let logger = (await readFile(loggerPath, "utf8")).replace(/\r\n/g, "\n");
