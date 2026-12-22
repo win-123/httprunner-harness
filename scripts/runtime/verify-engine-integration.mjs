@@ -2358,7 +2358,7 @@ teststeps:
   - name: invoke Go plugin function
     request:
       method: GET
-      url: /hook-check
+      url: ${baseUrl}/hook-check
       params:
         value: "$go_sum_result"
     validate:
