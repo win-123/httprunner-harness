@@ -96,6 +96,15 @@ jobs:
         run: node scripts/runtime/verify-uixt-mcp-contract.mjs
       - name: Verify configured external MCP host and parser round trip
         run: node scripts/runtime/verify-mcp-host-parser-e2e.mjs
+      - name: Execute real engine and workflow integration on Linux
+        env:
+          HTTPRUNNER_HRP_BINARY: ${{ github.workspace }}/dist/hrp
+          HTTPRUNNER_SOURCE_COMMIT: 47996ed22fb19dd911e382002cceb898a2897f06
+          HTTPRUNNER_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/runtime/verify-engine-integration.mjs 2>&1 | tee integration.log
       - name: Verify pinned HttpRunner CLI on Linux (desktop runtime is Windows/macOS only)
         working-directory: upstream/httprunner
         shell: bash
