@@ -1284,14 +1284,14 @@ test("keeps MCP restart blocked after process-exit reconciliation fails", async 
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
     child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
     child.stdin.on("data", data => {
-      for (const line of data.toString().trim().split("\\n")) {
+      for (const line of data.toString().trim().split("\n")) {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
         const result = request.method === "initialize"
           ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
           : { tools: [] };
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
       }
     });
     children.push(child);
@@ -1321,12 +1321,12 @@ test("waits for startup-exit reconciliation before attempting MCP recovery", asy
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
     child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
     child.stdin.on("data", data => {
-      for (const line of data.toString().trim().split("\\n")) {
+      for (const line of data.toString().trim().split("\n")) {
         if (!line) continue;
         const request = JSON.parse(line);
         if (!request.id) continue;
         if (request.method === "initialize") {
-          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
+          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\n");
           continue;
         }
         queueMicrotask(() => child.emit("close", 1, "SIGTERM"));
