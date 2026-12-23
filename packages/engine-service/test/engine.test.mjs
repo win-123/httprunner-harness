@@ -1277,6 +1277,79 @@ test("blocks manual MCP restart until process-exit reconciliation completes", as
   await service.stop();
 });
 
+test("keeps MCP restart blocked after process-exit reconciliation fails", async () => {
+  const children = [];
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        const result = request.method === "initialize"
+          ? { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } }
+          : { tools: [] };
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, autoRestart: false,
+    onProcessExit: async () => { throw new Error("Workbench cleanup failed"); },
+  });
+  await service.start();
+  children[0].emit("close", 1, null);
+  for (let attempt = 0; attempt < 50 && !service.exitReconciliationError; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.match(service.getStatus().error, /MCP process-exit reconciliation failed: Workbench cleanup failed/);
+  await assert.rejects(service.start(), /previously failed.*Workbench cleanup failed/);
+  assert.equal(children.length, 1, "a failed generation cleanup must never be bypassed by manual restart");
+});
+
+test("waits for startup-exit reconciliation before attempting MCP recovery", async () => {
+  const children = [];
+  let releaseExit;
+  const exitGate = new Promise(resolve => { releaseExit = resolve; });
+  const runtimeManager = { spawnHrp: async () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = signal => { queueMicrotask(() => child.emit("close", null, signal)); return true; };
+    child.stdin.on("data", data => {
+      for (const line of data.toString().trim().split("\\n")) {
+        if (!line) continue;
+        const request = JSON.parse(line);
+        if (!request.id) continue;
+        if (request.method === "initialize") {
+          child.emit("close", 1, "SIGTERM");
+          continue;
+        }
+        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [] } }) + "\\n");
+      }
+    });
+    children.push(child);
+    return child;
+  } };
+  const { HttpRunnerMcpService } = await import("../src/index.mjs");
+  const service = new HttpRunnerMcpService({
+    runtimeManager, restartDelayMs: 100, autoRestart: true,
+    onProcessExit: async () => { await exitGate; },
+  });
+  const starting = service.start();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(children.length, 1);
+  assert.ok(service.exitReconciliationPromise, "startup exit must register its cleanup promise");
+  releaseExit();
+  await assert.rejects(starting);
+  assert.equal(children.length, 1, "recovery must not spawn before startup generation cleanup completes");
+  await service.stop();
+});
+
 test("bounds MCP auto-restart attempts after repeated spawn failures", async () => {
   let spawnCount = 0;
   const firstChild = new EventEmitter();
