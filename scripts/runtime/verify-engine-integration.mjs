@@ -1226,6 +1226,87 @@ teststeps:
   assert.ok((await findSummaryFiles(workspace)).length > 0,
     "HttpRunner -s must persist hrp_summary.json");
 
+  // The upstream run command accepts directories and multiple positional
+  // paths. Verify recursive directory discovery, JSON/YAML loading, hidden
+  // directory exclusion, and aggregation with an additional explicit path.
+  console.log(JSON.stringify({ integrationStage: "run-directory-and-multiple-paths-start" }));
+  const runBatchDir = path.join(workspace, "run-batch-inputs");
+  const runBatchNested = path.join(runBatchDir, "nested");
+  const runBatchHidden = path.join(runBatchDir, ".hidden");
+  await mkdir(runBatchNested, { recursive: true });
+  await mkdir(runBatchHidden, { recursive: true });
+  await writeFile(path.join(runBatchDir, "a-first.yaml"), `config:
+  name: run directory yaml testcase
+  base_url: ${baseUrl}
+teststeps:
+  - name: directory yaml request
+    request:
+      method: GET
+      url: /request-shapes?source=run-directory-first
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  await writeFile(path.join(runBatchNested, "b-second.json"), JSON.stringify({
+    config: { name: "run recursive directory json testcase", base_url: baseUrl },
+    teststeps: [{
+      name: "recursive directory json request",
+      request: { method: "GET", url: "/request-shapes?source=run-directory-nested" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  await writeFile(path.join(runBatchHidden, "hidden.yaml"), `config:
+  name: hidden testcase must be skipped
+  base_url: ${baseUrl}
+teststeps:
+  - name: hidden request must not run
+    request:
+      method: GET
+      url: /request-shapes?source=run-directory-hidden
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  await writeFile(path.join(runBatchDir, "ignored.txt"), "not a testcase");
+  const runBatchExtraPath = path.join(workspace, "run-multiple-path-extra.json");
+  await writeFile(runBatchExtraPath, JSON.stringify({
+    config: { name: "additional explicit run path testcase", base_url: baseUrl },
+    teststeps: [{
+      name: "explicit path request",
+      request: { method: "GET", url: "/request-shapes?source=run-multiple-path-second" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const runBatchCaptureStart = requestShapeCaptures.length;
+  const runBatchResult = await engine.executeCommand("run", [
+    path.relative(workspace, runBatchDir).split(path.sep).join("/"),
+    path.relative(workspace, runBatchExtraPath).split(path.sep).join("/"),
+    "--log-json", "--save-tests",
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(runBatchResult.status, "succeeded",
+    "HttpRunner run must accept a directory plus an additional positional testcase path: " + JSON.stringify(runBatchResult));
+  assert.deepEqual(requestShapeCaptures.slice(runBatchCaptureStart).map(item => item.query.source), [
+    "run-directory-first",
+    "run-directory-nested",
+    "run-multiple-path-second",
+  ], "HttpRunner run must recursively load JSON/YAML directory cases, append explicit paths, and skip hidden/non-testcase files");
+  const runBatchSummaries = await findSummaryFiles(workspace);
+  assert.ok(runBatchSummaries.length > 0, "multi-path hrp run must persist an execution summary");
+  const runBatchSummary = parseHttpRunnerSummary(await readFile(runBatchSummaries[0], "utf8"));
+  assert.equal(runBatchSummary.totals.testcases.total, 3,
+    "multi-path hrp run summary must aggregate all three discovered testcases");
+  assert.equal(runBatchSummary.totals.teststeps.total, 3,
+    "multi-path hrp run summary must aggregate all three executed steps");
+  assert.equal(runBatchSummary.success, true, "all directory and explicit-path testcases must pass");
+  console.log(JSON.stringify({
+    integrationStage: "run-directory-and-multiple-paths-passed",
+    testcases: runBatchSummary.totals.testcases.total,
+    teststeps: runBatchSummary.totals.teststeps.total,
+  }));
+
   // Verify --gen-html-report during the native run command (not the separate
   // hrp report command). The flag must create a non-empty HTML report itself.
   const genHtmlReportPath = path.join(workspace, "gen-html-report.yaml");
