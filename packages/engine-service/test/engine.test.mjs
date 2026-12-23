@@ -1326,10 +1326,10 @@ test("waits for startup-exit reconciliation before attempting MCP recovery", asy
         const request = JSON.parse(line);
         if (!request.id) continue;
         if (request.method === "initialize") {
-          child.emit("close", 1, "SIGTERM");
+          child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, capabilities: {}, serverInfo: { name: "uixt", version: "test" } } }) + "\\n");
           continue;
         }
-        child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { tools: [] } }) + "\\n");
+        queueMicrotask(() => child.emit("close", 1, "SIGTERM"));
       }
     });
     children.push(child);
