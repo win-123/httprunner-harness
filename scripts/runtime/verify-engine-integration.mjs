@@ -869,6 +869,30 @@ try {
     assert.equal(symlinkConvertedCase.config.name, "directory convert symlink-target",
       "directory conversion must read the symlink target contents");
     await executeOverlay(symlinkOutputPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+
+    // A dangling file symlink is still enumerated by ReadDir. Opening it must
+    // fail conversion, propagate a non-zero result, and never leave an output.
+    const danglingInputDir = path.join(workspace, "convert-dangling-symlink-input");
+    const danglingOutputDir = path.join(workspace, "convert-dangling-symlink-output");
+    const danglingEntry = path.join(danglingInputDir, "dangling-case.json");
+    await Promise.all([
+      mkdir(danglingInputDir, { recursive: true }),
+      mkdir(danglingOutputDir, { recursive: true }),
+    ]);
+    await symlink(path.join(workspace, "missing-symlink-target.json"), danglingEntry, "file");
+    let danglingConversionText = "";
+    const danglingConversion = await engine.executeCommand("convert", [
+      "--from-json", "--to-json", "--output-dir", danglingOutputDir, danglingInputDir,
+    ], {
+      cwd: workspace, timeoutMs: 30000,
+      onOutput: event => { danglingConversionText = (danglingConversionText + event.text).slice(-32768); },
+    });
+    assert.equal(danglingConversion.status, "failed",
+      "directory conversion must fail when a testcase symlink target is missing: " + JSON.stringify(danglingConversion));
+    assert.match(danglingConversionText, /convert case failed|no such file|cannot find/i,
+      "dangling testcase symlink must produce a readable conversion diagnostic");
+    assert.deepEqual(await readdir(danglingOutputDir), [],
+      "dangling testcase symlink must not leave a partial output");
   }
 
   // Empty directories and directories without a matching source extension
