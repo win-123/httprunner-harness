@@ -1533,6 +1533,35 @@ teststeps:
     ["mcp-config-initialized"],
     "the API testcase must execute after the MCP server initializes successfully");
 
+  // Verify the public mcphost --dump path against the same real stdio MCP
+  // fixture. This covers server initialization, tools/list, record conversion,
+  // nested output-directory creation, and the exported JSON contract.
+  const mcpDumpPath = path.join(workspace, "mcp-tools-export", "tools.json");
+  let mcpDumpOutput = "";
+  const mcpDumpResult = await engine.executeCommand("mcphost", [
+    "--mcp-config", mcpConfigPath, "--dump", mcpDumpPath,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { mcpDumpOutput = (mcpDumpOutput + event.text).slice(-64 * 1024); },
+  });
+  assert.equal(mcpDumpResult.status, "succeeded",
+    "hrp mcphost --dump must export configured MCP tools: " +
+      JSON.stringify(mcpDumpResult) + "; output: " + mcpDumpOutput.slice(-8000));
+  const exportedMcpTools = JSON.parse(await readFile(mcpDumpPath, "utf8"));
+  assert.equal(exportedMcpTools.length, 1,
+    "mcphost --dump must export the tool discovered from the configured MCP server");
+  assert.equal(exportedMcpTools[0].tool_id, "fixture__fixture_echo");
+  assert.equal(exportedMcpTools[0].mcp_server, "fixture");
+  assert.equal(exportedMcpTools[0].tool_name, "fixture_echo");
+  assert.match(exportedMcpTools[0].parameters, /value/,
+    "exported tool records must preserve the discovered input schema");
+  console.log(JSON.stringify({
+    integrationStage: "mcphost-tools-export-passed",
+    records: exportedMcpTools.length,
+    toolId: exportedMcpTools[0].tool_id,
+  }));
+
   // Verify the global auto-popup CLI flag reaches the parsed testcase
   // configuration in a real hrp run. This API-only fixture proves CLI
   // propagation; actual device popup dismissal remains a device-level test.
