@@ -1869,6 +1869,12 @@ teststeps:
     } catch (error) {
       directCompletionError = String(error?.stderr || error?.message || error);
     }
+    assert.ok(directCompletionOutput.trim().length > 0,
+      `hrp completion ${shell} must emit a non-empty script when invoked directly: ${directCompletionError}`);
+    for (const marker of markers) {
+      assert.match(directCompletionOutput, marker,
+        `direct hrp completion ${shell} output must contain its shell-specific marker`);
+    }
     console.log(JSON.stringify({
       integrationStage: "shell-completion-direct-probe",
       shell,
