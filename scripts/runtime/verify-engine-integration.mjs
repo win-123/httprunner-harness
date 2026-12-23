@@ -587,7 +587,7 @@ try {
   hookRequests.length = 0;
   let scaffoldPluginOutput = "";
   const scaffoldPluginRun = await engine.executeCommand("run", [
-    "testcases/harness-python-plugin.json", "--venv", scaffoldVenv, "--log-json",
+    "testcases/harness-python-plugin.json", "--venv", scaffoldVenv, "--log-json", "--log-plugin",
   ], {
     cwd: scaffoldProjectPath,
     timeoutMs: 120000,
@@ -595,9 +595,20 @@ try {
       scaffoldPluginOutput += "[" + stream + "] " + text;
     },
   });
+  const generatedPythonPluginPath = path.join(scaffoldProjectPath, ".debugtalk_gen.py");
+  let generatedPythonPlugin = "";
+  try {
+    generatedPythonPlugin = await readFile(generatedPythonPluginPath, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  assert.match(generatedPythonPlugin, /funppy\\.register\\("sum",\\s*sum\\)/,
+    "hrp run must generate a Python plugin launcher that registers the scaffold sum() function; generated file: " +
+    generatedPythonPlugin + "; output: " + scaffoldPluginOutput.slice(-12000));
   assert.equal(scaffoldPluginRun.status, "succeeded",
     "generated default Python plugin must load and execute through hrp run: " +
-    JSON.stringify(scaffoldPluginRun) + "; output: " + scaffoldPluginOutput.slice(-12000));
+    JSON.stringify(scaffoldPluginRun) + "; generated launcher: " + generatedPythonPlugin +
+    "; output: " + scaffoldPluginOutput.slice(-16000));
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "generated Python plugin function must be evaluated by the real HttpRunner engine");
 
