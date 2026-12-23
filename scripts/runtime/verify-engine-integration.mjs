@@ -874,7 +874,7 @@ try {
     // fail conversion, propagate a non-zero result, and never leave an output.
     const danglingInputDir = path.join(workspace, "convert-dangling-symlink-input");
     const danglingOutputDir = path.join(workspace, "convert-dangling-symlink-output");
-    const danglingEntry = path.join(danglingInputDir, "dangling-case.json");
+    const danglingEntry = path.join(danglingInputDir, "z-dangling-case.json");
     await Promise.all([
       mkdir(danglingInputDir, { recursive: true }),
       mkdir(danglingOutputDir, { recursive: true }),
@@ -902,12 +902,12 @@ try {
       mkdir(mixedInputDir, { recursive: true }),
       mkdir(mixedOutputDir, { recursive: true }),
     ]);
-    await writeFile(path.join(mixedInputDir, "valid-case.json"), JSON.stringify({
+    await writeFile(path.join(mixedInputDir, "a-valid-case.json"), JSON.stringify({
       config: { name: "mixed batch valid testcase", base_url: baseUrl },
       teststeps: [{ name: "valid mixed batch step", request: { method: "GET", url: "/ping" } }],
     }, null, 2));
     await symlink(path.join(workspace, "missing-mixed-target.json"),
-      path.join(mixedInputDir, "dangling-case.json"), "file");
+      path.join(mixedInputDir, "z-dangling-case.json"), "file");
     let mixedConversionText = "";
     const mixedConversion = await engine.executeCommand("convert", [
       "--from-json", "--to-json", "--output-dir", mixedOutputDir, mixedInputDir,
@@ -920,11 +920,11 @@ try {
     assert.match(mixedConversionText, /convert case failed|no such file|cannot find/i,
       "mixed batch must report the dangling testcase diagnostic");
     const mixedOutputNames = await readdir(mixedOutputDir);
-    assert.deepEqual(mixedOutputNames, ["valid-case_test.json"],
+    assert.deepEqual(mixedOutputNames, ["a-valid-case_test.json"],
       "mixed batch must preserve the valid testcase output and omit the dangling entry output");
-    const mixedConvertedCase = JSON.parse(await readFile(path.join(mixedOutputDir, "valid-case_test.json"), "utf8"));
+    const mixedConvertedCase = JSON.parse(await readFile(path.join(mixedOutputDir, "a-valid-case_test.json"), "utf8"));
     assert.equal(mixedConvertedCase.config.name, "mixed batch valid testcase");
-    await executeOverlay(path.join(mixedOutputDir, "valid-case_test.json"), {}, true, 1,
+    await executeOverlay(path.join(mixedOutputDir, "a-valid-case_test.json"), {}, true, 1,
       { cwd: workspace, expectedTeststeps: 1 });
   }
 
