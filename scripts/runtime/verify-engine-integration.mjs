@@ -1213,6 +1213,19 @@ teststeps:
   assert.deepEqual(await findSummaryFiles(workspace), [],
     "HttpRunner must not persist hrp_summary.json when --save-tests is omitted");
 
+  // The upstream -s shorthand must persist the execution summary.
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const saveTestsShortCaptureStart = requestShapeCaptures.length;
+  const saveTestsShortResult = await engine.executeCommand("run", [
+    path.relative(workspace, saveTestsOffPath).split(path.sep).join("/"), "--log-json", "-s",
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(saveTestsShortResult.status, "succeeded",
+    "HttpRunner run with -s must execute successfully");
+  assert.deepEqual(requestShapeCaptures.slice(saveTestsShortCaptureStart).map(item => item.query.source),
+    ["save-tests-disabled"], "HttpRunner -s must execute the testcase");
+  assert.ok((await findSummaryFiles(workspace)).length > 0,
+    "HttpRunner -s must persist hrp_summary.json");
+
   // Verify --gen-html-report during the native run command (not the separate
   // hrp report command). The flag must create a non-empty HTML report itself.
   const genHtmlReportPath = path.join(workspace, "gen-html-report.yaml");
@@ -1247,6 +1260,22 @@ teststeps:
       "HttpRunner --gen-html-report output must be an HTML document");
   }
 
+  // The upstream -g shorthand must produce the same observable report.
+  for (const staleReport of await findHtmlReports(workspace)) await rm(staleReport, { force: true });
+  const shortReportCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(genHtmlReportPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["-g"],
+  });
+  assert.deepEqual(requestShapeCaptures.slice(shortReportCaptureStart).map(item => item.query.source),
+    ["gen-html-report"], "HttpRunner -g must execute the testcase");
+  const shortAliasReports = await findHtmlReports(workspace);
+  assert.ok(shortAliasReports.length > 0, "HttpRunner -g must generate an HTML report");
+  for (const reportPath of shortAliasReports) {
+    assert.match(await readFile(reportPath, "utf8"), /<html[\\s>]/i,
+      "HttpRunner -g output must be an HTML document");
+  }
+
   // Verify --proxy-url performs a real forward-proxy hop. The proxy records
   // the absolute target URL, then forwards it to the HTTP fixture; both sides
   // must observe the same uniquely marked request.
@@ -1276,6 +1305,34 @@ teststeps:
     "HttpRunner --proxy-url must send the absolute target URL through the configured proxy");
   assert.deepEqual(requestShapeCaptures.slice(targetCaptureStart).map(item => item.query.source),
     [proxyMarker], "the configured proxy must forward the request to the real HTTP server");
+
+  // The upstream -p shorthand must route through the same configured proxy.
+  const shortProxyMarker = "proxy-url-short-alias-0c2e71";
+  const shortProxyPath = path.join(workspace, "proxy-url-short-alias.yaml");
+  await writeFile(shortProxyPath, `config:
+  name: route HTTP request through short proxy alias
+  base_url: ${baseUrl}
+teststeps:
+  - name: request through short proxy alias
+    request:
+      method: GET
+      url: /request-shapes?source=${shortProxyMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const shortProxyCaptureStart = proxyCaptures.length;
+  const shortTargetCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(shortProxyPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["-p", proxyUrl],
+  });
+  assert.deepEqual(proxyCaptures.slice(shortProxyCaptureStart).map(item => item.pathname + (item.query ? "?" + item.query : "")),
+    ["/request-shapes?source=" + shortProxyMarker],
+    "HttpRunner -p must send the absolute target URL through the configured proxy");
+  assert.deepEqual(requestShapeCaptures.slice(shortTargetCaptureStart).map(item => item.query.source),
+    [shortProxyMarker], "the -p proxy must forward the request to the real HTTP server");
 
   // Verify --mcp-config starts and initializes a real stdio MCP server.
   // The fixture records the initialize handshake outside stdout so protocol
