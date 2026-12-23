@@ -266,3 +266,13 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 
 - Inspected pinned upstream `cmd/wiki.go` and `internal/wiki/{main,open_darwin,open_linux,open_windows}.go`. `hrp wiki` plus aliases `info`, `docs`, and `doc` open `https://httprunner.com` through the platform browser launcher (`open`, `xdg-open`, or `explorer`). They do not generate or publish local documentation.
 - The matrix now records this precise behavior and avoids claiming a documentation-generation gap. Automated invocation is intentionally omitted because it launches an external browser; a desktop smoke test remains the appropriate acceptance for this side effect.
+
+
+## Android/iOS device-independent CLI help acceptance — 2026-12-23 (commit cd35004)
+
+- Added seven real-engine help-surface checks that do not require a connected device: `hrp adb --help`, `hrp adb install --help`, `hrp adb screencap --help`, `hrp ios --help`, `hrp ios apps --help`, `hrp ios mount --help`, and `hrp ios xctest --help`.
+- Each case invokes the pinned HttpRunner 5.0 CLI through the Harness-managed engine and asserts successful exit status plus expected command descriptions, subcommands, flags, and enum values.
+- Linux real-engine workflow [#51284111732](https://github.com/win-123/httprunner-harness/actions/runs/51284111732) passed. Its job log contains `mobile-cli-help-passed` with `cases: 7`, followed by the integration summary `status: passed`.
+- Native macOS job in [#51284111720](https://github.com/win-123/httprunner-harness/actions/runs/51284111720) also passed the full real-engine integration. Its log contains the same seven-case pass marker and final `status: passed`.
+- Native Windows job in [#51284111720](https://github.com/win-123/httprunner-harness/actions/runs/51284111720) is still executing the full real-engine integration; Windows acceptance remains pending until its log shows the seven-case marker and successful final summary.
+- This accepts only the listed device-independent CLI help surfaces on the platforms marked passed. It does not verify physical Android/iOS device operations, all mobile CLI commands, or complete HttpRunner 5.0 compatibility.
