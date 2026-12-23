@@ -1512,7 +1512,7 @@ teststeps:
   });
   assert.equal(logJsonResult.status, "succeeded",
     "HttpRunner run with --log-json must execute successfully: " + logJsonOutput.slice(-8000));
-  const structuredLogEvents = logJsonOutput.split(/\\r?\\n/).flatMap(line => {
+  const structuredLogEvents = logJsonOutput.split(/\r?\n/).flatMap(line => {
     try { const event = JSON.parse(line); return event && typeof event === "object" ? [event] : []; }
     catch { return []; }
   });
