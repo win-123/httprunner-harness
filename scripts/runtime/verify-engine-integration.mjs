@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile, access, readdir, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile, access, readdir, stat, realpath, symlink } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { HttpRunnerEngineService, HttpRunnerMcpService, HttpRunnerServerService } from "../../packages/engine-service/src/index.mjs";
@@ -842,6 +842,34 @@ try {
   }
   assert.deepEqual((await readdir(convertBatchInputDir)).sort(), ["batch-alpha.json", "batch-beta.json", "ignored.yaml", "nested"],
     "directory conversion must leave input files untouched");
+
+  // The upstream converter uses os.ReadDir for directory arguments. A symlink
+  // to a regular testcase is therefore an entry (not a recursively traversed
+  // directory); on POSIX, opening that entry follows the link to its target.
+  // Windows symlink creation requires privileges that hosted runners may not have,
+  // so this filesystem-specific assertion is intentionally POSIX-only.
+  if (process.platform !== "win32") {
+    const symlinkInputDir = path.join(workspace, "convert-symlink-input");
+    const symlinkOutputDir = path.join(workspace, "convert-symlink-output");
+    const symlinkTarget = path.join(workspace, "convert-symlink-target.json");
+    const symlinkEntry = path.join(symlinkInputDir, "linked-case.json");
+    await Promise.all([
+      mkdir(symlinkInputDir, { recursive: true }),
+      mkdir(symlinkOutputDir, { recursive: true }),
+    ]);
+    await writeFile(symlinkTarget, JSON.stringify(makeBatchCase("symlink-target"), null, 2));
+    await symlink(symlinkTarget, symlinkEntry, "file");
+    const symlinkDirectoryConversion = await engine.executeCommand("convert", [
+      "--from-json", "--to-json", "--output-dir", symlinkOutputDir, symlinkInputDir,
+    ], { cwd: workspace, timeoutMs: 30000 });
+    assert.equal(symlinkDirectoryConversion.status, "succeeded",
+      "directory conversion must accept a symlink entry targeting a regular testcase: " + JSON.stringify(symlinkDirectoryConversion));
+    const symlinkOutputPath = path.join(symlinkOutputDir, "linked-case_test.json");
+    const symlinkConvertedCase = JSON.parse(await readFile(symlinkOutputPath, "utf8"));
+    assert.equal(symlinkConvertedCase.config.name, "directory convert symlink-target",
+      "directory conversion must read the symlink target contents");
+    await executeOverlay(symlinkOutputPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  }
 
   // Empty directories and directories without a matching source extension
   // are accepted as no-op conversions by the pinned upstream CLI.
