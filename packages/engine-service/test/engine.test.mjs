@@ -197,9 +197,32 @@ test("keeps the legacy scaffold entry point mapped to managed upstream startproj
   child.emit("close", 0, null);
   assert.equal((await promise).status, "succeeded");
 });
+test("executes mcphost --dump as a finite managed-runtime command", async () => {
+  const child = fakeChild(); let received; const output = [];
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+  });
+  const promise = engine.executeCommand("mcphost", [
+    "--mcp-config", "./mcp.json", "--dump", "./output/tools.json",
+  ], {
+    cwd: "/workspace/project",
+    onOutput: event => output.push(event),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], [
+    "mcphost", "--mcp-config", "./mcp.json", "--dump", "./output/tools.json",
+  ], "mcphost --dump must preserve upstream arguments and use the managed runtime");
+  assert.equal(received[1].cwd, "/workspace/project");
+  child.stdout.write("exported MCP tools\\n");
+  child.emit("close", 0, null);
+  assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
+  assert.deepEqual(output, [{ stream: "stdout", text: "exported MCP tools\\n" }]);
+});
+
 test("rejects unsupported command lifecycle and unsafe arguments", async () => {
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => fakeChild() } });
   await assert.rejects(engine.executeCommand("mcp-server", []), /managed-service/);
+  await assert.rejects(engine.executeCommand("mcphost", []), /managed-service/);
   await assert.rejects(engine.executeCommand("not-a-command", []), /Unknown HttpRunner command/);
   await assert.rejects(engine.executeCommand("run", ["bad\0arg"]), /safe strings/);
   await assert.rejects(engine.executeCommand("run", Array(129).fill("x")), /128/);
