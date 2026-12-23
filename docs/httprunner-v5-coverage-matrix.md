@@ -253,3 +253,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - The macOS log explicitly records `mcphost-tools-export-passed` with one configured fixture tool and `mcphost-with-uixt-tools-export-passed` with 54 exported records, including `uixt.tap` and the configured fixture tool; the full integration script ends with `status: passed`.
 - Together with Linux run #51263091654 and native Windows job #158387742256 in #51263091643, one-shot `mcphost --dump` and `mcphost --with-uixt --dump` export acceptance is now passed on Linux, Windows and macOS for Harness commit `2e84c0e1a76e10a94a0f2d333081e66c309d5e4f`.
 - This does not verify physical Android/iOS device operations or the interactive `mcphost` session lifecycle; both remain separate acceptance items.
+
+
+## Interactive mcphost terminal compatibility audit — 2026-12-23
+
+- Inspected pinned upstream `cmd/mcphost.go` and `mcphost/chat.go`: without `--dump`, the command creates a model-backed chat session (`MCPHost.NewChat`) and enters `Chat.Start`, which renders a terminal form using `huh.NewForm(...).Run()`; model configuration is resolved before the prompt loop starts.
+- Harness `HttpRunnerManagedService` currently launches managed processes with piped stdin/stdout/stderr and exposes bounded stdin writes. Existing tests validate process lifecycle, stream handling, restart/stop behavior and input forwarding with controlled child-process fixtures; they do not prove a real TTY-backed chat session.
+- Therefore interactive `mcphost` is **not yet accepted** as a working desktop chat experience. A PTY/terminal-session bridge and model-provider configuration/credential path need explicit design and real-process acceptance before this row can be upgraded. One-shot `--dump` support is separately accepted above.
