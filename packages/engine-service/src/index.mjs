@@ -409,6 +409,7 @@ export class HttpRunnerMcpService {
     this.stabilityTimer = null;
     this.child = null;
     this.spawnPromise = null;
+    this.exitReconciliationPromise = null;
     this.stopPromise = null;
     this.stopRequested = false;
     this.buffer = "";
@@ -431,6 +432,7 @@ export class HttpRunnerMcpService {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
+    if (this.exitReconciliationPromise) throw new Error("HttpRunner MCP process-exit reconciliation is still in progress.");
     if (this.child || this.state === "starting" || this.state === "stopping" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.stopRequested = false;
     this.toolRefreshPromise = null;
@@ -785,9 +787,14 @@ export class HttpRunnerMcpService {
       }
     };
     if (!startupInProgress) {
+      this.exitReconciliationPromise = exitHandling;
       exitHandling.then(() => {
+        if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
         if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
-      }, handleExitReconciliationFailure);
+      }, error => {
+        if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
+        handleExitReconciliationFailure(error);
+      });
     } else {
       // Startup is already unwinding through start(); consume the rejection here
       // while preserving the diagnostic for its failure path.
