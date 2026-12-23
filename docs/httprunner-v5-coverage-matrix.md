@@ -197,3 +197,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Native Windows and macOS jobs in [#51225205351](https://github.com/win-123/httprunner-harness/actions/runs/51225205351) both completed successfully, including native CLI builds, XTDriver MCP contract checks, configured external MCP host/parser round trips, and the full real-engine integration step.
 - The mixed directory fixture orders the valid testcase before the dangling symlink. It verifies that the valid output remains present and executable, while the subsequent dangling symlink yields a readable conversion diagnostic and a failed aggregate command result. This ordering reflects the upstream sorted directory-entry processing and avoids expecting output from a conversion that aborts at the first failing entry.
 - This accepts the checked-in conversion batch and symlink fixtures on Linux, native Windows, and native macOS for this commit. It does not close the overall HttpRunner 5.0 compatibility goal or physical-device UI acceptance.
+
+
+## CLI run plugin-logging acceptance — 2026-12-23 (commit adc3d34)
+
+- The real-engine fixture creates a separate Python plugin project to avoid reusing a previously initialized plugin process/cache, enables `--log-plugin`, and invokes a custom Python function from a real testcase.
+- It asserts the upstream plugin logger emits both `set plugin log level` and `level=debug`, and verifies the function's returned value reaches the local HTTP fixture. This checks the option's observable debug-logging behavior, not merely argument forwarding.
+- The full real-engine integration script passed on Linux in [#51225205379](https://github.com/win-123/httprunner-harness/actions/runs/51225205379), native Windows and macOS in [#51225205351](https://github.com/win-123/httprunner-harness/actions/runs/51225205351). Therefore this specific `--log-plugin` fixture is accepted on all three tested environments for commit `adc3d3483b719c68f9b2def71d11e28d972c9fc7`.
