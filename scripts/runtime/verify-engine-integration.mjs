@@ -1272,7 +1272,7 @@ teststeps:
   const shortAliasReports = await findHtmlReports(workspace);
   assert.ok(shortAliasReports.length > 0, "HttpRunner -g must generate an HTML report");
   for (const reportPath of shortAliasReports) {
-    assert.match(await readFile(reportPath, "utf8"), /<html[\\s>]/i,
+    assert.match(await readFile(reportPath, "utf8"), /<html[\s>]/i,
       "HttpRunner -g output must be an HTML document");
   }
 
