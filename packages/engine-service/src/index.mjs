@@ -244,6 +244,14 @@ export class HttpRunnerManagedService {
       for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
         if (!source) continue;
         const decoder = new StringDecoder("utf8");
+        source.once("error", error => {
+          if (this.child !== child) return;
+          this.error = stream + " stream failed: " + error.message;
+          this.state = "failed";
+          try { child.kill("SIGTERM"); } catch {
+            try { child.kill("SIGKILL"); } catch {}
+          }
+        });
         source.on("data", chunk => {
           const text = decoder.write(chunk);
           if (text) this.onOutput({ command: this.command, stream, text });
@@ -263,7 +271,9 @@ export class HttpRunnerManagedService {
         this.child = null;
         this.exitCode = code;
         this.exitSignal = signal;
-        if (this.state !== "stopping") {
+        if (this.state === "failed") {
+          // Preserve the original stream/process error even if cleanup exits with code 0.
+        } else if (this.state !== "stopping") {
           this.state = code === 0 ? "stopped" : "failed";
           if (this.state === "failed" && !this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
         } else this.state = "stopped";
