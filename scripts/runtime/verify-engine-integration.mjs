@@ -1458,6 +1458,33 @@ teststeps:
     body: { credential: privatePayloadMarker },
   }, "the server must receive the exact sensitive payload while request logging is disabled");
 
+  // Verify the inherited global --log-level flag changes real CLI logging
+  // without suppressing testcase execution or the structured save-tests summary.
+  const logLevelMarker = "log-level-real-request-4d81a2";
+  const logLevelPath = path.join(workspace, "log-level.yaml");
+  await writeFile(logLevelPath, `config:
+  name: suppress info logs while retaining execution summary
+  base_url: ${baseUrl}
+teststeps:
+  - name: request with error-only CLI logging
+    request:
+      method: GET
+      url: /request-shapes?source=${logLevelMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const logLevelCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(logLevelPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--log-level", "ERROR"],
+    forbiddenOutput: "suppress info logs while retaining execution summary",
+  });
+  assert.deepEqual(requestShapeCaptures.slice(logLevelCaptureStart).map(item => item.query.source),
+    [logLevelMarker],
+    "HttpRunner --log-level ERROR must suppress info logs without skipping the HTTP request");
+
   // Verify --http-stat emits the real per-request latency trace and does not
   // alter request execution. The pinned engine's httpstat logger exposes its
   // structured duration map alongside the human-readable phase breakdown.
