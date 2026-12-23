@@ -1562,6 +1562,33 @@ teststeps:
     toolId: exportedMcpTools[0].tool_id,
   }));
 
+  // Verify mcphost --with-uixt includes the built-in UIXT MCP tools in the
+  // same export as configured external servers. Tool discovery is hardware-free;
+  // this does not invoke tap/swipe or claim physical-device acceptance.
+  const uixtMcpDumpPath = path.join(workspace, "mcp-tools-export", "with-uixt.json");
+  let uixtMcpDumpOutput = "";
+  const uixtMcpDumpResult = await engine.executeCommand("mcphost", [
+    "--mcp-config", mcpConfigPath, "--with-uixt", "--dump", uixtMcpDumpPath,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { uixtMcpDumpOutput = (uixtMcpDumpOutput + event.text).slice(-64 * 1024); },
+  });
+  assert.equal(uixtMcpDumpResult.status, "succeeded",
+    "hrp mcphost --with-uixt --dump must export built-in and configured MCP tools: " +
+      JSON.stringify(uixtMcpDumpResult) + "; output: " + uixtMcpDumpOutput.slice(-8000));
+  const uixtExportedTools = JSON.parse(await readFile(uixtMcpDumpPath, "utf8"));
+  assert.ok(uixtExportedTools.some(tool => tool.mcp_server === "uixt" && tool.tool_name === "tap_xy"),
+    "mcphost --with-uixt must include the built-in UIXT tap_xy tool");
+  assert.ok(uixtExportedTools.some(tool => tool.mcp_server === "fixture" && tool.tool_name === "fixture_echo"),
+    "mcphost --with-uixt must preserve configured external MCP tools");
+  console.log(JSON.stringify({
+    integrationStage: "mcphost-with-uixt-tools-export-passed",
+    records: uixtExportedTools.length,
+    includesUixtTap: true,
+    includesConfiguredFixture: true,
+  }));
+
   // Verify the global auto-popup CLI flag reaches the parsed testcase
   // configuration in a real hrp run. This API-only fixture proves CLI
   // propagation; actual device popup dismissal remains a device-level test.
