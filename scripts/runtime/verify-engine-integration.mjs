@@ -585,11 +585,19 @@ try {
     }],
   }, null, 2));
   hookRequests.length = 0;
+  let scaffoldPluginOutput = "";
   const scaffoldPluginRun = await engine.executeCommand("run", [
     "testcases/harness-python-plugin.json", "--venv", scaffoldVenv, "--log-json",
-  ], { cwd: scaffoldProjectPath, timeoutMs: 120000 });
+  ], {
+    cwd: scaffoldProjectPath,
+    timeoutMs: 120000,
+    onOutput: ({ stream, text }) => {
+      scaffoldPluginOutput += "[" + stream + "] " + text;
+    },
+  });
   assert.equal(scaffoldPluginRun.status, "succeeded",
-    "generated default Python plugin must load and execute through hrp run: " + JSON.stringify(scaffoldPluginRun));
+    "generated default Python plugin must load and execute through hrp run: " +
+    JSON.stringify(scaffoldPluginRun) + "; output: " + scaffoldPluginOutput.slice(-12000));
   assert.deepEqual(hookRequests, [{ value: "42" }],
     "generated Python plugin function must be evaluated by the real HttpRunner engine");
 
