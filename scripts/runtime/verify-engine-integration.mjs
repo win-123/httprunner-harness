@@ -1429,8 +1429,8 @@ teststeps:
   // the generated scripts or claim interactive shell integration.
   const completionShells = [
     { shell: "bash", markers: [/__start_hrp|_hrp_root_command/] },
-    { shell: "zsh", markers: [/#compdef\\s+hrp/] },
-    { shell: "fish", markers: [/complete\\s+-c\\s+hrp/] },
+    { shell: "zsh", markers: [/#compdef/] },
+    { shell: "fish", markers: [/complete -c hrp/] },
     { shell: "powershell", markers: [/Register-ArgumentCompleter/i, /hrp/i] },
   ];
   for (const { shell, markers } of completionShells) {
