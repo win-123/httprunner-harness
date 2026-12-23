@@ -276,7 +276,9 @@ export class HttpRunnerManagedService {
         this.exitCode = code;
         this.exitSignal = signal;
         if (this.state === "failed") {
-          // Preserve the original stream/process error even if cleanup exits with code 0.
+          // A shutdown timeout is provisional until the child is actually reaped.
+          // Preserve genuine stream/process failures, but reconcile a late close.
+          if (!this.failureDuringStop) this.state = "stopped";
         } else if (this.state !== "stopping") {
           this.state = code === 0 ? "stopped" : "failed";
           if (this.state === "failed") {
