@@ -339,6 +339,50 @@ test("waits for managed process spawn before honoring shutdown", async () => {
   assert.equal(stopped.running, false);
 });
 
+test("rejects duplicate managed-service starts while the first spawn is pending", async () => {
+  let resolveSpawn;
+  let spawnCount = 0;
+  const child = fakeChild();
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: () => { spawnCount += 1; return new Promise(resolve => { resolveSpawn = resolve; }); } },
+    command: "server",
+  });
+  const first = service.start();
+  await assert.rejects(service.start(), /service is already active/);
+  assert.equal(spawnCount, 1, "only one child may be spawned for concurrent starts");
+  resolveSpawn(child);
+  assert.equal((await first).state, "running");
+  const stopped = await service.stop();
+  assert.equal(stopped.state, "stopped");
+  assert.equal(stopped.running, false);
+});
+
+test("recovers after a managed-service spawn failure and preserves failure during concurrent stop", async () => {
+  let rejectSpawn;
+  let attempts = 0;
+  const child = fakeChild();
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: () => {
+      attempts += 1;
+      if (attempts === 1) return new Promise((resolve, reject) => { rejectSpawn = reject; });
+      return Promise.resolve(child);
+    } },
+    command: "mcphost",
+  });
+  const first = service.start();
+  const stopping = service.stop();
+  rejectSpawn(new Error("initial spawn unavailable"));
+  await assert.rejects(first, /initial spawn unavailable/);
+  const stopped = await stopping;
+  assert.equal(stopped.state, "failed");
+  assert.equal(stopped.running, false);
+  assert.match(stopped.error, /initial spawn unavailable/);
+  const restarted = await service.start();
+  assert.equal(restarted.state, "running");
+  assert.equal(attempts, 2, "a failed spawn must not permanently block a later start");
+  assert.equal((await service.stop()).state, "stopped");
+});
+
 test("decodes managed service UTF-8 output split across stream chunks", async () => {
   const child = fakeChild();
   const output = [];
