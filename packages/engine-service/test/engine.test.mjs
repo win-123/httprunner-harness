@@ -362,6 +362,30 @@ test("decodes managed service UTF-8 output split across stream chunks", async ()
   await service.stop();
 });
 
+test("terminates managed HttpRunner services when stdout or stderr fails and preserves the failure", async () => {
+  for (const streamName of ["stdout", "stderr"]) {
+    const child = fakeChild();
+    const signals = [];
+    child.kill = signal => {
+      signals.push(signal);
+      queueMicrotask(() => child.emit("close", 0, null));
+      return true;
+    };
+    const service = new HttpRunnerManagedService({
+      runtimeManager: { spawnHrp: async () => child },
+      command: "mcphost",
+    });
+    await service.start();
+    child[streamName].emit("error", new Error(streamName + " pipe broke"));
+    await new Promise(resolve => setImmediate(resolve));
+    const status = service.getStatus();
+    assert.deepEqual(signals, ["SIGTERM"], streamName + " stream failure should terminate its child");
+    assert.equal(status.state, "failed", "a clean close must not erase the earlier stream failure");
+    assert.equal(status.running, false);
+    assert.match(status.error, new RegExp(streamName + " stream failed.*pipe broke"));
+  }
+});
+
 test("does not report a managed process stopped before it is reaped", async () => {
   const child = fakeChild();
   child.kill = signal => { child.killed = true; child.lastSignal = signal; return true; };
