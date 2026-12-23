@@ -3836,11 +3836,18 @@ teststeps:
   console.log(JSON.stringify({ integrationStage: "mobile-cli-help" }));
   const mobileHelpCases = [
     { command: "adb", args: ["--help"], markers: ["simple utils for android device management", "devices", "install", "screencap"] },
+    { command: "adb", args: ["devices", "--help"], markers: ["help for devices"] },
     { command: "adb", args: ["install", "--help"], markers: ["--downgrade", "--grant", "--replace", "--serial"] },
     { command: "adb", args: ["screencap", "--help"], markers: ["--serial"] },
     { command: "ios", args: ["--help"], markers: ["simple utils for ios device management", "apps", "devices", "install", "mount", "ps", "reboot", "tunnel", "uninstall", "xctest"] },
     { command: "ios", args: ["apps", "--help"], markers: ["--type", "--udid", "user", "system", "internal", "all"] },
+    { command: "ios", args: ["devices", "--help"], markers: ["help for devices"] },
+    { command: "ios", args: ["install", "--help"], markers: ["PACKAGE", "--udid"] },
     { command: "ios", args: ["mount", "--help"], markers: ["--dir", "--list", "--reset", "--udid"] },
+    { command: "ios", args: ["ps", "--help"], markers: ["--all", "--udid"] },
+    { command: "ios", args: ["reboot", "--help"], markers: ["--udid"] },
+    { command: "ios", args: ["tunnel", "--help"], markers: ["help for tunnel"] },
+    { command: "ios", args: ["uninstall", "--help"], markers: ["--bundleId", "--udid", "PACKAGE"] },
     { command: "ios", args: ["xctest", "--help"], markers: ["--bundleID", "--testRunnerBundleID", "--udid", "--xctestConfig"] },
   ];
   for (const testCase of mobileHelpCases) {
