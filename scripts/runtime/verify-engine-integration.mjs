@@ -643,6 +643,51 @@ try {
   await access(path.join(forceProjectPath, "proj.json"));
   await access(path.join(forceProjectPath, "testcases", "requests.json"));
 
+  // --ignore-plugin must create the standard project structure without
+  // creating a Python/Go function plugin or preparing a Python environment.
+  // Then execute a local testcase from that project through the managed engine.
+  const ignorePluginProjectName = "native-ignore-plugin-project";
+  const ignorePluginProjectPath = path.join(scaffoldRoot, ignorePluginProjectName);
+  const ignorePluginResult = await engine.executeCommand("startproject", [
+    ignorePluginProjectName, "--ignore-plugin",
+  ], { cwd: scaffoldRoot, timeoutMs: 30000 });
+  assert.equal(ignorePluginResult.status, "succeeded",
+    "startproject --ignore-plugin must create a project without initializing a function plugin: " +
+    JSON.stringify(ignorePluginResult));
+  for (const generated of [
+    "proj.json", ".gitignore", ".env", "har/.keep", "results/.keep",
+    "testcases/requests.json",
+  ]) await access(path.join(ignorePluginProjectPath, generated));
+  const ignorePluginMetadata = JSON.parse(await readFile(path.join(ignorePluginProjectPath, "proj.json"), "utf8"));
+  assert.equal(ignorePluginMetadata.project_name, ignorePluginProjectName,
+    "--ignore-plugin scaffold metadata must preserve the project name");
+  const ignoredPluginDefaultCase = JSON.parse(await readFile(
+    path.join(ignorePluginProjectPath, "testcases", "requests.json"), "utf8"));
+  assert.equal(ignoredPluginDefaultCase.config.name, "demo without custom function plugin",
+    "--ignore-plugin must select the upstream no-function-plugin testcase template");
+  assert.ok(Array.isArray(ignoredPluginDefaultCase.teststeps) && ignoredPluginDefaultCase.teststeps.length > 0,
+    "--ignore-plugin must still generate a non-empty testcase");
+  for (const absent of [
+    "debugtalk.py", "debugtalk.go", "debugtalk.bin", "plugin", ".venv", ".debugtalk_gen.py",
+  ]) {
+    await assert.rejects(access(path.join(ignorePluginProjectPath, absent)), { code: "ENOENT" },
+      `--ignore-plugin must not create ${absent}`);
+  }
+  const ignorePluginCasePath = path.join(ignorePluginProjectPath, "testcases", "harness-no-plugin.json");
+  await writeFile(ignorePluginCasePath, JSON.stringify({
+    config: { name: "execute without function plugin", base_url: baseUrl },
+    teststeps: [{
+      name: "local request without custom plugin",
+      request: { method: "GET", url: "/ping" },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  const ignorePluginRun = await engine.executeCommand("run", [
+    "testcases/harness-no-plugin.json", "--log-json",
+  ], { cwd: ignorePluginProjectPath, timeoutMs: 120000 });
+  assert.equal(ignorePluginRun.status, "succeeded",
+    "a project scaffolded with --ignore-plugin must execute a testcase through the managed HttpRunner engine: " +
+    JSON.stringify(ignorePluginRun));
 
   // Exercise a hand-authored JSON testcase directly, then round-trip it
   // through the upstream JSON -> YAML -> JSON converter and execute each
