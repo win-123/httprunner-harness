@@ -580,7 +580,7 @@ try {
     config: { name: "default scaffold Python plugin execution", base_url: baseUrl, plugin: {} },
     teststeps: [{
       name: "invoke generated sum function",
-      request: { method: "GET", url: "/hook-check", params: { value: "${sum(19, 23)}" } },
+      request: { method: "GET", url: `${baseUrl}/hook-check`, params: { value: "${sum(19, 23)}" } },
       validate: [{ check: "status_code", assert: "equals", expect: 200 }],
     }],
   }, null, 2));
