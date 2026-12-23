@@ -386,6 +386,28 @@ test("terminates managed HttpRunner services when stdout or stderr fails and pre
   }
 });
 
+test("preserves managed service failures when stop races with stream-error cleanup", async () => {
+  const child = fakeChild();
+  const signals = [];
+  child.kill = signal => {
+    signals.push(signal);
+    if (signals.length === 2) queueMicrotask(() => child.emit("close", 0, null));
+    return true;
+  };
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "mcphost",
+  });
+  await service.start();
+  child.stderr.emit("error", new Error("stderr pipe broke"));
+  const stopped = await service.stop();
+  assert.deepEqual(signals, ["SIGTERM", "SIGTERM"]);
+  assert.equal(stopped.state, "failed");
+  assert.equal(stopped.running, false);
+  assert.match(stopped.error, /stderr stream failed.*stderr pipe broke/);
+  assert.equal((await service.stop()).state, "failed", "a later stop must not erase a completed failure");
+});
+
 test("does not report a managed process stopped before it is reaped", async () => {
   const child = fakeChild();
   child.kill = signal => { child.killed = true; child.lastSignal = signal; return true; };

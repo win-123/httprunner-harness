@@ -291,17 +291,18 @@ export class HttpRunnerManagedService {
         try { await this.startPromise; } catch {}
       }
       if (!this.child) {
-        this.state = "stopped";
+        if (this.state !== "failed") this.state = "stopped";
         return this.getStatus();
       }
       const child = this.child;
+      const hadFailure = this.state === "failed";
       this.state = "stopping";
       return await new Promise(resolve => {
         let timer;
         const finish = () => {
           if (timer) clearTimeout(timer);
           if (this.child === child) this.child = null;
-          this.state = "stopped";
+          this.state = hadFailure || this.state === "failed" ? "failed" : "stopped";
           resolve(this.getStatus());
         };
         child.once("close", finish);
