@@ -8,7 +8,7 @@ export const HTTPRUNNER_COMMANDS = Object.freeze([
   { name: "help", category: "cli", execution: "oneshot", description: "Display HttpRunner command help." },
   { name: "ios", category: "mobile", execution: "oneshot", description: "Run HttpRunner iOS device-management utilities." },
   { name: "mcp-server", category: "mcp", execution: "managed-service", description: "Start the upstream UI automation MCP server." },
-  { name: "mcphost", category: "mcp", execution: "managed-service", description: "Start an interactive MCP host session." },
+  { name: "mcphost", category: "mcp", execution: "managed-service", description: "Start an interactive MCP host session or export tools with --dump." },
   { name: "pytest", category: "testing", execution: "oneshot", description: "Run HttpRunner through the pytest integration." },
   { name: "report", category: "reporting", execution: "oneshot", description: "Generate a report from execution data." },
   { name: "run", category: "testing", execution: "oneshot", description: "Run API and supported automation testcases." },
@@ -31,12 +31,19 @@ export class HttpRunnerEngineService {
   }
   async executeCommand(command, args = [], options = {}) {
     const resolvedCommand = HTTPRUNNER_COMMAND_ALIASES[command] ?? command;
-    if (!ONE_SHOT_COMMANDS.has(resolvedCommand)) {
+    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
+    // mcphost is normally interactive and therefore uses the managed-service
+    // lifecycle. Its upstream --dump mode initializes MCP servers, exports the
+    // discovered tools, and exits; route that finite invocation through the
+    // normal managed runtime process executor instead of rejecting it as an
+    // interactive service.
+    const oneShotInvocation = ONE_SHOT_COMMANDS.has(resolvedCommand)
+      || (resolvedCommand === "mcphost" && args.includes("--dump"));
+    if (!oneShotInvocation) {
       const entry = HTTPRUNNER_COMMANDS.find(item => item.name === resolvedCommand);
       if (!entry) throw new Error(`Unknown HttpRunner command: "${command}".`);
       throw new Error(`HttpRunner command "${command}" requires managed-service execution.`);
     }
-    if (!Array.isArray(args) || args.length > 128 || args.some(value => typeof value !== "string" || value.includes("\0") || value.length > 8192)) throw new TypeError("HttpRunner command arguments must be an array of at most 128 safe strings.");
     if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
     const pythonPluginCommands = new Set(["build", "run", "pytest", "startproject"]);
     let executionOptions = options;
