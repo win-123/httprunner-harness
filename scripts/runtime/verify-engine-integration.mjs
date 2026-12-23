@@ -1485,6 +1485,45 @@ teststeps:
     [logLevelMarker],
     "HttpRunner --log-level ERROR must suppress info logs without skipping the HTTP request");
 
+  // Verify --log-json changes the actual logger output format (not merely
+  // the argument vector) while preserving normal testcase execution.
+  const logJsonMarker = "log-json-format-marker-91c7e2";
+  const logJsonPath = path.join(workspace, "log-json-format.yaml");
+  await writeFile(logJsonPath, `config:
+  name: verify JSON logger output format
+  base_url: ${baseUrl}
+teststeps:
+  - name: request with JSON logging enabled
+    request:
+      method: GET
+      url: /request-shapes?source=${logJsonMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const logJsonCaptureStart = requestShapeCaptures.length;
+  let logJsonOutput = "";
+  const logJsonResult = await engine.executeCommand("run", [
+    path.relative(workspace, logJsonPath).split(path.sep).join("/"), "--log-json", "--save-tests",
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { logJsonOutput = (logJsonOutput + event.text).slice(-1024 * 1024); },
+  });
+  assert.equal(logJsonResult.status, "succeeded",
+    "HttpRunner run with --log-json must execute successfully: " + logJsonOutput.slice(-8000));
+  const structuredLogEvents = logJsonOutput.split(/\\r?\\n/).flatMap(line => {
+    try { const event = JSON.parse(line); return event && typeof event === "object" ? [event] : []; }
+    catch { return []; }
+  });
+  assert.ok(structuredLogEvents.some(event => event.level === "info" &&
+    event.message === "log with json console and file output"),
+  "HttpRunner --log-json must emit a structured JSON logger initialization event; output: " + logJsonOutput.slice(0, 6000));
+  assert.deepEqual(requestShapeCaptures.slice(logJsonCaptureStart).map(item => item.query.source),
+    [logJsonMarker], "--log-json must not prevent the real HTTP testcase from executing");
+  const logJsonSummaries = await findSummaryFiles(workspace);
+  assert.ok(logJsonSummaries.length, "--log-json testcase must retain its requested --save-tests summary");
+
   // Verify --http-stat emits the real per-request latency trace and does not
   // alter request execution. The pinned engine's httpstat logger exposes its
   // structured duration map alongside the human-readable phase breakdown.
