@@ -602,7 +602,7 @@ try {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  assert.match(generatedPythonPlugin, /funppy\\.register\\("sum",\\s*sum\\)/,
+  assert.match(generatedPythonPlugin, /funppy\.register\("sum",\s*sum\)/,
     "hrp run must generate a Python plugin launcher that registers the scaffold sum() function; generated file: " +
     generatedPythonPlugin + "; output: " + scaffoldPluginOutput.slice(-12000));
   assert.equal(scaffoldPluginRun.status, "succeeded",
