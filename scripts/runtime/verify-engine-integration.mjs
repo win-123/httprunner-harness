@@ -1585,6 +1585,39 @@ teststeps:
     ["continue-first", "continue-second"],
     "HttpRunner --continue-on-failure must execute the following step after a validation failure");
 
+  // Cobra exposes -c as the documented short alias for --continue-on-failure.
+  // Exercise the alias through the same real-engine failure/recovery contract.
+  const continueOnFailureAliasPath = path.join(workspace, "continue-on-failure-short-alias.yaml");
+  await writeFile(continueOnFailureAliasPath, `config:
+  name: continue after failed step using short CLI alias
+  base_url: ${baseUrl}
+teststeps:
+  - name: deliberate validation failure
+    request:
+      method: GET
+      url: /request-shapes?source=continue-alias-first
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 418
+  - name: request after failure
+    request:
+      method: GET
+      url: /request-shapes?source=continue-alias-second
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const aliasCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(continueOnFailureAliasPath, {}, false, 1, {
+    expectedTeststeps: 2,
+    runArgs: ["-c"],
+  });
+  assert.deepEqual(requestShapeCaptures.slice(aliasCaptureStart).map(item => item.query.source),
+    ["continue-alias-first", "continue-alias-second"],
+    "HttpRunner -c must behave identically to --continue-on-failure");
+
   // Verify --case-timeout at the upstream runner's testcase-step boundary.
   // HttpRunner checks the case timer before each step (not while a step is in
   // flight), so the slow first request completes and the second step must not run.
