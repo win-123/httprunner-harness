@@ -1089,6 +1089,8 @@ test("ignores late events from an exited MCP child after restart", async () => {
   const oldChild = children[0];
   oldChild.emit("close", 1, null);
   assert.equal(service.getStatus().state, "failed");
+  // Manual reconnect must wait until generation-scoped cleanup has completed.
+  await service.exitReconciliationPromise;
 
   await service.start();
   const newChild = children[1];
