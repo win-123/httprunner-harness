@@ -3831,6 +3831,33 @@ teststeps:
     if (serverService.getStatus().state !== "stopped") await serverService.stop();
   }
 
+  // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
+  // and ensure these commands remain discoverable without attached hardware.
+  console.log(JSON.stringify({ integrationStage: "mobile-cli-help" }));
+  const mobileHelpCases = [
+    { command: "adb", args: ["--help"], markers: ["simple utils for android device management", "devices", "install", "screencap"] },
+    { command: "adb", args: ["install", "--help"], markers: ["--downgrade", "--grant", "--replace", "--serial"] },
+    { command: "adb", args: ["screencap", "--help"], markers: ["--serial"] },
+    { command: "ios", args: ["--help"], markers: ["simple utils for ios device management", "apps", "devices", "install", "mount", "ps", "reboot", "tunnel", "uninstall", "xctest"] },
+    { command: "ios", args: ["apps", "--help"], markers: ["--type", "--udid", "user", "system", "internal", "all"] },
+    { command: "ios", args: ["mount", "--help"], markers: ["--dir", "--list", "--reset", "--udid"] },
+    { command: "ios", args: ["xctest", "--help"], markers: ["--bundleID", "--testRunnerBundleID", "--udid", "--xctestConfig"] },
+  ];
+  for (const testCase of mobileHelpCases) {
+    let output = "";
+    const result = await engine.executeCommand(testCase.command, testCase.args, {
+      cwd: workspace, timeoutMs: 30000,
+      onOutput: event => { output = (output + event.text).slice(-128 * 1024); },
+    });
+    assert.equal(result.status, "succeeded",
+      `hrp ${testCase.command} ${testCase.args.join(" ")} must succeed without a connected device; output: ${output.slice(-8000)}`);
+    for (const marker of testCase.markers) {
+      assert.ok(output.includes(marker),
+        `hrp ${testCase.command} ${testCase.args.join(" ")} help must include ${marker}; output: ${output.slice(-8000)}`);
+    }
+  }
+  console.log(JSON.stringify({ integrationStage: "mobile-cli-help-passed", cases: mobileHelpCases.length }));
+
   // Exercise the pinned upstream MCP server over its real stdio transport.
   // Listing tools is hardware-independent; no device action is invoked here.
   console.log(JSON.stringify({ integrationStage: "native-mcp-start" }));
