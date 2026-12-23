@@ -230,6 +230,31 @@ test("marks a process as timed out and terminates it", async () => {
   assert.equal(child.killed, true);
 });
 
+test("escalates an unresponsive HttpRunner process from SIGTERM to SIGKILL on timeout", async () => {
+  const child = fakeChild();
+  const signals = [];
+  child.kill = signal => {
+    signals.push(signal);
+    child.killed = true;
+    if (signal === "SIGKILL") {
+      child.exitCode = 1;
+      queueMicrotask(() => {
+        child.emit("exit", 1, "SIGKILL");
+        child.emit("close", 1, "SIGKILL");
+      });
+    }
+    return true;
+  };
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async () => child },
+    terminationGraceMs: 5,
+  });
+  const result = await engine.execute(["run"], { timeoutMs: 5 });
+  assert.deepEqual(signals, ["SIGTERM", "SIGKILL"],
+    "an unresponsive child must receive forced termination after the grace period");
+  assert.deepEqual(result, { status: "timed_out", exitCode: 1, signal: "SIGKILL" });
+});
+
 test("does not report a false timeout while an exited process stdio is closing", async () => {
   const child = fakeChild();
   const engine = new HttpRunnerEngineService({ runtimeManager: { spawnHrp: async () => child } });
