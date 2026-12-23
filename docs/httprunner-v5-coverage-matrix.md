@@ -276,3 +276,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Native macOS job in [#51284111720](https://github.com/win-123/httprunner-harness/actions/runs/51284111720) also passed the full real-engine integration. Its log contains the same seven-case pass marker and final `status: passed`.
 - Native Windows job in [#51284111720](https://github.com/win-123/httprunner-harness/actions/runs/51284111720) passed the full real-engine integration. Its log contains `mobile-cli-help-passed` with `cases: 7`, followed by the integration summary `status: passed`.
 - This accepts only the listed device-independent CLI help surfaces on the platforms marked passed. It does not verify physical Android/iOS device operations, all mobile CLI commands, or complete HttpRunner 5.0 compatibility.
+
+
+## Expanded Android/iOS device-independent CLI help coverage — 2026-12-23
+
+- The initial seven-case mobile CLI help suite passed on Linux, Windows, and macOS in the real-engine workflow for commit `cd35004844dc2d916a61720047d4d80509debd1d`. The Windows job log in [#51284111720](https://github.com/win-123/httprunner-harness/actions/runs/51284111720) confirms `mobile-cli-help-passed` with `cases: 7` and final `status: passed`.
+- Expanded the suite in commit `d8f1de77b1a533aedb30ea706116de14006aa8ca` to 14 cases by adding device-independent help checks for `hrp adb devices` and iOS `devices`, `install`, `ps`, `reboot`, `tunnel`, and `uninstall`.
+- These are parser/help-surface checks only; no device commands are invoked. The expanded 14-case suite is pending fresh Linux/Windows/macOS real-engine runs and must not be treated as accepted until those logs show `mobile-cli-help-passed` with `cases: 14`.
