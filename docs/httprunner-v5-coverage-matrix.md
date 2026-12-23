@@ -50,7 +50,7 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 | Android/iOS CLI utilities | Upstream `adb` and `ios` commands | Both are listed in command registry; no device-backed CLI acceptance evidence in current native integration | Not yet verified |
 | MCP host (`mcphost`) | Upstream `cmd/mcphost.go` | Command is classified as managed-service, not one-shot; interactive host compatibility not covered by current real-engine suite | Not yet verified |
 | HttpRunner server | Upstream `server` command | Managed-service lifecycle fixture in `verify-engine-integration.mjs`: start, `/ping` and `/` health checks, graceful stop, TCP port release, restart, second shutdown. The full Linux real-engine job #51041116894 passed with this fixture; native Windows/macOS confirmation is pending. | Linux real-engine passed; native confirmation pending |
-| Shell completion / scaffold / docs | Upstream completion, startproject and wiki commands | Commands are in one-shot allowlist; not included in current native integration assertions | Not yet verified |
+| Shell completion / scaffold / docs | Upstream completion, startproject and wiki commands | Real-engine assertions generate Bash/Zsh/Fish/PowerShell completion output and verify shell-specific markers. Scaffold acceptance now covers default Python project generation, generated `debugtalk.py` execution with an explicit isolated venv, existing-directory rejection without `--force`, destructive replacement with `--force` inside a disposable fixture, and the existing `--empty` project case. Wiki command remains help-surface-only. | Shell completion generation passed on Linux, Windows and macOS in #51204297681. The expanded Python/conflict/force scaffold checks are pending the next real-engine run; no result is claimed yet. |
 
 ## Confirmed test boundary
 
@@ -181,8 +181,10 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Added a focused missing-input-path fixture: a nonexistent `.json` path is passed explicitly with `--from-json --to-yaml`; the CLI must return failure, emit `convert case failed`, and leave no output file.
 - Windows and macOS native acceptance for these latest conversion fixtures remains pending until the corrected workflow completes successfully.
 
-## Shell completion generation acceptance — 2026-12-23
+## Shell completion and project scaffold acceptance — 2026-12-23
 
-- Added real-engine checks for `hrp completion bash`, `zsh`, `fish`, and `powershell` through the app-managed HttpRunner engine service.
-- Each shell must return a successful command result, emit non-empty completion output, and include a shell-specific marker. The test does not evaluate the generated script or claim interactive completion behavior in a user shell.
-- The previous native integration run for commit `c456252bbb6a9492a99fe627e9d4c5eb46759fce` completed with Windows success and macOS cancelled. The new completion-generation assertions are pending execution on the next workflow run; no platform acceptance is claimed for this addition.
+- Real-engine checks invoke `hrp completion bash`, `zsh`, `fish`, and `powershell` through the app-managed HttpRunner engine service. Each command must succeed, emit non-empty output, and include a shell-specific marker. This verifies generation only; it does not claim that a generated script was evaluated or installed into an interactive user shell.
+- The completion-generation assertions passed on Linux, Windows, and macOS in real-engine workflow [#51204297681](https://github.com/win-123/httprunner-harness/actions/runs/51204297681).
+- Expanded scaffold checks now exercise the default Python mode with an isolated explicit venv, verify generated project files and `debugtalk.py`, and execute a generated Python function through the real `hrp run` engine. They also verify that an existing directory is preserved without `--force`, and that `--force` removes prior contents only inside a disposable test project before recreating the scaffold.
+- The expanded scaffold assertions are newly added and remain pending real-engine CI execution. They are not accepted until the matching Linux and native Windows/macOS jobs pass.
+- The `wiki` command remains help-surface-only; documentation generation and publishing are not covered by this acceptance.

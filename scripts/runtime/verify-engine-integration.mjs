@@ -549,30 +549,80 @@ try {
   ], "run");
 
   // Exercise the real upstream project scaffold command, not just its help.
-  // Use --empty to avoid introducing Python/Go plugin toolchain dependencies;
-  // verify the canonical project metadata and JSON testcase are usable files.
+  // The default project creates a Python function plugin and prepares its venv.
   const scaffoldRoot = path.join(workspace, "scaffold-acceptance");
-  const scaffoldProjectName = "native-empty-project";
+  const scaffoldProjectName = "native-python-project";
   const scaffoldProjectPath = path.join(scaffoldRoot, scaffoldProjectName);
+  const scaffoldVenv = path.join(workspace, "scaffold-python-venv");
   await mkdir(scaffoldRoot, { recursive: true });
   const scaffoldResult = await engine.executeCommand("startproject", [
-    scaffoldProjectName, "--empty",
-  ], { cwd: scaffoldRoot, timeoutMs: 30000 });
+    scaffoldProjectName, "--venv", scaffoldVenv,
+  ], { cwd: scaffoldRoot, timeoutMs: 180000 });
   assert.equal(scaffoldResult.status, "succeeded",
-    "pinned hrp startproject --empty must create a project: " + JSON.stringify(scaffoldResult));
+    "pinned hrp startproject default Python mode must create a project and prepare its venv: " + JSON.stringify(scaffoldResult));
   const scaffoldMetadata = JSON.parse(await readFile(path.join(scaffoldProjectPath, "proj.json"), "utf8"));
   assert.equal(scaffoldMetadata.project_name, scaffoldProjectName,
     "scaffold metadata must preserve the requested project name");
   assert.ok(typeof scaffoldMetadata.hrp_version === "string" && scaffoldMetadata.hrp_version.length > 0,
     "scaffold metadata must include the pinned HttpRunner version");
-  const scaffoldJsonPath = path.join(scaffoldProjectPath, "testcases", "requests.json");
-  const scaffoldJson = JSON.parse(await readFile(scaffoldJsonPath, "utf8"));
-  assert.ok(scaffoldJson.config && Array.isArray(scaffoldJson.teststeps),
-    "empty scaffold must include a valid JSON HttpRunner testcase");
-  await access(path.join(scaffoldProjectPath, ".env"));
-  await access(path.join(scaffoldProjectPath, ".gitignore"));
-  await access(path.join(scaffoldProjectPath, "har", ".keep"));
-  await access(path.join(scaffoldProjectPath, "results", ".keep"));
+  const scaffoldPythonPlugin = await readFile(path.join(scaffoldProjectPath, "debugtalk.py"), "utf8");
+  assert.match(scaffoldPythonPlugin, /def sum\(/,
+    "default Python scaffold must generate the debugtalk.py function plugin");
+  for (const generated of [
+    ".env", ".gitignore", "har/.keep", "results/.keep",
+    "testcases/demo.json", "testcases/requests.json", "testcases/requests.yml",
+    "testcases/ref_testcase.yml",
+  ]) await access(path.join(scaffoldProjectPath, generated));
+
+  // Execute a generated Python plugin function through the pinned hrp binary.
+  const scaffoldPluginCase = path.join(scaffoldProjectPath, "testcases", "harness-python-plugin.json");
+  await writeFile(scaffoldPluginCase, JSON.stringify({
+    config: { name: "default scaffold Python plugin execution", base_url: baseUrl },
+    teststeps: [{
+      name: "invoke generated sum function",
+      request: { method: "GET", url: "/hook-check", params: { value: "${sum(19, 23)}" } },
+      validate: [{ check: "status_code", assert: "equals", expect: 200 }],
+    }],
+  }, null, 2));
+  hookRequests.length = 0;
+  const scaffoldPluginRun = await engine.executeCommand("run", [
+    "testcases/harness-python-plugin.json", "--venv", scaffoldVenv, "--log-json",
+  ], { cwd: scaffoldProjectPath, timeoutMs: 120000 });
+  assert.equal(scaffoldPluginRun.status, "succeeded",
+    "generated default Python plugin must load and execute through hrp run: " + JSON.stringify(scaffoldPluginRun));
+  assert.deepEqual(hookRequests, [{ value: "42" }],
+    "generated Python plugin function must be evaluated by the real HttpRunner engine");
+
+  // A pre-existing project must be protected unless --force is explicitly used.
+  const conflictProjectName = "native-conflict-project";
+  const conflictProjectPath = path.join(scaffoldRoot, conflictProjectName);
+  await mkdir(conflictProjectPath, { recursive: true });
+  const conflictSentinel = path.join(conflictProjectPath, "keep-me.txt");
+  await writeFile(conflictSentinel, "preserve existing project");
+  const conflictResult = await engine.executeCommand("startproject", [
+    conflictProjectName, "--empty",
+  ], { cwd: scaffoldRoot, timeoutMs: 30000 });
+  assert.equal(conflictResult.status, "failed",
+    "startproject without --force must reject an existing project directory");
+  assert.equal(await readFile(conflictSentinel, "utf8"), "preserve existing project",
+    "startproject conflict rejection must preserve existing project files");
+
+  // --force is destructive upstream behavior; verify it only inside this
+  // isolated temporary workspace and prove the old contents are removed.
+  const forceProjectName = "native-force-project";
+  const forceProjectPath = path.join(scaffoldRoot, forceProjectName);
+  await mkdir(forceProjectPath, { recursive: true });
+  const forceSentinel = path.join(forceProjectPath, "remove-me.txt");
+  await writeFile(forceSentinel, "must be removed by force");
+  const forceResult = await engine.executeCommand("startproject", [
+    forceProjectName, "--empty", "--force",
+  ], { cwd: scaffoldRoot, timeoutMs: 30000 });
+  assert.equal(forceResult.status, "succeeded",
+    "startproject --force must replace an existing project in the isolated fixture");
+  await assert.rejects(access(forceSentinel), { code: "ENOENT" },
+    "--force must remove prior project contents before recreating the scaffold");
+  await access(path.join(forceProjectPath, "proj.json"));
+  await access(path.join(forceProjectPath, "testcases", "requests.json"));
 
 
   // Exercise a hand-authored JSON testcase directly, then round-trip it
