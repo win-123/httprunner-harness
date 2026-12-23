@@ -1307,6 +1307,38 @@ teststeps:
     teststeps: runBatchSummary.totals.teststeps.total,
   }));
 
+  // Also exercise multiple explicit testcase files without a directory
+  // argument. This isolates positional-argument expansion from directory
+  // traversal and covers mixed YAML/JSON inputs on each native platform.
+  const explicitMultiCaptureStart = requestShapeCaptures.length;
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const explicitMultiResult = await engine.executeCommand("run", [
+    path.relative(workspace, path.join(runBatchDir, "a-first.yaml")).split(path.sep).join("/"),
+    path.relative(workspace, path.join(runBatchNested, "b-second.json")).split(path.sep).join("/"),
+    "--log-json", "--save-tests",
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(explicitMultiResult.status, "succeeded",
+    "HttpRunner run must accept multiple explicit YAML and JSON testcase paths: " + JSON.stringify(explicitMultiResult));
+  assert.deepEqual(requestShapeCaptures.slice(explicitMultiCaptureStart).map(item => item.query.source), [
+    "run-directory-first",
+    "run-directory-nested",
+  ], "HttpRunner run must execute multiple explicit testcase paths in the supplied argument order");
+  const explicitMultiSummaries = await findSummaryFiles(workspace);
+  assert.ok(explicitMultiSummaries.length > 0,
+    "multiple explicit hrp run paths must persist an execution summary");
+  const explicitMultiSummary = parseHttpRunnerSummary(await readFile(explicitMultiSummaries[0], "utf8"));
+  assert.equal(explicitMultiSummary.totals.testcases.total, 2,
+    "multiple explicit testcase paths must aggregate exactly two testcases");
+  assert.equal(explicitMultiSummary.totals.teststeps.total, 2,
+    "multiple explicit testcase paths must aggregate exactly two executed steps");
+  assert.equal(explicitMultiSummary.success, true,
+    "all explicitly supplied YAML and JSON testcases must pass");
+  console.log(JSON.stringify({
+    integrationStage: "run-explicit-multiple-paths-passed",
+    testcases: explicitMultiSummary.totals.testcases.total,
+    teststeps: explicitMultiSummary.totals.teststeps.total,
+  }));
+
   // Verify --gen-html-report during the native run command (not the separate
   // hrp report command). The flag must create a non-empty HTML report itself.
   const genHtmlReportPath = path.join(workspace, "gen-html-report.yaml");
