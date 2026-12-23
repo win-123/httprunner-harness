@@ -577,7 +577,7 @@ try {
   // Execute a generated Python plugin function through the pinned hrp binary.
   const scaffoldPluginCase = path.join(scaffoldProjectPath, "testcases", "harness-python-plugin.json");
   await writeFile(scaffoldPluginCase, JSON.stringify({
-    config: { name: "default scaffold Python plugin execution", base_url: baseUrl },
+    config: { name: "default scaffold Python plugin execution", base_url: baseUrl, plugin: {} },
     teststeps: [{
       name: "invoke generated sum function",
       request: { method: "GET", url: "/hook-check", params: { value: "${sum(19, 23)}" } },
