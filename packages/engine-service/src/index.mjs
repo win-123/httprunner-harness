@@ -200,6 +200,7 @@ export class HttpRunnerManagedService {
     this.exitCode = null;
     this.exitSignal = null;
     this.stopPromise = null;
+    this.failureDuringStop = false;
   }
   getStatus() {
     return { command: this.command, state: this.state, running: Boolean(this.child), pid: this.child?.pid ?? null, exitCode: this.exitCode, signal: this.exitSignal, error: this.error };
@@ -228,6 +229,7 @@ export class HttpRunnerManagedService {
     if (this.child || this.state === "starting" || this.state === "stopping") throw new Error("HttpRunner " + this.command + " service is already active.");
     this.state = "starting";
     this.error = null;
+    this.failureDuringStop = false;
     this.exitCode = null;
     this.exitSignal = null;
     const operation = (async () => {
@@ -247,6 +249,7 @@ export class HttpRunnerManagedService {
         source.once("error", error => {
           if (this.child !== child) return;
           this.error = stream + " stream failed: " + error.message;
+          this.failureDuringStop = true;
           this.state = "failed";
           try { child.kill("SIGTERM"); } catch {
             try { child.kill("SIGKILL"); } catch {}
@@ -264,6 +267,7 @@ export class HttpRunnerManagedService {
       child.once("error", error => {
         if (this.child !== child) return;
         this.error = error.message;
+        this.failureDuringStop = true;
         this.state = "failed";
       });
       child.once("close", (code, signal) => {
@@ -275,7 +279,10 @@ export class HttpRunnerManagedService {
           // Preserve the original stream/process error even if cleanup exits with code 0.
         } else if (this.state !== "stopping") {
           this.state = code === 0 ? "stopped" : "failed";
-          if (this.state === "failed" && !this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
+          if (this.state === "failed") {
+            this.failureDuringStop = true;
+            if (!this.error) this.error = "HttpRunner " + this.command + " exited (code " + code + ", signal " + signal + ").";
+          }
         } else this.state = "stopped";
       });
       return this.getStatus();
@@ -302,7 +309,7 @@ export class HttpRunnerManagedService {
         const finish = () => {
           if (timer) clearTimeout(timer);
           if (this.child === child) this.child = null;
-          this.state = hadFailure || this.state === "failed" ? "failed" : "stopped";
+          this.state = hadFailure || this.failureDuringStop ? "failed" : "stopped";
           resolve(this.getStatus());
         };
         child.once("close", finish);
