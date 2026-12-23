@@ -180,3 +180,9 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Native Windows executed the same suite but stopped during test-fixture setup: directory creation and a file write were scheduled concurrently, allowing the write to race ahead of its parent directory. This is a test-harness ordering defect, not an HttpRunner conversion failure. The affected directory and mixed-batch fixtures are being changed to await directory creation before writing their files.
 - Added a focused missing-input-path fixture: a nonexistent `.json` path is passed explicitly with `--from-json --to-yaml`; the CLI must return failure, emit `convert case failed`, and leave no output file.
 - Windows and macOS native acceptance for these latest conversion fixtures remains pending until the corrected workflow completes successfully.
+
+## Shell completion generation acceptance — 2026-12-23
+
+- Added real-engine checks for `hrp completion bash`, `zsh`, `fish`, and `powershell` through the app-managed HttpRunner engine service.
+- Each shell must return a successful command result, emit non-empty completion output, and include a shell-specific marker. The test does not evaluate the generated script or claim interactive completion behavior in a user shell.
+- The previous native integration run for commit `c456252bbb6a9492a99fe627e9d4c5eb46759fce` completed with Windows success and macOS cancelled. The new completion-generation assertions are pending execution on the next workflow run; no platform acceptance is claimed for this addition.
