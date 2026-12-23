@@ -1857,6 +1857,24 @@ teststeps:
     { shell: "powershell", markers: [/Register-ArgumentCompleter/i, /hrp/i] },
   ];
   for (const { shell, markers } of completionShells) {
+    // Compare the managed execution path with the exact installed binary. This
+    // distinguishes an upstream shell-generator issue from supervisor stream loss.
+    let directCompletionOutput = "";
+    let directCompletionError = "";
+    try {
+      directCompletionOutput = execFileSync(binaryPath, ["completion", shell], {
+        cwd: workspace, encoding: "utf8", timeout: 15000,
+        env: { ...process.env, NO_COLOR: "1" },
+      });
+    } catch (error) {
+      directCompletionError = String(error?.stderr || error?.message || error);
+    }
+    console.log(JSON.stringify({
+      integrationStage: "shell-completion-direct-probe",
+      shell,
+      outputLength: directCompletionOutput.length,
+      error: directCompletionError.slice(-2000),
+    }));
     let completionOutput = "";
     const completionResult = await engine.executeCommand("completion", [shell], {
       cwd: workspace,
