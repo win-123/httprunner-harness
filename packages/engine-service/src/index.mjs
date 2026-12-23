@@ -410,6 +410,7 @@ export class HttpRunnerMcpService {
     this.child = null;
     this.spawnPromise = null;
     this.exitReconciliationPromise = null;
+    this.exitReconciliationError = null;
     this.stopPromise = null;
     this.stopRequested = false;
     this.buffer = "";
@@ -433,6 +434,7 @@ export class HttpRunnerMcpService {
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     if (this.child && this.state === "ready") return { ...this.getStatus(), tools: this.tools };
     if (this.exitReconciliationPromise) throw new Error("HttpRunner MCP process-exit reconciliation is still in progress.");
+    if (this.exitReconciliationError) throw new Error("HttpRunner MCP process-exit reconciliation previously failed; recreate the managed service before restarting. " + this.exitReconciliationError);
     if (this.child || this.state === "starting" || this.state === "stopping" || this.spawnPromise) throw new Error("HttpRunner MCP server is already starting or stopping.");
     this.stopRequested = false;
     this.toolRefreshPromise = null;
@@ -492,7 +494,10 @@ export class HttpRunnerMcpService {
       if (this.state !== "stopping") this.state = "failed";
       const shouldRecover = !this.stopRequested;
       await this.#stop(shouldRecover);
-      if (shouldRecover && !this.stopRequested) {
+      if (this.exitReconciliationPromise) {
+        try { await this.exitReconciliationPromise; } catch {}
+      }
+      if (shouldRecover && !this.stopRequested && !this.exitReconciliationError) {
         // A concurrent explicit stop must take precedence over recovery after
         // this internal failed-start cleanup has reaped the child.
         this.state = "failed";
@@ -782,24 +787,19 @@ export class HttpRunnerMcpService {
     const handleExitReconciliationFailure = error => {
       // A replacement process must not become available while generation-scoped
       // Workbench cleanup is incomplete. Keep the service failed and diagnosable.
+      this.exitReconciliationError = error?.message || String(error);
       if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) {
-        this.error = "MCP process-exit reconciliation failed: " + (error?.message || String(error));
+        this.error = "MCP process-exit reconciliation failed: " + this.exitReconciliationError;
       }
     };
-    if (!startupInProgress) {
-      this.exitReconciliationPromise = exitHandling;
-      exitHandling.then(() => {
-        if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
-        if (!this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
-      }, error => {
-        if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
-        handleExitReconciliationFailure(error);
-      });
-    } else {
-      // Startup is already unwinding through start(); consume the rejection here
-      // while preserving the diagnostic for its failure path.
-      exitHandling.catch(handleExitReconciliationFailure);
-    }
+    this.exitReconciliationPromise = exitHandling;
+    exitHandling.then(() => {
+      if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
+      if (!startupInProgress && !this.stopRequested && this.state === "failed" && !this.child && !this.stopPromise) this.#scheduleRestart();
+    }, error => {
+      if (this.exitReconciliationPromise === exitHandling) this.exitReconciliationPromise = null;
+      handleExitReconciliationFailure(error);
+    });
   }
   #scheduleRestart() {
     if (!this.autoRestart || this.stopRequested || this.restartTimer || this.state !== "failed" || this.child || this.stopPromise) return;
