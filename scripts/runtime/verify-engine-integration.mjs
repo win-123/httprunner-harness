@@ -1729,6 +1729,42 @@ teststeps:
   await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
     "malformed Postman input must not leave a generated testcase despite the zero exit status");
 
+  // Malformed native testcase documents must fail conversion just like malformed recording imports.
+  // These cases exercise the pinned JSON/YAML decoders and the CLI error-propagation patch.
+  const invalidJsonTestcasePath = path.join(workspace, "invalid-native-testcase.json");
+  const invalidJsonTestcaseOutput = path.join(workspace, "invalid-native-testcase_test.yaml");
+  await writeFile(invalidJsonTestcasePath, "{ invalid testcase JSON");
+  let invalidJsonTestcaseOutputText = "";
+  const invalidJsonTestcaseConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", workspace, invalidJsonTestcasePath,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { invalidJsonTestcaseOutputText = (invalidJsonTestcaseOutputText + event.text).slice(-32768); },
+  });
+  assert.equal(invalidJsonTestcaseConversion.status, "failed",
+    "malformed native JSON testcase must produce a non-zero conversion result");
+  assert.match(invalidJsonTestcaseOutputText, /convert case failed/i,
+    "malformed native JSON testcase must report a conversion diagnostic");
+  await assert.rejects(access(invalidJsonTestcaseOutput), { code: "ENOENT" },
+    "malformed native JSON testcase must not leave a partial YAML output");
+
+  const invalidYamlTestcasePath = path.join(workspace, "invalid-native-testcase.yaml");
+  const invalidYamlTestcaseOutput = path.join(workspace, "invalid-native-testcase_test.json");
+  await writeFile(invalidYamlTestcasePath, "config: [unterminated\nteststeps: []\n");
+  let invalidYamlTestcaseOutputText = "";
+  const invalidYamlTestcaseConversion = await engine.executeCommand("convert", [
+    "--from-yaml", "--to-json", "--output-dir", workspace, invalidYamlTestcasePath,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { invalidYamlTestcaseOutputText = (invalidYamlTestcaseOutputText + event.text).slice(-32768); },
+  });
+  assert.equal(invalidYamlTestcaseConversion.status, "failed",
+    "malformed native YAML testcase must produce a non-zero conversion result");
+  assert.match(invalidYamlTestcaseOutputText, /convert case failed/i,
+    "malformed native YAML testcase must report a conversion diagnostic");
+  await assert.rejects(access(invalidYamlTestcaseOutput), { code: "ENOENT" },
+    "malformed native YAML testcase must not leave a partial JSON output");
+
   // Verify the complete upstream YAML -> pytest conversion and execution path.
   // The generated Python testcase targets this run's local HTTP fixture so the
   // acceptance does not depend on a public echo service or external network.
