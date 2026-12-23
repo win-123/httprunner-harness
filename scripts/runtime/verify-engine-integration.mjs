@@ -1423,6 +1423,36 @@ teststeps:
   await verifyCliHelp(["mcp-server", "--help"], [], "mcp-server");
   await verifyCliHelp(["mcphost", "--help"], [], "mcphost");
 
+  // Generate each supported shell completion script through the managed
+  // engine. This validates the actual embedded hrp command path and output,
+  // not only the Cobra completion command's help text. It does not execute
+  // the generated scripts or claim interactive shell integration.
+  const completionShells = [
+    { shell: "bash", markers: [/__start_hrp|_hrp_root_command/] },
+    { shell: "zsh", markers: [/#compdef\\s+hrp/] },
+    { shell: "fish", markers: [/complete\\s+-c\\s+hrp/] },
+    { shell: "powershell", markers: [/Register-ArgumentCompleter/i, /hrp/i] },
+  ];
+  for (const { shell, markers } of completionShells) {
+    let completionOutput = "";
+    const completionResult = await engine.executeCommand("completion", [shell], {
+      cwd: workspace,
+      timeoutMs: 15000,
+      onOutput: event => { completionOutput = (completionOutput + event.text).slice(-256 * 1024); },
+    });
+    assert.equal(completionResult.status, "succeeded",
+      `hrp completion ${shell} must generate a script through the managed engine: ` +
+        JSON.stringify(completionResult) + `; output: ` + completionOutput.slice(-12000));
+    assert.ok(completionOutput.trim().length > 0,
+      `hrp completion ${shell} must emit a non-empty script`);
+    for (const marker of markers) {
+      assert.match(completionOutput, marker,
+        `hrp completion ${shell} output must contain its shell-specific marker; output: ` +
+          completionOutput.slice(-12000));
+    }
+  }
+  console.log(JSON.stringify({ integrationStage: "shell-completion-generated", shells: completionShells.map(item => item.shell) }));
+
   // Verify the built-in HttpRunner converter itself, not a Harness-side
   // reimplementation: convert a representative curl command to YAML, then
   // execute the generated testcase with the same pinned hrp binary.
