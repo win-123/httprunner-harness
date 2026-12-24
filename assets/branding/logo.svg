@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144" width="512" height="512" role="img">
+<title>YonDiF 自动化平台标志</title>
+<desc>放大镜内为四角 AI 星芒与通过勾，镜柄末端为金色探针节点，表示智能检测与验证</desc>
+<circle cx="62" cy="62" r="42" fill="none" stroke="#534AB7" stroke-width="14"/>
+<path d="M94 94 L122 122" fill="none" stroke="#534AB7" stroke-width="14" stroke-linecap="round"/>
+<circle cx="126" cy="126" r="9" fill="#EF9F27"/>
+<circle cx="25.6" cy="41" r="4.5" fill="#FFFFFF"/>
+<circle cx="25.6" cy="83" r="4.5" fill="#FFFFFF"/>
+<circle cx="98.4" cy="83" r="4.5" fill="#FFFFFF"/>
+<path d="M62 34 C64 52 68 56 86 62 C68 64 64 68 62 86 C60 68 56 64 38 62 C56 60 60 56 62 34 Z" fill="#EF9F27"/>
+<path d="M53 62 L60 69 L71 55" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
