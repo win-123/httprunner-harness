@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { createWriteStream } from "node:fs";
-import { access, chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawn } from "node:child_process";
@@ -140,6 +140,9 @@ export class PythonRuntimeManager {
     this.downloadImpl = downloadImpl;
     this.bundledRuntimeDir = bundledRuntimeDir ? path.resolve(bundledRuntimeDir) : null;
     this.wheelhouseDir = wheelhouseDir ? path.resolve(wheelhouseDir) : null;
+    if (this.bundledRuntimeDir && !this.wheelhouseDir) {
+      throw new Error("Bundled Python runtime requires a bundled offline wheelhouse; network package installation is disabled.");
+    }
     this.extractImpl = extractImpl || (async (archive, destination) => {
       // Extraction occurs only after the immutable artifact's size and SHA-256 are verified.
       await runProcess(platform === "win32" ? "tar.exe" : "tar", ["-xzf", archive, "-C", destination], { cwd: destination }, spawnImpl);
@@ -194,7 +197,13 @@ export class PythonRuntimeManager {
       }
     }
 
-    const installedPaths = resolveManagedPythonPaths(this.runtimeDir, this.platform);
+    const installedPaths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
+    if (this.bundledRuntimeDir) {
+      let wheels = [];
+      try { wheels = (await readdir(this.wheelhouseDir)).filter(name => name.toLowerCase().endsWith(".whl")); }
+      catch (error) { throw new Error(`Bundled Python wheelhouse is missing or unreadable at ${this.wheelhouseDir}.`, { cause: error }); }
+      if (wheels.length === 0) throw new Error("Bundled Python wheelhouse contains no wheels; refusing any network package installation.");
+    }
     const version = await runProcess(installedPaths.executable, ["--version"], { cwd: this.runtimeDir }, this.spawnImpl);
     if (!version.stdout.includes("3.11.18") && !version.stderr.includes("3.11.18")) throw new Error(`Unexpected managed Python version: ${version.stdout || version.stderr}`);
 
