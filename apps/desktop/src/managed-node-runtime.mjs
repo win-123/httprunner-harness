@@ -71,7 +71,7 @@ export async function prepareManagedNodeRuntime({
     fetchImpl,
     onProgress,
   });
-  if (!installed || typeof installed.executable !== "string" || !path.isAbsolute(installed.executable) ||
+  if (!installed || typeof installed.executablePath !== "string" || !path.isAbsolute(installed.executablePath) ||
       installed.version !== manifest.version || typeof installed.target !== "string") {
     throw new Error("Managed Node runtime installer returned an invalid verified runtime.");
   }
