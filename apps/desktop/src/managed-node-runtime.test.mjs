@@ -37,7 +37,7 @@ test("authenticates release metadata before invoking the managed runtime install
     platform: "darwin",
     arch: "arm64",
     fetchImpl: async url => new Response(JSON.stringify(envelope), { status: 200, headers: { "content-type": "application/json" } }),
-    installImpl: async args => { installArgs = args; return { executable: "/app-data/runtime/node/node-24.22.3-darwin-arm64/node", version: "24.22.3", target: "darwin-arm64", reused: false }; },
+    installImpl: async args => { installArgs = args; return { executablePath: "/app-data/runtime/node/node-24.22.3-darwin-arm64/node", version: "24.22.3", target: "darwin-arm64", reused: false }; },
   });
   assert.equal(result.manifestVersion, "24.22.3");
   assert.equal(result.target, "darwin-arm64");
