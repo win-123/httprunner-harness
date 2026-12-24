@@ -54,6 +54,54 @@ test("installs pinned Python, creates an app-private venv, and installs pinned f
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("uses bundled Python and installs funppy only from the offline wheelhouse", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-offline-"));
+  const bundled = path.join(root, "resources", "managed-python", "arm64");
+  const wheelhouse = path.join(root, "resources", "python-wheelhouse");
+  const python = path.join(bundled, "python", "bin", "python3");
+  const calls = [];
+  await mkdir(path.dirname(python), { recursive: true });
+  await mkdir(wheelhouse, { recursive: true });
+  await writeFile(python, "bundled-python");
+  const spawnImpl = (executable, args) => {
+    calls.push({ executable, args });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-m" && args[1] === "venv") {
+        const venvPython = path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(venvPython), { recursive: true });
+        await writeFile(venvPython, "venv-python");
+      }
+      if (args[0] === "-m" && args[1] === "pip") {
+        assert.ok(args.includes("--no-index"));
+        assert.ok(args.includes("--find-links"));
+        assert.ok(args.includes(wheelhouse));
+        assert.ok(args.includes("funppy==0.4.3"));
+      }
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  try {
+    const manager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"),
+      platform: "darwin",
+      arch: "arm64",
+      bundledRuntimeDir: bundled,
+      wheelhouseDir: wheelhouse,
+      spawnImpl,
+      downloadImpl: async () => { throw new Error("network must not be used"); },
+    });
+    const result = await manager.initialize();
+    assert.equal(result.executable, python);
+    assert.ok(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip"));
+    assert.equal(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip" && call.args.includes("--index-url")), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("repairs a pre-existing virtual environment when the pinned funppy package is missing", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-repair-"));
   const runtimeDir = path.join(root, "runtime", "python-runtime", "3.11.18");
