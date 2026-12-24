@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 const requiredFiles = [
   "README.md",
   "NOTICE.md",
+  "assets/branding/logo.svg",
   "docs/architecture.md",
   "docs/keploy-integration.md",
   "plugins/keploy/README.md",
@@ -29,6 +30,14 @@ assert.ok(pkg.workspaces.includes("packages/*"));
 assert.ok(pkg.workspaces.includes("plugins/*"));
 const keployPlugin = JSON.parse(await readFile(new URL("../plugins/keploy/package.json", import.meta.url), "utf8"));
 assert.equal(keployPlugin.name, "@httprunner-harness/keploy");
+
+const logo = await readFile(new URL("../assets/branding/logo.svg", import.meta.url), "utf8");
+assert.match(logo, /#534AB7/i);
+assert.match(logo, /#EF9F27/i);
+const workbenchHtml = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
+assert.match(workbenchHtml, /src="\/logo\.svg"/);
+const workbenchServer = await readFile(new URL("../apps/workbench/src/server.mjs", import.meta.url), "utf8");
+assert.match(workbenchServer, /url\.pathname === "\/logo\.svg"/);
 
 const contracts = await readFile(
   new URL("../packages/contracts/src/index.ts", import.meta.url),
