@@ -1,4 +1,4 @@
-import { normalizeBrowserAddress } from "./browser-navigation.mjs";
+const normalizeBrowserAddress = value => window.httprunnerBrowser.normalizeAddress(value);
 
 const page = document.getElementById("page");
 const address = document.getElementById("address");
