@@ -2212,6 +2212,15 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 404, { error: "Run is not scheduled." });
     }
+    if (req.method === "GET" && url.pathname === "/logo.svg") {
+      const logo = await readFile(path.resolve(HERE, "../../../assets/branding/logo.svg"));
+      res.writeHead(200, {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(logo);
+    }
     if (req.method === "GET" && url.pathname === "/") {
       const html = await readFile(path.join(WEB_ROOT, "index.html"), "utf8");
       res.writeHead(200, {
