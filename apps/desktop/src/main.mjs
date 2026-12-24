@@ -32,6 +32,7 @@ function createBrowserWindow() {
     backgroundColor: "#0b1020",
     parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     webPreferences: {
+      preload: path.join(here, "browser-preload.cjs"),
       webviewTag: true,
       contextIsolation: true,
       nodeIntegration: false,
