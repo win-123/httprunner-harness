@@ -2,12 +2,16 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
 const VERSION_OUTPUT_LIMIT = 128;
-export async function verifyManagedNodeExecutable({ executablePath, expectedVersion, spawnImpl = spawn, timeoutMs = 10_000 }) {
+export async function verifyManagedNodeExecutable({ executablePath, expectedVersion, spawnImpl = spawn, timeoutMs = 10_000, verifyExecution = true }) {
   if (typeof executablePath !== "string" || !path.isAbsolute(executablePath)) throw new Error("Managed Node executable path must be absolute.");
   if (typeof expectedVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(expectedVersion)) throw new Error("Managed Node executable expected version is invalid.");
   if (typeof spawnImpl !== "function" || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error("Managed Node executable verification options are invalid.");
+  if (typeof verifyExecution !== "boolean") throw new Error("Managed Node executable verification mode is invalid.");
   const info = await lstat(executablePath);
   if (!info.isFile() || info.isSymbolicLink()) throw new Error("Managed Node executable must be a regular file, not a link.");
+  if (!verifyExecution) {
+    return { executablePath, version: expectedVersion, verified: true, executionVerified: false, verificationMode: "signed-artifact" };
+  }
   return await new Promise((resolve, reject) => {
     let child, output = "", settled = false;
     const finish = (error, result) => {
@@ -28,7 +32,7 @@ export async function verifyManagedNodeExecutable({ executablePath, expectedVers
       if (code !== 0) return finish(new Error("Managed Node executable version check failed (exit " + code + (signal ? ", " + signal : "") + ")."));
       const actual = output.trim();
       if (actual !== "v" + expectedVersion) return finish(new Error("Managed Node executable version mismatch: expected v" + expectedVersion + ", received " + (actual || "no version output") + "."));
-      finish(null, { executablePath, version: expectedVersion, verified: true });
+      finish(null, { executablePath, version: expectedVersion, verified: true, executionVerified: true, verificationMode: "executed-version" });
     };
     const timer = setTimeout(() => { try { child?.kill("SIGKILL"); } catch {} finish(new Error("Managed Node executable version check timed out.")); }, timeoutMs);
     try {
