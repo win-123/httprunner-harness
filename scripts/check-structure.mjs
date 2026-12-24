@@ -38,6 +38,14 @@ const workbenchHtml = await readFile(new URL("../apps/workbench/web/index.html",
 assert.match(workbenchHtml, /src="\/logo\.svg"/);
 const workbenchServer = await readFile(new URL("../apps/workbench/src/server.mjs", import.meta.url), "utf8");
 assert.match(workbenchServer, /url\.pathname === "\/logo\.svg"/);
+const iconGenerator = await readFile(new URL("../scripts/runtime/generate-platform-icons.mjs", import.meta.url), "utf8");
+assert.match(iconGenerator, /@resvg\\/resvg-js/);
+assert.match(iconGenerator, /icon-1024\\.png/);
+const windowsIconGenerator = await readFile(new URL("../scripts/runtime/create-windows-icon.py", import.meta.url), "utf8");
+assert.match(windowsIconGenerator, /format="ICO"/);
+const desktopBuilder = await readFile(new URL("../electron-builder.yml", import.meta.url), "utf8");
+assert.match(desktopBuilder, /icon: assets\\/branding\\/icon\\.icns/);
+assert.match(desktopBuilder, /icon: assets\\/branding\\/icon\\.ico/);
 
 const contracts = await readFile(
   new URL("../packages/contracts/src/index.ts", import.meta.url),
