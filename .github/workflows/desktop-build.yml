@@ -12,6 +12,7 @@ on:
       - "packages/**"
       - "plugins/**"
       - "scripts/runtime/**"
+      - "scripts/check-structure.mjs"
       - "scripts/verify-desktop-artifacts.*"
       - "scripts/verify-windows-app-architecture.*"
       - "native/desktop-runtime/windows/process-identity/**"
