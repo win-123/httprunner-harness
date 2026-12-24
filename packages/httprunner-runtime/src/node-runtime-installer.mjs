@@ -118,6 +118,7 @@ export async function installVerifiedNodeRuntime({
   spawnImpl,
   onProgress,
   verificationTimeoutMs = 10_000,
+  verifyExecution = true,
 }) {
   if (typeof appDataDir !== "string" || !path.isAbsolute(appDataDir)) {
     throw new Error("Managed Node runtime requires an absolute application data directory.");
@@ -150,6 +151,7 @@ export async function installVerifiedNodeRuntime({
         expectedVersion: artifact.version,
         spawnImpl,
         timeoutMs: verificationTimeoutMs,
+        verifyExecution,
       });
       return { ...verified, target: artifact.target, installRoot: versionRoot, reused: true };
     } catch (error) {
@@ -174,6 +176,7 @@ export async function installVerifiedNodeRuntime({
         expectedVersion: artifact.version,
         spawnImpl,
         timeoutMs: verificationTimeoutMs,
+        verifyExecution,
       });
       return {
         ...verified,
