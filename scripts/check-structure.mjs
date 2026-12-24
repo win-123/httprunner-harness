@@ -16,6 +16,7 @@ const requiredFiles = [
   "packages/contracts/src/index.ts",
   "plugins/httprunner/README.md",
   "native/desktop-runtime/README.md",
+  "apps/desktop/src/browser-window.html",
 ];
 
 for (const file of requiredFiles) {
@@ -48,6 +49,17 @@ assert.match(windowsIconGenerator, /format="ICO"/);
 const desktopBuilder = await readFile(new URL("../electron-builder.yml", import.meta.url), "utf8");
 assert.ok(desktopBuilder.includes("icon: assets/branding/icon.icns"));
 assert.ok(desktopBuilder.includes("icon: assets/branding/icon.ico"));
+
+
+const desktopMain = await readFile(new URL("../apps/desktop/src/main.mjs", import.meta.url), "utf8");
+assert.match(desktopMain, /function createBrowserWindow\(\)/);
+assert.match(desktopMain, /打开内置浏览器/);
+assert.match(desktopMain, /CmdOrCtrl\+Shift\+B/);
+const browserWindowHtml = await readFile(new URL("../apps/desktop/src/browser-window.html", import.meta.url), "utf8");
+assert.match(browserWindowHtml, /<webview/);
+assert.match(browserWindowHtml, /仅允许访问 HTTP\/HTTPS/);
+assert.match(browserWindowHtml, /page\.goBack\(\)/);
+assert.match(browserWindowHtml, /page\.goForward\(\)/);
 
 const contracts = await readFile(
   new URL("../packages/contracts/src/index.ts", import.meta.url),
