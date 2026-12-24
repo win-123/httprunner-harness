@@ -114,6 +114,10 @@ app.whenReady().then(async () => {
       "Node.js runtime", managedNodeRuntime.version, managedNodeRuntime.target || "");
     process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
+    if (app.isPackaged) {
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", process.arch);
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse");
+    }
 
     let savedAgentConfig = null;
     try { savedAgentConfig = await agentConfigStore.getRuntimeConfig(); }
