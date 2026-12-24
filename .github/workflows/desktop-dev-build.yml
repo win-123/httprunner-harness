@@ -15,6 +15,7 @@ on:
       - "native/desktop-runtime/darwin/process-identity/**"
       - "plugins/**"
       - "scripts/runtime/**"
+      - "scripts/check-structure.mjs"
       - "scripts/verify-desktop-artifacts.mjs"
       - "scripts/verify-development-release.mjs"
       - "scripts/verify-development-release.test.mjs"
