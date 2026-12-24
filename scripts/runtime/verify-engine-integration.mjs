@@ -678,7 +678,7 @@ try {
     config: { name: "execute without function plugin", base_url: baseUrl },
     teststeps: [{
       name: "local request without custom plugin",
-      request: { method: "GET", url: "/ping" },
+      request: { method: "GET", url: `${baseUrl}/ping` },
       validate: [{ check: "status_code", assert: "equals", expect: 200 }],
     }],
   }, null, 2));
