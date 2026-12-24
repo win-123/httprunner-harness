@@ -218,6 +218,10 @@ jobs:
           HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.node_public_key }}
           HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/node-manifest.json
         run: node scripts/runtime/embed-public-key.mjs
+      - name: Download, verify, and stage bundled Node.js runtime
+        env:
+          HTTPRUNNER_NODE_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+        run: node scripts/runtime/stage-managed-node.mjs
       - name: Build and stage native process identity helper
         shell: pwsh
         run: |
@@ -268,6 +272,10 @@ jobs:
           HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ needs.publish-runtime.outputs.node_public_key }}
           HTTPRUNNER_NODE_RUNTIME_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}/node-manifest.json
         run: node scripts/runtime/embed-public-key.mjs
+      - name: Download, verify, and stage both bundled Node.js architectures
+        env:
+          HTTPRUNNER_NODE_TARGET_ARCHES: x64,arm64
+        run: node scripts/runtime/stage-managed-node.mjs
       - name: Build universal native process identity helper
         run: |
           cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
