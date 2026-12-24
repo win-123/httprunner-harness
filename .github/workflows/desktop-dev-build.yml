@@ -280,6 +280,10 @@ jobs:
         env:
           HTTPRUNNER_NODE_TARGET_ARCHES: x64,arm64
         run: node scripts/runtime/stage-managed-node.mjs
+      - name: Download, verify, and stage both bundled CPython architectures
+        env:
+          HTTPRUNNER_PYTHON_TARGET_ARCHES: x64,arm64
+        run: node scripts/runtime/stage-managed-python.mjs
       - name: Build universal native process identity helper
         run: |
           cmake -S native/desktop-runtime/darwin/process-identity -B build/process-identity -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
