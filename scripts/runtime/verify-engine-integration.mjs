@@ -682,12 +682,16 @@ try {
       validate: [{ check: "status_code", assert: "equals", expect: 200 }],
     }],
   }, null, 2));
+  let ignorePluginRunOutput = "";
   const ignorePluginRun = await engine.executeCommand("run", [
     "testcases/harness-no-plugin.json", "--log-json",
-  ], { cwd: ignorePluginProjectPath, timeoutMs: 120000 });
+  ], {
+    cwd: ignorePluginProjectPath, timeoutMs: 120000,
+    onOutput: event => { ignorePluginRunOutput = (ignorePluginRunOutput + event.text).slice(-32768); },
+  });
   assert.equal(ignorePluginRun.status, "succeeded",
     "a project scaffolded with --ignore-plugin must execute a testcase through the managed HttpRunner engine: " +
-    JSON.stringify(ignorePluginRun));
+    JSON.stringify({ result: ignorePluginRun, output: ignorePluginRunOutput }));
 
   // Exercise a hand-authored JSON testcase directly, then round-trip it
   // through the upstream JSON -> YAML -> JSON converter and execute each
