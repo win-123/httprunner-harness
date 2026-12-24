@@ -32,6 +32,9 @@ try {
       publicKeyPem: BUILT_IN_NODE_RUNTIME_PUBLIC_KEY,
       platform,
       arch,
+      // Cross-architecture artifacts are hash-verified from the signed archive;
+      // they are executed later on a matching end-user machine.
+      verifyExecution: arch === process.arch,
     });
     const destinationDir = path.join(outputRoot, arch);
     await mkdir(destinationDir, { recursive: true });
