@@ -6,6 +6,10 @@ artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
 extraResources:
+  - from: build/managed-python
+    to: managed-python
+    filter:
+      - "**/*"
   - from: build/managed-node
     to: managed-node
     filter:
