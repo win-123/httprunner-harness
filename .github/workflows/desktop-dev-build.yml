@@ -256,7 +256,8 @@ jobs:
         run: node scripts/runtime/stage-python-wheelhouse.mjs
       - name: Download, verify, and stage bundled HttpRunner engine
         env:
-          HTTPRUNNER_HRP_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+          # Windows ARM64 uses the x64 HttpRunner CLI under Windows 11 ARM64 emulation.
+          HTTPRUNNER_HRP_TARGET_ARCHES: ${{ matrix.platform == 'windows-arm64' && 'x64' || 'x64' }}
         run: node scripts/runtime/stage-managed-httprunner.mjs
       - name: Build and stage native process identity helper
         shell: pwsh
