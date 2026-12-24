@@ -37,6 +37,7 @@ extraResources:
 files:
   - apps/desktop/**/*
   - apps/workbench/**/*
+  - assets/branding/**/*
   - packages/**/*
   - plugins/**/*
   - node_modules/**/*
