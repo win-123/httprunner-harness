@@ -129,6 +129,8 @@ export class PythonRuntimeManager {
     appDataDir = process.env.HTTPRUNNER_HARNESS_DATA_DIR || defaultAppDataDir(),
     platform = process.platform, arch = process.arch, fetchImpl = fetch, spawnImpl = spawn,
     extractImpl, downloadImpl = downloadArtifact, onProgress = () => {},
+    bundledRuntimeDir = process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR,
+    wheelhouseDir = process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE,
   } = {}) {
     this.appDataDir = path.resolve(appDataDir);
     this.platform = platform;
@@ -136,6 +138,8 @@ export class PythonRuntimeManager {
     this.fetchImpl = fetchImpl;
     this.spawnImpl = spawnImpl;
     this.downloadImpl = downloadImpl;
+    this.bundledRuntimeDir = bundledRuntimeDir ? path.resolve(bundledRuntimeDir) : null;
+    this.wheelhouseDir = wheelhouseDir ? path.resolve(wheelhouseDir) : null;
     this.extractImpl = extractImpl || (async (archive, destination) => {
       // Extraction occurs only after the immutable artifact's size and SHA-256 are verified.
       await runProcess(platform === "win32" ? "tar.exe" : "tar", ["-xzf", archive, "-C", destination], { cwd: destination }, spawnImpl);
@@ -164,7 +168,8 @@ export class PythonRuntimeManager {
     const artifact = getPythonRuntimeArtifact(this.platform, this.arch);
     const runtimeParent = path.dirname(this.runtimeDir);
     await mkdir(runtimeParent, { recursive: true, mode: 0o700 });
-    const paths = resolveManagedPythonPaths(this.runtimeDir, this.platform);
+    const selectedRuntimeDir = this.bundledRuntimeDir || this.runtimeDir;
+    const paths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
     try { await access(paths.executable); }
     catch {
       const stage = path.join(runtimeParent, `.python-staging-${process.pid}-${crypto.randomUUID()}`);
@@ -199,7 +204,10 @@ export class PythonRuntimeManager {
         const env = createManagedPythonEnvironment(process.env, installedPaths, this.platform);
         await runProcess(installedPaths.executable, ["-m", "venv", venvStage], { cwd: this.runtimeDir, env }, this.spawnImpl);
         const stagedVenvPython = this.platform === "win32" ? path.join(venvStage, "Scripts", "python.exe") : path.join(venvStage, "bin", "python");
-        await runProcess(stagedVenvPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", `funppy==${FUNPPY_VERSION}`], { cwd: this.runtimeDir, env }, this.spawnImpl);
+        const pipArgs = ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"];
+        if (this.wheelhouseDir) pipArgs.push("--no-index", "--find-links", this.wheelhouseDir);
+        pipArgs.push(`funppy==${FUNPPY_VERSION}`);
+        await runProcess(stagedVenvPython, pipArgs, { cwd: selectedRuntimeDir, env }, this.spawnImpl);
         await rm(this.venvDir, { recursive: true, force: true });
         await rename(venvStage, this.venvDir);
         // Refresh launchers that may embed the temporary staging path.
@@ -213,7 +221,10 @@ export class PythonRuntimeManager {
       await runProcess(venvPython, ["-c", verifyFunppy], { cwd: this.runtimeDir }, this.spawnImpl);
     } catch {
       const env = createManagedPythonEnvironment(process.env, installedPaths, this.platform);
-      await runProcess(venvPython, ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--upgrade", "funppy==" + FUNPPY_VERSION], { cwd: this.runtimeDir, env }, this.spawnImpl);
+      const repairArgs = ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--upgrade"];
+      if (this.wheelhouseDir) repairArgs.push("--no-index", "--find-links", this.wheelhouseDir);
+      repairArgs.push("funppy==" + FUNPPY_VERSION);
+      await runProcess(venvPython, repairArgs, { cwd: selectedRuntimeDir, env }, this.spawnImpl);
       await runProcess(venvPython, ["-c", verifyFunppy], { cwd: this.runtimeDir }, this.spawnImpl);
     }
     this.onProgress({ phase: "ready", percent: 100, version: artifact.version });
