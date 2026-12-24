@@ -27,7 +27,7 @@ test("packaged HttpRunner runtime initializes offline from bundled files without
   const manager=new HttpRunnerRuntimeManager({
    appDataDir:root,bundledRuntimeDir:runtimeDir,platform:"darwin",arch:"arm64",
    fetchImpl:async()=>{fetchCalls++;throw new Error("network must not be used");},
-   spawnImpl:(command,args)=>{assert.equal(command,executable);assert.ok(args.includes("--version"));const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();setImmediate(()=>{child.stdout.end("hrp version 5.0.0");child.emit("close",0,null);});return child;},
+   spawnImpl:(command,args)=>{assert.equal(command,executable);assert.ok(args.includes("-v"));const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();setImmediate(()=>{child.stdout.end("hrp version 5.0.0");child.emit("close",0,null);});return child;},
   });
   const result=await manager.initialize();
   assert.equal(result.bundled,true);
