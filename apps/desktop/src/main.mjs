@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
-import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
+import { loadBundledNodeRuntime } from "./bundled-node-runtime.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
@@ -106,10 +106,10 @@ app.whenReady().then(async () => {
     });
     process.env.HTTPRUNNER_HARNESS_WORKSPACE =
       process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
-    managedNodeRuntime = await prepareManagedNodeRuntime({
-      appDataDir: app.getPath("userData"),
-      onProgress: progress => console.info("[desktop] Managed Node runtime:", progress),
+    managedNodeRuntime = await loadBundledNodeRuntime({
+      resourcesPath: process.resourcesPath,
     });
+    console.info("[desktop] Loaded bundled Node.js runtime", managedNodeRuntime.version, managedNodeRuntime.target);
     process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
 
