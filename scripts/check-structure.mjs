@@ -36,6 +36,8 @@ assert.match(logo, /#534AB7/i);
 assert.match(logo, /#EF9F27/i);
 const workbenchHtml = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
 assert.match(workbenchHtml, /src="\/logo\.svg"/);
+assert.match(workbenchHtml, /<details class="about">/);
+assert.match(workbenchHtml, /class="about-brand"><img src="\/logo\.svg"/);
 const workbenchServer = await readFile(new URL("../apps/workbench/src/server.mjs", import.meta.url), "utf8");
 assert.match(workbenchServer, /url\.pathname === "\/logo\.svg"/);
 const iconGenerator = await readFile(new URL("../scripts/runtime/generate-platform-icons.mjs", import.meta.url), "utf8");
