@@ -6,6 +6,10 @@ artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   output: release
 extraResources:
+  - from: build/managed-node
+    to: managed-node
+    filter:
+      - "**/*"
   - from: native/desktop-runtime/bin
     to: process-identity-helper
     filter:
