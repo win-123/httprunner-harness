@@ -61,9 +61,16 @@ assert.match(desktopMain, /打开内置浏览器/);
 assert.match(desktopMain, /CmdOrCtrl\+Shift\+B/);
 const browserWindowHtml = await readFile(new URL("../apps/desktop/src/browser-window.html", import.meta.url), "utf8");
 assert.match(browserWindowHtml, /<webview/);
-assert.match(browserWindowHtml, /仅允许访问 HTTP\/HTTPS/);
-assert.match(browserWindowHtml, /page\.goBack\(\)/);
-assert.match(browserWindowHtml, /page\.goForward\(\)/);
+assert.match(browserWindowHtml, /browser-window\\.js/);
+const browserWindowScript = await readFile(new URL("../apps/desktop/src/browser-window.js", import.meta.url), "utf8");
+assert.match(browserWindowScript, /page\\.goBack\\(\\)/);
+assert.match(browserWindowScript, /page\\.goForward\\(\\)/);
+assert.match(browserWindowScript, /will-redirect/);
+const browserNavigation = await readFile(new URL("../apps/desktop/src/browser-navigation.cjs", import.meta.url), "utf8");
+assert.match(browserNavigation, /仅允许访问 HTTP\\/HTTPS/);
+const browserPreload = await readFile(new URL("../apps/desktop/src/browser-preload.cjs", import.meta.url), "utf8");
+assert.match(browserPreload, /httprunnerBrowser/);
+
 
 const contracts = await readFile(
   new URL("../packages/contracts/src/index.ts", import.meta.url),
