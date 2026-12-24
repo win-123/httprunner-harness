@@ -48,6 +48,7 @@ files:
 extraMetadata:
   main: apps/desktop/src/main.mjs
 mac:
+  icon: assets/branding/icon.icns
   category: public.app-category.developer-tools
   target:
     - target: dmg
@@ -59,6 +60,7 @@ mac:
         - x64
         - arm64
 win:
+  icon: assets/branding/icon.ico
   target:
     - target: nsis
       arch:
