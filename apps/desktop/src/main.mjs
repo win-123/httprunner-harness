@@ -116,7 +116,7 @@ app.whenReady().then(async () => {
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
     if (app.isPackaged) {
       process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", process.arch);
-      process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse");
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse", `${process.platform}-${process.arch}`);
       process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", process.arch);
     }
 
