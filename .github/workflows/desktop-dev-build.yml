@@ -133,6 +133,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Checkout pinned HttpRunner version metadata
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: httprunner/httprunner
+          ref: 47996ed22fb19dd911e382002cceb898a2897f06
+          path: upstream/httprunner
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -159,12 +166,13 @@ jobs:
           NODE
       - name: Create signed development manifest
         env:
-          HTTPRUNNER_RUNTIME_VERSION: 0.0.0-dev.${{ github.run_number }}
           HTTPRUNNER_SOURCE_COMMIT: 47996ed22fb19dd911e382002cceb898a2897f06
           HTTPRUNNER_RELEASE_TAG: httprunner-dev-${{ github.run_id }}-${{ github.run_attempt }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
+          export HTTPRUNNER_RUNTIME_VERSION="$(tr -d '\\r\\n' < upstream/httprunner/internal/version/VERSION)"
+          test -n "$HTTPRUNNER_RUNTIME_VERSION"
           HTTPRUNNER_MANIFEST_PRIVATE_KEY="$(cat "$RUNNER_TEMP/httprunner-dev-signing-key.pem")" node scripts/runtime/create-manifest.mjs
           HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY="$(cat "$RUNNER_TEMP/httprunner-node-dev-signing-key.pem")" node scripts/runtime/create-node-manifest.mjs
           rm -f "$RUNNER_TEMP/httprunner-dev-signing-key.pem" "$RUNNER_TEMP/httprunner-node-dev-signing-key.pem"
