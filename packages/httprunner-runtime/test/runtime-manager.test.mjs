@@ -11,6 +11,32 @@ import {defaultAppDataDir,platformKey,validateManifest,verifySignedManifest,Http
 import { validatePublicKey } from "../../../scripts/runtime/embed-public-key.mjs";
 const commit="47996ed22fb19dd911e382002cceb898a2897f06";
 const artifact={url:"https://downloads.example.invalid/hrp",sha256:"a".repeat(64),size:1234,fileName:"hrp"};
+test("packaged HttpRunner runtime initializes offline from bundled files without fetching a manifest",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-bundled-"));
+ try{
+  const runtimeDir=path.join(root,"resources","httprunner");
+  await mkdir(runtimeDir,{recursive:true});
+  const executable=path.join(runtimeDir,"hrp");
+  await writeFile(executable,"bundled hrp executable",{mode:0o700});
+  const sha256=crypto.createHash("sha256").update("bundled hrp executable").digest("hex");
+  await writeFile(path.join(runtimeDir,"runtime.json"),JSON.stringify({
+   product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0",
+   sourceCommit:commit,target:"darwin-arm64",sha256,
+  }));
+  let fetchCalls=0;
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,bundledRuntimeDir:runtimeDir,platform:"darwin",arch:"arm64",
+   fetchImpl:async()=>{fetchCalls++;throw new Error("network must not be used");},
+   spawnImpl:(command,args)=>{assert.equal(command,executable);assert.ok(args.includes("--version"));const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();setImmediate(()=>{child.stdout.end("hrp version 5.0.0");child.emit("close",0,null);});return child;},
+  });
+  const result=await manager.initialize();
+  assert.equal(result.bundled,true);
+  assert.equal(result.version,"5.0.0");
+  assert.equal(result.executable,executable);
+  assert.equal(fetchCalls,0);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test("retries transient Windows directory rename locks but does not retry permanent errors",async()=>{
  let attempts=0;
  const result=await renameWithRetry("stage","install","win32",async(source,destination)=>{
