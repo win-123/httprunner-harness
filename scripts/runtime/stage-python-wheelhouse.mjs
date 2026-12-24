@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 
 const platform = process.platform;
@@ -30,9 +30,22 @@ try {
     for (const tag of tags) args.push("--platform", tag);
     args.push("funppy==0.4.3");
     await run(python, args);
-    const wheels = (await readdir(destination)).filter(name => name.endsWith(".whl"));
-    if (!wheels.some(name => name.startsWith("funppy-0.4.3-"))) throw new Error(`funppy wheel is missing for ${target}.`);
+    const wheels = (await readdir(destination)).filter(name => name.toLowerCase().endsWith(".whl"));
+    if (!wheels.some(name => name.toLowerCase().startsWith("funppy-0.4.3-"))) throw new Error(`funppy wheel is missing for ${target}.`);
     if (wheels.length < 2) throw new Error(`Dependency wheel set for ${target} looks incomplete; refusing to create an installer.`);
+
+    // Resolve the complete dependency graph again using only the staged files.
+    // --dry-run plus --target exercises pip's resolver without installing a
+    // foreign-architecture wheel into the packaging host's Python.
+    const verificationTarget = path.join(temp, `.verify-${target}`);
+    const verifyArgs = ["-m", "pip", "install", "--dry-run", "--disable-pip-version-check",
+      "--no-input", "--only-binary=:all:", "--no-index", "--find-links", destination,
+      "--python-version", "3.11", "--implementation", "cp", "--abi", "cp311", "--abi", "abi3", "--abi", "none",
+      "--target", verificationTarget];
+    for (const tag of tags) verifyArgs.push("--platform", tag);
+    verifyArgs.push("funppy==0.4.3");
+    await run(python, verifyArgs);
+    await rm(verificationTarget, { recursive: true, force: true });
     await writeFile(path.join(destination, "wheelhouse.json"), JSON.stringify({
       product: "httprunner-harness", python: "3.11.18", target, package: "funppy==0.4.3",
       wheelCount: wheels.length, wheels: wheels.sort(),
