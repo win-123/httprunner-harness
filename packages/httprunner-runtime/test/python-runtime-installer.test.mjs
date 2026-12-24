@@ -62,7 +62,12 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
   const calls = [];
   await mkdir(path.dirname(python), { recursive: true });
   await mkdir(wheelhouse, { recursive: true });
-  await writeFile(path.join(wheelhouse, "funppy-0.4.3-py3-none-any.whl"), "fixture-wheel");
+  const wheelName = "funppy-0.4.3-py3-none-any.whl";
+  await writeFile(path.join(wheelhouse, wheelName), "fixture-wheel");
+  await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
+    product: "httprunner-harness", python: "3.11.18", target: "darwin-arm64",
+    package: "funppy==0.4.3", wheelCount: 1, wheels: [wheelName],
+  }));
   await writeFile(python, "bundled-python");
   const spawnImpl = (executable, args) => {
     calls.push({ executable, args });
@@ -100,6 +105,28 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
     assert.equal(result.executable, python);
     assert.ok(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip"));
     assert.equal(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip" && call.args.includes("--index-url")), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects offline wheelhouse metadata for a different architecture", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-wrong-wheelhouse-"));
+  const bundled = path.join(root, "resources", "managed-python", "arm64");
+  const wheelhouse = path.join(root, "resources", "python-wheelhouse", "darwin-arm64");
+  await mkdir(path.join(bundled, "python", "bin"), { recursive: true });
+  await mkdir(wheelhouse, { recursive: true });
+  await writeFile(path.join(bundled, "python", "bin", "python3"), "bundled-python");
+  await writeFile(path.join(wheelhouse, "funppy-0.4.3-py3-none-any.whl"), "fixture-wheel");
+  await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
+    product: "httprunner-harness", python: "3.11.18", target: "darwin-x64",
+    package: "funppy==0.4.3", wheelCount: 1, wheels: ["funppy-0.4.3-py3-none-any.whl"],
+  }));
+  try {
+    const manager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, wheelhouseDir: wheelhouse,
+      spawnImpl: () => { throw new Error("Python must not start with mismatched wheelhouse metadata"); },
+    });
+    await assert.rejects(manager.initialize(), /does not match the current target/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
