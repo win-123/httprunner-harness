@@ -18,7 +18,8 @@ const requiredFiles = [
   "native/desktop-runtime/README.md",
   "apps/desktop/src/browser-window.html",
   "apps/desktop/src/browser-window.js",
-  "apps/desktop/src/browser-navigation.mjs",
+  "apps/desktop/src/browser-navigation.cjs",
+  "apps/desktop/src/browser-preload.cjs",
   "apps/desktop/src/browser-navigation.test.mjs",
 ];
 
