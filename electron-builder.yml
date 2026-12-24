@@ -49,6 +49,12 @@ extraMetadata:
   main: apps/desktop/src/main.mjs
 mac:
   icon: assets/branding/icon.icns
+  # Both architecture-specific runtimes are staged in each build. Keep the
+  # complete Resources tree from the x64 pass while Electron merges Mach-O
+  # executables into a Universal app; otherwise identical arm64 runtime files
+  # are incorrectly treated as duplicate architecture-specific binaries.
+  x64ArchFiles:
+    - Contents/Resources/**/*
   category: public.app-category.developer-tools
   target:
     - target: dmg
