@@ -39,6 +39,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Install dependencies
         run: npm ci --package-lock=true --no-audit --no-fund
       - name: Check workspace
@@ -226,6 +229,10 @@ jobs:
         env:
           HTTPRUNNER_PYTHON_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
         run: node scripts/runtime/stage-managed-python.mjs
+      - name: Resolve and stage all offline Python dependency wheels
+        env:
+          HTTPRUNNER_WHEELHOUSE_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+        run: node scripts/runtime/stage-python-wheelhouse.mjs
       - name: Download, verify, and stage bundled HttpRunner engine
         env:
           HTTPRUNNER_HRP_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
@@ -288,6 +295,10 @@ jobs:
         env:
           HTTPRUNNER_PYTHON_TARGET_ARCHES: x64,arm64
         run: node scripts/runtime/stage-managed-python.mjs
+      - name: Resolve and stage offline Python dependency wheels for both architectures
+        env:
+          HTTPRUNNER_WHEELHOUSE_TARGET_ARCHES: x64,arm64
+        run: node scripts/runtime/stage-python-wheelhouse.mjs
       - name: Download, verify, and stage both bundled HttpRunner architectures
         env:
           HTTPRUNNER_HRP_TARGET_ARCHES: x64,arm64
