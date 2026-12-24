@@ -42,8 +42,11 @@ test("loads and verifies a bundled Node runtime without a network dependency", a
 });
 
 test("rejects a bundled runtime for a different architecture", async () => {
-  const value = await fixture("darwin", "arm64");
+  const value = await fixture("darwin", "x64");
   try {
+    await writeFile(path.join(value.resourcesPath, "managed-node", "x64", "runtime.json"), JSON.stringify({
+      version: "24.22.3", target: "darwin-arm64", executable: "node",
+    }));
     await assert.rejects(loadBundledNodeRuntime({
       resourcesPath: value.resourcesPath, platform: "darwin", arch: "x64",
       verifyImpl: async args => ({ ...args, verified: true, version: "24.22.3" }),
