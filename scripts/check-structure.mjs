@@ -17,6 +17,9 @@ const requiredFiles = [
   "plugins/httprunner/README.md",
   "native/desktop-runtime/README.md",
   "apps/desktop/src/browser-window.html",
+  "apps/desktop/src/browser-window.js",
+  "apps/desktop/src/browser-navigation.mjs",
+  "apps/desktop/src/browser-navigation.test.mjs",
 ];
 
 for (const file of requiredFiles) {
