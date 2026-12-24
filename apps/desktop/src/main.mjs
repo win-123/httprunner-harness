@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, shell, ipcMain, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, shell, ipcMain, safeStorage, Menu } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
@@ -20,6 +20,65 @@ let agentSidecarSupervisor;
 let agentConfigStore;
 let agentApprovalBroker;
 let quitting = false;
+
+function createBrowserWindow() {
+  if (quitting) return null;
+  const browserWindow = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 760,
+    minHeight: 520,
+    title: "HttpRunner Harness - 内置浏览器",
+    backgroundColor: "#0b1020",
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    webPreferences: {
+      webviewTag: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+  browserWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") void shell.openExternal(parsed.href);
+    } catch {}
+    return { action: "deny" };
+  });
+  void browserWindow.loadFile(path.join(here, "browser-window.html")).catch(error => {
+    console.error("[desktop] Built-in browser window failed to load:", error);
+    if (!browserWindow.isDestroyed()) browserWindow.close();
+  });
+  return browserWindow;
+}
+
+function installApplicationMenu() {
+  const template = [
+    {
+      label: app.name,
+      submenu: [
+        { label: "关于 HttpRunner Harness", role: "about" },
+        { type: "separator" },
+        { label: "退出", role: "quit" },
+      ],
+    },
+    {
+      label: "窗口",
+      submenu: [
+        {
+          label: "打开内置浏览器",
+          accelerator: "CmdOrCtrl+Shift+B",
+          click: () => createBrowserWindow(),
+        },
+        { type: "separator" },
+        { role: "minimize" },
+        { role: "close" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 async function showShutdownDialog(options) {
   return mainWindow
@@ -91,6 +150,7 @@ async function createWindow(port) {
 app.whenReady().then(async () => {
   try {
     app.setAppUserModelId("com.httprunner.harness");
+    installApplicationMenu();
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
     agentConfigStore = createAgentConfigStore({ safeStorage, filePath: path.join(app.getPath("userData"), "agent-config.enc") });
     agentApprovalBroker = createAgentApprovalBroker({ sendToRenderer: approval => {
