@@ -120,7 +120,9 @@ app.whenReady().then(async () => {
       const bundledPythonArch = process.platform === "win32" && process.arch === "arm64" ? "x64" : process.arch;
       process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", bundledPythonArch);
       process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse", `${process.platform}-${process.arch}`);
-      process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", process.arch);
+      // Windows ARM64 runs the x64 HttpRunner CLI through Windows 11 ARM64 emulation.
+      const bundledHttpRunnerArch = process.platform === "win32" && process.arch === "arm64" ? "x64" : process.arch;
+      process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", bundledHttpRunnerArch);
     }
 
     let savedAgentConfig = null;
