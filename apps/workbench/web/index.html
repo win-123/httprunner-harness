@@ -32,7 +32,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .history{margin-top:18px}.run-list{display:grid;gap:10px}.run-item{padding:12px;border:1px solid #263651;border-radius:9px;background:#0b1324}.run-head{display:flex;justify-content:space-between;gap:12px;font-size:12px}.run-tools{display:flex;gap:8px;align-items:center}.run-delete{padding:4px 8px;font-size:11px;background:#472b38;color:#ffdce2}.run-meta{color:#8fa1bd;font-size:11px;margin-top:6px}.report-list{margin-top:8px;display:grid;gap:5px}.report-list a{color:#9dbaff;font-size:12px;overflow-wrap:anywhere}.logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}.mcp-card{margin-top:18px}.mcp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mcp-tools,.mcp-args{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mcp-output{background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}
-footer{margin-top:18px;color:#647895;font-size:11px}
+footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color:#94a4bd}.about summary{cursor:pointer;color:#b9c9df}.about-brand{display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;background:#10182b;border:1px solid #263651;border-radius:10px;color:#c5d3e8}.about-brand img{width:44px;height:44px;object-fit:contain;flex:0 0 44px}.about-brand strong{display:block;font-size:12px;margin-bottom:4px}.about-brand div div{font-size:11px;line-height:1.5}
 @media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
 </head>
@@ -259,7 +259,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div id="runQueue" class="run-item" aria-live="polite"><strong>执行队列</strong><div class="run-meta">正在读取队列状态…</div></div>
 <div id="history" class="run-list"><span class="empty">正在读取执行历史…</span></div>
 </section>
-<footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。</footer>
+<footer>本地服务仅绑定 127.0.0.1 · 当前阶段通过应用管理的 HttpRunner 引擎执行用例；Browser/MCP 可视化控制将在后续阶段接入。<details class="about"><summary>关于 HttpRunner Harness</summary><div class="about-brand"><img src="/logo.svg" alt="YonDiF 自动化平台标志"><div><strong>HttpRunner Harness</strong><div>集成 HttpRunner 5.0 能力的 AI Test Agent 桌面测试平台。</div></div></div></details></footer>
 </main>
 </div>
 <script type="module">
