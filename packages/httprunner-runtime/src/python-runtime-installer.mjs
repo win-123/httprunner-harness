@@ -171,7 +171,10 @@ export class PythonRuntimeManager {
     const selectedRuntimeDir = this.bundledRuntimeDir || this.runtimeDir;
     const paths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
     try { await access(paths.executable); }
-    catch {
+    catch (error) {
+      if (this.bundledRuntimeDir) {
+        throw new Error(`Bundled Python runtime is missing or inaccessible at ${paths.executable}; refusing an implicit network download.`, { cause: error });
+      }
       const stage = path.join(runtimeParent, `.python-staging-${process.pid}-${crypto.randomUUID()}`);
       const archive = path.join(runtimeParent, `.python-${process.pid}-${crypto.randomUUID()}.tar.gz`);
       try {
