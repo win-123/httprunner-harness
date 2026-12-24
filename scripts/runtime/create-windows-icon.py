@@ -1,7 +1,7 @@
 from pathlib import Path
 from PIL import Image
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2]
 source = root / "build" / "branding" / "icon-1024.png"
 target = root / "assets" / "branding" / "icon.ico"
 image = Image.open(source).convert("RGBA")
