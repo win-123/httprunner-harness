@@ -69,7 +69,7 @@ assert.match(browserWindowScript, /will-redirect/);
 const browserNavigation = await readFile(new URL("../apps/desktop/src/browser-navigation.cjs", import.meta.url), "utf8");
 assert.match(browserNavigation, /仅允许访问 HTTP\\/HTTPS/);
 const browserPreload = await readFile(new URL("../apps/desktop/src/browser-preload.cjs", import.meta.url), "utf8");
-assert.match(browserPreload, /httprunnerBrowser/);
+assert.ok(browserPreload.includes("httprunnerBrowser"));
 
 
 const contracts = await readFile(
