@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:;">
+  <title>HttpRunner Harness - 内置浏览器</title>
+  <style>
+    :root { color-scheme: dark; font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1020; color: #e8ecf5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .toolbar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: #111a2e; border-bottom: 1px solid #26334d; }
+    button { border: 1px solid #34435f; background: #1a2740; color: #e8ecf5; border-radius: 7px; padding: 7px 11px; cursor: pointer; }
+    button:hover { background: #263958; } button:disabled { opacity: .4; cursor: default; }
+    form { flex: 1; display: flex; gap: 8px; min-width: 120px; }
+    input { flex: 1; min-width: 0; border: 1px solid #34435f; background: #0b1324; color: #fff; border-radius: 7px; padding: 8px 11px; outline: none; }
+    input:focus { border-color: #8274df; }
+    #status { padding: 5px 12px; color: #aab6cc; background: #0e1729; font-size: 12px; min-height: 25px; }
+    webview { flex: 1; width: 100%; background: white; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="back" title="后退" aria-label="后退">←</button>
+    <button id="forward" title="前进" aria-label="前进">→</button>
+    <button id="reload" title="刷新" aria-label="刷新">↻</button>
+    <form id="navigate">
+      <input id="address" type="text" inputmode="url" autocomplete="url" spellcheck="false" aria-label="网址" placeholder="输入网址，例如 https://example.com">
+      <button type="submit">访问</button>
+    </form>
+  </div>
+  <div id="status" role="status">内置浏览器已就绪</div>
+  <webview id="page" src="https://www.google.com" partition="persist:httprunner-harness-browser" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview>
+  <script>
+    const page = document.getElementById("page");
+    const address = document.getElementById("address");
+    const status = document.getElementById("status");
+    const back = document.getElementById("back");
+    const forward = document.getElementById("forward");
+    function updateButtons() {
+      back.disabled = !page.canGoBack();
+      forward.disabled = !page.canGoForward();
+    }
+    function normalizeAddress(value) {
+      const input = value.trim();
+      if (!input) throw new Error("请输入网址。");
+      const candidate = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(input) ? input : "https://" + input;
+      const url = new URL(candidate);
+      if (!["http:", "https:"].includes(url.protocol)) throw new Error("为安全起见，内置浏览器仅允许访问 HTTP/HTTPS 网页。");
+      return url.href;
+    }
+    document.getElementById("navigate").addEventListener("submit", event => {
+      event.preventDefault();
+      try {
+        const target = normalizeAddress(address.value);
+        address.value = target;
+        status.textContent = "正在打开 " + target;
+        page.loadURL(target);
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+    back.addEventListener("click", () => { if (page.canGoBack()) page.goBack(); });
+    forward.addEventListener("click", () => { if (page.canGoForward()) page.goForward(); });
+    document.getElementById("reload").addEventListener("click", () => page.reload());
+    page.addEventListener("did-start-loading", () => { status.textContent = "正在加载网页…"; updateButtons(); });
+    page.addEventListener("did-stop-loading", () => { status.textContent = "网页加载完成"; updateButtons(); });
+    page.addEventListener("did-navigate", event => { address.value = event.url; updateButtons(); });
+    page.addEventListener("did-navigate-in-page", event => { address.value = event.url; updateButtons(); });
+    page.addEventListener("page-title-updated", event => { document.title = "HttpRunner Harness - " + event.title; });
+    page.addEventListener("did-fail-load", event => {
+      if (event.errorCode !== -3) status.textContent = "网页加载失败：" + event.errorDescription;
+      updateButtons();
+    });
+    page.addEventListener("will-navigate", event => {
+      try {
+        const url = new URL(event.url);
+        if (!["http:", "https:"].includes(url.protocol)) event.preventDefault();
+      } catch { event.preventDefault(); }
+    });
+    page.addEventListener("dom-ready", updateButtons);
+    address.value = page.getAttribute("src");
+  </script>
+</body>
+</html>
