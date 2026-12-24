@@ -28,3 +28,15 @@ test("kills a process that does not finish before the timeout", async () => {
 test("rejects a non-absolute executable path", async () => {
   await assert.rejects(verifyManagedNodeExecutable({ executablePath: "node", expectedVersion: process.version.slice(1) }), /must be absolute/);
 });
+
+test("verifies signed cross-architecture Node files without executing them on the build host", async () => {
+  const result = await verifyManagedNodeExecutable({
+    executablePath: process.execPath,
+    expectedVersion: process.version.slice(1),
+    verifyExecution: false,
+    spawnImpl: () => { throw new Error("cross-architecture executable must not be spawned"); },
+  });
+  assert.equal(result.verified, true);
+  assert.equal(result.executionVerified, false);
+  assert.equal(result.verificationMode, "signed-artifact");
+});
