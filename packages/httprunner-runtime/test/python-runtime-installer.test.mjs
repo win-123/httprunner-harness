@@ -62,6 +62,7 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
   const calls = [];
   await mkdir(path.dirname(python), { recursive: true });
   await mkdir(wheelhouse, { recursive: true });
+  await writeFile(path.join(wheelhouse, "funppy-0.4.3-py3-none-any.whl"), "fixture-wheel");
   await writeFile(python, "bundled-python");
   const spawnImpl = (executable, args) => {
     calls.push({ executable, args });
@@ -99,6 +100,20 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
     assert.equal(result.executable, python);
     assert.ok(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip"));
     assert.equal(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip" && call.args.includes("--index-url")), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("refuses bundled Python initialization when offline wheelhouse is absent", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-no-wheelhouse-"));
+  const bundled = path.join(root, "resources", "managed-python", "arm64");
+  const python = path.join(bundled, "python", "bin", "python3");
+  await mkdir(path.dirname(python), { recursive: true });
+  await writeFile(python, "bundled-python");
+  try {
+    assert.throws(() => new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, wheelhouseDir: null,
+    }), /requires a bundled offline wheelhouse/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
