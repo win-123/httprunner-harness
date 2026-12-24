@@ -21,9 +21,13 @@ try {
     const target = `${platform}-${arch}`;
     const destination = path.join(temp, target);
     await mkdir(destination, { recursive: true });
+    // PyPI does not publish grpcio wheels for Windows ARM64. Use the
+    // official x64 CPython build under Windows 11 ARM64's x64 emulation,
+    // while keeping the wheelhouse keyed to the native app target.
+    const wheelArch = platform === "win32" && arch === "arm64" ? "x64" : arch;
     const tags = platform === "win32"
-      ? [arch === "x64" ? "win_amd64" : "win_arm64"]
-      : [arch === "x64" ? "macosx_10_9_x86_64" : "macosx_11_0_arm64"];
+      ? [wheelArch === "x64" ? "win_amd64" : "win_arm64"]
+      : [wheelArch === "x64" ? "macosx_10_9_x86_64" : "macosx_11_0_arm64"];
     const args = ["-m", "pip", "download", "--disable-pip-version-check", "--only-binary=:all:",
       "--python-version", "3.11", "--implementation", "cp", "--abi", "cp311", "--abi", "abi3", "--abi", "none",
       "--dest", destination];
