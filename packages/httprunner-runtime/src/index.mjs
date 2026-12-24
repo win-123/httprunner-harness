@@ -362,7 +362,7 @@ function health(exe,version,spawnImpl,cwd,timeoutMs,terminationGraceMs){return n
 });}
 async function download(url,dest,a,fetchImpl,onProgress){const r=await fetchHttpsWithRedirects(url,{signal:AbortSignal.timeout(120000)},fetchImpl);if(!r.ok||!r.url||new URL(r.url).protocol!=="https:"||!r.body)throw new Error(`HttpRunner download failed (HTTP ${r.status}).`);const contentLength=r.headers.get("content-length");if(contentLength!==null){if(!/^[0-9]+$/.test(contentLength.trim()))throw new Error("HttpRunner download has an invalid content length.");const len=Number(contentLength);if(!Number.isSafeInteger(len)||len!==a.size)throw new Error("HttpRunner download length mismatch.");}let got=0;const meter=new Transform({transform(c,e,cb){got+=c.length;if(got>a.size)return cb(new Error("HttpRunner download exceeds manifest size."));onProgress({phase:"download",received:got,total:a.size,percent:Math.min(99,Math.floor(got/a.size*100))});cb(null,c);}});await pipeline(Readable.fromWeb(r.body),meter,createWriteStream(dest,{flags:"wx",mode:0o700}));if((await stat(dest)).size!==a.size||(await digest(dest)).toLowerCase()!==a.sha256.toLowerCase())throw new Error("HttpRunner artifact integrity verification failed.");onProgress({phase:"download",received:got,total:a.size,percent:100});}
 export class HttpRunnerRuntimeManager{
- constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,metadataWriteFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000,renameImpl=rename}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.metadataWriteFileImpl=metadataWriteFileImpl;this.processIdentityImpl=processIdentityImpl;this.renameImpl=renameImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
+ constructor({appDataDir=process.env.HTTPRUNNER_HARNESS_DATA_DIR||defaultAppDataDir(),manifestUrl,bundledRuntimeDir=process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR,publicKeyPem=BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEYS || process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,fetchImpl=fetch,spawnImpl=spawn,platform=process.platform,arch=process.arch,healthCheckTimeoutMs=8000,terminationGraceMs=1000,onProgress=()=>{},writeFileImpl=writeFile,metadataWriteFileImpl=writeFile,processIdentityImpl=getProcessIdentity,installLockWaitMs=150000,renameImpl=rename}={}){if(!Number.isFinite(healthCheckTimeoutMs)||healthCheckTimeoutMs<1)throw new RangeError('healthCheckTimeoutMs must be a positive finite number.');if(!Number.isFinite(terminationGraceMs)||terminationGraceMs<1)throw new RangeError('terminationGraceMs must be a positive finite number.');this.healthCheckTimeoutMs=healthCheckTimeoutMs;if(!Number.isFinite(installLockWaitMs)||installLockWaitMs<1)throw new RangeError("installLockWaitMs must be a positive finite number.");this.installLockWaitMs=installLockWaitMs;this.terminationGraceMs=terminationGraceMs;this.writeFileImpl=writeFileImpl;this.metadataWriteFileImpl=metadataWriteFileImpl;this.processIdentityImpl=processIdentityImpl;this.renameImpl=renameImpl;this.appDataDir=path.resolve(appDataDir);this.manifestUrl=manifestUrl;this.bundledRuntimeDir=bundledRuntimeDir?path.resolve(bundledRuntimeDir):null;this.publicKeyPem=publicKeyPem;this.fetchImpl=fetchImpl;this.spawnImpl=spawnImpl;this.platform=platform;this.arch=arch;this.onProgress=progress=>{this.phase=progress.phase;this.progress=progress;onProgress(progress);};this.initialization=null;this.phase="idle";this.progress={phase:"idle",percent:0};this.lastError=null;this.result=null;}
  get runtimeRoot(){return path.join(this.appDataDir,"runtime","httprunner");}
  get pythonVenvPath(){return path.join(this.appDataDir,"runtime","python-venv");}
  async fetchManifest(){if(!this.manifestUrl||new URL(this.manifestUrl).protocol!=="https:")throw new Error("Signed HttpRunner runtime manifest URL is not configured.");const r=await fetchHttpsWithRedirects(this.manifestUrl,{signal:AbortSignal.timeout(30000),headers:{accept:"application/json"}},this.fetchImpl);if(!r.ok||!r.url||new URL(r.url).protocol!=="https:")throw new Error(`Runtime manifest request failed (HTTP ${r.status}).`);return verifySignedManifest(await r.json(),this.publicKeyPem);}
@@ -374,9 +374,26 @@ export class HttpRunnerRuntimeManager{
   const lockPath=path.join(this.runtimeRoot,".install.lock");
   const lock=await acquireInstallLock(lockPath,this.platform,this.processIdentityImpl,this.installLockWaitMs);
   try{
-   // Fetch the signed release metadata only after obtaining the cross-instance
-   // install lock. A manager that waited behind an upgrade must not install a
-   // manifest snapshot fetched before that upgrade completed.
+   if(this.bundledRuntimeDir){
+    const bundledExe=path.join(this.bundledRuntimeDir,this.platform==="win32"?"hrp.exe":"hrp");
+    const metaPath=path.join(this.bundledRuntimeDir,"runtime.json");
+    const [meta,exeInfo]=await Promise.all([
+     readFile(metaPath,"utf8").then(JSON.parse),
+     lstat(bundledExe),
+    ]);
+    if(exeInfo.isSymbolicLink()||!exeInfo.isFile())throw new Error("Bundled HttpRunner executable is missing or is not a regular file.");
+    if(meta.product!=="httprunner-harness"||meta.engine!=="HttpRunner"||meta.target!==target||
+       typeof meta.version!=="string"||!VERSION.test(meta.version)||
+       typeof meta.sourceCommit!=="string"||! /^[a-f0-9]{40}$/i.test(meta.sourceCommit)||
+       typeof meta.sha256!=="string"||!SHA.test(meta.sha256)||
+       (await digest(bundledExe)).toLowerCase()!==meta.sha256.toLowerCase()){
+     throw new Error("Bundled HttpRunner runtime metadata or SHA-256 verification failed.");
+    }
+    await health(bundledExe,meta.version,this.spawnImpl,this.bundledRuntimeDir,this.healthCheckTimeoutMs,this.terminationGraceMs);
+    return{version:meta.version,sourceCommit:meta.sourceCommit,executable:bundledExe,installDir:this.bundledRuntimeDir,bundled:true};
+   }
+   // Development installs retain the signed online installer. Packaged builds
+   // must set bundledRuntimeDir and never fall back to downloading the engine.
    this.phase="manifest";this.progress={phase:"manifest",percent:0};
    const m=await this.fetchManifest(),a=m.artifacts[target];
    if(!a)throw new Error(`No HttpRunner runtime published for ${target}.`);
