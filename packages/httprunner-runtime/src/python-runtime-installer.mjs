@@ -200,9 +200,23 @@ export class PythonRuntimeManager {
     const installedPaths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
     if (this.bundledRuntimeDir) {
       let wheels = [];
-      try { wheels = (await readdir(this.wheelhouseDir)).filter(name => name.toLowerCase().endsWith(".whl")); }
-      catch (error) { throw new Error(`Bundled Python wheelhouse is missing or unreadable at ${this.wheelhouseDir}.`, { cause: error }); }
+      let wheelhouseMetadata;
+      try {
+        const entries = await readdir(this.wheelhouseDir);
+        wheels = entries.filter(name => name.toLowerCase().endsWith(".whl")).sort();
+        wheelhouseMetadata = JSON.parse(await readFile(path.join(this.wheelhouseDir, "wheelhouse.json"), "utf8"));
+      } catch (error) { throw new Error(`Bundled Python wheelhouse is missing or unreadable at ${this.wheelhouseDir}.`, { cause: error }); }
       if (wheels.length === 0) throw new Error("Bundled Python wheelhouse contains no wheels; refusing any network package installation.");
+      const expectedTarget = `${this.platform}-${this.arch}`;
+      if (wheelhouseMetadata.product !== "httprunner-harness" ||
+          wheelhouseMetadata.python !== "3.11.18" ||
+          wheelhouseMetadata.target !== expectedTarget ||
+          wheelhouseMetadata.package !== `funppy==${FUNPPY_VERSION}` ||
+          wheelhouseMetadata.wheelCount !== wheels.length ||
+          !Array.isArray(wheelhouseMetadata.wheels) ||
+          JSON.stringify([...wheelhouseMetadata.wheels].sort()) !== JSON.stringify(wheels)) {
+        throw new Error(`Bundled Python wheelhouse metadata does not match the current target (${expectedTarget}).`);
+      }
     }
     const version = await runProcess(installedPaths.executable, ["--version"], { cwd: this.runtimeDir }, this.spawnImpl);
     if (!version.stdout.includes("3.11.18") && !version.stderr.includes("3.11.18")) throw new Error(`Unexpected managed Python version: ${version.stdout || version.stderr}`);
