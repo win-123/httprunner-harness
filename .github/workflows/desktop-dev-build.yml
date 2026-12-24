@@ -222,6 +222,10 @@ jobs:
         env:
           HTTPRUNNER_NODE_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
         run: node scripts/runtime/stage-managed-node.mjs
+      - name: Download, verify, and stage bundled CPython runtime
+        env:
+          HTTPRUNNER_PYTHON_TARGET_ARCHES: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
+        run: node scripts/runtime/stage-managed-python.mjs
       - name: Build and stage native process identity helper
         shell: pwsh
         run: |
