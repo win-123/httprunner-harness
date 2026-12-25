@@ -22,4 +22,6 @@ contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
 contextBridge.exposeInMainWorld("httprunnerProjects", Object.freeze({
   open: () => ipcRenderer.invoke("httprunner-project:open"),
   create: name => ipcRenderer.invoke("httprunner-project:create", name),
+  listRecent: () => ipcRenderer.invoke("httprunner-project:recent:list"),
+  openRecent: workspace => ipcRenderer.invoke("httprunner-project:recent:open", workspace),
 }));
