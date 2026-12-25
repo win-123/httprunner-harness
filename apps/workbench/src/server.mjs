@@ -2362,7 +2362,7 @@ export async function setWorkspace(candidate) {
   const resolved = await realpath(candidate);
   const info = await stat(resolved);
   if (!info.isDirectory()) throw new TypeError("所选项目路径不是目录。");
-  if (runScheduler.activeRunId || runScheduler.getSnapshot().pending?.length) {
+  if (runScheduler.activeRunId || runScheduler.queuedRunIds.length) {
     const error = new Error("当前仍有测试任务运行或排队，请结束任务后再切换项目。");
     error.code = "WORKSPACE_BUSY";
     throw error;
