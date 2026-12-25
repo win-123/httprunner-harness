@@ -446,7 +446,7 @@ test("project workspace can be switched to an existing directory and restored", 
 });
 
 test("project workspace rejects relative and missing directories", async () => {
-  await assert.rejects(setWorkspace("relative/project"), /absolute path/);
+  await assert.rejects(setWorkspace("relative/project"), /绝对路径/);
   await assert.rejects(setWorkspace(path.join(os.tmpdir(), "httprunner-missing-project-" + process.pid)), error => error.code === "ENOENT");
 });
 
