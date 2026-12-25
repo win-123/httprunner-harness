@@ -2712,7 +2712,9 @@ teststeps:
   await writeFile(jsonOverlayPath, JSON.stringify(jsonOverlayTestcase, null, 2));
   await executeOverlay(jsonOverlayPath, { workflow_token: "injected-json" }, true);
   await executeOverlay(yamlPath, { workflow_token: "injected-yaml" }, true);
-  await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false);
+  await executeOverlay(failurePath, { workflow_token: "injected-yaml" }, false, 1, {
+    expectedExitCode: 1,
+  });
 
   // Convert a real-shaped Keploy kind: Http document and execute the
   // generated HttpRunner testcase against this local fixture server.
