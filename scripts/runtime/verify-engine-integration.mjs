@@ -3983,6 +3983,56 @@ teststeps:
     if (serverService.getStatus().state !== "stopped") await serverService.stop();
   }
 
+  // A port collision must be surfaced as a failed real hrp server process.
+  // Keep a fixture listener on the selected port so the test is deterministic,
+  // then verify the managed service does not report a healthy/running process.
+  console.log(JSON.stringify({ integrationStage: "native-server-port-conflict" }));
+  const occupiedPortServer = net.createServer();
+  await new Promise((resolve, reject) => {
+    occupiedPortServer.once("error", reject);
+    occupiedPortServer.listen(0, "127.0.0.1", resolve);
+  });
+  const occupiedPort = occupiedPortServer.address().port;
+  const conflictOutput = [];
+  const conflictingServerService = new HttpRunnerServerService({
+    runtimeManager,
+    command: "server",
+    args: ["start", "--port", String(occupiedPort)],
+    healthUrl: `http://localhost:${occupiedPort}/ping`,
+    shutdownTimeoutMs: 5000,
+    onOutput: event => { conflictOutput.push(event); },
+  });
+  try {
+    const conflictStarted = await conflictingServerService.start({ cwd: workspace });
+    assert.equal(conflictStarted.state, "running",
+      "managed service should expose the spawned process before its bind failure is observed");
+    const conflictDeadline = Date.now() + 15000;
+    while (Date.now() < conflictDeadline) {
+      const status = conflictingServerService.getStatus();
+      if (status.state === "failed" && !status.running) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const conflictStatus = conflictingServerService.getStatus();
+    assert.equal(conflictStatus.state, "failed",
+      "HttpRunner server must fail when its TCP port is already occupied: " + JSON.stringify({ status: conflictStatus, output: conflictOutput }));
+    assert.equal(conflictStatus.running, false,
+      "failed HttpRunner server must not leave a managed child process running");
+    assert.ok(Number.isInteger(conflictStatus.exitCode) && conflictStatus.exitCode !== 0,
+      "port collision must propagate a non-zero hrp server exit code: " + JSON.stringify(conflictStatus));
+    assert.match(conflictOutput.map(event => event.text).join("\\n"), /listen|bind|address|port/i,
+      "port collision must provide a useful bind/listen diagnostic");
+    const fixtureStillOwnsPort = await new Promise(resolve => {
+      const probe = net.createConnection({ host: "127.0.0.1", port: occupiedPort });
+      probe.once("connect", () => { probe.destroy(); resolve(true); });
+      probe.once("error", () => resolve(false));
+    });
+    assert.equal(fixtureStillOwnsPort, true,
+      "HttpRunner port-collision handling must not disrupt the existing listener");
+  } finally {
+    if (conflictingServerService.getStatus().running) await conflictingServerService.stop();
+    await new Promise((resolve, reject) => occupiedPortServer.close(error => error ? reject(error) : resolve()));
+  }
+
   // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
   // and ensure these commands remain discoverable without attached hardware.
   console.log(JSON.stringify({ integrationStage: "mobile-cli-help" }));
