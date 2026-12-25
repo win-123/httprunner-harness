@@ -9,7 +9,7 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
-import { access, mkdir } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -22,7 +22,30 @@ let agentApprovalBroker;
 let workbenchModule;
 let agentSidecarFactoryOptions;
 let agentSidecarStartConfig;
+let recentProjectsFile;
 let quitting = false;
+
+async function getRecentProjects() {
+  if (!recentProjectsFile) return [];
+  try {
+    const value = JSON.parse(await readFile(recentProjectsFile, "utf8"));
+    if (!Array.isArray(value)) return [];
+    const valid = [];
+    for (const item of value) {
+      if (typeof item !== "string" || !path.isAbsolute(item)) continue;
+      try { await access(item); valid.push(item); } catch {}
+      if (valid.length >= 10) break;
+    }
+    return valid;
+  } catch { return []; }
+}
+
+async function rememberProject(workspace) {
+  const recent = await getRecentProjects();
+  const next = [workspace, ...recent.filter(item => item !== workspace)].slice(0, 10);
+  await writeFile(recentProjectsFile, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  return next;
+}
 
 async function restartAgentForWorkspace(workspace) {
   if (!agentSidecarFactoryOptions || !agentSidecarStartConfig) return { state: "idle" };
@@ -172,6 +195,7 @@ app.whenReady().then(async () => {
     app.setAppUserModelId("com.httprunner.harness");
     installApplicationMenu();
     process.env.HTTPRUNNER_HARNESS_DATA_DIR = app.getPath("userData");
+    recentProjectsFile = path.join(app.getPath("userData"), "recent-projects.json");
     agentConfigStore = createAgentConfigStore({ safeStorage, filePath: path.join(app.getPath("userData"), "agent-config.enc") });
     agentApprovalBroker = createAgentApprovalBroker({ sendToRenderer: approval => {
       if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) throw new Error("No trusted workbench window is available.");
@@ -179,6 +203,21 @@ app.whenReady().then(async () => {
     } });
     const isTrustedProjectSender = sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
       && sender === mainWindow.webContents);
+    ipcMain.handle("httprunner-project:recent:list", async event => {
+      if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project history request.");
+      return getRecentProjects();
+    });
+    ipcMain.handle("httprunner-project:recent:open", async (event, workspace) => {
+      if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted recent project request.");
+      const recent = await getRecentProjects();
+      if (typeof workspace !== "string" || !recent.includes(workspace)) {
+        throw new Error("所选项目不在最近打开记录中，请通过“打开项目目录”重新选择。");
+      }
+      const selected = await workbenchModule.setWorkspace(workspace);
+      const agent = await restartAgentForWorkspace(selected.workspace);
+      await rememberProject(selected.workspace);
+      return { ...selected, agent };
+    });
     ipcMain.handle("httprunner-project:open", async event => {
       if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project dialog request.");
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -188,6 +227,7 @@ app.whenReady().then(async () => {
       if (result.canceled || !result.filePaths[0]) return { canceled: true };
       const selected = await workbenchModule.setWorkspace(result.filePaths[0]);
       const agent = await restartAgentForWorkspace(selected.workspace);
+      await rememberProject(selected.workspace);
       return { canceled: false, ...selected, agent };
     });
     ipcMain.handle("httprunner-project:create", async (event, projectName) => {
@@ -205,6 +245,7 @@ app.whenReady().then(async () => {
       await mkdir(projectPath);
       const selected = await workbenchModule.setWorkspace(projectPath);
       const agent = await restartAgentForWorkspace(selected.workspace);
+      await rememberProject(selected.workspace);
       return { canceled: false, ...selected, agent };
     });
     registerAgentIpcHandlers({
