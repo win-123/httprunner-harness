@@ -53,6 +53,27 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
   </div>
   <label for="recentProject">最近打开的项目</label><div class="actions" style="margin-top:0"><select id="recentProject" style="flex:1;min-width:220px"><option value="">暂无最近项目</option></select><button class="secondary" id="projectOpenRecent">打开所选项目</button></div>
   <div class="status" id="projectStatus" role="status">项目切换前会检查是否仍有测试任务运行；DeepSeek Harness Agent 会同步切换到新项目。</div>
+  <details style="margin-top:14px;border-top:1px solid #263651;padding-top:12px" open>
+    <summary style="cursor:pointer;color:#b9c9df;font-size:13px;font-weight:650">第一次使用：从项目到执行结果</summary>
+    <ol class="muted" style="line-height:1.9;padding-left:22px">
+      <li>点击“打开项目目录”选择已有 HttpRunner 项目；没有项目时点击“新建项目”，输入名称并选择存放位置。</li>
+      <li>把 HttpRunner 的 YAML / JSON 用例放进项目的 <code>testcases/</code> 目录。也可以先点“打开用例编辑器”编写或修改用例。</li>
+      <li>在“运行 HttpRunner 用例”中选择文件，按需勾选报告、摘要等选项，再点“开始执行”。</li>
+      <li>执行过程看右侧实时日志；结束后到项目的 <code>reports/</code> 查看报告，历史记录可在下方查看。</li>
+    </ol>
+    <div class="muted" style="margin:8px 0">最小 YAML 示例（把地址替换成你自己的 API 服务地址；示例请求需要目标服务可访问）：</div>
+    <pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;color:#c5d3e8;font:12px/1.6 ui-monospace,SFMono-Regular,monospace">config:
+  name: 示例接口测试
+  base_url: https://httpbin.org
+teststeps:
+  - name: 查询接口
+    request:
+      method: GET
+      url: /get
+    validate:
+      - eq: [status_code, 200]</pre>
+    <div class="muted">保存为 <code>testcases/example.yaml</code>，刷新项目后即可在用例列表中选择。此示例访问公网 httpbin；离线或内网环境请换成可访问的测试服务地址。</div>
+  </details>
 </section>
 
 <section class="card" id="agentWorkbench" style="margin-bottom:18px" hidden>
