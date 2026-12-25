@@ -48,7 +48,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
   <div id="projectCreateForm" hidden style="margin-top:12px;padding:14px;border:1px solid #344765;border-radius:10px;background:#0b1324">
     <label for="projectCreateName" style="margin-top:0">新项目名称</label>
     <input id="projectCreateName" maxlength="64" autocomplete="off" placeholder="例如：订单接口自动化测试">
-    <div class="muted" style="margin-top:7px">下一步会弹出系统目录选择窗口，选择项目存放位置。创建后自动生成 testcases、reports 和 README.md。</div>
+    <div class="muted" style="margin-top:7px">下一步会弹出系统目录选择窗口，选择项目存放位置。创建后自动生成 testcases、reports、README.md 和可直接修改的示例用例。</div>
     <div class="actions"><button class="primary" id="projectCreateConfirm">选择位置并创建</button><button class="secondary" id="projectCreateCancel">取消</button></div>
   </div>
   <label for="recentProject">最近打开的项目</label><div class="actions" style="margin-top:0"><select id="recentProject" style="flex:1;min-width:220px"><option value="">暂无最近项目</option></select><button class="secondary" id="projectOpenRecent">打开所选项目</button></div>
@@ -111,7 +111,7 @@ teststeps:
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
 </div>
 <div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
-<div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="secondary" id="validateTestcase" disabled>校验格式</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><div id="testcaseDiagnostics" class="status" hidden></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">首次启动会自动下载并验证应用内运行时。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
+<div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="secondary" id="validateTestcase" disabled>校验格式</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><div id="testcaseDiagnostics" class="status" hidden></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">正在检查应用内置的 HttpRunner 运行环境。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
 </section>
 <section class="card">
 <h2>实时执行日志</h2>
