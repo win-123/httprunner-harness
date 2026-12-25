@@ -16,6 +16,10 @@ on:
       - ".github/workflows/httprunner-native-integration.yml"
       - "package.json"
       - "package-lock.json"
+      - "tests/**"
+      - "apps/workbench/test/**"
+      - "packages/engine-service/test/**"
+      - "tests/compatibility/**"
   pull_request:
     branches: ["main"]
     paths:
