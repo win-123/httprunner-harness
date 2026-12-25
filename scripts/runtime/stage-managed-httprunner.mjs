@@ -3,6 +3,7 @@ import os from "node:os";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, copyFile, readFile, writeFile, chmod } from "node:fs/promises";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL, BUILT_IN_RUNTIME_PUBLIC_KEYS, BUILT_IN_RUNTIME_PUBLIC_KEY } from "../../packages/httprunner-runtime/src/trust-anchor.mjs";
@@ -13,9 +14,13 @@ const arches = [...new Set((process.env.HTTPRUNNER_HRP_TARGET_ARCHES || process.
 if (!arches.length || arches.some(value => !["x64", "arm64"].includes(value))) throw new Error("HTTPRUNNER_HRP_TARGET_ARCHES must contain x64 and/or arm64.");
 if (!BUILT_IN_RUNTIME_MANIFEST_URL || !(BUILT_IN_RUNTIME_PUBLIC_KEYS || BUILT_IN_RUNTIME_PUBLIC_KEY)) throw new Error("Signed HttpRunner runtime trust anchor must be embedded before staging.");
 
-function createCrossArchitectureHealthCheck(version) {
-  return (_executable, args) => {
+function createCrossArchitectureHealthCheck() {
+  return (_executable, args, options = {}) => {
     if (args.length !== 1 || args[0] !== "-v") throw new Error("Unexpected cross-architecture HttpRunner health-check arguments.");
+    const metadataPath = path.join(options.cwd || path.dirname(_executable), "runtime.json");
+    const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+    const version = metadata.version;
+    if (typeof version !== "string" || !version) throw new Error("Cross-architecture HttpRunner health check could not read the signed runtime version.");
     const child = new EventEmitter();
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
@@ -50,7 +55,7 @@ try {
       manifestUrl: BUILT_IN_RUNTIME_MANIFEST_URL,
       platform,
       arch,
-      ...(crossArchitecture ? { spawnImpl: createCrossArchitectureHealthCheck("v5.0.0-250818") } : {}),
+      ...(crossArchitecture ? { spawnImpl: createCrossArchitectureHealthCheck() } : {}),
     });
     const installed = await manager.initialize();
     if (platform === "darwin") verifyMachOArchitecture(installed.executable, arch);
