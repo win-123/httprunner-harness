@@ -33,7 +33,16 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}.mcp-card{margin-top:18px}.mcp-status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mcp-tools,.mcp-args{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mcp-output{background:#080d18;border:1px solid #25334c;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;min-height:80px;max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}
 footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color:#94a4bd}.about summary{cursor:pointer;color:#b9c9df}.about-brand{display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;background:#10182b;border:1px solid #263651;border-radius:10px;color:#c5d3e8}.about-brand img{width:44px;height:44px;object-fit:contain;flex:0 0 44px}.about-brand strong{display:block;font-size:12px;margin-bottom:4px}.about-brand div div{font-size:11px;line-height:1.5}
-@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
+
+/* Functional horizontal workspace tabs */
+.workspace-tabs{display:flex;gap:8px;overflow-x:auto;position:sticky;top:0;z-index:20;padding:10px 2px 12px;margin:0 0 18px;background:#0b1020;border-bottom:1px solid #263651;scrollbar-width:thin}
+.workspace-tab{flex:0 0 auto;background:#17243a;color:#aebed5;border:1px solid #2b3d5a;padding:10px 16px;border-radius:10px 10px 4px 4px;white-space:nowrap}
+.workspace-tab[aria-selected="true"]{background:#83a9ff;color:#091326;border-color:#83a9ff}
+.workspace-panel{display:grid;gap:18px;min-width:0}
+.workspace-panel[hidden]{display:none!important}
+.workspace-panel>.grid{margin:0}
+@media(max-width:900px){.workspace-tabs{top:0;margin-left:-18px;margin-right:-18px;padding-left:18px;padding-right:18px}.workspace-tab{padding:9px 13px}}
+\n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
 </head>
 <body>
@@ -1946,6 +1955,81 @@ if (agentPanel && window.httprunnerAgent) {
   void refreshAgentConfig();
   void refreshAgentStatus();
 }
+
+
+
+// Arrange existing workbench modules into horizontal functional tabs.
+(function setupWorkspaceTabs(){
+  const main=document.querySelector("main");
+  if(!main||main.querySelector(".workspace-tabs"))return;
+  const top=main.querySelector(":scope > .top");
+  const modules=[...main.children].filter(node=>node!==top);
+  const definitions=[
+    {id:"project",label:"项目与 Agent"},
+    {id:"execute",label:"测试执行"},
+    {id:"api",label:"API 编排"},
+    {id:"workflow",label:"可视化工作流"},
+    {id:"services",label:"HttpRunner 服务"},
+    {id:"uixt",label:"UI 自动化"},
+    {id:"python",label:"Python 环境"},
+    {id:"workspace",label:"文件与报告"}
+  ];
+  const tabs=document.createElement("nav");
+  tabs.className="workspace-tabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","工作台功能区");
+  const panels=new Map();
+  for(const item of definitions){
+    const panel=document.createElement("section");
+    panel.className="workspace-panel";panel.dataset.workspacePanel=item.id;
+    panel.setAttribute("role","tabpanel");panel.id="workspace-panel-"+item.id;
+    panels.set(item.id,panel);
+    const button=document.createElement("button");
+    button.type="button";button.className="workspace-tab";button.textContent=item.label;
+    button.setAttribute("role","tab");button.setAttribute("aria-controls",panel.id);
+    button.setAttribute("aria-selected","false");button.tabIndex=-1;
+    button.addEventListener("click",()=>activate(item.id));
+    tabs.append(button);item.button=button;
+  }
+  function category(node){
+    const id=node.id||"";
+    if(id==="projectManager"||id==="agentWorkbench")return "project";
+    if(node.classList.contains("grid")||id==="runQueue"||id==="history")return "execute";
+    if(id==="apiRequestComposer")return "api";
+    if(node.classList.contains("workflow-card")||node.querySelector("#workflowCanvas"))return "workflow";
+    if(id==="httpRunnerServices")return "services";
+    if(id==="projectPythonDependencies")return "python";
+    if(/UIXT|设备会话|截图历史|恢复与关联诊断|审计记录/.test(node.querySelector("h2")?.textContent||""))return "uixt";
+    if(id==="quality"||id==="workspaceFiles"||id==="workspaceFileStatus"||/工作区文件|质量/.test(node.querySelector("h2")?.textContent||""))return "workspace";
+    return "workspace";
+  }
+  const firstByCategory=new Map();
+  for(const node of modules){
+    const key=category(node),panel=panels.get(key);
+    panel.append(node);
+    if(!firstByCategory.has(key))firstByCategory.set(key,node);
+  }
+  main.insertBefore(tabs,top?top.nextSibling:main.firstChild);
+  for(const item of definitions)main.append(panels.get(item.id));
+  function activate(id){
+    for(const item of definitions){
+      const selected=item.id===id;
+      item.button.setAttribute("aria-selected",String(selected));
+      item.button.tabIndex=selected?0:-1;
+      panels.get(item.id).hidden=!selected;
+    }
+    try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
+  }
+  tabs.addEventListener("keydown",event=>{
+    if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+    event.preventDefault();
+    const current=definitions.findIndex(item=>item.button===document.activeElement);
+    const next=event.key==="Home"?0:event.key==="End"?definitions.length-1:
+      (current+(event.key==="ArrowRight"?1:-1)+definitions.length)%definitions.length;
+    definitions[next].button.focus();activate(definitions[next].id);
+  });
+  let initial="execute";
+  try{const saved=sessionStorage.getItem("httprunner-workbench-tab");if(definitions.some(item=>item.id===saved))initial=saved}catch{}
+  activate(initial);
+})();
 
 </script>
 </body></html>
