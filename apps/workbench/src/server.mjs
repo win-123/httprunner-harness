@@ -873,7 +873,7 @@ async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3
         }
       }
     } catch (error) {
-      warnings.push(`读取目录时发生错误 ${path.relative(WORKSPACE, current.directory) || "."}: ${error.message}`);
+      warnings.push(`读取目录时发生错误 ${path.relative(workspace, current.directory) || "."}: ${error.message}`);
     }
     if (truncated) break;
   }
