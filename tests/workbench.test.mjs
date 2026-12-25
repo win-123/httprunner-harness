@@ -90,7 +90,7 @@ test("serves report files with safe content types", () => {
   assert.equal(reportContentType("reports/hrp.log"), "text/plain; charset=utf-8");
 });
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadRunHistory, saveRunHistory, serializeRunHistory } from "../apps/workbench/src/run-store.mjs";
