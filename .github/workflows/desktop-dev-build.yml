@@ -21,6 +21,7 @@ on:
       - "scripts/verify-development-release.test.mjs"
       - "scripts/verify-windows-app-architecture.mjs"
       - "scripts/verify-windows-app-architecture.test.mjs"
+      - "scripts/verify-packaged-workspaces.mjs"
       - "package.json"
       - "package-lock.json"
       - "electron-builder.yml"
