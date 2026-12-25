@@ -8,6 +8,11 @@ const REQUIRED_PACKAGES = Object.freeze([
   "@httprunner-harness/engine",
   "@httprunner-harness/performance",
   "@httprunner-harness/results",
+  "yaml",
+  "proper-lockfile",
+  "graceful-fs",
+  "retry",
+  "signal-exit",
 ]);
 
 function collectTargets(value, output = []) {
@@ -33,9 +38,10 @@ export async function verifyPackagedWorkspaces(asarPath) {
   const packagedFiles = new Set(entries.map(entry => entry.replace(/^[/\\]+/, "")));
 
   for (const packageName of REQUIRED_PACKAGES) {
-    const packageJsonPath = `node_modules/${packageName}/package.json`;
+    const packageRoot = `node_modules/${packageName}`;
+    const packageJsonPath = `${packageRoot}/package.json`;
     if (!packagedFiles.has(packageJsonPath)) {
-      throw new Error(`Packaged app.asar is missing ${packageJsonPath}; npm workspace symlink was not materialized.`);
+      throw new Error(`Packaged app.asar is missing ${packageJsonPath}; required runtime dependency was not materialized.`);
     }
 
     const packageJson = JSON.parse((await extractFile(absoluteAsarPath, packageJsonPath)).toString("utf8"));
@@ -48,7 +54,7 @@ export async function verifyPackagedWorkspaces(asarPath) {
       throw new Error(`Package ${packageName} has no verifiable main/module/exports entry.`);
     }
     for (const target of targets) {
-      const targetPath = `node_modules/${packageName}/${target}`;
+      const targetPath = `${packageRoot}/${target}`;
       if (!packagedFiles.has(targetPath)) {
         throw new Error(`Packaged app.asar is missing declared entry ${targetPath} for ${packageName}.`);
       }
