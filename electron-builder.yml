@@ -40,6 +40,26 @@ files:
   - assets/branding/**/*
   - packages/**/*
   - plugins/**/*
+  # npm workspaces are symlinks in node_modules. electron-builder does not
+  # reliably preserve those links inside app.asar, so materialize each
+  # workbench runtime package at the exact Node.js resolution path.
+  - "!node_modules/@httprunner-harness/**"
+  - from: packages/httprunner-runtime
+    to: node_modules/@httprunner-harness/runtime
+    filter:
+      - "**/*"
+  - from: packages/engine-service
+    to: node_modules/@httprunner-harness/engine
+    filter:
+      - "**/*"
+  - from: packages/performance-engine
+    to: node_modules/@httprunner-harness/performance
+    filter:
+      - "**/*"
+  - from: packages/result-model
+    to: node_modules/@httprunner-harness/results
+    filter:
+      - "**/*"
   - node_modules/**/*
   - package.json
   - "!**/*.map"
