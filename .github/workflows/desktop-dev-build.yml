@@ -291,7 +291,8 @@ jobs:
   package-macos:
     name: Package development installer for macos-universal
     needs: publish-runtime
-    runs-on: macos-latest
+    # Use the supported Intel runner with more memory; electron-builder still creates a Universal app.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
