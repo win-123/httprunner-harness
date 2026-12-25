@@ -341,6 +341,27 @@ test("manages HttpRunner server lifecycle, output, stop and exit state", async (
   assert.equal(child.killed, true);
 });
 
+test("marks HttpRunner server failed when stderr reports a fatal bind startup error", async () => {
+  const child = fakeChild();
+  const output = [];
+  const service = new HttpRunnerManagedService({
+    runtimeManager: { spawnHrp: async () => child },
+    command: "server",
+    onOutput: event => output.push(event),
+  });
+  await service.start();
+  child.stderr.write("HTTP server failed to start: listen tcp 127.0.0.1:8080: bind: address already in use");
+  assert.equal(service.getStatus().state, "failed");
+  assert.equal(service.getStatus().running, true, "the child remains tracked until its close event");
+  assert.equal(child.killed, true, "fatal server startup errors must stop the child process");
+  await new Promise(resolve => setImmediate(resolve));
+  const status = service.getStatus();
+  assert.equal(status.state, "failed");
+  assert.equal(status.running, false);
+  assert.match(status.error, /HTTP server failed to start/);
+  assert.match(output.map(event => event.text).join(""), /address already in use/);
+});
+
 test("waits for managed process spawn before honoring shutdown", async () => {
   let resolveSpawn;
   const child = fakeChild();
