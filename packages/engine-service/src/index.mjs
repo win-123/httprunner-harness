@@ -253,6 +253,7 @@ export class HttpRunnerManagedService {
       for (const [stream, source] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
         if (!source) continue;
         const decoder = new StringDecoder("utf8");
+        let diagnosticBuffer = "";
         source.once("error", error => {
           if (this.child !== child) return;
           this.error = stream + " stream failed: " + error.message;
@@ -264,7 +265,20 @@ export class HttpRunnerManagedService {
         });
         source.on("data", chunk => {
           const text = decoder.write(chunk);
-          if (text) this.onOutput({ command: this.command, stream, text });
+          if (!text) return;
+          this.onOutput({ command: this.command, stream, text });
+          if (this.command === "server" && stream === "stderr") {
+            diagnosticBuffer = (diagnosticBuffer + text).slice(-8192);
+            const fatalBind = diagnosticBuffer.match(/(?:HTTP server failed to start|listen tcp[^\\r\\n]*(?:bind|address already in use)[^\\r\\n]*)/i);
+            if (fatalBind && this.child === child && this.state === "running") {
+              this.error = fatalBind[0].trim();
+              this.failureDuringStop = true;
+              this.state = "failed";
+              try { child.kill("SIGTERM"); } catch {
+                try { child.kill("SIGKILL"); } catch {}
+              }
+            }
+          }
         });
         source.once("end", () => {
           const text = decoder.end();
