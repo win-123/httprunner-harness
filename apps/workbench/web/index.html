@@ -45,6 +45,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 <section class="card" id="projectManager" style="margin-bottom:18px">
   <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">项目管理</h2><div class="muted">打开已有 HttpRunner 项目，或创建一个新的项目目录。</div></div><div class="pill" id="projectName">读取当前项目…</div></div>
   <div class="actions" style="margin-top:8px"><button class="primary" id="projectOpen">打开项目目录</button><button class="secondary" id="projectCreate">新建项目</button></div>
+  <div id="projectCreateForm" hidden style="margin-top:12px;padding:14px;border:1px solid #344765;border-radius:10px;background:#0b1324">
+    <label for="projectCreateName" style="margin-top:0">新项目名称</label>
+    <input id="projectCreateName" maxlength="64" autocomplete="off" placeholder="例如：订单接口自动化测试">
+    <div class="muted" style="margin-top:7px">下一步会弹出系统目录选择窗口，选择项目存放位置。创建后自动生成 testcases、reports 和 README.md。</div>
+    <div class="actions"><button class="primary" id="projectCreateConfirm">选择位置并创建</button><button class="secondary" id="projectCreateCancel">取消</button></div>
+  </div>
   <label for="recentProject">最近打开的项目</label><div class="actions" style="margin-top:0"><select id="recentProject" style="flex:1;min-width:220px"><option value="">暂无最近项目</option></select><button class="secondary" id="projectOpenRecent">打开所选项目</button></div>
   <div class="status" id="projectStatus" role="status">项目切换前会检查是否仍有测试任务运行；DeepSeek Harness Agent 会同步切换到新项目。</div>
 </section>
@@ -421,22 +427,38 @@ async function switchProject(action){
   const status=$("projectStatus");
   status.textContent="正在切换项目…";
   $("projectOpen").disabled=true;$("projectCreate").disabled=true;
+  $("projectCreateConfirm").disabled=true;
   try{
     if(!window.httprunnerProjects)throw new Error("当前不是桌面应用环境，项目目录选择功能不可用。");
     const result=await action();
-    if(result.canceled){status.textContent="已取消，当前项目未改变。";return;}
+    if(result.canceled){status.textContent="已取消，当前项目未改变。";return false;}
     await updateProjectDisplay(result.workspace);
     await refreshRecentProjects(result.workspace);
     status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。":result.agent?.state==="error"?"；但 Agent 切换失败："+result.agent.message+"。HttpRunner 项目工作台仍可使用。":"；Agent 未配置，HttpRunner 项目工作台可正常使用。");
     await refresh();
-  }catch(error){status.textContent="项目操作失败："+error.message;}
-  finally{$("projectOpen").disabled=false;$("projectCreate").disabled=false;}
+    return true;
+  }catch(error){status.textContent="项目操作失败："+error.message;return false;}
+  finally{$("projectOpen").disabled=false;$("projectCreate").disabled=false;$("projectCreateConfirm").disabled=false;}
 }
 $("projectOpen").addEventListener("click",()=>switchProject(()=>window.httprunnerProjects.open()));
 $("projectCreate").addEventListener("click",()=>{
-  const name=window.prompt("请输入新项目名称（最多 64 个字符）：");
-  if(name===null)return;
-  switchProject(()=>window.httprunnerProjects.create(name));
+  $("projectCreateForm").hidden=false;
+  $("projectCreateName").focus();
+});
+$("projectCreateCancel").addEventListener("click",()=>{
+  $("projectCreateForm").hidden=true;
+  $("projectCreateName").value="";
+});
+async function createProjectFromForm(){
+  const name=$("projectCreateName").value.trim();
+  if(!name){$("projectStatus").textContent="请先输入项目名称。";$("projectCreateName").focus();return;}
+  const created=await switchProject(()=>window.httprunnerProjects.create(name));
+  if(created){$("projectCreateForm").hidden=true;$("projectCreateName").value="";}
+}
+$("projectCreateConfirm").addEventListener("click",createProjectFromForm);
+$("projectCreateName").addEventListener("keydown",event=>{
+  if(event.key==="Enter"){event.preventDefault();void createProjectFromForm();}
+  if(event.key==="Escape")$("projectCreateCancel").click();
 });
 let refreshGeneration = 0;
 async function refresh(){
