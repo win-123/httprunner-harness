@@ -1,7 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-
 import { pathToFileURL } from "node:url";
 import { extractAll, extractFile, listPackage } from "@electron/asar";
 
@@ -34,6 +33,7 @@ function collectTargets(value, output = []) {
 
 export async function verifyPackagedWorkspaces(asarPath) {
   if (!asarPath) throw new Error("Usage: node scripts/verify-packaged-workspaces.mjs <app.asar>");
+
   const absoluteAsarPath = path.resolve(asarPath);
   await readFile(absoluteAsarPath);
   const entries = await listPackage(absoluteAsarPath);
@@ -67,14 +67,15 @@ export async function verifyPackagedWorkspaces(asarPath) {
   // Extract the exact app.asar and run Node's real package resolver from the
   // workbench entry location. This catches missing transitive dependencies
   // that a simple archive file listing cannot detect.
-      .join("\n");
+  const extractedRoot = await mkdtemp(path.join(os.tmpdir(), "httprunner-asar-"));
+  const workbenchSourceDir = path.join(extractedRoot, "apps", "workbench", "src");
+  const probePath = path.join(workbenchSourceDir, "verify-packaged-dependencies.mjs");
   try {
     await extractAll(absoluteAsarPath, extractedRoot);
-      .join("\n");
-      .join("\n");
+    await mkdir(workbenchSourceDir, { recursive: true });
     const probe = REQUIRED_PACKAGES
       .map(packageName => `await import(${JSON.stringify(packageName)});`)
-      .join("\n");
+      .join("\\n");
     await writeFile(probePath, probe, "utf8");
     await import(pathToFileURL(probePath).href);
     console.log("Node ESM successfully resolved and imported every required package from extracted app.asar.");
