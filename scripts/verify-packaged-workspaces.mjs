@@ -48,8 +48,8 @@ export async function verifyPackagedWorkspaces(asarPath) {
 
     const packageJson = JSON.parse((await extractFile(absoluteAsarPath, packageJsonPath)).toString("utf8"));
     const targets = new Set([
-      ...(typeof packageJson.main === "string" ? [packageJson.main.replace(/^\\.\\//, "")] : []),
-      ...(typeof packageJson.module === "string" ? [packageJson.module.replace(/^\\.\\//, "")] : []),
+      ...(typeof packageJson.main === "string" ? [packageJson.main.startsWith("./") ? packageJson.main.slice(2) : packageJson.main] : []),
+      ...(typeof packageJson.module === "string" ? [packageJson.module.startsWith("./") ? packageJson.module.slice(2) : packageJson.module] : []),
       ...collectTargets(packageJson.exports),
     ]);
     if (targets.size === 0) {
