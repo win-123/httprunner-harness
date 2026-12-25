@@ -9,7 +9,7 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
-import { access } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -19,7 +19,23 @@ let managedNodeRuntime;
 let agentSidecarSupervisor;
 let agentConfigStore;
 let agentApprovalBroker;
+let workbenchModule;
+let agentSidecarFactoryOptions;
+let agentSidecarStartConfig;
 let quitting = false;
+
+async function restartAgentForWorkspace(workspace) {
+  if (!agentSidecarFactoryOptions || !agentSidecarStartConfig) return { state: "idle" };
+  try { await agentSidecarSupervisor?.close(); } catch (error) {
+    console.error("[desktop] Previous Agent sidecar shutdown failed:", error);
+    throw error;
+  }
+  agentSidecarSupervisor = createAgentSidecarSupervisor(agentSidecarFactoryOptions);
+  agentSidecarStartConfig = { ...agentSidecarStartConfig, workspace };
+  await agentSidecarSupervisor.start(agentSidecarStartConfig);
+  console.info("[desktop] Agent sidecar restarted for active project", workspace);
+  return { state: "ready" };
+}
 
 function createBrowserWindow() {
   if (quitting) return null;
@@ -158,6 +174,36 @@ app.whenReady().then(async () => {
       if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) throw new Error("No trusted workbench window is available.");
       mainWindow.webContents.send("httprunner-agent:approval:request", approval);
     } });
+    const isTrustedProjectSender = sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
+      && sender === mainWindow.webContents);
+    ipcMain.handle("httprunner-project:open", async event => {
+      if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project dialog request.");
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: "打开 HttpRunner 项目",
+        properties: ["openDirectory"],
+      });
+      if (result.canceled || !result.filePaths[0]) return { canceled: true };
+      const selected = await workbenchModule.setWorkspace(result.filePaths[0]);
+      const agent = await restartAgentForWorkspace(selected.workspace);
+      return { canceled: false, ...selected, agent };
+    });
+    ipcMain.handle("httprunner-project:create", async (event, projectName) => {
+      if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project dialog request.");
+      if (typeof projectName !== "string" || !/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,63}$/u.test(projectName.trim())
+        || projectName.trim() === "." || projectName.trim() === "..") {
+        throw new TypeError("项目名称只能包含字母、数字、空格、点、下划线和短横线。");
+      }
+      const parent = await dialog.showOpenDialog(mainWindow, {
+        title: "选择新项目的存放位置",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      if (parent.canceled || !parent.filePaths[0]) return { canceled: true };
+      const projectPath = path.join(parent.filePaths[0], projectName.trim());
+      await mkdir(projectPath);
+      const selected = await workbenchModule.setWorkspace(projectPath);
+      const agent = await restartAgentForWorkspace(selected.workspace);
+      return { canceled: false, ...selected, agent };
+    });
     registerAgentIpcHandlers({
       ipcMain,
       configStore: agentConfigStore,
@@ -198,7 +244,7 @@ app.whenReady().then(async () => {
       const sidecarEntrypoint = path.join(sidecarRoot, "apps", "agent-sidecar", "src", "main.mjs");
       try {
         await access(sidecarEntrypoint);
-        agentSidecarSupervisor = createAgentSidecarSupervisor({
+        agentSidecarFactoryOptions = {
           resolveNodeRuntime: async () => ({
             executable: managedNodeRuntime.executable,
             version: managedNodeRuntime.version,
@@ -209,14 +255,16 @@ app.whenReady().then(async () => {
             if (method === "runtime/log") console.info("[agent-sidecar]", params?.message || "");
             else console.info("[agent-sidecar]", method, params);
           },
-        });
-        await agentSidecarSupervisor.start({
+        };
+        agentSidecarStartConfig = {
           workspace: process.env.HTTPRUNNER_HARNESS_WORKSPACE,
           dshHome: path.join(app.getPath("userData"), "agent-home"),
           provider: agentProvider,
           model: agentModel,
           env: savedAgentConfig?.apiKey ? { DEEPSEEK_API_KEY: savedAgentConfig.apiKey } : {},
-        });
+        };
+        agentSidecarSupervisor = createAgentSidecarSupervisor(agentSidecarFactoryOptions);
+        await agentSidecarSupervisor.start(agentSidecarStartConfig);
         console.info("[desktop] Agent sidecar started with managed Node.js", managedNodeRuntime.version);
       } catch (agentError) {
         console.error("[desktop] Agent sidecar could not be started; the HttpRunner workbench will remain available:", agentError);
@@ -231,8 +279,8 @@ app.whenReady().then(async () => {
       process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL ||
       BUILT_IN_RUNTIME_MANIFEST_URL ||
       "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
-    const workbench = await import("../../workbench/src/server.mjs");
-    const { listen } = workbench;
+    workbenchModule = await import("../../workbench/src/server.mjs");
+    const { listen } = workbenchModule;
     shutdownWorkbench = workbench.shutdown;
     server = listen({ port: 0, host: "127.0.0.1" });
     await waitForListening(server);
