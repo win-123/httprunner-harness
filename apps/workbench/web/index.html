@@ -38,9 +38,15 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 </head>
 <body>
 <div class="shell">
-<aside><div class="brand"><img src="/logo.svg" alt="YonDiF 自动化平台标志"><span>HttpRunner Harness</span></div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
+<aside><div class="brand"><img src="/logo.svg" alt="YonDiF 自动化平台标志"><span>HttpRunner Harness</span></div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">项目管理</div><div class="navitem">当前项目 · 测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
 <main>
 <div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+
+<section class="card" id="projectManager" style="margin-bottom:18px">
+  <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">项目管理</h2><div class="muted">打开已有 HttpRunner 项目，或创建一个新的项目目录。</div></div><div class="pill" id="projectName">读取当前项目…</div></div>
+  <div class="actions" style="margin-top:8px"><button class="primary" id="projectOpen">打开项目目录</button><button class="secondary" id="projectCreate">新建项目</button></div>
+  <div class="status" id="projectStatus" role="status">项目切换前会检查是否仍有测试任务运行；DeepSeek Harness Agent 会同步切换到新项目。</div>
+</section>
 
 <section class="card" id="agentWorkbench" style="margin-bottom:18px" hidden>
   <div class="top" style="margin-bottom:10px"><div><h2 style="margin:0">AI Agent 助手</h2><div class="muted">通过受管 Agent Sidecar 进行对话；工具操作仍受主进程审批策略控制。</div></div><div class="pill" id="agentRuntimeStatus">检查 Agent 状态…</div></div>
@@ -390,6 +396,29 @@ $("saveTestcase").addEventListener("click",async()=>{
   finally{button.textContent="保存用例";updateTestcaseDirtyState();}
 });
 testcaseEditor.addEventListener("input",updateTestcaseDirtyState);
+async function updateProjectDisplay(workspace){
+  $("projectName").textContent=workspace?workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
+}
+async function switchProject(action){
+  const status=$("projectStatus");
+  status.textContent="正在切换项目…";
+  $("projectOpen").disabled=true;$("projectCreate").disabled=true;
+  try{
+    if(!window.httprunnerProjects)throw new Error("当前不是桌面应用环境，项目目录选择功能不可用。");
+    const result=await action();
+    if(result.canceled){status.textContent="已取消，当前项目未改变。";return;}
+    await updateProjectDisplay(result.workspace);
+    status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。": "；Agent 未配置，HttpRunner 项目工作台可正常使用。");
+    await refresh();
+  }catch(error){status.textContent="项目操作失败："+error.message;}
+  finally{$("projectOpen").disabled=false;$("projectCreate").disabled=false;}
+}
+$("projectOpen").addEventListener("click",()=>switchProject(()=>window.httprunnerProjects.open()));
+$("projectCreate").addEventListener("click",()=>{
+  const name=window.prompt("请输入新项目名称（最多 64 个字符）：");
+  if(name===null)return;
+  switchProject(()=>window.httprunnerProjects.create(name));
+});
 async function refresh(){
   $("hint").textContent="正在连接本地工作台…";
   const select=$("case"), previous=select.value;
