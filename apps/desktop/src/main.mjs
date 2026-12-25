@@ -244,12 +244,14 @@ app.whenReady().then(async () => {
       if (parent.canceled || !parent.filePaths[0]) return { canceled: true };
       const projectPath = path.join(parent.filePaths[0], projectName.trim());
       let selected;
+      let projectCreated = false;
       try {
         await createProjectTemplate(projectPath);
+        projectCreated = true;
         selected = await workbenchModule.setWorkspace(projectPath);
       } catch (error) {
-        // A busy workbench or a filesystem error must not leave a half-created project behind.
-        await rm(projectPath, { recursive: true, force: true }).catch(() => {});
+        // Do not remove a pre-existing directory when mkdir rejects with EEXIST.
+        if (projectCreated) await rm(projectPath, { recursive: true, force: true }).catch(() => {});
         throw error;
       }
       const agent = await restartAgentForWorkspace(selected.workspace);
