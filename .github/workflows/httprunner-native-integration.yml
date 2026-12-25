@@ -37,10 +37,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: httprunner-native-engine-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   native-engine:
     name: Real HttpRunner on ${{ matrix.os }}
@@ -58,6 +54,10 @@ jobs:
             output: hrp
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # Keep Windows and macOS acceptance jobs independent; rerunning one must not cancel the other.
+    concurrency:
+      group: httprunner-native-engine-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     env:
       HTTPRUNNER_TEST_PLATFORM: ${{ matrix.runtime_platform }}
     steps:
