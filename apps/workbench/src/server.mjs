@@ -2259,7 +2259,7 @@ const server = http.createServer(async (req, res) => {
       });
       return res.end(logo);
     }
-    if (req.method === "GET" && /\\.(?:mjs|js|css)$/.test(url.pathname)) {
+    if (req.method === "GET" && /\.(?:mjs|js|css)$/.test(url.pathname)) {
       const asset = await readWorkbenchAsset({ webRoot: WEB_ROOT, requestPath: url.pathname });
       if (!asset) return json(res, 404, { error: "Workbench asset not found." });
       res.writeHead(200, {
