@@ -18,3 +18,8 @@ contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
     return () => ipcRenderer.removeListener("httprunner-agent:approval:request", listener);
   },
 }));
+
+contextBridge.exposeInMainWorld("httprunnerProjects", Object.freeze({
+  open: () => ipcRenderer.invoke("httprunner-project:open"),
+  create: name => ipcRenderer.invoke("httprunner-project:create", name),
+}));
