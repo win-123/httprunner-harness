@@ -1265,6 +1265,50 @@ teststeps:
   assert.equal(requestShapeCaptures.length, invalidRunCaptureStart,
     "hrp run must reject invalid flags before sending any testcase request");
 
+  // A missing run testcase must fail before HttpRunner can issue any request.
+  const missingRunPath = path.join(workspace, "run-testcase-does-not-exist.yaml");
+  const missingRunCaptureStart = requestShapeCaptures.length;
+  let missingRunOutput = "";
+  const missingRunResult = await engine.executeCommand("run", [
+    path.relative(workspace, missingRunPath).split(path.sep).join("/"),
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { missingRunOutput = (missingRunOutput + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(missingRunResult.status, "failed",
+    "hrp run must fail when the testcase path does not exist: " + JSON.stringify(missingRunResult));
+  assert.ok(Number.isInteger(missingRunResult.exitCode) && missingRunResult.exitCode !== 0,
+    "hrp run with a missing testcase must return a non-zero exit code: " + JSON.stringify(missingRunResult));
+  assert.equal(requestShapeCaptures.length, missingRunCaptureStart,
+    "hrp run with a missing testcase must not send any HTTP request");
+  assert.match(missingRunOutput, /no such file|cannot find|does not exist|not exist/i,
+    "hrp run with a missing testcase must emit a useful path diagnostic: " + missingRunOutput.slice(-8000));
+
+  // If --output-dir names a regular file, convert must fail without replacing
+  // or modifying that file. This complements the missing-directory contract.
+  const blockedConvertInput = path.join(workspace, "convert-blocked-output.json");
+  const blockedConvertOutput = path.join(workspace, "convert-output-is-a-file");
+  const blockedConvertSentinel = "preserve-existing-output-file\\n";
+  await writeFile(blockedConvertInput, JSON.stringify(makeBatchCase("blocked-output"), null, 2));
+  await writeFile(blockedConvertOutput, blockedConvertSentinel);
+  let blockedConvertOutputText = "";
+  const blockedConvertResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", blockedConvertOutput, blockedConvertInput,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { blockedConvertOutputText = (blockedConvertOutputText + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(blockedConvertResult.status, "failed",
+    "hrp convert must fail when --output-dir points to a regular file: " + JSON.stringify(blockedConvertResult));
+  assert.ok(Number.isInteger(blockedConvertResult.exitCode) && blockedConvertResult.exitCode !== 0,
+    "hrp convert with a file-valued output directory must return a non-zero exit code: " + JSON.stringify(blockedConvertResult));
+  assert.equal(await readFile(blockedConvertOutput, "utf8"), blockedConvertSentinel,
+    "hrp convert must not overwrite a regular file supplied as --output-dir");
+  assert.match(blockedConvertOutputText, /convert case failed|not a directory|cannot|error/i,
+    "blocked output directory must emit a useful conversion diagnostic");
+
   // Negative CLI contract: a missing convert input must fail and must not
   // leave a partial or misleading testcase artifact in the output directory.
   const missingConvertInput = path.join(workspace, "does-not-exist-acceptance.json");
