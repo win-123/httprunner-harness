@@ -387,6 +387,18 @@ jobs:
             helper_count=$((helper_count + 1))
           done < <(find "$temp_dir" -type f -path '*/Contents/Resources/process-identity-helper/process-identity-helper' -print0)
           test "$helper_count" -eq "$app_count"
+      - name: Verify packaged HttpRunner workspace modules inside app.asar
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip_file="$(find release -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          test -n "$zip_file"
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+          ditto -x -k "$zip_file" "$temp_dir"
+          asar_file="$(find "$temp_dir" -type f -path '*/Contents/Resources/app.asar' -print -quit)"
+          test -n "$asar_file"
+          node scripts/verify-packaged-workspaces.mjs "$asar_file"
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: macos-universal
