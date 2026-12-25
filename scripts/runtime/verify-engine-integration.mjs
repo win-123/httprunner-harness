@@ -1233,6 +1233,63 @@ teststeps:
   await access(ymlAliasJsonOutput);
   await executeOverlay(ymlAliasJsonOutput, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
 
+  // Negative CLI contract: unknown run flags must fail at argument parsing,
+  // return a non-zero exit code, and never start the testcase HTTP request.
+  const invalidRunMarker = "invalid-run-flag-must-not-send";
+  const invalidRunPath = path.join(workspace, "invalid-run-flag.yaml");
+  await writeFile(invalidRunPath, `config:
+  name: reject unknown run flag
+  base_url: ${baseUrl}
+teststeps:
+  - name: this request must never be sent
+    request:
+      method: GET
+      url: /request-shapes?source=${invalidRunMarker}
+`);
+  const invalidRunCaptureStart = requestShapeCaptures.length;
+  let invalidRunOutput = "";
+  const invalidRunResult = await engine.executeCommand("run", [
+    path.relative(workspace, invalidRunPath).split(path.sep).join("/"),
+    "--definitely-unknown-httprunner-acceptance-flag",
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { invalidRunOutput = (invalidRunOutput + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(invalidRunResult.status, "failed",
+    "hrp run must reject an unknown flag instead of silently accepting it: " + JSON.stringify(invalidRunResult));
+  assert.ok(Number.isInteger(invalidRunResult.exitCode) && invalidRunResult.exitCode !== 0,
+    "hrp run with an unknown flag must return a non-zero exit code: " + JSON.stringify(invalidRunResult));
+  assert.match(invalidRunOutput, /unknown flag|unknown shorthand flag/i,
+    "hrp run must explain that the supplied flag is unknown: " + invalidRunOutput.slice(-8000));
+  assert.equal(requestShapeCaptures.length, invalidRunCaptureStart,
+    "hrp run must reject invalid flags before sending any testcase request");
+
+  // Negative CLI contract: a missing convert input must fail and must not
+  // leave a partial or misleading testcase artifact in the output directory.
+  const missingConvertInput = path.join(workspace, "does-not-exist-acceptance.json");
+  const invalidConvertOutput = path.join(workspace, "invalid-convert-output");
+  await mkdir(invalidConvertOutput, { recursive: true });
+  let invalidConvertOutputText = "";
+  const invalidConvertResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-yaml", "--output-dir", invalidConvertOutput, missingConvertInput,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { invalidConvertOutputText = (invalidConvertOutputText + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(invalidConvertResult.status, "failed",
+    "hrp convert must fail when the requested input file does not exist: " + JSON.stringify(invalidConvertResult));
+  assert.ok(Number.isInteger(invalidConvertResult.exitCode) && invalidConvertResult.exitCode !== 0,
+    "hrp convert with a missing input must return a non-zero exit code: " + JSON.stringify(invalidConvertResult));
+  assert.deepEqual(await readdir(invalidConvertOutput), [],
+    "hrp convert with a missing input must not create partial output artifacts");
+  console.log(JSON.stringify({
+    integrationStage: "cli-negative-contract-passed",
+    runExitCode: invalidRunResult.exitCode,
+    convertExitCode: invalidConvertResult.exitCode,
+  }));
+
   // Verify --save-tests as an actual output switch. Without the flag the
   // testcase must execute successfully but must not persist hrp_summary.json.
   const saveTestsOffPath = path.join(workspace, "save-tests-disabled.yaml");
