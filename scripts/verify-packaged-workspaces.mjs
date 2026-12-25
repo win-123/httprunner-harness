@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
+
 import { pathToFileURL } from "node:url";
 import { extractAll, extractFile, listPackage } from "@electron/asar";
 
@@ -70,13 +70,14 @@ export async function verifyPackagedWorkspaces(asarPath) {
   const extractedRoot = await mkdtemp(path.join(os.tmpdir(), "httprunner-asar-verify-"));
   try {
     await extractAll(absoluteAsarPath, extractedRoot);
-    const workbenchEntry = path.join(extractedRoot, "apps", "workbench", "src", "server.mjs");
-    const requireFromWorkbench = createRequire(workbenchEntry);
-    for (const packageName of REQUIRED_PACKAGES) {
-      const resolvedEntry = requireFromWorkbench.resolve(packageName);
-      await import(pathToFileURL(resolvedEntry).href);
-      console.log(`Resolved and imported ${packageName} from extracted app.asar: ${resolvedEntry}`);
-    }
+    const workbenchSource = path.join(extractedRoot, "apps", "workbench", "src");
+    const probePath = path.join(workbenchSource, "verify-packaged-dependencies.mjs");
+    const probe = REQUIRED_PACKAGES
+      .map(packageName => `await import(${JSON.stringify(packageName)});`)
+      .join("\\n");
+    await writeFile(probePath, probe, "utf8");
+    await import(pathToFileURL(probePath).href);
+    console.log("Node ESM successfully resolved and imported every required package from extracted app.asar.");
   } finally {
     await rm(extractedRoot, { recursive: true, force: true });
   }
