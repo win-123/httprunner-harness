@@ -4114,6 +4114,7 @@ teststeps:
       "real YAML-to-pytest conversion and hrp pytest execution with JUnit success assertions",
       "real HTTP/2 TLS/ALPN request with protocol, method, query, header and JSON-body assertions",
       "real hrp report HTML generation from an execution summary and rejection of empty result folders",
+      "real hrp server occupied-port failure, non-zero exit, diagnostics and child-process cleanup",
       "Keploy native HTTP recording conversion and real HttpRunner execution with noise and transport-header filtering",
       "real two-step extraction and URL variable reuse against local HTTP server",
       "real HTTP 404 response validation without treating it as an engine crash",
