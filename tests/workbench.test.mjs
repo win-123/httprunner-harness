@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRuntimeInitializationController, buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { getWorkspace, setWorkspace, createRuntimeInitializationController, buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -430,4 +430,26 @@ test("allows retry after initialization failure and clears the previous error", 
   await controller.promise;
   assert.equal(controller.getSnapshot().phase, "ready");
   assert.equal(controller.error, null);
+});
+
+
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+test("project workspace can be switched to an existing directory and restored", async () => {
+  const original = getWorkspace();
+  const project = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-switch-"));
+  try {
+    assert.deepEqual(await setWorkspace(project), { workspace: await (await import("node:fs/promises")).realpath(project) });
+    assert.equal(getWorkspace(), project);
+  } finally {
+    await setWorkspace(original);
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test("project workspace rejects relative and missing directories", async () => {
+  await assert.rejects(setWorkspace("relative/project"), /absolute path/);
+  await assert.rejects(setWorkspace(path.join(os.tmpdir(), "httprunner-missing-project-" + process.pid)), error => error.code === "ENOENT");
 });
