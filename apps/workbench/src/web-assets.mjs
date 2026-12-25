@@ -14,7 +14,7 @@ export async function readWorkbenchAsset({ webRoot, requestPath }) {
   let decodedPath;
   try { decodedPath = decodeURIComponent(requestPath); }
   catch { return null; }
-  if (!decodedPath.startsWith("/") || decodedPath.includes("\\0")) return null;
+  if (!decodedPath.startsWith("/") || decodedPath.includes("\0")) return null;
 
   const extension = path.extname(decodedPath).toLowerCase();
   const contentType = CONTENT_TYPES[extension];
