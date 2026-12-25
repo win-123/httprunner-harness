@@ -75,7 +75,7 @@ export async function verifyPackagedWorkspaces(asarPath) {
     await mkdir(workbenchSourceDir, { recursive: true });
     const probe = REQUIRED_PACKAGES
       .map(packageName => `await import(${JSON.stringify(packageName)});`)
-      .join("\\n");
+      .join("\n");
     await writeFile(probePath, probe, "utf8");
     await import(pathToFileURL(probePath).href);
     console.log("Node ESM successfully resolved and imported every required package from extracted app.asar.");
