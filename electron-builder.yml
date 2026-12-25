@@ -60,6 +60,29 @@ files:
     to: node_modules/@httprunner-harness/results
     filter:
       - "**/*"
+  # Workbench dependencies live in a workspace package rather than the root
+  # package.json. Explicitly materialize them so electron-builder's production
+  # dependency pruning cannot omit packages imported by workbench source files.
+  - from: node_modules/yaml
+    to: node_modules/yaml
+    filter:
+      - "**/*"
+  - from: node_modules/proper-lockfile
+    to: node_modules/proper-lockfile
+    filter:
+      - "**/*"
+  - from: node_modules/graceful-fs
+    to: node_modules/graceful-fs
+    filter:
+      - "**/*"
+  - from: node_modules/retry
+    to: node_modules/retry
+    filter:
+      - "**/*"
+  - from: node_modules/signal-exit
+    to: node_modules/signal-exit
+    filter:
+      - "**/*"
   - node_modules/**/*
   - package.json
   - "!**/*.map"
