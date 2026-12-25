@@ -19,11 +19,12 @@ A PASS on one operating system does not imply PASS on another. A cancelled or sk
 
 | Evidence | Result | Interpretation |
 |---|---|---|
-| Native HttpRunner integration run `51729322498`, Windows job `159914397602` | PASS | Real upstream Go CLI built from the pinned source and executed by the Harness engine service. |
-| Native HttpRunner integration run `51729322498`, macOS job `159914397825` | CANCELLED | macOS native compatibility remains unverified. |
-| Latest source validation run `51731078720` | PASS | Repository validation/tests and source bundle build passed; this is not a substitute for native-engine acceptance. |
-| Latest desktop development build `51731078554` | INCOMPLETE at last inspection | Windows x64 runtime build passed; macOS x64, macOS ARM64 and Windows ARM64 were still in progress. |
-| Runtime platform run `51731078468` | NO JOB DATA RETURNED | No platform conclusion can be drawn from the available run-job response. |
+| Native HttpRunner integration run `51729322498`, Windows job `159914397602` | PASS | Real upstream Go CLI built from the pinned source and executed through the Harness engine service. This remains the latest recorded native-engine pass. |
+| Native HttpRunner integration run `51729322498`, macOS job `159914397825` | CANCELLED | macOS native-engine compatibility remains unverified; a cancelled job is not a pass. |
+| Latest source validation run `51731078720` for commit `96a7aa6` | PASS | `Validate and test` and `Build source bundle` both completed successfully. This does not prove native-engine compatibility. |
+| Production installer run `51731078543` for commit `96a7aa6` | SKIPPED | Source validation and signing-configuration check passed, but the package job was skipped; no production installer artifact was produced. |
+| Development build run `51731078554` for commit `96a7aa6` | INCOMPLETE at latest inspection | All four embedded runtime builds (darwin-arm64, darwin-x64, win32-arm64, win32-x64) and ephemeral runtime signing completed successfully. Windows x64/ARM64 packaging jobs were in progress and macOS Universal packaging was queued. Do not infer installer availability until artifacts are verified. |
+| Runtime platform run `51731078468` for commit `96a7aa6` | CANCELLED | The run was cancelled and returned no job records or artifacts; it provides no platform-test evidence. |
 
 ## Capability matrix
 
