@@ -336,7 +336,7 @@ app.whenReady().then(async () => {
       "https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json";
     workbenchModule = await import("../../workbench/src/server.mjs");
     const { listen } = workbenchModule;
-    shutdownWorkbench = workbench.shutdown;
+    shutdownWorkbench = workbenchModule.shutdown;
     server = listen({ port: 0, host: "127.0.0.1" });
     await waitForListening(server);
     await createWindow(getListeningPort(server));
