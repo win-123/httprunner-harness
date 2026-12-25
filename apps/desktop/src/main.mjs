@@ -246,7 +246,7 @@ app.whenReady().then(async () => {
       await mkdir(path.join(projectPath, "testcases"));
       await mkdir(path.join(projectPath, "reports"));
       await writeFile(path.join(projectPath, "README.md"),
-        "# HttpRunner 项目\\n\\n- `testcases/`：存放 YAML / JSON 测试用例。\\n- `reports/`：存放测试报告。\\n\\n项目运行时使用 HttpRunner Harness 内置运行环境，无需单独安装 hrp。\\n",
+        "# HttpRunner 项目\n\n- `testcases/`：存放 YAML / JSON 测试用例。\n- `reports/`：存放测试报告。\n\n项目运行时使用 HttpRunner Harness 内置运行环境，无需单独安装 hrp。\n",
         { flag: "wx", mode: 0o600 });
       const selected = await workbenchModule.setWorkspace(projectPath);
       const agent = await restartAgentForWorkspace(selected.workspace);
