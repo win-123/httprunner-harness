@@ -15,6 +15,20 @@
 
 A PASS on one operating system does not imply PASS on another. A cancelled or skipped job is not a pass.
 
+## Latest desktop release evidence (2026-12-25)
+
+| Evidence | Result | Interpretation |
+|---|---|---|
+| Development build run `51746479258`, commit `0829f864ccd4b55db0c0ebd416f0e70d60c01543` | PASS | Source validation and repository tests completed successfully. This is source/build evidence, not a complete HttpRunner 5.0 functional acceptance run. |
+| Embedded runtime builds in run `51746479258` | PASS | darwin-x64, darwin-arm64, win32-x64 and win32-arm64 runtime build jobs completed successfully. |
+| macOS Universal packaging job `159970612276` | PASS | Universal app contains both Mach-O architectures; packaged HttpRunner workspace modules were verified inside `app.asar`; expected installer outputs were present. |
+| macOS development release publication job `159978705403` | PASS | DMG and ZIP assets were uploaded to prerelease `httprunner-dev-51746479258-1`. DMG size: 403,000,324 bytes; ZIP size: 392,484,535 bytes. |
+| Published development release verification job `159979041268` | PASS | The workflow's published-release asset verification completed successfully. |
+| Native HttpRunner 5.0 functional acceptance on macOS | NOT_TESTED | Universal packaging and embedded runtime checks do not prove real native execution of all HttpRunner capabilities on macOS. Keep this separate from packaging status. |
+| Full HttpRunner 5.0 command/flag parity | NOT_TESTED | The existing CLI matrix remains partial; no complete golden command/flag/exit-code matrix is established by this desktop release. |
+
+The historical evidence rows below record earlier workflow snapshots and should not be interpreted as the latest release state.
+
 ## Evidence snapshot
 
 | Evidence | Result | Interpretation |
