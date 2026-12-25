@@ -4019,7 +4019,7 @@ teststeps:
       "failed HttpRunner server must not leave a managed child process running");
     assert.ok(Number.isInteger(conflictStatus.exitCode) && conflictStatus.exitCode !== 0,
       "port collision must propagate a non-zero hrp server exit code: " + JSON.stringify(conflictStatus));
-    assert.match(conflictOutput.map(event => event.text).join("\\n"), /listen|bind|address|port/i,
+    assert.match(conflictOutput.map(event => event.text).join("\n"), /listen|bind|address|port/i,
       "port collision must provide a useful bind/listen diagnostic");
     const fixtureStillOwnsPort = await new Promise(resolve => {
       const probe = net.createConnection({ host: "127.0.0.1", port: occupiedPort });
