@@ -836,7 +836,7 @@ async function workspaceFile(relative) {
   return { safe, absolute: fileReal };
 }
 
-async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3000 } = {}) {
+export async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3000 } = {}) {
   const startedAt = Date.now();
   const workspace = WORKSPACE;
   const output = [];
