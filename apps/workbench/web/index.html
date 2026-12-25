@@ -450,7 +450,7 @@ async function refresh(){
     if(!response.ok)throw new Error(data.error||"读取运行状态失败");
     renderRuntime(data.hrp);
     await updateProjectDisplay(data.workspace);
-    await refreshRecentProjects();
+    await refreshRecentProjects(data.workspace);
     $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 正在准备 · ${data.hrp.message}`;
     $("hint").textContent=`当前工作区：${data.workspace}\n运行环境状态已更新，正在单独扫描用例目录…`;
     select.replaceChildren();
