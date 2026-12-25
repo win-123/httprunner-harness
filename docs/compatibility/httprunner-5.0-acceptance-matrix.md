@@ -1,0 +1,64 @@
+# HttpRunner 5.0 Compatibility Acceptance Matrix
+
+> Status is evidence-based. A capability is not marked PASS merely because an adapter, UI control, or test fixture exists.
+>
+> Pinned upstream source: `httprunner/httprunner` commit `47996ed22fb19dd911e382002cceb898a2897f06`.
+> Harness native acceptance workflow: `.github/workflows/httprunner-native-integration.yml`.
+> Main executable acceptance script: `scripts/runtime/verify-engine-integration.mjs`.
+
+## Status definitions
+
+- **PASS (Windows)** — the real pinned `hrp` binary completed the corresponding native integration job on Windows.
+- **PARTIAL** — representative paths are tested, but the full command/flag matrix, boundary behavior, or platform coverage is not proven.
+- **NOT_TESTED** — no reliable execution evidence has been recorded for this capability.
+- **NOT_SUPPORTED** — the Harness intentionally does not expose or implement this capability.
+
+A PASS on one operating system does not imply PASS on another. A cancelled or skipped job is not a pass.
+
+## Evidence snapshot
+
+| Evidence | Result | Interpretation |
+|---|---|---|
+| Native HttpRunner integration run `51729322498`, Windows job `159914397602` | PASS | Real upstream Go CLI built from the pinned source and executed by the Harness engine service. |
+| Native HttpRunner integration run `51729322498`, macOS job `159914397825` | CANCELLED | macOS native compatibility remains unverified. |
+| Latest source validation run `51731078720` | PASS | Repository validation/tests and source bundle build passed; this is not a substitute for native-engine acceptance. |
+| Latest desktop development build `51731078554` | INCOMPLETE at last inspection | Windows x64 runtime build passed; macOS x64, macOS ARM64 and Windows ARM64 were still in progress. |
+| Runtime platform run `51731078468` | NO JOB DATA RETURNED | No platform conclusion can be drawn from the available run-job response. |
+
+## Capability matrix
+
+| Area | Current evidence in Harness | Status | Remaining acceptance work |
+|---|---|---|---|
+| Pinned HttpRunner runtime | Runtime manifest signature, version/source-commit pinning, binary integrity and startup are exercised by the native workflow. | PASS (Windows) / PARTIAL (macOS) | Complete macOS native run and all supported architecture runtime checks. |
+| CLI command discovery | Real `hrp --help` checks expected root commands including `adb`, `build`, `completion`, `convert`, `ios`, `mcp-server`, `mcphost`, `pytest`, `report`, `run`, `server`, `startproject`, and `wiki`. | PARTIAL | Enumerate every command's help and verify Harness routing, exit codes, streams, cancellation and environment behavior. |
+| `run` CLI flags | Help acceptance checks representative flags: failure handling, request-log suppression, HTTP statistics, plugin logs, proxy, saved tests, HTML report, case timeout, MCP config and popup handler. | PARTIAL | Build a golden flag matrix from the pinned CLI and exercise every supported flag, incompatible combinations and error cases. |
+| `convert` CLI | Help checks JSON/YAML/HAR/Postman/cURL input and JSON/YAML/Pytest output options. Real JSON/YAML conversion round trips are included in the native script. | PARTIAL | Exercise every advertised input/output pair with fixtures, invalid input, output paths and preservation assertions. |
+| Project scaffold | Real `startproject` invocation checks project metadata, default Python plugin, environment/configuration files and sample testcases. | PASS (Windows) | Complete overwrite/conflict and alternative scaffold-mode coverage on macOS and Windows. |
+| JSON testcase execution | Real hrp execution and workflow overlay validation are included. | PASS (Windows) | Expand syntax/schema edge cases and record parity against upstream fixtures. |
+| YAML testcase execution | Real hrp execution and YAML/JSON round-trip cases are included. | PASS (Windows) | Expand anchors, aliases, multiline values, invalid YAML and schema edge cases. |
+| HTTP request construction and assertions | Local fixture captures request methods, query, headers, cookies and bodies; positive and negative validation cases are exercised. | PASS (Windows), representative | Expand all supported body encodings, multipart edge cases, assertion operators and response types. |
+| Variable extraction and reuse | A multi-step API fixture extracts a response value and reuses it in a later request. | PASS (Windows) | Add nested values, missing values, type coercion and scope/precedence cases. |
+| Python `debugtalk.py` plugin | Real generated/custom Python function is invoked through the embedded project Python environment. | PASS (Windows), representative | Complete dependency isolation, import/error propagation and platform parity cases. |
+| Project environment/config variables | Environment and project variable paths have native fixtures. | PARTIAL | Formalize precedence and cover all documented environment/profile combinations. |
+| HTML report generation | Real `hrp report` generates a non-empty HTML report; missing-summary behavior is checked. | PASS (Windows) | Verify report assets, large reports, failure details and cross-platform output. |
+| HTTP/2 | A local HTTP/2 fixture is started and exercised by the native integration script. | PASS (Windows), representative | TLS variants, certificate errors and macOS execution. |
+| Proxy and authentication | Local proxy and authentication fixtures capture forwarded requests and authorization. | PASS (Windows), representative | Proxy auth, HTTPS proxy and full supported auth scheme matrix. |
+| Form, file upload and download | Local fixture captures form fields and multipart upload; download fixture validates saved bytes/checksum. | PASS (Windows), representative | Large files, filename encodings, interrupted transfer and boundary cases. |
+| Response headers/cookies/metadata | Fixtures expose response headers and cookies for follow-up requests. | PASS (Windows), representative | Complete extraction syntax and persistence/scope matrix. |
+| Timeout and cancellation | Slow local endpoint and cancellation/cleanup paths are exercised. | PARTIAL | Prove process-tree cleanup and deterministic timeout semantics on macOS and Windows. |
+| MCP integration | Native script checks MCP stdio handshake, tool discovery/call and external MCP contract/parser scenarios. | PASS (Windows), representative | Full configuration, transport, auth, malformed server and lifecycle matrix. |
+| WebSocket / UI automation / mobile automation / load testing | Upstream v5 includes broader capabilities, but the available evidence snapshot does not establish complete Harness workflows for these areas. | NOT_TESTED for full Harness parity | Decide and document Stage 1 scope, then add real end-to-end acceptance per supported capability. |
+| Complete CLI parity | Current script explicitly describes its help checks as discovery/representative checks, not full flag and exit-code parity. | NOT_TESTED | Release gate: complete golden command/flag/exit-code matrix. |
+| macOS native engine | Latest known native job was cancelled. | NOT_TESTED | Re-run native integration on macOS and retain logs/artifacts. |
+
+## Immediate release blockers
+
+1. Run the native-engine workflow to completion on both Windows and macOS; preserve the per-platform integration logs.
+2. Generate a machine-readable command inventory from the pinned `hrp --help` and each subcommand's `--help`.
+3. Add golden tests for each supported command and flag, including expected exit code, stdout/stderr, cancellation and filesystem side effects.
+4. Mark each upstream capability as either supported in the Harness, intentionally out of scope, or not yet implemented. Do not silently equate upstream CLI availability with a usable Harness feature.
+5. Keep installer/runtime packaging checks separate from HttpRunner functional acceptance.
+
+## Acceptance rule
+
+The project may claim **“HttpRunner 5.0 core compatibility accepted”** only after the agreed Stage 1 items 1–6 have explicit scope, automated evidence and Windows/macOS results. Until then, describe the implementation as **partially accepted**, with the rows above as the current evidence snapshot.
