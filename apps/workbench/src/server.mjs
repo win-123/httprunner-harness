@@ -1,5 +1,5 @@
 import http from "node:http";
-import { access, readdir, realpath, readFile, stat } from "node:fs/promises";
+import { access, opendir, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -850,25 +850,29 @@ async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3
     }
     const current = pending.pop();
     if (current.depth > 8) { warnings.push("部分目录超过 8 层，已跳过。"); continue; }
-    let entries;
+    let directory;
     try {
-      entries = await readdir(current.directory, { withFileTypes: true });
+      directory = await opendir(current.directory);
     } catch (error) {
       if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
       warnings.push(`无法读取目录 ${path.relative(WORKSPACE, current.directory) || "."}: ${error.message}`);
       continue;
     }
-    for (const entry of entries) {
-      if (++visitedEntries > maxEntries || Date.now() - startedAt > budgetMs || output.length >= maxFiles) {
-        truncated = true;
-        break;
+    try {
+      for await (const entry of directory) {
+        if (++visitedEntries > maxEntries || Date.now() - startedAt > budgetMs || output.length >= maxFiles) {
+          truncated = true;
+          break;
+        }
+        if (entry.name.startsWith(".") || ["node_modules", ".git", "dist", "build", "venv", ".venv", "__pycache__", "reports", "logs"].includes(entry.name)) continue;
+        const full = path.join(current.directory, entry.name);
+        if (entry.isDirectory()) pending.push({ directory: full, depth: current.depth + 1 });
+        else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
+          output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
+        }
       }
-      if (entry.name.startsWith(".") || ["node_modules", ".git", "dist", "build", "venv", ".venv", "__pycache__", "reports", "logs"].includes(entry.name)) continue;
-      const full = path.join(current.directory, entry.name);
-      if (entry.isDirectory()) pending.push({ directory: full, depth: current.depth + 1 });
-      else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
-        output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
-      }
+    } catch (error) {
+      warnings.push(`读取目录时发生错误 ${path.relative(WORKSPACE, current.directory) || "."}: ${error.message}`);
     }
     if (truncated) break;
   }
