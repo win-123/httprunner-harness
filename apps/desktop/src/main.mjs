@@ -9,7 +9,7 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
-import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -242,13 +242,20 @@ app.whenReady().then(async () => {
       });
       if (parent.canceled || !parent.filePaths[0]) return { canceled: true };
       const projectPath = path.join(parent.filePaths[0], projectName.trim());
-      await mkdir(projectPath);
-      await mkdir(path.join(projectPath, "testcases"));
-      await mkdir(path.join(projectPath, "reports"));
-      await writeFile(path.join(projectPath, "README.md"),
-        "# HttpRunner 项目\n\n- `testcases/`：存放 YAML / JSON 测试用例。\n- `reports/`：存放测试报告。\n\n项目运行时使用 HttpRunner Harness 内置运行环境，无需单独安装 hrp。\n",
-        { flag: "wx", mode: 0o600 });
-      const selected = await workbenchModule.setWorkspace(projectPath);
+      let selected;
+      try {
+        await mkdir(projectPath);
+        await mkdir(path.join(projectPath, "testcases"));
+        await mkdir(path.join(projectPath, "reports"));
+        await writeFile(path.join(projectPath, "README.md"),
+          "# HttpRunner 项目\n\n- `testcases/`：存放 YAML / JSON 测试用例。\n- `reports/`：存放测试报告。\n\n项目运行时使用 HttpRunner Harness 内置运行环境，无需单独安装 hrp。\n",
+          { flag: "wx", mode: 0o600 });
+        selected = await workbenchModule.setWorkspace(projectPath);
+      } catch (error) {
+        // A busy workbench or a filesystem error must not leave a half-created project behind.
+        await rm(projectPath, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
       const agent = await restartAgentForWorkspace(selected.workspace);
       await rememberProject(selected.workspace);
       return { canceled: false, ...selected, agent };
