@@ -51,13 +51,13 @@ export async function verifyPackagedWorkspaces(asarPath) {
     const legacyTargets = [
       ...(typeof packageJson.main === "string" ? [packageJson.main] : []),
       ...(typeof packageJson.module === "string" ? [packageJson.module] : []),
-    ].map(target => ({ target: target.replace(/^\\.\\//, ""), strict: false }));
+    ].map(target => ({ target: (target.startsWith("./") ? target.slice(2) : target), strict: false }));
     const targets = [...strictTargets, ...legacyTargets];
     if (targets.length === 0) {
       throw new Error(`Package ${packageName} has no verifiable main/module/exports entry.`);
     }
     for (const { target, strict } of targets) {
-      const normalizedTarget = target.replace(/^\\.\\//, "");
+      const normalizedTarget = (target.startsWith("./") ? target.slice(2) : target);
       const candidates = strict
         ? [`${packageRoot}/${normalizedTarget}`]
         : [
