@@ -408,7 +408,7 @@ async function switchProject(action){
     const result=await action();
     if(result.canceled){status.textContent="已取消，当前项目未改变。";return;}
     await updateProjectDisplay(result.workspace);
-    status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。": "；Agent 未配置，HttpRunner 项目工作台可正常使用。");
+    status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。":result.agent?.state==="error"?"；但 Agent 切换失败："+result.agent.message+"。HttpRunner 项目工作台仍可使用。":"；Agent 未配置，HttpRunner 项目工作台可正常使用。");
     await refresh();
   }catch(error){status.textContent="项目操作失败："+error.message;}
   finally{$("projectOpen").disabled=false;$("projectCreate").disabled=false;}
