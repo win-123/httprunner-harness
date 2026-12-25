@@ -269,7 +269,7 @@ export class HttpRunnerManagedService {
           this.onOutput({ command: this.command, stream, text });
           if (this.command === "server" && stream === "stderr") {
             diagnosticBuffer = (diagnosticBuffer + text).slice(-8192);
-            const fatalBind = diagnosticBuffer.match(/(?:HTTP server failed to start|listen tcp[^\\r\\n]*(?:bind|address already in use)[^\\r\\n]*)/i);
+            const fatalBind = diagnosticBuffer.match(/HTTP server failed to start|listen tcp.*(?:bind|address already in use)/i);
             if (fatalBind && this.child === child && this.state === "running") {
               this.error = fatalBind[0].trim();
               this.failureDuringStop = true;
