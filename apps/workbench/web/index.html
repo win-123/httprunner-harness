@@ -397,7 +397,7 @@ $("saveTestcase").addEventListener("click",async()=>{
   finally{button.textContent="保存用例";updateTestcaseDirtyState();}
 });
 testcaseEditor.addEventListener("input",updateTestcaseDirtyState);
-async function refreshRecentProjects(){
+async function refreshRecentProjects(activeWorkspace){
   if(!window.httprunnerProjects)return;
   const select=$("recentProject"), current=select.value;
   try{
@@ -405,7 +405,8 @@ async function refreshRecentProjects(){
     select.replaceChildren();
     if(!projects.length){const option=document.createElement("option");option.value="";option.textContent="暂无最近项目";select.append(option);return;}
     for(const project of projects){const option=document.createElement("option");option.value=project;option.textContent=project;select.append(option);}
-    if(projects.includes(current))select.value=current;
+    if(activeWorkspace&&projects.includes(activeWorkspace))select.value=activeWorkspace;
+    else if(projects.includes(current))select.value=current;
   }catch(error){$("projectStatus").textContent="读取最近项目失败："+error.message;}
 }
 $("projectOpenRecent").addEventListener("click",()=>{
@@ -425,7 +426,7 @@ async function switchProject(action){
     const result=await action();
     if(result.canceled){status.textContent="已取消，当前项目未改变。";return;}
     await updateProjectDisplay(result.workspace);
-    await refreshRecentProjects();
+    await refreshRecentProjects(result.workspace);
     status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。":result.agent?.state==="error"?"；但 Agent 切换失败："+result.agent.message+"。HttpRunner 项目工作台仍可使用。":"；Agent 未配置，HttpRunner 项目工作台可正常使用。");
     await refresh();
   }catch(error){status.textContent="项目操作失败："+error.message;}
@@ -437,12 +438,15 @@ $("projectCreate").addEventListener("click",()=>{
   if(name===null)return;
   switchProject(()=>window.httprunnerProjects.create(name));
 });
+let refreshGeneration = 0;
 async function refresh(){
+  const generation = ++refreshGeneration;
   $("hint").textContent="正在连接本地工作台…";
   const select=$("case"), previous=select.value;
   try{
     const response=await fetch("/api/status",{signal:AbortSignal.timeout(10000)});
     const data=await response.json();
+    if(generation!==refreshGeneration)return;
     if(!response.ok)throw new Error(data.error||"读取运行状态失败");
     renderRuntime(data.hrp);
     await updateProjectDisplay(data.workspace);
@@ -453,6 +457,7 @@ async function refresh(){
     const loading=document.createElement("option");loading.value="";loading.textContent="正在扫描用例目录…";select.append(loading);
     const scanResponse=await fetch("/api/testcases",{signal:AbortSignal.timeout(10000)});
     const scan=await scanResponse.json();
+    if(generation!==refreshGeneration)return;
     if(!scanResponse.ok)throw new Error(scan.error||"用例扫描失败");
     select.replaceChildren();
     for(const file of scan.files){const option=document.createElement("option");option.value=file;option.textContent=file;select.append(option)}
@@ -463,6 +468,7 @@ async function refresh(){
     if(scan.warnings?.length)notes.push(scan.warnings.slice(0,3).join("；"));
     $("hint").textContent=`当前工作区：${scan.workspace}\n扫描到 ${scan.files.length} 个候选用例，检查 ${scan.visitedEntries} 个目录项，耗时 ${scan.durationMs} ms。${notes.length?"\n"+notes.join("\n"):""}${data.hrp.available?"":"\n应用内 HttpRunner 运行时仍在准备中；用例列表与运行时状态已分离。"}`;
   }catch(error){
+    if(generation!==refreshGeneration)return;
     select.replaceChildren();
     const option=document.createElement("option");option.value="";option.textContent="扫描失败，请点击“刷新项目”重试";select.append(option);
     $("hint").textContent="工作区状态/用例扫描失败："+error.message+"。这不会阻止你查看本地工作台其他功能。";
