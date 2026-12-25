@@ -2355,6 +2355,8 @@ export function shutdown() {
   return shutdownPromise;
 }
 
+export function getWorkspace() { return WORKSPACE; }
+
 export async function setWorkspace(candidate) {
   if (typeof candidate !== "string" || !path.isAbsolute(candidate)) {
     throw new TypeError("项目目录必须是绝对路径。");
