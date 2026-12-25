@@ -47,21 +47,29 @@ export async function verifyPackagedWorkspaces(asarPath) {
     }
 
     const packageJson = JSON.parse((await extractFile(absoluteAsarPath, packageJsonPath)).toString("utf8"));
-    const targets = new Set([
-      ...(typeof packageJson.main === "string" ? [packageJson.main.startsWith("./") ? packageJson.main.slice(2) : packageJson.main] : []),
-      ...(typeof packageJson.module === "string" ? [packageJson.module.startsWith("./") ? packageJson.module.slice(2) : packageJson.module] : []),
-      ...collectTargets(packageJson.exports),
-    ]);
-    if (targets.size === 0) {
+    const strictTargets = collectTargets(packageJson.exports).map(target => ({ target, strict: true }));
+    const legacyTargets = [
+      ...(typeof packageJson.main === "string" ? [packageJson.main] : []),
+      ...(typeof packageJson.module === "string" ? [packageJson.module] : []),
+    ].map(target => ({ target: target.replace(/^\\.\\//, ""), strict: false }));
+    const targets = [...strictTargets, ...legacyTargets];
+    if (targets.length === 0) {
       throw new Error(`Package ${packageName} has no verifiable main/module/exports entry.`);
     }
-    for (const target of targets) {
-      const targetPath = `${packageRoot}/${target}`;
-      if (!packagedFiles.has(targetPath)) {
-        throw new Error(`Packaged app.asar is missing declared entry ${targetPath} for ${packageName}.`);
+    for (const { target, strict } of targets) {
+      const normalizedTarget = target.replace(/^\\.\\//, "");
+      const candidates = strict
+        ? [`${packageRoot}/${normalizedTarget}`]
+        : [
+            `${packageRoot}/${normalizedTarget}`,
+            ...[".js", ".cjs", ".mjs", ".json"].map(extension => `${packageRoot}/${normalizedTarget}${extension}`),
+            ...["index.js", "index.cjs", "index.mjs", "index.json"].map(index => `${packageRoot}/${normalizedTarget}/${index}`),
+          ];
+      if (!candidates.some(candidate => packagedFiles.has(candidate))) {
+        throw new Error(`Packaged app.asar is missing resolvable entry ${packageRoot}/${normalizedTarget} for ${packageName}.`);
       }
     }
-    console.log(`Verified ${packageName}: package metadata and ${targets.size} entry file(s).`);
+    console.log(`Verified ${packageName}: package metadata and ${targets.length} entry file(s).`);
   }
 
   // Extract the exact app.asar and run Node's real package resolver from the
