@@ -838,9 +838,10 @@ async function workspaceFile(relative) {
 
 async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3000 } = {}) {
   const startedAt = Date.now();
+  const workspace = WORKSPACE;
   const output = [];
   const warnings = [];
-  const pending = [{ directory: WORKSPACE, depth: 0 }];
+  const pending = [{ directory: workspace, depth: 0 }];
   let visitedEntries = 0;
   let truncated = false;
   while (pending.length) {
@@ -855,7 +856,7 @@ async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3
       directory = await opendir(current.directory);
     } catch (error) {
       if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
-      warnings.push(`无法读取目录 ${path.relative(WORKSPACE, current.directory) || "."}: ${error.message}`);
+      warnings.push(`无法读取目录 ${path.relative(workspace, current.directory) || "."}: ${error.message}`);
       continue;
     }
     try {
@@ -868,7 +869,7 @@ async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3
         const full = path.join(current.directory, entry.name);
         if (entry.isDirectory()) pending.push({ directory: full, depth: current.depth + 1 });
         else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
-          output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
+          output.push(path.relative(workspace, full).split(path.sep).join("/"));
         }
       }
     } catch (error) {
@@ -877,7 +878,7 @@ async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3
     if (truncated) break;
   }
   output.sort();
-  return { files: output, truncated, visitedEntries, durationMs: Date.now() - startedAt, warnings };
+  return { workspace, files: output, truncated, visitedEntries, durationMs: Date.now() - startedAt, warnings };
 }
 
 function publish(run, type, payload = {}) {
@@ -1897,7 +1898,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/testcases") {
       try {
         const scan = await listTestcases();
-        return json(res, 200, { workspace: WORKSPACE, ...scan });
+        return json(res, 200, scan);
       } catch (error) {
         return json(res, 500, { error: "无法扫描当前项目用例：" + error.message, code: "WORKSPACE_SCAN_FAILED" });
       }
