@@ -4017,8 +4017,8 @@ teststeps:
       "HttpRunner server must fail when its TCP port is already occupied: " + JSON.stringify({ status: conflictStatus, output: conflictOutput }));
     assert.equal(conflictStatus.running, false,
       "failed HttpRunner server must not leave a managed child process running");
-    assert.ok((Number.isInteger(conflictStatus.exitCode) && conflictStatus.exitCode !== 0) || conflictStatus.signal,
-      "port collision must terminate the hrp server with a failure exit or signal: " + JSON.stringify(conflictStatus));
+    assert.match(String(conflictStatus.error || ""), /HTTP server failed to start|listen|bind|address/i,
+      "port collision must preserve the fatal server startup diagnostic: " + JSON.stringify(conflictStatus));
     assert.match(conflictOutput.map(event => event.text).join("\n"), /listen|bind|address|port/i,
       "port collision must provide a useful bind/listen diagnostic");
     const fixtureStillOwnsPort = await new Promise(resolve => {
