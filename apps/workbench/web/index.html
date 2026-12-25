@@ -45,6 +45,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 <section class="card" id="projectManager" style="margin-bottom:18px">
   <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">项目管理</h2><div class="muted">打开已有 HttpRunner 项目，或创建一个新的项目目录。</div></div><div class="pill" id="projectName">读取当前项目…</div></div>
   <div class="actions" style="margin-top:8px"><button class="primary" id="projectOpen">打开项目目录</button><button class="secondary" id="projectCreate">新建项目</button></div>
+  <label for="recentProject">最近打开的项目</label><div class="actions" style="margin-top:0"><select id="recentProject" style="flex:1;min-width:220px"><option value="">暂无最近项目</option></select><button class="secondary" id="projectOpenRecent">打开所选项目</button></div>
   <div class="status" id="projectStatus" role="status">项目切换前会检查是否仍有测试任务运行；DeepSeek Harness Agent 会同步切换到新项目。</div>
 </section>
 
@@ -396,6 +397,22 @@ $("saveTestcase").addEventListener("click",async()=>{
   finally{button.textContent="保存用例";updateTestcaseDirtyState();}
 });
 testcaseEditor.addEventListener("input",updateTestcaseDirtyState);
+async function refreshRecentProjects(){
+  if(!window.httprunnerProjects)return;
+  const select=$("recentProject"), current=select.value;
+  try{
+    const projects=await window.httprunnerProjects.listRecent();
+    select.replaceChildren();
+    if(!projects.length){const option=document.createElement("option");option.value="";option.textContent="暂无最近项目";select.append(option);return;}
+    for(const project of projects){const option=document.createElement("option");option.value=project;option.textContent=project;select.append(option);}
+    if(projects.includes(current))select.value=current;
+  }catch(error){$("projectStatus").textContent="读取最近项目失败："+error.message;}
+}
+$("projectOpenRecent").addEventListener("click",()=>{
+  const workspace=$("recentProject").value;
+  if(!workspace)return;
+  switchProject(()=>window.httprunnerProjects.openRecent(workspace));
+});
 async function updateProjectDisplay(workspace){
   $("projectName").textContent=workspace?workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
 }
@@ -408,6 +425,7 @@ async function switchProject(action){
     const result=await action();
     if(result.canceled){status.textContent="已取消，当前项目未改变。";return;}
     await updateProjectDisplay(result.workspace);
+    await refreshRecentProjects();
     status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。":result.agent?.state==="error"?"；但 Agent 切换失败："+result.agent.message+"。HttpRunner 项目工作台仍可使用。":"；Agent 未配置，HttpRunner 项目工作台可正常使用。");
     await refresh();
   }catch(error){status.textContent="项目操作失败："+error.message;}
@@ -428,6 +446,7 @@ async function refresh(){
     if(!response.ok)throw new Error(data.error||"读取运行状态失败");
     renderRuntime(data.hrp);
     await updateProjectDisplay(data.workspace);
+    await refreshRecentProjects();
     $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 正在准备 · ${data.hrp.message}`;
     $("hint").textContent=`当前工作区：${data.workspace}\n运行环境状态已更新，正在单独扫描用例目录…`;
     select.replaceChildren();
