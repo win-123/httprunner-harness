@@ -31,7 +31,7 @@ A PASS on one operating system does not imply PASS on another. A cancelled or sk
 | Area | Current evidence in Harness | Status | Remaining acceptance work |
 |---|---|---|---|
 | Pinned HttpRunner runtime | Runtime manifest signature, version/source-commit pinning, binary integrity and startup are exercised by the native workflow. | PASS (Windows) / PARTIAL (macOS) | Complete macOS native run and all supported architecture runtime checks. |
-| CLI command discovery | Real `hrp --help` checks expected root commands including `adb`, `build`, `completion`, `convert`, `ios`, `mcp-server`, `mcphost`, `pytest`, `report`, `run`, `server`, `startproject`, and `wiki`. | PARTIAL | Enumerate every command's help and verify Harness routing, exit codes, streams, cancellation and environment behavior. |
+| CLI command discovery | The native script checks root help, each public root command's help, `convert` and `run` option markers, `pytest`/`report`/`server`/MCP help, and device-independent `adb`/`ios` subcommand help (14 mobile help cases). It also generates bash/zsh/fish completion scripts. | PARTIAL | Help discovery is not behavioral parity: execute each command's meaningful paths, verify exit codes/stdout/stderr, filesystem side effects, cancellation and environment handling; test generated completion scripts in real shells. |
 | `run` CLI flags | Help acceptance checks representative flags: failure handling, request-log suppression, HTTP statistics, plugin logs, proxy, saved tests, HTML report, case timeout, MCP config and popup handler. | PARTIAL | Build a golden flag matrix from the pinned CLI and exercise every supported flag, incompatible combinations and error cases. |
 | `convert` CLI | Help checks JSON/YAML/HAR/Postman/cURL input and JSON/YAML/Pytest output options. Real JSON/YAML conversion round trips are included in the native script. | PARTIAL | Exercise every advertised input/output pair with fixtures, invalid input, output paths and preservation assertions. |
 | Project scaffold | Real `startproject` invocation checks project metadata, default Python plugin, environment/configuration files and sample testcases. | PASS (Windows) | Complete overwrite/conflict and alternative scaffold-mode coverage on macOS and Windows. |
@@ -51,6 +51,23 @@ A PASS on one operating system does not imply PASS on another. A cancelled or sk
 | WebSocket / UI automation / mobile automation / load testing | Upstream v5 includes broader capabilities, but the available evidence snapshot does not establish complete Harness workflows for these areas. | NOT_TESTED for full Harness parity | Decide and document Stage 1 scope, then add real end-to-end acceptance per supported capability. |
 | Complete CLI parity | Current script explicitly describes its help checks as discovery/representative checks, not full flag and exit-code parity. | NOT_TESTED | Release gate: complete golden command/flag/exit-code matrix. |
 | macOS native engine | Latest known native job was cancelled. | NOT_TESTED | Re-run native integration on macOS and retain logs/artifacts. |
+
+## CLI discovery coverage (script inventory)
+
+The current native acceptance script contains these command-surface checks. This inventory records what the script actually checks; it does not imply that every command is fully usable through the desktop UI.
+
+| CLI surface | Current automated coverage | Acceptance status |
+|---|---|---|
+| Root `hrp --help` | Checks the published root command names, including `adb`, `build`, `completion`, `convert`, `ios`, `mcp-server`, `mcphost`, `pytest`, `report`, `run`, `server`, `startproject`, and `wiki`. | PARTIAL |
+| Root command help | Invokes help for each registered public root command; `convert` and `run` additionally assert representative option markers. | PARTIAL |
+| `adb` / `ios` | 14 device-independent help cases cover root and selected subcommands/options without requiring attached hardware. | PARTIAL |
+| `convert` | Help checks JSON/YAML/HAR/Postman/cURL inputs and JSON/YAML/Pytest outputs; separate fixtures exercise JSON/YAML conversion and error cases. | PARTIAL |
+| `run` | Help checks representative flags; real fixtures exercise selected flags including proxy, logging, saved tests, HTML report, MCP config, auto-popup, HTTP stats, continue-on-failure and case timeout. | PARTIAL |
+| `pytest`, `report`, `server`, `mcp-server`, `mcphost` | Help is invoked through the managed engine path; additional workflow tests exercise selected report/server/MCP behavior. | PARTIAL |
+| `completion` | Generates bash, zsh and fish completion output and checks recognizable markers. Generated scripts are not executed in interactive shells. | PARTIAL |
+| `build`, `wiki` | Command help/discovery only; no complete behavioral workflow is asserted. | NOT_TESTED for full behavior |
+| `startproject` | Real scaffold command is executed and generated project structure/configuration is checked. | PASS (Windows), representative |
+| Full CLI argument/error parity | No complete golden matrix for every flag, flag combination, invalid input, exit code and output stream. | NOT_TESTED |
 
 ## Immediate release blockers
 
