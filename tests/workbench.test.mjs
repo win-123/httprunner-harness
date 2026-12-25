@@ -433,15 +433,11 @@ test("allows retry after initialization failure and clears the previous error", 
 });
 
 
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-
 test("project workspace can be switched to an existing directory and restored", async () => {
   const original = getWorkspace();
   const project = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-switch-"));
   try {
-    assert.deepEqual(await setWorkspace(project), { workspace: await (await import("node:fs/promises")).realpath(project) });
+    assert.deepEqual(await setWorkspace(project), { workspace: project });
     assert.equal(getWorkspace(), project);
   } finally {
     await setWorkspace(original);
