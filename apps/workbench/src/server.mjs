@@ -57,7 +57,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
 const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
-const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
+let WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
 const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
   || (process.platform === "win32" ? path.join(process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "HttpRunner Harness")
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
@@ -2353,6 +2353,24 @@ export function shutdown() {
     shutdownPromise = null;
   });
   return shutdownPromise;
+}
+
+export async function setWorkspace(candidate) {
+  if (typeof candidate !== "string" || !path.isAbsolute(candidate)) {
+    throw new TypeError("项目目录必须是绝对路径。");
+  }
+  const resolved = await realpath(candidate);
+  const info = await stat(resolved);
+  if (!info.isDirectory()) throw new TypeError("所选项目路径不是目录。");
+  if (runScheduler.activeRunId || runScheduler.getSnapshot().pending?.length) {
+    const error = new Error("当前仍有测试任务运行或排队，请结束任务后再切换项目。");
+    error.code = "WORKSPACE_BUSY";
+    throw error;
+  }
+  WORKSPACE = resolved;
+  process.env.HTTPRUNNER_HARNESS_WORKSPACE = resolved;
+  console.log(`[workbench] Active project changed: ${WORKSPACE}`);
+  return { workspace: WORKSPACE };
 }
 
 export function listen({ port = PORT, host = HOST } = {}) {
