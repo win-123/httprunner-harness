@@ -1,7 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { extractFile, listPackage } from "@electron/asar";
+import { extractAll, extractFile, listPackage } from "@electron/asar";
 
 const REQUIRED_PACKAGES = Object.freeze([
   "@httprunner-harness/runtime",
@@ -35,7 +37,7 @@ export async function verifyPackagedWorkspaces(asarPath) {
   const absoluteAsarPath = path.resolve(asarPath);
   await readFile(absoluteAsarPath);
   const entries = await listPackage(absoluteAsarPath);
-  const packagedFiles = new Set(entries.map(entry => entry.replace(/^[/\\]+/, "")));
+  const packagedFiles = new Set(entries.map(entry => entry.replace(/^[/\\\\]+/, "")));
 
   for (const packageName of REQUIRED_PACKAGES) {
     const packageRoot = `node_modules/${packageName}`;
@@ -46,8 +48,8 @@ export async function verifyPackagedWorkspaces(asarPath) {
 
     const packageJson = JSON.parse((await extractFile(absoluteAsarPath, packageJsonPath)).toString("utf8"));
     const targets = new Set([
-      ...(typeof packageJson.main === "string" ? [packageJson.main.replace(/^\.\//, "")] : []),
-      ...(typeof packageJson.module === "string" ? [packageJson.module.replace(/^\.\//, "")] : []),
+      ...(typeof packageJson.main === "string" ? [packageJson.main.replace(/^\\.\\//, "")] : []),
+      ...(typeof packageJson.module === "string" ? [packageJson.module.replace(/^\\.\\//, "")] : []),
       ...collectTargets(packageJson.exports),
     ]);
     if (targets.size === 0) {
@@ -60,6 +62,23 @@ export async function verifyPackagedWorkspaces(asarPath) {
       }
     }
     console.log(`Verified ${packageName}: package metadata and ${targets.size} entry file(s).`);
+  }
+
+  // Extract the exact app.asar and run Node's real package resolver from the
+  // workbench entry location. This catches missing transitive dependencies
+  // that a simple archive file listing cannot detect.
+  const extractedRoot = await mkdtemp(path.join(os.tmpdir(), "httprunner-asar-verify-"));
+  try {
+    await extractAll(absoluteAsarPath, extractedRoot);
+    const workbenchEntry = path.join(extractedRoot, "apps", "workbench", "src", "server.mjs");
+    const requireFromWorkbench = createRequire(workbenchEntry);
+    for (const packageName of REQUIRED_PACKAGES) {
+      const resolvedEntry = requireFromWorkbench.resolve(packageName);
+      await import(pathToFileURL(resolvedEntry).href);
+      console.log(`Resolved and imported ${packageName} from extracted app.asar: ${resolvedEntry}`);
+    }
+  } finally {
+    await rm(extractedRoot, { recursive: true, force: true });
   }
 }
 
