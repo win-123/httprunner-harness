@@ -836,20 +836,44 @@ async function workspaceFile(relative) {
   return { safe, absolute: fileReal };
 }
 
-async function listTestcases(dir = WORKSPACE, depth = 0) {
-  if (depth > 5) return [];
-  let entries;
-  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return []; }
+async function listTestcases({ maxFiles = 2000, maxEntries = 20000, budgetMs = 3000 } = {}) {
+  const startedAt = Date.now();
   const output = [];
-  for (const entry of entries) {
-    if (entry.name.startsWith(".") || ["node_modules", ".git", "dist", "build", "venv"].includes(entry.name)) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) output.push(...await listTestcases(full, depth + 1));
-    else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
-      output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
+  const warnings = [];
+  const pending = [{ directory: WORKSPACE, depth: 0 }];
+  let visitedEntries = 0;
+  let truncated = false;
+  while (pending.length) {
+    if (Date.now() - startedAt > budgetMs || visitedEntries >= maxEntries || output.length >= maxFiles) {
+      truncated = true;
+      break;
     }
+    const current = pending.pop();
+    if (current.depth > 8) { warnings.push("部分目录超过 8 层，已跳过。"); continue; }
+    let entries;
+    try {
+      entries = await readdir(current.directory, { withFileTypes: true });
+    } catch (error) {
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") continue;
+      warnings.push(`无法读取目录 ${path.relative(WORKSPACE, current.directory) || "."}: ${error.message}`);
+      continue;
+    }
+    for (const entry of entries) {
+      if (++visitedEntries > maxEntries || Date.now() - startedAt > budgetMs || output.length >= maxFiles) {
+        truncated = true;
+        break;
+      }
+      if (entry.name.startsWith(".") || ["node_modules", ".git", "dist", "build", "venv", ".venv", "__pycache__", "reports", "logs"].includes(entry.name)) continue;
+      const full = path.join(current.directory, entry.name);
+      if (entry.isDirectory()) pending.push({ directory: full, depth: current.depth + 1 });
+      else if (entry.isFile() && [".yaml", ".yml", ".json"].includes(path.extname(entry.name).toLowerCase())) {
+        output.push(path.relative(WORKSPACE, full).split(path.sep).join("/"));
+      }
+    }
+    if (truncated) break;
   }
-  return output.sort();
+  output.sort();
+  return { files: output, truncated, visitedEntries, durationMs: Date.now() - startedAt, warnings };
 }
 
 function publish(run, type, payload = {}) {
@@ -1866,10 +1890,18 @@ const server = http.createServer(async (req, res) => {
         return json(res, status, { error: error.message, code: error.code || "PROJECT_DEPENDENCY_INSTALL_FAILED" });
       }
     }
+    if (req.method === "GET" && url.pathname === "/api/testcases") {
+      try {
+        const scan = await listTestcases();
+        return json(res, 200, { workspace: WORKSPACE, ...scan });
+      } catch (error) {
+        return json(res, 500, { error: "无法扫描当前项目用例：" + error.message, code: "WORKSPACE_SCAN_FAILED" });
+      }
+    }
     if (req.method === "GET" && url.pathname === "/api/status") {
       startRuntimeInitialization();
-      const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
-      return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, files, activeRunId: runScheduler.activeRunId, queue: runScheduler.getSnapshot() });
+      const hrp = await getHrpStatus();
+      return json(res, 200, { app: "HttpRunner Harness", workspace: WORKSPACE, hrp, activeRunId: runScheduler.activeRunId, queue: runScheduler.getSnapshot() });
     }
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
