@@ -26,15 +26,18 @@ let quitting = false;
 
 async function restartAgentForWorkspace(workspace) {
   if (!agentSidecarFactoryOptions || !agentSidecarStartConfig) return { state: "idle" };
-  try { await agentSidecarSupervisor?.close(); } catch (error) {
-    console.error("[desktop] Previous Agent sidecar shutdown failed:", error);
-    throw error;
+  try {
+    await agentSidecarSupervisor?.close();
+    agentSidecarSupervisor = createAgentSidecarSupervisor(agentSidecarFactoryOptions);
+    agentSidecarStartConfig = { ...agentSidecarStartConfig, workspace };
+    await agentSidecarSupervisor.start(agentSidecarStartConfig);
+    console.info("[desktop] Agent sidecar restarted for active project", workspace);
+    return { state: "ready" };
+  } catch (error) {
+    console.error("[desktop] Agent sidecar could not follow the active project:", error);
+    agentSidecarSupervisor = null;
+    return { state: "error", message: error.message };
   }
-  agentSidecarSupervisor = createAgentSidecarSupervisor(agentSidecarFactoryOptions);
-  agentSidecarStartConfig = { ...agentSidecarStartConfig, workspace };
-  await agentSidecarSupervisor.start(agentSidecarStartConfig);
-  console.info("[desktop] Agent sidecar restarted for active project", workspace);
-  return { state: "ready" };
 }
 
 function createBrowserWindow() {
