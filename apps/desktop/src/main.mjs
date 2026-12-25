@@ -9,7 +9,8 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
-import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createProjectTemplate } from "./project-template.mjs";
+import { access, readFile, rm, stat, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -244,12 +245,7 @@ app.whenReady().then(async () => {
       const projectPath = path.join(parent.filePaths[0], projectName.trim());
       let selected;
       try {
-        await mkdir(projectPath);
-        await mkdir(path.join(projectPath, "testcases"));
-        await mkdir(path.join(projectPath, "reports"));
-        await writeFile(path.join(projectPath, "README.md"),
-          "# HttpRunner 项目\n\n- `testcases/`：存放 YAML / JSON 测试用例。\n- `reports/`：存放测试报告。\n\n项目运行时使用 HttpRunner Harness 内置运行环境，无需单独安装 hrp。\n",
-          { flag: "wx", mode: 0o600 });
+        await createProjectTemplate(projectPath);
         selected = await workbenchModule.setWorkspace(projectPath);
       } catch (error) {
         // A busy workbench or a filesystem error must not leave a half-created project behind.
