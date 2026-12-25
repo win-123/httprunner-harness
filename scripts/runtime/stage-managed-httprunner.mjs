@@ -28,7 +28,7 @@ function createCrossArchitectureHealthCheck() {
     child.signalCode = null;
     child.kill = () => false;
     queueMicrotask(() => {
-      child.stdout.end(version + "\\n");
+      child.stdout.end(version);
       child.exitCode = 0;
       child.emit("close", 0, null);
     });
@@ -37,7 +37,7 @@ function createCrossArchitectureHealthCheck() {
 }
 
 function verifyMachOArchitecture(executable, arch) {
-  const output = execFileSync("lipo", ["-archs", executable], { encoding: "utf8" }).trim().split(/\\s+/);
+  const output = execFileSync("lipo", ["-archs", executable], { encoding: "utf8" }).trim().split(/\s+/);
   const expected = arch === "x64" ? "x86_64" : "arm64";
   if (!output.includes(expected)) {
     throw new Error(`HttpRunner ${arch} binary does not contain expected Mach-O architecture ${expected}: ${output.join(", ")}`);
