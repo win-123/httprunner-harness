@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getWorkspace, setWorkspace, createRuntimeInitializationController, buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
+import { getWorkspace, setWorkspace, listTestcases, createRuntimeInitializationController, buildHrpArgs, validateTestcasePath, summarizeRun, summarizeExecutionResult, summarizeHttpRunnerDetails, summarizeFailedSteps, compareRunHistory, summarizeHistoryQuality, summarizeRetryOutcomes, renderQualityReportHtml, renderQualityReportCsv, validateCommandRequest, buildRetryRunInput, validateReportPath, summarizeReport, associateRunReports, reportContentType, normalizeMcpDeviceList, validateDeviceSelection, summarizeDeviceConnection, sanitizeUixtData } from "../apps/workbench/src/server.mjs";
 
 test("accepts supported testcase extensions", () => {
   assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
@@ -448,4 +448,30 @@ test("project workspace can be switched to an existing directory and restored", 
 test("project workspace rejects relative and missing directories", async () => {
   await assert.rejects(setWorkspace("relative/project"), /absolute path/);
   await assert.rejects(setWorkspace(path.join(os.tmpdir(), "httprunner-missing-project-" + process.pid)), error => error.code === "ENOENT");
+});
+
+
+test("testcase scan stays bound to its starting project and respects limits", async () => {
+  const original = getWorkspace();
+  const project = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-scan-"));
+  const nextProject = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-scan-next-"));
+  try {
+    await writeFile(path.join(project, "first.yaml"), "config: {}\\n", "utf8");
+    await writeFile(path.join(project, "second.json"), '{"config":{}}', "utf8");
+    await mkdir(path.join(project, ".git"));
+    await writeFile(path.join(project, ".git", "ignored.yaml"), "config: {}\\n", "utf8");
+    await setWorkspace(project);
+    const pendingScan = listTestcases({ maxFiles: 1, maxEntries: 100, budgetMs: 3000 });
+    await setWorkspace(nextProject);
+    const scan = await pendingScan;
+    assert.equal(scan.workspace, project);
+    assert.equal(scan.files.length, 1);
+    assert.equal(scan.truncated, true);
+    assert.equal(scan.files[0].endsWith(".yaml") || scan.files[0].endsWith(".json"), true);
+    assert.equal(scan.files.some(file => file.includes(".git")), false);
+  } finally {
+    await setWorkspace(original);
+    await rm(project, { recursive: true, force: true });
+    await rm(nextProject, { recursive: true, force: true });
+  }
 });
