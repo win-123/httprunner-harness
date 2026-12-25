@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } from "./security-headers.mjs";
+import { readWorkbenchAsset } from "./web-assets.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
 import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
@@ -2257,6 +2258,16 @@ const server = http.createServer(async (req, res) => {
         "x-content-type-options": "nosniff",
       });
       return res.end(logo);
+    }
+    if (req.method === "GET" && /\\.(?:mjs|js|css)$/.test(url.pathname)) {
+      const asset = await readWorkbenchAsset({ webRoot: WEB_ROOT, requestPath: url.pathname });
+      if (!asset) return json(res, 404, { error: "Workbench asset not found." });
+      res.writeHead(200, {
+        "content-type": asset.contentType,
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(asset.content);
     }
     if (req.method === "GET" && url.pathname === "/") {
       const html = await readFile(path.join(WEB_ROOT, "index.html"), "utf8");
