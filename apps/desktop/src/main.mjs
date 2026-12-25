@@ -9,7 +9,7 @@ import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let server;
@@ -33,7 +33,7 @@ async function getRecentProjects() {
     const valid = [];
     for (const item of value) {
       if (typeof item !== "string" || !path.isAbsolute(item)) continue;
-      try { await access(item); valid.push(item); } catch {}
+      try { if ((await stat(item)).isDirectory()) valid.push(item); } catch {}
       if (valid.length >= 10) break;
     }
     return valid;
@@ -261,8 +261,9 @@ app.whenReady().then(async () => {
       isTrustedSender: sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
         && sender === mainWindow.webContents),
     });
+    const recentProjects = await getRecentProjects();
     process.env.HTTPRUNNER_HARNESS_WORKSPACE =
-      process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "HttpRunner Harness");
+      process.env.HTTPRUNNER_HARNESS_WORKSPACE || recentProjects[0] || path.join(app.getPath("documents"), "HttpRunner Harness");
     managedNodeRuntime = app.isPackaged
       ? await loadBundledNodeRuntime({ resourcesPath: process.resourcesPath })
       : await prepareManagedNodeRuntime({ appDataDir: app.getPath("userData") });
