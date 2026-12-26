@@ -6,32 +6,35 @@ import os from "node:os";
 import path from "node:path";
 
 const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+const modulePath = new URL("../web/workbench.mjs", import.meta.url);
+const workbenchModule = await readFile(modulePath, "utf8");
+const workbench = html + "\\n" + workbenchModule;
 
 test("workflow editor exposes a selectable download node and dedicated configuration fields", () => {
-  assert.match(html, /<option value="download">下载文件<\/option>/);
+  assert.match(workbench, /<option value="download">下载文件<\/option>/);
   for (const id of [
     "workflowDownloadEditor", "workflowDownloadUrl", "workflowDownloadPath",
     "workflowDownloadHeaders", "workflowDownloadSha256",
     "workflowDownloadMaxBytes", "workflowDownloadTimeout",
-  ]) assert.match(html, new RegExp('id="' + id + '"'));
-  assert.match(html, /workflowDownloadEditor" hidden/);
+  ]) assert.match(workbench, new RegExp('id="' + id + '"'));
+  assert.match(workbench, /workflowDownloadEditor" hidden/);
 });
 
 test("download node editor loads persisted values and applies validated form values to config", () => {
-  assert.match(html, /downloadConfig=node\?\.type==="download"/);
-  assert.match(html, /workflowDownloadEditor"\)\.hidden=node\?\.type!=="download"/);
-  assert.match(html, /config\.url=url;config\.outputPath=outputPath;config\.headers=headers/);
-  assert.match(html, /config\[field\]=number/);
-  assert.match(html, /下载节点必须填写 URL 和工作区保存路径/);
-  assert.match(html, /Headers 必须是 JSON 对象/);
+  assert.match(workbench, /downloadConfig=node\?\.type==="download"/);
+  assert.match(workbench, /workflowDownloadEditor"\)\.hidden=node\?\.type!=="download"/);
+  assert.match(workbench, /config\.url=url;config\.outputPath=outputPath;config\.headers=headers/);
+  assert.match(workbench, /config\[field\]=number/);
+  assert.match(workbench, /下载节点必须填写 URL 和工作区保存路径/);
+  assert.match(workbench, /Headers 必须是 JSON 对象/);
 });
 
 test("workflow run history renders download artifact path, size, digest, and content type", () => {
-  assert.match(html, /step\.nodeType==="download"&&step\.artifact/);
-  assert.match(html, /step\.artifact\.path/);
-  assert.match(html, /step\.artifact\.bytes/);
-  assert.match(html, /step\.artifact\.sha256/);
-  assert.match(html, /step\.artifact\.contentType/);
+  assert.match(workbench, /step\.nodeType==="download"&&step\.artifact/);
+  assert.match(workbench, /step\.artifact\.path/);
+  assert.match(workbench, /step\.artifact\.bytes/);
+  assert.match(workbench, /step\.artifact\.sha256/);
+  assert.match(workbench, /step\.artifact\.contentType/);
 });
 
 test("embedded workbench browser module remains syntactically valid", async () => {
@@ -50,11 +53,11 @@ test("embedded workbench browser module remains syntactically valid", async () =
 
 test("workspace file browser safely lists files, previews text, and locates download artifacts", () => {
   for (const id of ["workspaceFilePath", "workspaceBrowse", "workspaceUp", "workspaceRefresh", "workspaceFileList", "workspacePreviewMeta", "workspacePreview"]) {
-    assert.match(html, new RegExp('id="' + id + '"'));
+    assert.match(workbench, new RegExp('id="' + id + '"'));
   }
-  assert.match(html, /\/api\/workspace\/files/);
-  assert.match(html, /\/api\/workspace\/file/);
-  assert.match(html, /此文件不属于安全文本预览类型/);
-  assert.match(html, /在工作区中定位/);
-  assert.match(html, /showWorkspaceFile\(step\.artifact\.path\)/);
+  assert.match(workbench, /\/api\/workspace\/files/);
+  assert.match(workbench, /\/api\/workspace\/file/);
+  assert.match(workbench, /此文件不属于安全文本预览类型/);
+  assert.match(workbench, /在工作区中定位/);
+  assert.match(workbench, /showWorkspaceFile\(step\.artifact\.path\)/);
 });
