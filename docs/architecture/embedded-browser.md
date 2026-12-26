@@ -17,7 +17,7 @@ Use Electron `WebContentsView` attached to the main `BrowserWindow` content view
 
 The workbench renderer contains a placeholder element. It reports its viewport rectangle to the desktop preload API; the main process clamps that rectangle to the BrowserWindow content bounds and positions the native `WebContentsView` above the placeholder. The view is hidden and given zero bounds whenever another workbench tab is active.
 
-The browser view is created lazily and uses the dedicated persistent session partition:
+The browser view is created lazily only when the browser tab becomes visible (or a navigation is explicitly requested), and uses the dedicated persistent session partition:
 
 `persist:httprunner-harness-browser`
 
@@ -44,6 +44,16 @@ The renderer cannot access Node.js, filesystem APIs, shell APIs, or generic IPC.
 - Redirects to non-web protocols are blocked.
 - Pop-up windows are denied.
 - View bounds are clamped to the workbench content area.
+
+## Workbench layout
+
+The desktop workbench uses a persistent left project rail, horizontal task tabs, and a central task surface:
+- the left rail shows the active project and shortcuts to execution, browser, API composition, conversion, workflows, services, UI automation, Python environments, reports, and the Agent;
+- the horizontal tabs remain the primary workspace switcher and preserve the existing five-step dynamic guide;
+- the browser occupies the central workspace; its native view is aligned to a renderer-owned viewport and hidden with zero bounds when another tab is active;
+- the Agent remains available in the project/Agent area and is not required for manual browsing.
+
+The rail is a navigation aid, not a second copy of each module. Selecting a shortcut activates the matching horizontal tab.
 
 ## Initial acceptance scope
 
