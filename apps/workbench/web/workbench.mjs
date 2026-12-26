@@ -1816,6 +1816,8 @@ if (agentPanel && window.httprunnerAgent) {
       <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件并确认格式后开始转换。</div>
       <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
     </section>`;
+  main.insertBefore(tabs,top?top.nextSibling:main.firstChild);
+  for(const item of definitions)main.append(panels.get(item.id));
   const browserView=document.getElementById("workbenchBrowserViewport");
   const browserAddress=document.getElementById("browserAddress");
   const browserStatus=document.getElementById("browserStatus");
@@ -1965,8 +1967,6 @@ if (agentPanel && window.httprunnerAgent) {
     panel.append(node);
     if(!firstByCategory.has(key))firstByCategory.set(key,node);
   }
-  main.insertBefore(tabs,top?top.nextSibling:main.firstChild);
-  for(const item of definitions)main.append(panels.get(item.id));
   function activate(id){
     for(const item of definitions){
       const selected=item.id===id;
