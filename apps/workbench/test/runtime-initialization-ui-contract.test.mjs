@@ -97,10 +97,10 @@ test("each workflow step explains the action and its completion criteria", () =>
 });
 
 test("workflow guide visibly marks the current step and prioritizes blocked steps", () => {
-  assert.match(html, /function setGuideStep\\(id,state,label,isCurrent=false\\)/);
-  assert.match(html, /card\\.dataset\\.current=isCurrent\\?"true":"false"/);
-  assert.match(html, /step\\.id===model\\.next\\.id/);
-  assert.match(html, /data-current="true"\\]\\[data-state="blocked"\\]:after/);
+  assert.match(html, /function setGuideStep\(id,state,label,isCurrent=false\)/);
+  assert.match(html, /card\.dataset\.current=isCurrent\?"true":"false"/);
+  assert.match(html, /step\.id===model\.next\.id/);
+  assert.match(html, /data-current="true"\]\[data-state="blocked"\]:after/);
   assert.match(html, /content:"优先处理"/);
   assert.match(html, /content:"当前步骤"/);
   assert.match(html, /aria-current","step"/);
