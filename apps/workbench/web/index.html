@@ -67,6 +67,14 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workspace-panel{display:grid;gap:18px;min-width:0}
 .workspace-panel[hidden]{display:none!important}
 .workspace-panel>.grid{margin:0}
+.browser-workspace{display:flex;flex-direction:column;gap:10px;min-height:650px}
+.browser-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;background:#111a2e;border:1px solid #263651;border-radius:12px}
+.browser-toolbar button{flex:0 0 auto}
+.browser-toolbar form{display:flex;flex:1;min-width:220px;gap:8px}
+.browser-toolbar input{flex:1;min-width:80px;background:#0b1324;color:#eef3ff;border:1px solid #34435f;border-radius:8px;padding:9px 12px}
+.browser-status{color:#aab6cc;font-size:12px;min-height:20px}
+.browser-viewport{display:block;width:100%;height:calc(100vh - 290px);min-height:420px;background:#fff;border:1px solid #263651;border-radius:10px}
+.browser-empty{padding:10px 12px;background:#17243a;border-radius:8px;color:#aebed5;font-size:12px;line-height:1.6}
 @media(max-width:900px){.workspace-tabs{top:0;margin-left:-18px;margin-right:-18px;padding-left:18px;padding-right:18px}.workspace-tab{padding:9px 13px}}
 \n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
@@ -2104,6 +2112,7 @@ if (agentPanel && window.httprunnerAgent) {
   const definitions=[
     {id:"project",label:"项目与 Agent"},
     {id:"execute",label:"测试执行"},
+    {id:"browser",label:"内置浏览器"},
     {id:"api",label:"API 编排"},
     {id:"workflow",label:"可视化工作流"},
     {id:"services",label:"HttpRunner 服务"},
@@ -2126,6 +2135,72 @@ if (agentPanel && window.httprunnerAgent) {
     button.addEventListener("click",()=>activate(item.id));
     tabs.append(button);item.button=button;
   }
+  // Browser is a first-class workbench tab. Its guest is isolated by the
+  // desktop main process and shares a dedicated persistent browser session.
+  const browserPanel=panels.get("browser");
+  browserPanel.innerHTML=`
+    <section class="browser-workspace" aria-label="内置浏览器">
+      <div class="browser-toolbar">
+        <button type="button" id="browserBack" title="后退" aria-label="后退" disabled>←</button>
+        <button type="button" id="browserForward" title="前进" aria-label="前进" disabled>→</button>
+        <button type="button" id="browserReload" title="刷新" aria-label="刷新">↻</button>
+        <button type="button" id="browserStop" title="停止加载" aria-label="停止加载">停止</button>
+        <form id="browserNavigate">
+          <input id="browserAddress" type="text" inputmode="url" autocomplete="url" spellcheck="false" aria-label="网页地址" placeholder="输入网址，例如 http://127.0.0.1:8000">
+          <button type="submit">访问</button>
+        </form>
+      </div>
+      <div class="browser-empty">在这里访问被测网站或本地测试环境。浏览器登录会话保存在独立的本机浏览器分区中；网页内容不会自动发送给 AI。</div>
+      <div id="browserStatus" class="browser-status" role="status" aria-live="polite">浏览器已就绪，请输入网址开始访问。</div>
+      <webview id="workbenchBrowserView" class="browser-viewport" partition="persist:httprunner-harness-browser" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview>
+    </section>`;
+  const browserView=document.getElementById("workbenchBrowserView");
+  const browserAddress=document.getElementById("browserAddress");
+  const browserStatus=document.getElementById("browserStatus");
+  const browserBack=document.getElementById("browserBack");
+  const browserForward=document.getElementById("browserForward");
+  const updateBrowserHistory=()=>{
+    try{browserBack.disabled=!browserView.canGoBack();browserForward.disabled=!browserView.canGoForward()}catch{}
+  };
+  const setBrowserStatus=message=>{browserStatus.textContent=message};
+  document.getElementById("browserNavigate").addEventListener("submit",event=>{
+    event.preventDefault();
+    try{
+      const target=window.httprunnerBrowser.normalizeAddress(browserAddress.value);
+      browserAddress.value=target;
+      setBrowserStatus("正在打开 "+target);
+      browserView.loadURL(target);
+    }catch(error){setBrowserStatus(error.message)}
+  });
+  browserAddress.addEventListener("keydown",event=>{
+    if(event.key==="Escape"){browserAddress.value=browserView.getURL?.()||""}
+  });
+  browserBack.addEventListener("click",()=>{if(browserView.canGoBack())browserView.goBack()});
+  browserForward.addEventListener("click",()=>{if(browserView.canGoForward())browserView.goForward()});
+  document.getElementById("browserReload").addEventListener("click",()=>browserView.reload());
+  document.getElementById("browserStop").addEventListener("click",()=>browserView.stop());
+  browserView.addEventListener("did-start-loading",()=>{setBrowserStatus("正在加载网页…");updateBrowserHistory()});
+  browserView.addEventListener("did-stop-loading",()=>{setBrowserStatus("网页加载完成");updateBrowserHistory()});
+  browserView.addEventListener("did-navigate",event=>{browserAddress.value=event.url;updateBrowserHistory()});
+  browserView.addEventListener("did-navigate-in-page",event=>{browserAddress.value=event.url;updateBrowserHistory()});
+  browserView.addEventListener("page-title-updated",event=>{setBrowserStatus("当前页面："+event.title);updateBrowserHistory()});
+  browserView.addEventListener("did-fail-load",event=>{
+    if(event.errorCode!==-3)setBrowserStatus("网页加载失败："+event.errorDescription);
+    updateBrowserHistory();
+  });
+  const allowBrowserNavigation=event=>{
+    try{const target=new URL(event.url);if(target.protocol!=="http:"&&target.protocol!=="https:")event.preventDefault()}
+    catch{event.preventDefault()}
+  };
+  browserView.addEventListener("will-navigate",allowBrowserNavigation);
+  browserView.addEventListener("will-redirect",allowBrowserNavigation);
+  browserView.addEventListener("new-window",event=>{
+    event.preventDefault();
+    setBrowserStatus("已拦截网页弹出的新窗口。请复制链接后在地址栏中打开。");
+  });
+  browserView.addEventListener("dom-ready",updateBrowserHistory);
+  browserView.addEventListener("did-attach",updateBrowserHistory);
+
   function category(node){
     const id=node.id||"";
     if(id==="projectManager"||id==="agentWorkbench")return "project";
