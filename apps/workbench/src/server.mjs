@@ -1,5 +1,5 @@
 import http from "node:http";
-import { access, opendir, readdir, realpath, readFile, stat } from "node:fs/promises";
+import { access, mkdir, opendir, readdir, realpath, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -1894,6 +1894,46 @@ const server = http.createServer(async (req, res) => {
         const status = error.code === "PROJECT_DEPENDENCIES_CHANGED" ? 409
           : error.code === "ENOENT" ? 404 : 400;
         return json(res, status, { error: error.message, code: error.code || "PROJECT_DEPENDENCY_INSTALL_FAILED" });
+      }
+    }
+    if (req.method === "POST" && url.pathname === "/api/convert") {
+      try {
+        const body = await readJson(req);
+        const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
+        const from = String(body.from || "");
+        const to = String(body.to || "");
+        const inputExtensions = { json: [".json"], yaml: [".yaml", ".yml"], har: [".har"], postman: [".json"], curl: [".txt", ".curl"] };
+        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")) {
+          return json(res, 400, { error: "请选择工作区内的有效相对文件路径。" });
+        }
+        if (!Object.hasOwn(inputExtensions, from) || !["json", "yaml", "pytest"].includes(to)) {
+          return json(res, 400, { error: "不支持的输入或输出格式。" });
+        }
+        if (to === "pytest" && !["json", "yaml"].includes(from)) {
+          return json(res, 400, { error: "Pytest 输出目前只支持 HttpRunner JSON/YAML 用例。" });
+        }
+        const extension = path.extname(inputPath).toLowerCase();
+        if (!inputExtensions[from].includes(extension)) return json(res, 400, { error: "输入文件扩展名与所选输入格式不匹配。" });
+        const workspaceReal = await realpath(WORKSPACE);
+        const inputReal = await realpath(path.resolve(WORKSPACE, inputPath));
+        if (!inputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输入文件必须位于当前项目目录内。" });
+        const inputInfo = await stat(inputReal);
+        if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) return json(res, 400, { error: "输入必须是小于 20 MiB 的普通文件。" });
+        const outputRelative = "testcases/converted";
+        const outputAbsolute = path.resolve(WORKSPACE, outputRelative);
+        await mkdir(outputAbsolute, { recursive: true });
+        const outputReal = await realpath(outputAbsolute);
+        if (!outputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
+        const args = [
+          ...(from === "pytest" ? [] : ["--from-" + from]),
+          "--to-" + to,
+          "--output-dir", outputRelative,
+          inputPath.split(path.sep).join("/"),
+        ];
+        const run = startCommand({ command: "convert", args });
+        return json(res, 202, { id: run.id, command: "convert", status: run.status, inputPath, outputDirectory: outputRelative, outputFormat: to });
+      } catch (error) {
+        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: error.code || "HRP_CONVERT_INVALID_INPUT" });
       }
     }
     if (req.method === "GET" && url.pathname === "/api/testcases") {
