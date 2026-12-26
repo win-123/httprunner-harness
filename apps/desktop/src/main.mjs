@@ -42,6 +42,7 @@ let agentSidecarFactoryOptions;
 let agentSidecarStartConfig;
 let recentProjectsFile;
 let quitting = false;
+const desktopSmokeTest = process.argv.includes("--smoke-test");
 
 async function getRecentProjects() {
   if (!recentProjectsFile) return [];
@@ -140,16 +141,19 @@ async function createWindow(port) {
     },
   });
   mainWindow = window;
+  const rendererErrors = [];
   // Keep packaged-renderer failures in the user's application data directory.
   // This captures ReferenceErrors (including "workbench is not defined") with
   // their source file and line, rather than relying on a visible DevTools console.
   window.webContents.on("console-message", (_event, details) => {
     if (details?.level !== 2) return;
-    void writeDesktopDiagnostic("renderer-console-error", {
+    const diagnostic = {
       message: String(details.message || "").slice(0, 12000),
       source: String(details.sourceId || "").slice(0, 2000),
       line: Number.isInteger(details.lineNumber) ? details.lineNumber : null,
-    });
+    };
+    rendererErrors.push(diagnostic);
+    void writeDesktopDiagnostic("renderer-console-error", diagnostic);
   });
   window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     void writeDesktopDiagnostic("renderer-load-failed", {
@@ -196,6 +200,25 @@ async function createWindow(port) {
   });
   try {
     await window.loadURL(`http://127.0.0.1:${port}/`);
+    if (desktopSmokeTest) {
+      const page = await window.webContents.executeJavaScript(`(() => ({
+        readyState: document.readyState,
+        title: document.title,
+        rail: Boolean(document.querySelector(".workbench-rail")),
+        tabCount: document.querySelectorAll(".workspace-tab").length,
+        panelCount: document.querySelectorAll(".workspace-panel").length,
+        browserPanel: Boolean(document.querySelector("#workspace-panel-browser")),
+        workflowGuide: Boolean(document.querySelector("#workflowGuide"))
+      }))()`);
+      const fatalRendererErrors = rendererErrors.filter(item =>
+        /workbench is not defined|Uncaught (ReferenceError|TypeError|SyntaxError)/i.test(item.message));
+      if (page.readyState !== "complete" || !page.rail || page.tabCount < 8
+        || page.panelCount < 8 || !page.browserPanel || !page.workflowGuide || fatalRendererErrors.length) {
+        throw new Error("Packaged desktop smoke test failed: " + JSON.stringify({ page, fatalRendererErrors }));
+      }
+      console.info("[desktop-smoke-test] Packaged workbench rendered successfully:", JSON.stringify(page));
+      app.quit();
+    }
     if (quitting) {
       if (!window.isDestroyed()) window.destroy();
       if (mainWindow === window) mainWindow = null;
@@ -372,6 +395,11 @@ app.whenReady().then(async () => {
       await shutdownWorkbench();
     } else if (server?.listening) {
       await new Promise(resolve => server.close(resolve));
+    }
+    if (desktopSmokeTest) {
+      console.error("[desktop-smoke-test] Packaged application startup failed:", error);
+      app.exit(1);
+      return;
     }
     await dialog.showMessageBox({
       type: "error",
