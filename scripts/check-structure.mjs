@@ -56,20 +56,26 @@ assert.ok(desktopBuilder.includes("icon: assets/branding/icon.ico"));
 
 
 const desktopMain = await readFile(new URL("../apps/desktop/src/main.mjs", import.meta.url), "utf8");
-assert.match(desktopMain, /function createBrowserWindow\(\)/);
+assert.match(desktopMain, /WebContentsView/);
+assert.match(desktopMain, /createEmbeddedBrowserController/);
 assert.match(desktopMain, /打开内置浏览器/);
 assert.match(desktopMain, /CmdOrCtrl\+Shift\+B/);
-const browserWindowHtml = await readFile(new URL("../apps/desktop/src/browser-window.html", import.meta.url), "utf8");
-assert.match(browserWindowHtml, /<webview/);
-assert.ok(browserWindowHtml.includes("browser-window.js"));
-const browserWindowScript = await readFile(new URL("../apps/desktop/src/browser-window.js", import.meta.url), "utf8");
-assert.ok(browserWindowScript.includes("page.goBack()"));
-assert.ok(browserWindowScript.includes("page.goForward()"));
-assert.match(browserWindowScript, /will-redirect/);
-const browserNavigation = await readFile(new URL("../apps/desktop/src/browser-navigation.cjs", import.meta.url), "utf8");
+const browserController = await readFile(new URL("../apps/desktop/src/embedded-browser-controller.mjs", import.meta.url), "utf8");
+assert.match(browserController, /WebContentsView/);
+assert.match(browserController, /persist:httprunner-harness-browser/);
+assert.match(browserController, /will-navigate/);
+assert.match(browserController, /will-redirect/);
+assert.match(browserController, /setWindowOpenHandler/);
+assert.match(browserController, /safeBounds/);
+const browserNavigation = await readFile(new URL("../apps/desktop/src/browser-navigation.mjs", import.meta.url), "utf8");
 assert.ok(browserNavigation.includes("仅允许访问 HTTP/HTTPS"));
-const browserPreload = await readFile(new URL("../apps/desktop/src/browser-preload.cjs", import.meta.url), "utf8");
+assert.ok(browserNavigation.includes("localhost"));
+const browserPreload = await readFile(new URL("../apps/desktop/src/preload.cjs", import.meta.url), "utf8");
 assert.ok(browserPreload.includes("httprunnerBrowser"));
+const workbenchBrowser = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
+assert.match(workbenchBrowser, /\{id:"browser",label:"内置浏览器"\}/);
+assert.ok(workbenchBrowser.includes("workbenchBrowserViewport"));
+assert.ok(workbenchBrowser.includes("window.httprunnerBrowser.navigate"));
 
 
 const contracts = await readFile(
