@@ -2159,47 +2159,54 @@ if (agentPanel && window.httprunnerAgent) {
   const browserStatus=document.getElementById("browserStatus");
   const browserBack=document.getElementById("browserBack");
   const browserForward=document.getElementById("browserForward");
+  const browserAvailable=Boolean(window.httprunnerBrowser&&typeof window.httprunnerBrowser.normalizeAddress==="function");
   const updateBrowserHistory=()=>{
     try{browserBack.disabled=!browserView.canGoBack();browserForward.disabled=!browserView.canGoForward()}catch{}
   };
   const setBrowserStatus=message=>{browserStatus.textContent=message};
-  document.getElementById("browserNavigate").addEventListener("submit",event=>{
-    event.preventDefault();
-    try{
-      const target=window.httprunnerBrowser.normalizeAddress(browserAddress.value);
-      browserAddress.value=target;
-      setBrowserStatus("正在打开 "+target);
-      browserView.loadURL(target);
-    }catch(error){setBrowserStatus(error.message)}
-  });
-  browserAddress.addEventListener("keydown",event=>{
-    if(event.key==="Escape"){browserAddress.value=browserView.getURL?.()||""}
-  });
-  browserBack.addEventListener("click",()=>{if(browserView.canGoBack())browserView.goBack()});
-  browserForward.addEventListener("click",()=>{if(browserView.canGoForward())browserView.goForward()});
-  document.getElementById("browserReload").addEventListener("click",()=>browserView.reload());
-  document.getElementById("browserStop").addEventListener("click",()=>browserView.stop());
-  browserView.addEventListener("did-start-loading",()=>{setBrowserStatus("正在加载网页…");updateBrowserHistory()});
-  browserView.addEventListener("did-stop-loading",()=>{setBrowserStatus("网页加载完成");updateBrowserHistory()});
-  browserView.addEventListener("did-navigate",event=>{browserAddress.value=event.url;updateBrowserHistory()});
-  browserView.addEventListener("did-navigate-in-page",event=>{browserAddress.value=event.url;updateBrowserHistory()});
-  browserView.addEventListener("page-title-updated",event=>{setBrowserStatus("当前页面："+event.title);updateBrowserHistory()});
-  browserView.addEventListener("did-fail-load",event=>{
-    if(event.errorCode!==-3)setBrowserStatus("网页加载失败："+event.errorDescription);
-    updateBrowserHistory();
-  });
-  const allowBrowserNavigation=event=>{
-    try{const target=new URL(event.url);if(target.protocol!=="http:"&&target.protocol!=="https:")event.preventDefault()}
-    catch{event.preventDefault()}
-  };
-  browserView.addEventListener("will-navigate",allowBrowserNavigation);
-  browserView.addEventListener("will-redirect",allowBrowserNavigation);
-  browserView.addEventListener("new-window",event=>{
-    event.preventDefault();
-    setBrowserStatus("已拦截网页弹出的新窗口。请复制链接后在地址栏中打开。");
-  });
-  browserView.addEventListener("dom-ready",updateBrowserHistory);
-  browserView.addEventListener("did-attach",updateBrowserHistory);
+  if(!browserAvailable){
+    document.querySelector(".browser-toolbar").hidden=true;
+    browserView.hidden=true;
+    setBrowserStatus("内置浏览器需要使用 Windows/macOS 桌面安装版打开。");
+  }else{
+    document.getElementById("browserNavigate").addEventListener("submit",event=>{
+      event.preventDefault();
+      try{
+        const target=window.httprunnerBrowser.normalizeAddress(browserAddress.value);
+        browserAddress.value=target;
+        setBrowserStatus("正在打开 "+target);
+        browserView.loadURL(target);
+      }catch(error){setBrowserStatus(error.message)}
+    });
+    browserAddress.addEventListener("keydown",event=>{
+      if(event.key==="Escape"){browserAddress.value=browserView.getURL()||""}
+    });
+    browserBack.addEventListener("click",()=>{if(browserView.canGoBack())browserView.goBack()});
+    browserForward.addEventListener("click",()=>{if(browserView.canGoForward())browserView.goForward()});
+    document.getElementById("browserReload").addEventListener("click",()=>browserView.reload());
+    document.getElementById("browserStop").addEventListener("click",()=>browserView.stop());
+    browserView.addEventListener("did-start-loading",()=>{setBrowserStatus("正在加载网页…");updateBrowserHistory()});
+    browserView.addEventListener("did-stop-loading",()=>{setBrowserStatus("网页加载完成");updateBrowserHistory()});
+    browserView.addEventListener("did-navigate",event=>{browserAddress.value=event.url;updateBrowserHistory()});
+    browserView.addEventListener("did-navigate-in-page",event=>{browserAddress.value=event.url;updateBrowserHistory()});
+    browserView.addEventListener("page-title-updated",event=>{setBrowserStatus("当前页面："+event.title);updateBrowserHistory()});
+    browserView.addEventListener("did-fail-load",event=>{
+      if(event.errorCode!==-3)setBrowserStatus("网页加载失败："+event.errorDescription);
+      updateBrowserHistory();
+    });
+    const allowBrowserNavigation=event=>{
+      try{const target=new URL(event.url);if(target.protocol!=="http:"&&target.protocol!=="https:")event.preventDefault()}
+      catch{event.preventDefault()}
+    };
+    browserView.addEventListener("will-navigate",allowBrowserNavigation);
+    browserView.addEventListener("will-redirect",allowBrowserNavigation);
+    browserView.addEventListener("new-window",event=>{
+      event.preventDefault();
+      setBrowserStatus("已拦截网页弹出的新窗口。请复制链接后在地址栏中打开。");
+    });
+    browserView.addEventListener("dom-ready",updateBrowserHistory);
+    browserView.addEventListener("did-attach",updateBrowserHistory);
+  }
 
   function category(node){
     const id=node.id||"";
