@@ -8,6 +8,11 @@ test("bare hostnames default to HTTPS", () => {
   assert.equal(normalizeBrowserAddress("example.com"), "https://example.com/");
 });
 
+test("bare localhost addresses use HTTP for local development servers", () => {
+  assert.equal(normalizeBrowserAddress("localhost:3000"), "http://localhost:3000/");
+  assert.equal(normalizeBrowserAddress("127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
+});
+
 test("preserves explicit HTTP and HTTPS URLs", () => {
   assert.equal(normalizeBrowserAddress("http://127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
   assert.equal(normalizeBrowserAddress("https://example.com/path?q=1"), "https://example.com/path?q=1");
