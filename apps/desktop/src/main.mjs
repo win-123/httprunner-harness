@@ -206,20 +206,38 @@ async function createWindow(port) {
   try {
     await window.loadURL(`http://127.0.0.1:${port}/`);
     if (desktopSmokeTest) {
-      const page = await window.webContents.executeJavaScript(`(() => ({
-        readyState: document.readyState,
-        title: document.title,
-        rail: Boolean(document.querySelector(".workbench-rail")),
-        tabCount: document.querySelectorAll(".workspace-tab").length,
-        panelCount: document.querySelectorAll(".workspace-panel").length,
-        browserPanel: Boolean(document.querySelector("#workspace-panel-browser")),
-        workflowGuide: Boolean(document.querySelector("#workflowGuide"))
-      }))()`);
+      // Module scripts and their imports can finish just after the document load
+      // event. Wait for the workbench's actual navigation to be constructed,
+      // rather than taking a single snapshot that can report a false failure.
+      const page = await window.webContents.executeJavaScript(`(async () => {
+        const startedAt = Date.now();
+        const snapshot = () => ({
+          readyState: document.readyState,
+          title: document.title,
+          rail: Boolean(document.querySelector(".workbench-rail")),
+          tabCount: document.querySelectorAll(".workspace-tab").length,
+          panelCount: document.querySelectorAll(".workspace-panel").length,
+          browserPanel: Boolean(document.querySelector("#workspace-panel-browser")),
+          workflowGuide: Boolean(document.querySelector("#workflowGuide"))
+        });
+        let result = snapshot();
+        while (Date.now() - startedAt < 10000) {
+          if (result.tabCount >= 8 && result.panelCount >= 8) break;
+          await new Promise(resolve => setTimeout(resolve, 100));
+          result = snapshot();
+        }
+        return { ...result, waitedMs: Date.now() - startedAt };
+      })()`);
       const fatalRendererErrors = rendererErrors.filter(item =>
-        /workbench is not defined|Uncaught (ReferenceError|TypeError|SyntaxError)/i.test(item.message));
+        item.severity === "error"
+        || /workbench is not defined|Uncaught (ReferenceError|TypeError|SyntaxError)/i.test(item.message));
       if (page.readyState !== "complete" || !page.rail || page.tabCount < 8
         || page.panelCount < 8 || !page.browserPanel || !page.workflowGuide || fatalRendererErrors.length) {
-        throw new Error("Packaged desktop smoke test failed: " + JSON.stringify({ page, fatalRendererErrors }));
+        throw new Error("Packaged desktop smoke test failed: " + JSON.stringify({
+          page,
+          rendererMessages: rendererErrors.slice(-30),
+          fatalRendererErrors,
+        }));
       }
       console.info("[desktop-smoke-test] Packaged workbench rendered successfully:", JSON.stringify(page));
       app.quit();
