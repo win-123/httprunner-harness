@@ -14,6 +14,10 @@ function createHarness() {
     setWindowOpenHandler: handler => { guest.windowOpenHandler = handler; },
     on: (name, listener) => events.set(name, listener),
     loadURL: async url => { guest.url = url; },
+    executeJavaScript: async source => {
+      guest.executedSummaryScript = source;
+      return { title: "Example", description: "Test page", text: "Visible page text" };
+    },
     goBack: () => { guest.wentBack = true; },
     goForward: () => { guest.wentForward = true; },
     reload: () => { guest.reloaded = true; },
@@ -63,6 +67,22 @@ test("embedded browser creates an isolated persistent WebContentsView", async ()
   assert.equal(h.window.added.options.webPreferences.contextIsolation, true);
   assert.equal(h.window.added.options.webPreferences.sandbox, true);
   assert.equal(h.guest.url, "https://example.com/");
+});
+
+test("browser page summary is an explicit trusted IPC read of bounded visible page text", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "https://example.com");
+  const summary = await h.invoke("page-summary");
+  assert.deepEqual(summary, {
+    url: "https://example.com/",
+    title: "Example",
+    description: "Test page",
+    text: "Visible page text",
+  });
+  assert.match(h.guest.executedSummaryScript, /document\.body\?\.innerText/);
+  assert.match(h.guest.executedSummaryScript, /slice\(0, 6000\)/);
+  const handler = h.handlers.get("httprunner-browser:page-summary");
+  await assert.rejects(handler({ sender: {} }), /Untrusted/);
 });
 
 test("embedded browser rejects unsafe protocols and untrusted IPC senders", async () => {
