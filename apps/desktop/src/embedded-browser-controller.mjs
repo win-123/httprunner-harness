@@ -169,7 +169,9 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     const page = await view.webContents.executeJavaScript(`(() => {
       const clean = value => String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
       const description = document.querySelector('meta[name="description"]')?.content || "";
-      const visibleText = document.body?.innerText || "";
+      const pageCopy = document.body?.cloneNode(true);
+      pageCopy?.querySelectorAll("input, textarea, select, option, button, script, style, noscript, [contenteditable]").forEach(node => node.remove());
+      const visibleText = pageCopy?.innerText || "";
       return {
         title: clean(document.title).slice(0, 300),
         description: clean(description).slice(0, 1000),
