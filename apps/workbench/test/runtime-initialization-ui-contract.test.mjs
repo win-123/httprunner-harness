@@ -238,10 +238,10 @@ test("desktop archive verifier requires and imports the packaged workflow guide 
 
 
 test("testcase scan failures do not overwrite the independent embedded runtime health state", () => {
-  const catchStart=html.indexOf('guideScanState="error";guideScanCount=0;');
-  const catchEnd=html.indexOf("\n  }\n}",catchStart);
+  const catchStart=workbench.indexOf('guideScanState="error";guideScanCount=0;');
+  const catchEnd=workbench.indexOf("\n  }\n}",catchStart);
   assert.ok(catchStart>=0&&catchEnd>catchStart);
-  const scanFailure=html.slice(catchStart,catchEnd);
+  const scanFailure=workbench.slice(catchStart,catchEnd);
   assert.doesNotMatch(scanFailure,/\$\("health"\)\.textContent/);
   const healthyRuntime=deriveWorkflowGuide({workspacePath:"/project",scanState:"error",scanCount:0,caseSelected:false,runtimePhase:"ready",healthText:"hrp 已连接"});
   assert.equal(healthyRuntime.next.id,"guideStepCase");
