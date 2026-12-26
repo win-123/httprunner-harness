@@ -27,7 +27,7 @@ function createHarness() {
   }
   const window = {
     isDestroyed: () => false,
-    webContents: { send: (...args) => sent.push(args) },
+    webContents: { isDestroyed: () => false, send: (...args) => sent.push(args) },
     contentView: {
       addChildView: view => { window.added = view; },
       removeChildView: view => { window.removed = view; },
