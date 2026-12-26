@@ -49,3 +49,12 @@ test("first-run guide follows live workspace, testcase scan, runtime and executi
   assert.match(html, /function updateWorkflowGuide\(\)/);
   assert.match(html, /没有检测到关联报告/);
 });
+
+
+test("workflow guide scopes run and report completion to the active project", () => {
+  assert.match(html, /previousWorkspace=guideWorkspacePath/);
+  assert.match(html, /guideLastRun=null;guideExecutionState="idle"/);
+  assert.match(html, /isInsideWorkspace\(run\.testcase\?\.path\)/);
+  assert.match(html, /some\(report=>isInsideWorkspace\(report\.path\)\)/);
+  assert.match(html, /else \{guideExecutionState="idle";guideExecutionMessage="";\}/);
+});
