@@ -37,3 +37,15 @@ test("application lifecycle waits for runtime initialization before starting MCP
   assert.match(lifecycle, /runtimeController\.retry\(\)/);
   assert.match(lifecycle, /return mcpService\.start\(\)/);
 });
+
+
+test("first-run guide follows live workspace, testcase scan, runtime and execution history", () => {
+  assert.match(html, /guideWorkspacePath=typeof data\.workspace/);
+  assert.match(html, /guideScanState="scanning"/);
+  assert.match(html, /guideScanState="ready";guideScanCount=scan\.files\.length/);
+  assert.match(html, /guideScanState="error";guideScanCount=0/);
+  assert.match(html, /guideRuntimePhase=data\.hrp\?\.phase/);
+  assert.match(html, /guideLastRun=\(data\.runs\|\|\[\]\)\.find/);
+  assert.match(html, /function updateWorkflowGuide\(\)/);
+  assert.match(html, /没有检测到关联报告/);
+});
