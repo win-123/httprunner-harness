@@ -2113,6 +2113,7 @@ if (agentPanel && window.httprunnerAgent) {
     {id:"project",label:"项目与 Agent"},
     {id:"execute",label:"测试执行"},
     {id:"browser",label:"内置浏览器"},
+    {id:"convert",label:"格式转换"},
     {id:"api",label:"API 编排"},
     {id:"workflow",label:"可视化工作流"},
     {id:"services",label:"HttpRunner 服务"},
@@ -2154,6 +2155,21 @@ if (agentPanel && window.httprunnerAgent) {
       <div id="browserStatus" class="browser-status" role="status" aria-live="polite">浏览器已就绪，请输入网址开始访问。</div>
       <div id="workbenchBrowserViewport" class="browser-viewport" aria-label="网页显示区域"></div>
     </section>`;
+  const convertPanel=panels.get("convert");
+  convertPanel.innerHTML=\`
+    <section class="card" aria-label="HttpRunner 格式转换">
+      <h2>HttpRunner 格式转换</h2>
+      <p class="muted">调用应用内置的原生 hrp convert，不需要安装或运行外部命令。转换结果默认保存到当前项目的 testcases/converted/。</p>
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+        <div><label for="convertInput">项目内输入文件路径</label><input id="convertInput" maxlength="1024" placeholder="例如：recordings/login.har"></div>
+        <div><label for="convertFrom">输入格式</label><select id="convertFrom"><option value="har">HAR</option><option value="postman">Postman Collection</option><option value="curl">cURL（.txt / .curl）</option><option value="json">HttpRunner JSON</option><option value="yaml">HttpRunner YAML</option></select></div>
+        <div><label for="convertTo">输出格式</label><select id="convertTo"><option value="yaml">HttpRunner YAML</option><option value="json">HttpRunner JSON</option><option value="pytest">Pytest</option></select></div>
+        <div><label>输出目录</label><div class="status">testcases/converted/（自动创建）</div></div>
+      </div>
+      <div class="actions"><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
+      <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件并确认格式后开始转换。</div>
+      <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
+    </section>\`;
   const browserView=document.getElementById("workbenchBrowserViewport");
   const browserAddress=document.getElementById("browserAddress");
   const browserStatus=document.getElementById("browserStatus");
@@ -2212,6 +2228,48 @@ if (agentPanel && window.httprunnerAgent) {
     window.addEventListener("scroll",scheduleBrowserBounds,true);
     scheduleBrowserBounds();
   }
+  const convertStart=document.getElementById("convertStart");
+  const convertStatus=document.getElementById("convertStatus");
+  const convertOutput=document.getElementById("convertOutput");
+  let convertEvents=null;
+  document.getElementById("convertRefresh").addEventListener("click",async()=>{
+    try{
+      const response=await fetch("/api/testcases",{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"刷新用例失败");
+      convertStatus.textContent="项目用例已刷新："+data.files.length+" 个 YAML/JSON 文件。转换结果位于 testcases/converted/。";
+      await refresh();
+    }catch(error){convertStatus.textContent="刷新失败："+error.message}
+  });
+  convertStart.addEventListener("click",async()=>{
+    const inputPath=document.getElementById("convertInput").value.trim();
+    const from=document.getElementById("convertFrom").value;
+    const to=document.getElementById("convertTo").value;
+    if(!inputPath){convertStatus.textContent="请先填写项目内的输入文件路径。";return}
+    if(to==="pytest"&&!["json","yaml"].includes(from)){convertStatus.textContent="Pytest 输出仅支持 HttpRunner JSON/YAML 输入。";return}
+    convertStart.disabled=true;convertOutput.textContent="正在提交转换任务…";
+    try{
+      const response=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath,from,to})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"无法启动转换");
+      convertStatus.textContent="转换任务已进入队列："+result.id+"；输出目录："+result.outputDirectory;
+      convertEvents?.close();
+      convertEvents=new EventSource("/api/runs/"+encodeURIComponent(result.id)+"/events");
+      convertEvents.onmessage=async event=>{
+        const item=JSON.parse(event.data);
+        if(item.type==="log")convertOutput.textContent+=item.text;
+        else if(item.type==="error"){convertOutput.textContent+="\\n转换错误："+item.message;convertStatus.textContent="转换失败："+item.message}
+        else if(item.type==="status")convertStatus.textContent="转换任务状态："+item.status;
+        else if(item.type==="complete"){
+          convertStatus.textContent=item.status==="succeeded"?"转换完成。结果已保存到 testcases/converted/。":"转换未成功，退出码："+item.exitCode;
+          convertOutput.textContent+="\\n任务结束："+item.status+" · exit "+item.exitCode;
+          convertEvents.close();convertEvents=null;convertStart.disabled=false;
+          await refresh();
+        }
+      };
+      convertEvents.onerror=()=>{if(convertEvents){convertStatus.textContent+="（正在重新连接转换日志…）"}};
+    }catch(error){convertStatus.textContent="转换启动失败："+error.message;convertStart.disabled=false}
+  });
   function category(node){
     const id=node.id||"";
     if(id==="projectManager"||id==="agentWorkbench")return "project";
