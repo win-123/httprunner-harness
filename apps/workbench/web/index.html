@@ -581,7 +581,8 @@ function locateCurrentGuideStep(){
   if(!hasProject)return focusGuideTarget("projectOpen","项目与 Agent");
   if(guideScanState==="error"||guideScanState==="idle"||guideScanState==="scanning"||!hasCases)return focusGuideTarget("refresh","测试执行");
   if(!hasCase)return focusGuideTarget("case","测试执行");
-  if(runtimeBlocked||!runtimeReady)return focusGuideTarget("runtimeRetry","HttpRunner 服务")||focusGuideTarget("health","测试执行");
+  if(runtimeBlocked)return focusGuideTarget("runtimeRetry","测试执行")||focusGuideTarget("health","测试执行");
+  if(!runtimeReady)return focusGuideTarget("health","测试执行");
   if(activeRunIdForGuide()||guideExecutionState==="running")return focusGuideTarget("logs","测试执行");
   if(guideLastRun||guideExecutionState==="done")return focusGuideTarget("history","文件与报告");
   return focusGuideTarget("run","测试执行");
