@@ -363,6 +363,9 @@ jobs:
           [[ " $architectures " == *" x86_64 "* ]]
           [[ " $architectures " == *" arm64 "* ]]
       - name: Build desktop installer
+        timeout-minutes: 40
+        env:
+          DEBUG: electron-builder
         run: npm run desktop:dist -- --mac dmg zip --universal --publish never
       - name: Verify Universal app contains both Mach-O architectures
         shell: bash
