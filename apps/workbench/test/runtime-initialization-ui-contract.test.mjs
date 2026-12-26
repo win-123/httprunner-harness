@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createWorkflowGuideNavigator, resolveWorkflowGuideTarget } from "../src/workflow-guide-navigation.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const [html, server, lifecycle, routes] = await Promise.all([
@@ -78,8 +79,9 @@ test("workflow guide exposes a contextual next-step locator without auto-running
 });
 
 test("workflow guide keeps runtime recovery focus inside the visible execution tab", () => {
-  assert.match(html, /if\(runtimeBlocked\)return focusGuideTarget\("runtimeRetry","测试执行"\)\|\|focusGuideTarget\("health","测试执行"\)/);
-  assert.match(html, /if\(!runtimeReady\)return focusGuideTarget\("health","测试执行"\)/);
+  assert.match(html, /runtimePhase:guideRuntimePhase/);
+  assert.match(html, /guideNavigator\.locate\(\)/);
+  assert.match(html, /function resolveWorkflowGuideTarget\(/);
   assert.doesNotMatch(html, /focusGuideTarget\("runtimeRetry","HttpRunner 服务"\)/);
 });
 
@@ -90,5 +92,55 @@ test("workflow guide navigation buttons target the existing workspace tabs", () 
   assert.match(html, /activateGuideTab\("文件与报告"\)/);
   assert.match(html, /activateGuideTab\("项目与 Agent"\)/);
   assert.match(html, /activateGuideTab\("测试执行"\)/);
-  assert.match(html, /querySelectorAll\("\.workspace-tab"\)/);
+  assert.match(html, /guideNavigator\.activate\(label\)/);
+});
+
+
+function makeGuideDocument(elementIds = []) {
+  const events = [];
+  const elements = new Map(elementIds.map(id => [id, {
+    focus: options => events.push(["focus", id, options]),
+    scrollIntoView: options => events.push(["scroll", id, options]),
+    click: () => events.push(["click", id]),
+    textContent: id
+  }]));
+  const tabs = ["项目与 Agent", "测试执行", "文件与报告"].map(label => ({
+    textContent: label,
+    click: () => events.push(["tab-click", label]),
+    focus: () => events.push(["tab-focus", label])
+  }));
+  return {
+    events,
+    getElementById: id => elements.get(id) || null,
+    querySelectorAll: selector => selector === ".workspace-tab" ? tabs : []
+  };
+}
+
+test("workflow guide resolves every live-state branch to the correct control", () => {
+  const base = { workspacePath: "/work", scanState: "ready", scanCount: 2, caseSelected: true, runtimePhase: "ready", healthText: "", running: false, hasLastRun: false, executionState: "idle" };
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, workspacePath: ""}), {id:"projectOpen",tab:"项目与 Agent"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"scanning"}), {id:"refresh",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"error"}), {id:"refresh",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, caseSelected:false}), {id:"case",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, runtimePhase:"error"}), {id:"runtimeRetry",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, runtimePhase:"initializing"}), {id:"health",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, running:true}), {id:"logs",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, hasLastRun:true}), {id:"history",tab:"文件与报告"});
+  assert.deepEqual(resolveWorkflowGuideTarget(base), {id:"run",tab:"测试执行"});
+});
+
+test("workflow guide navigation performs real tab click, focus and target scrolling", () => {
+  const doc = makeGuideDocument(["run"]);
+  const navigator = createWorkflowGuideNavigator({document:doc,getElement:id=>doc.getElementById(id),getState:()=>({workspacePath:"/work",scanState:"ready",scanCount:1,caseSelected:true,runtimePhase:"ready"})});
+  assert.equal(navigator.locate(), true);
+  assert.deepEqual(doc.events.map(event=>event.slice(0,2)), [
+    ["tab-click","测试执行"], ["tab-focus","测试执行"], ["focus","run"], ["scroll","run"]
+  ]);
+});
+
+test("workflow guide navigation does not report success when the target control is missing", () => {
+  const doc = makeGuideDocument([]);
+  const navigator = createWorkflowGuideNavigator({document:doc,getElement:id=>doc.getElementById(id),getState:()=>({workspacePath:"/work",scanState:"ready",scanCount:1,caseSelected:true,runtimePhase:"ready"})});
+  assert.equal(navigator.locate(), false);
+  assert.deepEqual(doc.events.slice(0,2).map(event=>event[0]), ["tab-click","tab-focus"]);
 });

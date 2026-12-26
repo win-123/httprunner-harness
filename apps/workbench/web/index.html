@@ -336,6 +336,7 @@ teststeps:
 </div>
 <script type="module">
 import { buildApiTestStep, parseApiExtract, parseApiValidate } from "./api-case-builder.mjs";
+import { createWorkflowGuideNavigator } from "./workflow-guide-navigation.mjs";
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
@@ -564,35 +565,25 @@ function updateWorkflowGuide(){
   overall.textContent="第 3 / 4 步";next.textContent="下一步：确认报告选项后点击“开始执行”。执行期间可查看实时日志，完成后自动检查执行历史和报告。";
 }
 function activeRunIdForGuide(){return !!active;}
-function focusGuideTarget(id,tab){
-  if(tab)activateGuideTab(tab);
-  const target=$(id);
-  if(!target)return false;
-  target.focus({preventScroll:false});
-  target.scrollIntoView?.({behavior:"smooth",block:"center"});
-  return true;
-}
-function locateCurrentGuideStep(){
-  const hasProject=!!guideWorkspacePath;
-  const hasCases=guideScanState==="ready"&&guideScanCount>0;
-  const hasCase=!!$("case")?.value;
-  const runtimeReady=guideRuntimePhase==="ready"||/hrp 已连接/.test($("health")?.textContent||"");
-  const runtimeBlocked=guideRuntimePhase==="error"||/检查失败|运行环境异常/.test($("health")?.textContent||"");
-  if(!hasProject)return focusGuideTarget("projectOpen","项目与 Agent");
-  if(guideScanState==="error"||guideScanState==="idle"||guideScanState==="scanning"||!hasCases)return focusGuideTarget("refresh","测试执行");
-  if(!hasCase)return focusGuideTarget("case","测试执行");
-  if(runtimeBlocked)return focusGuideTarget("runtimeRetry","测试执行")||focusGuideTarget("health","测试执行");
-  if(!runtimeReady)return focusGuideTarget("health","测试执行");
-  if(activeRunIdForGuide()||guideExecutionState==="running")return focusGuideTarget("logs","测试执行");
-  if(guideLastRun||guideExecutionState==="done")return focusGuideTarget("history","文件与报告");
-  return focusGuideTarget("run","测试执行");
-}
+const guideNavigator=createWorkflowGuideNavigator({
+  document,
+  getElement:id=>$(id),
+  getState:()=>({
+    workspacePath:guideWorkspacePath,
+    scanState:guideScanState,
+    scanCount:guideScanCount,
+    caseSelected:!!$("case")?.value,
+    runtimePhase:guideRuntimePhase,
+    healthText:$("health")?.textContent||"",
+    running:activeRunIdForGuide()||guideExecutionState==="running",
+    hasLastRun:!!guideLastRun,
+    executionState:guideExecutionState
+  })
+});
+function focusGuideTarget(id,tab){return guideNavigator.focus(id,tab);}
+function locateCurrentGuideStep(){return guideNavigator.locate();}
 $("guideFocusNext")?.addEventListener("click",locateCurrentGuideStep);
-function activateGuideTab(label){
-  const button=[...document.querySelectorAll(".workspace-tab")].find(item=>item.textContent.trim()===label);
-  if(button){button.click();button.focus();return true;}
-  return false;
-}
+function activateGuideTab(label){return guideNavigator.activate(label);}
 $("guideGoReports")?.addEventListener("click",()=>activateGuideTab("文件与报告"));
 $("guideGoProject")?.addEventListener("click",()=>activateGuideTab("项目与 Agent"));
 $("guideGoExecute")?.addEventListener("click",()=>activateGuideTab("测试执行"));
