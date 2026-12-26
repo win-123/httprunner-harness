@@ -22,6 +22,7 @@ on:
       - "scripts/verify-windows-app-architecture.mjs"
       - "scripts/verify-windows-app-architecture.test.mjs"
       - "scripts/verify-packaged-workspaces.mjs"
+      - "scripts/verify-packaged-desktop-launch.mjs"
       - "package.json"
       - "package-lock.json"
       - "electron-builder.yml"
@@ -401,6 +402,11 @@ jobs:
           asar_file="$(find "$temp_dir" -type f -path '*/Contents/Resources/app.asar' -print -quit)"
           test -n "$asar_file"
           node scripts/verify-packaged-workspaces.mjs "$asar_file"
+          app_bundle="$(find "$temp_dir" -type d -name 'HttpRunner Harness.app' -print -quit)"
+          test -n "$app_bundle"
+          executable="$app_bundle/Contents/MacOS/HttpRunner Harness"
+          test -x "$executable"
+          node scripts/verify-packaged-desktop-launch.mjs "$executable"
       - name: Verify expected installer outputs
         env:
           DESKTOP_TARGET_PLATFORM: macos-universal
