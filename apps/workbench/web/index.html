@@ -579,6 +579,7 @@ async function refresh(){
     $("hint").textContent=`当前工作区：${data.workspace}\n运行环境状态已更新，正在单独扫描用例目录…`;
     select.replaceChildren();
     const loading=document.createElement("option");loading.value="";loading.textContent="正在扫描用例目录…";select.append(loading);
+    guideScanState="scanning";guideScanCount=0;updateWorkflowGuide();
     const scanResponse=await fetch("/api/testcases",{signal:AbortSignal.timeout(10000)});
     const scan=await scanResponse.json();
     if(generation!==refreshGeneration)return;
@@ -590,6 +591,7 @@ async function refresh(){
     const notes=[];
     if(scan.truncated)notes.push("扫描达到安全上限，当前仅显示部分结果；可缩小项目目录后重试。");
     if(scan.warnings?.length)notes.push(scan.warnings.slice(0,3).join("；"));
+    guideScanState="ready";guideScanCount=scan.files.length;updateWorkflowGuide();
     $("hint").textContent=`当前工作区：${scan.workspace}\n扫描到 ${scan.files.length} 个候选用例，检查 ${scan.visitedEntries} 个目录项，耗时 ${scan.durationMs} ms。${notes.length?"\n"+notes.join("\n"):""}${data.hrp.available?"":"\n应用内 HttpRunner 运行时仍在准备中；用例列表与运行时状态已分离。"}`;
   }catch(error){
     if(generation!==refreshGeneration)return;
