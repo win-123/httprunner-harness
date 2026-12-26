@@ -79,6 +79,23 @@ test("workflow guide renders a clickable horizontal five-step progress navigator
   assert.ok(html.includes('guideStepReport:{id:"history",tab:"文件与报告"}'));
 });
 
+
+test("each workflow step explains the action and its completion criteria", () => {
+  for (const id of ["guideStepProject","guideStepCase","guideStepRuntime","guideStepRun","guideStepReport"]) {
+    const start=html.indexOf('id="'+id+'"');
+    const end=html.indexOf("</article>",start);
+    const card=html.slice(start,end);
+    assert.match(card,/guide-detail/);
+    assert.match(card,/要做：/);
+    assert.match(card,/完成标准：/);
+  }
+  assert.match(html,/testcases\//);
+  assert.match(html,/选择 YAML \/ JSON 用例/);
+  assert.match(html,/重试运行时初始化/);
+  assert.match(html,/开始执行/);
+  assert.match(html,/执行历史/);
+});
+
 test("workflow guide exposes the extracted contextual locator without auto-running tests", () => {
   assert.match(html, /id="guideFocusNext"/);
   assert.match(html, /function locateCurrentGuideStep\(\)/);
