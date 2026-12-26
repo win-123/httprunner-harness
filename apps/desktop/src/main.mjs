@@ -145,12 +145,17 @@ async function createWindow(port) {
   // Keep packaged-renderer failures in the user's application data directory.
   // This captures ReferenceErrors (including "workbench is not defined") with
   // their source file and line, rather than relying on a visible DevTools console.
-  window.webContents.on("console-message", (event, legacyDetails) => {
-    // Electron 38 exposes console-message fields on the event itself. Older
-    // Electron releases supplied them as the second callback argument.
-    // Accept both shapes so packaged diagnostics never silently discard the
-    // renderer errors that explain a failed workbench module initialization.
-    const details = legacyDetails || event;
+  window.webContents.on("console-message", (event, detailsOrLevel, legacyMessage, legacyLine, legacySource) => {
+    // Electron's deprecated callback can still deliver (event, level, message,
+    // line, sourceId), including on Electron 38. The replacement callback
+    // delivers a details object; some builds also expose fields on event.
+    // Normalize every supported shape so a failed module import is not hidden
+    // behind an empty renderer diagnostic list.
+    const details = detailsOrLevel && typeof detailsOrLevel === "object"
+      ? detailsOrLevel
+      : Number.isInteger(detailsOrLevel)
+        ? { level: detailsOrLevel, message: legacyMessage, lineNumber: legacyLine, sourceId: legacySource }
+        : event;
     // Chromium console levels: 0=verbose, 1=info, 2=warning, 3=error.
     if (!details || !Number.isInteger(details.level) || details.level < 2) return;
     const diagnostic = {
