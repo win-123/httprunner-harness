@@ -11,9 +11,24 @@ import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
 import { createEmbeddedBrowserController } from "./embedded-browser-controller.mjs";
 import { createProjectTemplate } from "./project-template.mjs";
-import { access, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+async function writeDesktopDiagnostic(kind, details = {}) {
+  try {
+    const directory = path.join(app.getPath("userData"), "logs");
+    await mkdir(directory, { recursive: true });
+    const record = {
+      timestamp: new Date().toISOString(),
+      kind,
+      ...details,
+    };
+    await appendFile(path.join(directory, "desktop-diagnostics.log"), JSON.stringify(record) + "\n", { mode: 0o600 });
+  } catch (error) {
+    console.error("[desktop] Could not persist diagnostic record:", error);
+  }
+}
 let server;
 let mainWindow;
 let shutdownWorkbench;
@@ -125,6 +140,31 @@ async function createWindow(port) {
     },
   });
   mainWindow = window;
+  // Keep packaged-renderer failures in the user's application data directory.
+  // This captures ReferenceErrors (including "workbench is not defined") with
+  // their source file and line, rather than relying on a visible DevTools console.
+  window.webContents.on("console-message", (_event, details) => {
+    if (details?.level !== 2) return;
+    void writeDesktopDiagnostic("renderer-console-error", {
+      message: String(details.message || "").slice(0, 12000),
+      source: String(details.sourceId || "").slice(0, 2000),
+      line: Number.isInteger(details.lineNumber) ? details.lineNumber : null,
+    });
+  });
+  window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    void writeDesktopDiagnostic("renderer-load-failed", {
+      errorCode,
+      errorDescription: String(errorDescription || "").slice(0, 2000),
+      url: String(validatedURL || "").slice(0, 2000),
+      isMainFrame: Boolean(isMainFrame),
+    });
+  });
+  window.webContents.on("render-process-gone", (_event, details) => {
+    void writeDesktopDiagnostic("renderer-process-gone", {
+      reason: details?.reason || "unknown",
+      exitCode: Number.isInteger(details?.exitCode) ? details.exitCode : null,
+    });
+  });
   embeddedBrowserController?.attach(window);
   window.webContents.setWindowOpenHandler(({ url }) => {
     const decision = getWorkbenchWindowOpenDecision(url, port);
