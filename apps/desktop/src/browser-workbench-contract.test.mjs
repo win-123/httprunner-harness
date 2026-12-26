@@ -34,10 +34,10 @@ test("embedded browser delegates URL normalization to the isolated preload API",
   assert.match(main, /embeddedBrowserController\?\.detach/);
 });
 
-test("embedded browser UI blocks non-web navigation and popups", async () => {
-  const html = await read("apps/workbench/web/index.html");
-  assert.match(html, /will-navigate/);
-  assert.match(html, /will-redirect/);
-  assert.match(html, /new-window/);
-  assert.match(html, /target\.protocol!=="http:"&&target\.protocol!=="https:"/);
+test("embedded browser controller blocks non-web navigation and popups", async () => {
+  const controller = await read("apps/desktop/src/embedded-browser-controller.mjs");
+  assert.match(controller, /will-navigate/);
+  assert.match(controller, /will-redirect/);
+  assert.match(controller, /setWindowOpenHandler/);
+  assert.match(controller, /url\.protocol === "http:" \|\| url\.protocol === "https:"/);
 });
