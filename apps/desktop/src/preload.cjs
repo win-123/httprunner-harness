@@ -1,9 +1,21 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const { normalizeBrowserAddress } = require("./browser-navigation.cjs");
+
 
 // Expose only narrow Agent operations; no Node.js, filesystem, shell, or generic IPC.
 contextBridge.exposeInMainWorld("httprunnerBrowser", Object.freeze({
-  normalizeAddress: value => normalizeBrowserAddress(value),
+  navigate: address => ipcRenderer.invoke("httprunner-browser:navigate", address),
+  back: () => ipcRenderer.invoke("httprunner-browser:back"),
+  forward: () => ipcRenderer.invoke("httprunner-browser:forward"),
+  reload: () => ipcRenderer.invoke("httprunner-browser:reload"),
+  stop: () => ipcRenderer.invoke("httprunner-browser:stop"),
+  getState: () => ipcRenderer.invoke("httprunner-browser:state"),
+  setBounds: bounds => ipcRenderer.invoke("httprunner-browser:bounds", bounds),
+  onState: callback => {
+    if (typeof callback !== "function") throw new TypeError("Browser state callback must be a function.");
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on("httprunner-browser:state", listener);
+    return () => ipcRenderer.removeListener("httprunner-browser:state", listener);
+  },
 }));
 
 contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
