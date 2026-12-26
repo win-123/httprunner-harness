@@ -115,10 +115,15 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
 
   function updateBounds(event, value) {
     const window = requireTrustedWindow(event);
-    const browserView = ensureView(window);
     bounds = safeBounds(value, window.getContentSize());
-    browserView.setBounds(bounds);
     visible = bounds.width > 0 && bounds.height > 0 && value.visible !== false;
+    // Do not create a Chromium guest just to measure an inactive/hidden tab.
+    if (!view && !visible) {
+      ownerWindow = window;
+      return { bounds, visible };
+    }
+    const browserView = ensureView(window);
+    browserView.setBounds(bounds);
     browserView.setVisible(visible);
     return { bounds, visible };
   }
@@ -160,15 +165,17 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
 
   function attach(window) {
     if (!window || window.isDestroyed()) throw new Error("A live workbench window is required.");
-    ensureView(window);
+    ownerWindow = window;
   }
 
   function detach(window) {
-    if (!view || ownerWindow !== window) return;
+    if (ownerWindow !== window) return;
     visible = false;
-    try { view.setVisible(false); } catch {}
-    try { window.contentView.removeChildView(view); } catch {}
-    try { view.webContents.close(); } catch {}
+    if (view) {
+      try { view.setVisible(false); } catch {}
+      try { window.contentView.removeChildView(view); } catch {}
+      try { view.webContents.close(); } catch {}
+    }
     view = null;
     ownerWindow = null;
     bounds = { x: 0, y: 0, width: 0, height: 0 };
