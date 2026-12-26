@@ -132,7 +132,7 @@ export function convertJMeterJmx(source, { namePrefix = "JMeter" } = {}) {
   const steps = [];
   let baseUrl = "";
   samplers.forEach((sampler, index) => {
-    const hashTree = sampler.parentNode?.nextSibling;
+    let hashTree = sampler.nextSibling;\n  while (hashTree && hashTree.nodeType !== 1) hashTree = hashTree.nextSibling;
     const converted = convertSampler(sampler, hashTree, index + 1, warnings);
     if (!converted) return;
     if (converted.baseUrl) {
