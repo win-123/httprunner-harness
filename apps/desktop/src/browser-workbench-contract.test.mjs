@@ -11,7 +11,7 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   const html = await read("apps/workbench/web/index.html");
   const module = await read("apps/workbench/web/workbench.mjs");
   assert.ok(html.includes('<script type="module" src="/workbench.mjs"></script>'));
-  assert.ok(module.includes('{id:"browser",label:"内置浏览器"}'));
+  assert.ok(module.includes('{id:"browser",label:"内置浏览器",description:'));
   for (const control of ["workbenchBrowserViewport","browserNavigate","browserBack","browserForward","browserReload","browserStop","requestAnimationFrame"]) assert.ok(module.includes(control));
   assert.ok(module.includes("setBounds({"));
   assert.ok(module.includes("browserAvailable=Boolean(window.httprunnerBrowser"));
