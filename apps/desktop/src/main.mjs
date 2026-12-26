@@ -142,6 +142,7 @@ async function createWindow(port) {
     title: "HttpRunner Harness",
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
+      webviewTag: true,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -149,6 +150,43 @@ async function createWindow(port) {
     },
   });
   mainWindow = window;
+  // The workbench is trusted local UI. External pages are isolated in Electron
+  // webview guests and never inherit the workbench's preload or Node privileges.
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    const partitionAllowed = params.partition === "persist:httprunner-harness-browser";
+    let sourceAllowed = false;
+    try {
+      const source = new URL(params.src || "about:blank");
+      sourceAllowed = source.protocol === "http:" || source.protocol === "https:" || source.href === "about:blank";
+    } catch {}
+    if (!partitionAllowed || !sourceAllowed) {
+      event.preventDefault();
+      return;
+    }
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+  });
+  window.webContents.on("did-attach-webview", (_event, guestContents) => {
+    guestContents.setWindowOpenHandler(({ url }) => {
+      try {
+        const target = new URL(url);
+        if (target.protocol === "https:" || target.protocol === "http:") {
+          void shell.openExternal(target.href);
+        }
+      } catch {}
+      return { action: "deny" };
+    });
+    guestContents.on("will-navigate", (event, url) => {
+      try {
+        const target = new URL(url);
+        if (target.protocol !== "https:" && target.protocol !== "http:") event.preventDefault();
+      } catch { event.preventDefault(); }
+    });
+  });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const decision = getWorkbenchWindowOpenDecision(url, port);
     if (decision.action === "external") void shell.openExternal(decision.url);
