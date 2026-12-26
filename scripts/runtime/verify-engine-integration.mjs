@@ -857,7 +857,7 @@ try {
   console.log(JSON.stringify({ integrationStage: "convert-curl-import" }));
   const curlImportPath = path.join(workspace, "harness-curl-import.txt");
   await writeFile(curlImportPath,
-    `curl -X POST "${baseUrl}/request-shapes?source=curl-import" -H "X-Harness-Test: curl-import" -H "Content-Type: application/json" -d '{"from":"curl","enabled":true}'\\n`);
+    `curl -X POST "${baseUrl}/request-shapes?source=curl-import" -H "X-Harness-Test: curl-import" -H "Content-Type: application/json" -d '{"from":"curl","enabled":true}'\n`);
   const curlJsonOutputDir = path.join(workspace, "curl-import-json-output");
   await mkdir(curlJsonOutputDir, { recursive: true });
   const curlJsonConversion = await engine.executeCommand("convert", [
@@ -887,7 +887,7 @@ try {
   ], { cwd: workspace, timeoutMs: 30000 });
   assert.equal(curlYamlConversion.status, "succeeded",
     "pinned hrp convert must convert cURL input to YAML: " + JSON.stringify(curlYamlConversion));
-  const curlYamlNames = (await readdir(curlYamlOutputDir)).filter(name => /\\.ya?ml$/i.test(name));
+  const curlYamlNames = (await readdir(curlYamlOutputDir)).filter(name => /\.ya?ml$/i.test(name));
   assert.equal(curlYamlNames.length, 1, "cURL -> YAML must create exactly one testcase");
   const curlYamlPath = path.join(curlYamlOutputDir, curlYamlNames[0]);
   const curlYamlText = await readFile(curlYamlPath, "utf8");
