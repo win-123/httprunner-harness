@@ -9,7 +9,20 @@
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e8edf5;background:#0b1020;font-synthesis:none}
 *{box-sizing:border-box}body{margin:0;min-height:100vh}button,select{font:inherit}
 .shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
-aside{background:#10182b;border-right:1px solid #24304a;padding:24px 16px}
+aside{background:#10182b;border-right:1px solid #24304a;padding:22px 14px}
+.workbench-rail{position:sticky;top:0;height:100vh;min-height:620px;display:flex;flex-direction:column;overflow:auto}
+.rail-project{display:grid;gap:7px;margin-top:26px;padding:13px;background:#17243a;border:1px solid #2b3d5a;border-radius:11px;min-width:0}
+.rail-section-label{margin:19px 0 8px;color:#8296b4;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.rail-project .rail-section-label{margin:0}
+.rail-project strong{font-size:13px;overflow-wrap:anywhere;color:#e8edf5}
+.rail-project>span{font-size:11px;line-height:1.5;color:#94a4bd;overflow-wrap:anywhere}
+.rail-project button{padding:8px 10px;font-size:11px}
+.rail-nav{display:grid;gap:4px}
+.rail-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;text-align:left;background:transparent;color:#aebed5;font-size:12px;border:1px solid transparent}
+.rail-nav button span{width:17px;text-align:center;color:#91a9d1}
+.rail-nav button:hover,.rail-nav button[aria-current="page"]{background:#1a2943;border-color:#304666;color:#f1f5ff}
+.rail-nav button[aria-current="page"] span{color:#9dbaff}
+.rail-footer{margin-top:auto;padding-top:16px;color:#647895;font-size:10px;line-height:1.5}
 .brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:750;letter-spacing:.02em}.brand img{width:42px;height:42px;flex:0 0 42px;object-fit:contain}.sub{color:#8fa1bd;font-size:12px;margin-top:6px}
 .nav{margin-top:38px;color:#8fa1bd;font-size:12px;text-transform:uppercase;letter-spacing:.12em}
 .navitem{margin-top:12px;padding:11px 12px;border-radius:9px;background:#1a2943;color:#fff}
@@ -76,12 +89,37 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .browser-viewport{display:block;width:100%;height:calc(100vh - 290px);min-height:420px;background:#fff;border:1px solid #263651;border-radius:10px}
 .browser-empty{padding:10px 12px;background:#17243a;border-radius:8px;color:#aebed5;font-size:12px;line-height:1.6}
 @media(max-width:900px){.workspace-tabs{top:0;margin-left:-18px;margin-right:-18px;padding-left:18px;padding-right:18px}.workspace-tab{padding:9px 13px}}
-\n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
+\n@media(min-width:901px) and (max-width:1150px){.shell{grid-template-columns:205px minmax(0,1fr)}aside{padding:18px 10px}main{padding:22px 18px}.rail-nav button{padding:8px;font-size:11px}}\n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
 </head>
 <body>
 <div class="shell">
-<aside><div class="brand"><img src="/logo.svg" alt="YonDiF 自动化平台标志"><span>HttpRunner Harness</span></div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">项目管理</div><div class="navitem">当前项目 · 测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
+<aside class="workbench-rail">
+  <div class="brand"><img src="/logo.svg" alt="HttpRunner Harness 标志"><span>HttpRunner Harness</span></div>
+  <div class="sub">AI Test Agent · 桌面测试工作台</div>
+  <section class="rail-project" aria-label="当前项目">
+    <div class="rail-section-label">当前项目</div>
+    <strong id="railProjectName">尚未选择项目</strong>
+    <span id="railProjectPath">打开或新建一个 HttpRunner 项目</span>
+    <button type="button" class="secondary" data-workbench-target="project">项目管理</button>
+  </section>
+  <nav class="rail-nav" aria-label="工作台快捷导航">
+    <div class="rail-section-label">测试工作区</div>
+    <button type="button" data-workbench-target="execute"><span>▶</span> 测试执行</button>
+    <button type="button" data-workbench-target="browser"><span>◎</span> 内置浏览器</button>
+    <button type="button" data-workbench-target="api"><span>⌘</span> API 编排</button>
+    <button type="button" data-workbench-target="convert"><span>⇄</span> 格式转换</button>
+    <button type="button" data-workbench-target="workflow"><span>⑂</span> 可视化工作流</button>
+    <div class="rail-section-label">运行与结果</div>
+    <button type="button" data-workbench-target="services"><span>⚙</span> HttpRunner 服务</button>
+    <button type="button" data-workbench-target="uixt"><span>▣</span> UI 自动化</button>
+    <button type="button" data-workbench-target="python"><span>⌘</span> Python 环境</button>
+    <button type="button" data-workbench-target="workspace"><span>▤</span> 文件与报告</button>
+    <div class="rail-section-label">智能助手</div>
+    <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench"><span>✦</span> AI Test Agent</button>
+  </nav>
+  <div class="rail-footer">本地工作区 · 应用托管运行时</div>
+</aside>
 <main>
 <div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health" tabindex="-1">正在检查运行环境…</div></div>
 
@@ -2298,8 +2336,37 @@ if (agentPanel && window.httprunnerAgent) {
       panels.get(item.id).hidden=!selected;
     }
     try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
+    for(const shortcut of document.querySelectorAll("[data-workbench-target]")){
+      const selected=shortcut.dataset.workbenchTarget===id;
+      shortcut.setAttribute("aria-current",selected?"page":"false");
+    }
+    if(id==="project"){
+      const focusId=document.querySelector('[data-workbench-focus="agentWorkbench"]:focus')?.dataset.workbenchFocus;
+      if(focusId)document.getElementById(focusId)?.scrollIntoView({behavior:"smooth",block:"start"});
+    }
     if(browserAvailable)scheduleBrowserBounds();
   }
+  document.querySelectorAll("[data-workbench-target]").forEach(shortcut=>{
+    shortcut.addEventListener("click",()=>{
+      activate(shortcut.dataset.workbenchTarget);
+      if(shortcut.dataset.workbenchFocus)requestAnimationFrame(()=>document.getElementById(shortcut.dataset.workbenchFocus)?.scrollIntoView({behavior:"smooth",block:"start"}));
+    });
+  });
+  const railProjectName=document.getElementById("railProjectName");
+  const railProjectPath=document.getElementById("railProjectPath");
+  const syncRailProject=()=>{
+    const source=document.getElementById("projectName");
+    const value=source?.textContent?.trim();
+    if(value&&value!=="读取当前项目…"){
+      railProjectName.textContent=value;
+      railProjectPath.textContent="当前工作区已连接";
+    }
+  };
+  const projectNameNode=document.getElementById("projectName");
+  if(projectNameNode&&typeof MutationObserver!=="undefined"){
+    new MutationObserver(syncRailProject).observe(projectNameNode,{childList:true,subtree:true,characterData:true});
+  }
+  syncRailProject();
   tabs.addEventListener("keydown",event=>{
     if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
     event.preventDefault();
