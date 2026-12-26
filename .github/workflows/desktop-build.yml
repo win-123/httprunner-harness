@@ -9,6 +9,7 @@ on:
       - "apps/agent-sidecar/**"
       - "scripts/package-agent-sidecar.mjs"
       - "apps/workbench/**"
+      - "tests/workbench.test.mjs"
       - "packages/**"
       - "plugins/**"
       - "scripts/runtime/**"
