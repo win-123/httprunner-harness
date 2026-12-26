@@ -483,6 +483,7 @@ async function updateProjectDisplay(workspace){
 }
 async function switchProject(action){
   const status=$("projectStatus");
+  const previousWorkspace=guideWorkspacePath;
   status.textContent="正在切换项目…";
   $("projectOpen").disabled=true;$("projectCreate").disabled=true;
   $("projectCreateConfirm").disabled=true;
@@ -490,6 +491,13 @@ async function switchProject(action){
     if(!window.httprunnerProjects)throw new Error("当前不是桌面应用环境，项目目录选择功能不可用。");
     const result=await action();
     if(result.canceled){status.textContent="已取消，当前项目未改变。";return false;}
+    const nextWorkspace=String(result.workspace||"");
+    if(previousWorkspace && nextWorkspace!==previousWorkspace){
+      guideLastRun=null;guideExecutionState="idle";guideExecutionMessage="";
+      guideScanState="idle";guideScanCount=0;
+      guideWorkspacePath=nextWorkspace;
+      updateWorkflowGuide();
+    }
     await updateProjectDisplay(result.workspace);
     await refreshRecentProjects(result.workspace);
     status.textContent="项目已切换："+result.workspace+(result.agent?.state==="ready"?"；DeepSeek Harness Agent 已同步到当前项目。":result.agent?.state==="error"?"；但 Agent 切换失败："+result.agent.message+"。HttpRunner 项目工作台仍可使用。":"；Agent 未配置，HttpRunner 项目工作台可正常使用。");
@@ -1015,8 +1023,19 @@ async function refreshHistory(){
     const data=await r.json();const archiveUsage=archiveResponse.ok?await archiveResponse.json():null;
     if(queueResponse.ok)renderRunQueue(await queueResponse.json());
     renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);
-    guideLastRun=(data.runs||[]).find(run=>run.kind!=="uixt")||null;
+    const workspace=guideWorkspacePath.replace(/[\\\\/]+$/,"");
+    const isInsideWorkspace=value=>{
+      if(typeof value!=="string"||!workspace)return false;
+      const normalized=value.replace(/\\\\/g,"/");
+      const root=workspace.replace(/\\\\/g,"/").replace(/\\/+$/,"");
+      return normalized===root||normalized.startsWith(root+"/");
+    };
+    guideLastRun=(data.runs||[]).find(run=>run.kind!=="uixt"&&(
+      isInsideWorkspace(run.testcase?.path)||
+      (run.reports||[]).some(report=>isInsideWorkspace(report.path))
+    ))||null;
     if(guideLastRun){guideExecutionState="done";guideExecutionMessage=guideLastRun.status||"";}
+    else {guideExecutionState="idle";guideExecutionMessage="";}
     updateWorkflowGuide();refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
