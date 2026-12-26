@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require("electron");
+const { normalizeBrowserAddress } = require("./browser-navigation.cjs");
 
 // Expose only narrow Agent operations; no Node.js, filesystem, shell, or generic IPC.
+contextBridge.exposeInMainWorld("httprunnerBrowser", Object.freeze({
+  normalizeAddress: value => normalizeBrowserAddress(value),
+}));
+
 contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
   getStatus: () => ipcRenderer.invoke("httprunner-agent:status"),
   prompt: (input, sessionId) => ipcRenderer.invoke("httprunner-agent:prompt", {
