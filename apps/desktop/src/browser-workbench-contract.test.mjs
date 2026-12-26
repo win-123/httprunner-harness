@@ -57,7 +57,8 @@ test("browser page sharing requires explicit confirmation and sends a bounded su
   assert.match(html, /window\.confirm\("将把当前网页标题、地址、描述和最多 6000 个字符/);
   assert.match(html, /请分析下面由用户明确分享的网页内容/);
   assert.match(preload, /getPageSummary: \(\) => ipcRenderer\.invoke\("httprunner-browser:page-summary"\)/);
-  assert.match(controller, /document\.body\?\.innerText/);
+  assert.match(controller, /document\.body\?\.cloneNode\(true\)/);
+  assert.match(controller, /input, textarea, select, option, button/);
   assert.match(controller, /slice\(0, 6000\)/);
 });
 
