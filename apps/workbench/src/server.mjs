@@ -1903,7 +1903,7 @@ const server = http.createServer(async (req, res) => {
         const from = String(body.from || "");
         const to = String(body.to || "");
         const inputExtensions = { json: [".json"], yaml: [".yaml", ".yml"], har: [".har"], postman: [".json"], curl: [".txt", ".curl"] };
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")) {
+        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")) {
           return json(res, 400, { error: "请选择工作区内的有效相对文件路径。" });
         }
         if (!Object.hasOwn(inputExtensions, from) || !["json", "yaml", "pytest"].includes(to)) {
@@ -1925,7 +1925,7 @@ const server = http.createServer(async (req, res) => {
         const outputReal = await realpath(outputAbsolute);
         if (!outputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
         const args = [
-          ...(from === "pytest" ? [] : ["--from-" + from]),
+          "--from-" + from,
           "--to-" + to,
           "--output-dir", outputRelative,
           inputPath.split(path.sep).join("/"),
