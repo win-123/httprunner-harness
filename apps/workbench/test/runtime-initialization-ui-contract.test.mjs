@@ -49,7 +49,7 @@ test("first-run guide follows live workspace, testcase scan, runtime and executi
   assert.match(html, /guideRuntimePhase=data\.hrp\?\.phase/);
   assert.match(html, /guideLastRun=\(data\.runs\|\|\[\]\)\.find/);
   assert.match(html, /function updateWorkflowGuide\(\)/);
-  assert.match(html, /没有检测到关联报告/);
+  assert.match(html, /执行历史与关联报告/);
 });
 
 
@@ -131,8 +131,8 @@ function makeGuideDocument(elementIds = []) {
 test("workflow guide resolves every live-state branch to the correct control", () => {
   const base = { workspacePath: "/work", scanState: "ready", scanCount: 2, caseSelected: true, runtimePhase: "ready", healthText: "", running: false, hasLastRun: false, executionState: "idle" };
   assert.deepEqual(resolveWorkflowGuideTarget({...base, workspacePath: ""}), {id:"projectOpen",tab:"项目与 Agent"});
-  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"scanning"}), {id:"case",tab:"测试执行"});
-  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"error"}), {id:"case",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"scanning"}), {id:"refresh",tab:"测试执行"});
+  assert.deepEqual(resolveWorkflowGuideTarget({...base, scanState:"error"}), {id:"refresh",tab:"测试执行"});
   assert.deepEqual(resolveWorkflowGuideTarget({...base, caseSelected:false}), {id:"case",tab:"测试执行"});
   assert.deepEqual(resolveWorkflowGuideTarget({...base, runtimePhase:"error"}), {id:"runtimeRetry",tab:"测试执行"});
   assert.deepEqual(resolveWorkflowGuideTarget({...base, runtimePhase:"initializing"}), {id:"health",tab:"测试执行"});
@@ -147,8 +147,19 @@ test("workflow guide derives five live stages, blockers, and report outcomes", (
   model=deriveWorkflowGuide({...base,runtimePhase:"error"});assert.equal(model.next.id,"guideStepRuntime");assert.equal(model.steps[2].state,"blocked");
   model=deriveWorkflowGuide({...base,running:true});assert.equal(model.next.id,"guideStepRun");assert.equal(model.steps[3].state,"active");
   model=deriveWorkflowGuide({...base,hasLastRun:true,lastRunStatus:"success",reportCount:1});assert.equal(model.complete,true);assert.equal(model.steps[4].state,"done");
-  model=deriveWorkflowGuide({...base,hasLastRun:true,lastRunStatus:"failed",reportCount:0});assert.equal(model.next.id,"guideStepReport");assert.equal(model.steps[4].state,"blocked");
+  model=deriveWorkflowGuide({...base,hasLastRun:true,lastRunStatus:"failed",reportCount:0});assert.equal(model.next.id,"guideStepRun");assert.equal(model.steps[3].state,"blocked");assert.equal(model.steps[4].state,"blocked");
   model=deriveWorkflowGuide({...base,hasLastRun:true,lastRunStatus:"success",reportCount:0,reportEnabled:false});assert.equal(model.steps[4].state,"active");
+});
+
+
+test("workflow guide labels all five stages with matching step numbers", () => {
+  assert.match(html, /aria-label="第 4 步：执行测试/);
+  assert.match(html, /<strong>执行测试<\/strong>/);
+  assert.match(html, /aria-label="第 5 步：查看结果/);
+});
+
+test("failed run step points users to logs instead of restarting immediately", () => {
+  assert.match(html, /guideStepRun:\(\)=>\(\{id:activeRunIdForGuide\(\)\|\|\["failed","failure","error","cancelled","cancel","interrupted","timeout"\]/);
 });
 
 test("workflow guide navigation performs real tab click, focus and target scrolling", () => {
