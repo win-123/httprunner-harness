@@ -851,6 +851,7 @@ try {
   assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
     "override:true conversion must not send source cookies");
 
+  {
   // Exercise cURL import through the real pinned CLI. HAR and Postman import
   // already have real execution fixtures above; this closes the remaining
   // advertised external-import format with JSON and YAML output parity.
@@ -900,6 +901,8 @@ try {
   assert.deepEqual(requestShapeCaptures[0].body, { from: "curl", enabled: true },
     "cURL -> YAML must preserve the JSON request body");
   console.log(JSON.stringify({ integrationStage: "convert-curl-import-passed", outputTypes: ["json", "yaml"] }));
+
+  }
 
   // Verify directory input semantics: convert every matching file in the
   // selected directory, ignore other extensions, and do not recurse.
