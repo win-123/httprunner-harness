@@ -65,6 +65,18 @@ test("workflow guide accepts workspace-relative run and report paths without acc
   assert.match(html, /normalized\.split\("\/"\)\.includes\("\.\."\)/);
 });
 
+test("workflow guide exposes a contextual next-step locator without auto-running tests", () => {
+  assert.match(html, /id="guideFocusNext"/);
+  assert.match(html, /function locateCurrentGuideStep\(\)/);
+  assert.match(html, /focusGuideTarget\("projectOpen","项目与 Agent"\)/);
+  assert.match(html, /focusGuideTarget\("refresh","测试执行"\)/);
+  assert.match(html, /focusGuideTarget\("case","测试执行"\)/);
+  assert.match(html, /focusGuideTarget\("run","测试执行"\)/);
+  assert.match(html, /focusGuideTarget\("history","文件与报告"\)/);
+  assert.match(html, /guideFocusNext.*addEventListener\("click",locateCurrentGuideStep\)/);
+  assert.doesNotMatch(html, /guideFocusNext.*addEventListener\("click",\(\)=>\$\("run"\)\.click\(\)/);
+});
+
 test("workflow guide navigation buttons target the existing workspace tabs", () => {
   assert.match(html, /id="guideGoReports"/);
   assert.match(html, /id="guideGoProject"/);
