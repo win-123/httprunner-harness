@@ -49,6 +49,8 @@ jobs:
         run: npm ci --package-lock=true --no-audit --no-fund
       - name: Check workspace
         run: npm run check
+      - name: Syntax-check desktop startup and packaged launch verifier
+        run: node --check apps/desktop/src/main.mjs && node --check scripts/verify-packaged-desktop-launch.mjs
       - name: Run tests
         run: npm test
 
