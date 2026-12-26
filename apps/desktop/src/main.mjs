@@ -64,39 +64,6 @@ async function restartAgentForWorkspace(workspace) {
   }
 }
 
-function createBrowserWindow() {
-  if (quitting) return null;
-  const browserWindow = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 760,
-    minHeight: 520,
-    title: "HttpRunner Harness - 内置浏览器",
-    backgroundColor: "#0b1020",
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
-    webPreferences: {
-      preload: path.join(here, "browser-preload.cjs"),
-      webviewTag: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-  browserWindow.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") void shell.openExternal(parsed.href);
-    } catch {}
-    return { action: "deny" };
-  });
-  void browserWindow.loadFile(path.join(here, "browser-window.html")).catch(error => {
-    console.error("[desktop] Built-in browser window failed to load:", error);
-    if (!browserWindow.isDestroyed()) browserWindow.close();
-  });
-  return browserWindow;
-}
-
 function installApplicationMenu() {
   const template = [
     {
@@ -113,7 +80,14 @@ function installApplicationMenu() {
         {
           label: "打开内置浏览器",
           accelerator: "CmdOrCtrl+Shift+B",
-          click: () => createBrowserWindow(),
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            mainWindow.show();
+            mainWindow.focus();
+            void mainWindow.webContents.executeJavaScript(
+              'document.querySelector(\'.workspace-tab[aria-controls="workspace-panel-browser"]\')?.click()'
+            ).catch(error => console.error("[desktop] Could not activate embedded browser tab:", error));
+          },
         },
         { type: "separator" },
         { role: "minimize" },
