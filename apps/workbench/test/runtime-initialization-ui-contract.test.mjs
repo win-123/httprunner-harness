@@ -234,3 +234,31 @@ test("desktop archive verifier requires and imports the packaged workflow guide 
   assert.match(verifier, /await import\(pathToFileURL\(guideModulePath\)\.href\)/);
   assert.match(verifier, /createWorkflowGuideNavigator/);
 });
+
+
+test("testcase scan failures do not overwrite the independent embedded runtime health state", () => {
+  const catchStart=html.indexOf('guideScanState="error";guideScanCount=0;');
+  const catchEnd=html.indexOf("\n  }\n}",catchStart);
+  assert.ok(catchStart>=0&&catchEnd>catchStart);
+  const scanFailure=html.slice(catchStart,catchEnd);
+  assert.doesNotMatch(scanFailure,/\$\("health"\)\.textContent/);
+  const healthyRuntime=deriveWorkflowGuide({workspacePath:"/project",scanState:"error",scanCount:0,caseSelected:false,runtimePhase:"ready",healthText:"hrp 已连接"});
+  assert.equal(healthyRuntime.next.id,"guideStepCase");
+  assert.notEqual(healthyRuntime.steps[2].state,"blocked");
+  const failedRuntime=deriveWorkflowGuide({workspacePath:"/project",scanState:"ready",scanCount:1,caseSelected:true,runtimePhase:"error"});
+  assert.equal(failedRuntime.next.id,"guideStepRuntime");
+  assert.equal(failedRuntime.steps[2].state,"blocked");
+});
+
+test("workflow guide keeps report completion and failed execution recovery distinct", () => {
+  const base={workspacePath:"/project",scanState:"ready",scanCount:1,caseSelected:true,runtimePhase:"ready",hasLastRun:true,lastRunStatus:"succeeded"};
+  const withReport=deriveWorkflowGuide({...base,reportCount:1});
+  assert.equal(withReport.complete,true);
+  assert.equal(withReport.steps[4].state,"done");
+  const noReport=deriveWorkflowGuide({...base,reportCount:0,reportEnabled:true});
+  assert.equal(noReport.complete,false);
+  assert.equal(noReport.steps[4].state,"blocked");
+  const failed=deriveWorkflowGuide({...base,lastRunStatus:"failed",reportCount:0});
+  assert.equal(failed.next.id,"guideStepRun");
+  assert.equal(failed.steps[3].state,"blocked");
+});
