@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const { normalizeBrowserAddress } = require("./browser-navigation.cjs");
+import { normalizeBrowserAddress } from "./browser-navigation.mjs";
 
 test("bare hostnames default to HTTPS", () => {
   assert.equal(normalizeBrowserAddress("example.com"), "https://example.com/");
