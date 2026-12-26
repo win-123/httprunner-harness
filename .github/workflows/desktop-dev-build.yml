@@ -10,6 +10,7 @@ on:
       - "apps/agent-sidecar/**"
       - "scripts/package-agent-sidecar.mjs"
       - "apps/workbench/**"
+      - "tests/workbench.test.mjs"
       - "packages/**"
       - "native/desktop-runtime/windows/process-identity/**"
       - "native/desktop-runtime/darwin/process-identity/**"
