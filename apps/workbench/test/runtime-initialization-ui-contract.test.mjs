@@ -4,11 +4,12 @@ import { readFile } from "node:fs/promises";
 import { createWorkflowGuideNavigator, resolveWorkflowGuideTarget } from "../web/workflow-guide-navigation.mjs";
 
 const root = new URL("../../../", import.meta.url);
-const [html, server, lifecycle, routes] = await Promise.all([
+const [html, server, lifecycle, routes, navigationModule] = await Promise.all([
   readFile(new URL("apps/workbench/web/index.html", root), "utf8"),
   readFile(new URL("apps/workbench/src/server.mjs", root), "utf8"),
   readFile(new URL("apps/workbench/src/service-lifecycle.mjs", root), "utf8"),
   readFile(new URL("apps/workbench/src/runtime-http-routes.mjs", root), "utf8"),
+  readFile(new URL("apps/workbench/web/workflow-guide-navigation.mjs", root), "utf8"),
 ]);
 
 test("workbench polls controller-backed runtime status and renders initialization errors", () => {
@@ -81,7 +82,7 @@ test("workflow guide exposes a contextual next-step locator without auto-running
 test("workflow guide keeps runtime recovery focus inside the visible execution tab", () => {
   assert.match(html, /runtimePhase:guideRuntimePhase/);
   assert.match(html, /guideNavigator\.locate\(\)/);
-  assert.match(html, /function resolveWorkflowGuideTarget\(/);
+  assert.match(navigationModule, /export function resolveWorkflowGuideTarget\(/);
   assert.doesNotMatch(html, /focusGuideTarget\("runtimeRetry","HttpRunner 服务"\)/);
 });
 
