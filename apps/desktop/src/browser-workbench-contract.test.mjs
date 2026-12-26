@@ -12,7 +12,7 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   const module = await read("apps/workbench/web/workbench.mjs");
   const source = html + "\n" + module;
   assert.match(html, /\{id:"browser",label:"内置浏览器"\}/);
-  assert.match(html, /id="workbenchBrowserViewport"/);
+  assert.match(module, /id="workbenchBrowserViewport"/);
   assert.match(html, /setBounds\(\{/);
   assert.match(module, /browserNavigate/);
   assert.match(module, /browserBack/);
@@ -20,7 +20,7 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   assert.match(module, /browserReload/);
   assert.match(module, /browserStop/);
   assert.match(html, /browserAvailable=Boolean\(window\.httprunnerBrowser/);
-  assert.match(html, /workbenchBrowserViewport/);
+  assert.match(module, /workbenchBrowserViewport/);
   assert.match(module, /requestAnimationFrame/);
   assert.match(html, /内置浏览器需要使用 Windows\/macOS 桌面安装版打开/);
 });
@@ -55,7 +55,7 @@ test("browser page sharing requires explicit confirmation and sends a bounded su
   const html = await read("apps/workbench/web/index.html");
   const preload = await read("apps/desktop/src/preload.cjs");
   const controller = await read("apps/desktop/src/embedded-browser-controller.mjs");
-  assert.match(html, /id="browserSharePage"/);
+  assert.match(module, /id="browserSharePage"/);
   assert.match(html, /window\.confirm\("将把当前网页标题、地址、描述和最多 6000 个字符/);
   assert.match(module, /请分析下面由用户明确分享的网页内容/);
   assert.match(preload, /getPageSummary: \(\) => ipcRenderer\.invoke\("httprunner-browser:page-summary"\)/);
