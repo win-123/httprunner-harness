@@ -44,6 +44,17 @@ function createHarness() {
   return { controller, handlers, invoke, guest, window, sent };
 }
 
+test("embedded browser creates its Chromium guest only when its tab becomes visible", async () => {
+  const h = createHarness();
+  h.controller.attach(h.window);
+  await h.invoke("bounds", { x: 0, y: 0, width: 0, height: 0, visible: false });
+  assert.equal(h.window.added, undefined);
+  await h.invoke("bounds", { x: 20, y: 30, width: 600, height: 400, visible: true });
+  assert.ok(h.window.added);
+  assert.equal(h.window.added.visible, true);
+  h.controller.detach(h.window);
+});
+
 test("embedded browser creates an isolated persistent WebContentsView", async () => {
   const h = createHarness();
   await h.invoke("navigate", "example.com");
