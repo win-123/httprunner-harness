@@ -73,6 +73,7 @@ test("workflow guide renders a clickable horizontal five-step progress navigator
     assert.match(html, new RegExp('id="'+id+'"[^>]*tabindex="0"'));
   }
   assert.ok(html.includes(".workflow-guide-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))"));
+  assert.match(html, /按顺序完成下面 5 步/);
   assert.match(html, /guideStepTargets/);
   assert.match(html, /event\\.key==="Enter"\\|\\|event\\.key===" "/);
   assert.ok(html.includes('guideStepReport:{id:"history",tab:"文件与报告"}'));
