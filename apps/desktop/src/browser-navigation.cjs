@@ -8,9 +8,9 @@ function normalizeBrowserAddress(value) {
   if (typeof value !== "string") throw new TypeError("网址必须是文本。");
   const input = value.trim();
   if (!input) throw new Error("请输入网址。");
-  const hasWebScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(input);
+  const hasExplicitScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(input) && !/^[^/?#]+:\d+(?:[/?#]|$)/.test(input);
   const isLocalAddress = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(input);
-  const candidate = hasWebScheme ? input : (isLocalAddress ? "http://" : "https://") + input;
+  const candidate = hasExplicitScheme ? input : (isLocalAddress ? "http://" : "https://") + input;
   let url;
   try {
     url = new URL(candidate);
