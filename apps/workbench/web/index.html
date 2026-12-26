@@ -2152,62 +2152,66 @@ if (agentPanel && window.httprunnerAgent) {
       </div>
       <div class="browser-empty">在这里访问被测网站或本地测试环境。浏览器登录会话保存在独立的本机浏览器分区中；网页内容不会自动发送给 AI。</div>
       <div id="browserStatus" class="browser-status" role="status" aria-live="polite">浏览器已就绪，请输入网址开始访问。</div>
-      <webview id="workbenchBrowserView" class="browser-viewport" partition="persist:httprunner-harness-browser" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview>
+      <div id="workbenchBrowserViewport" class="browser-viewport" aria-label="网页显示区域"></div>
     </section>`;
-  const browserView=document.getElementById("workbenchBrowserView");
+  const browserView=document.getElementById("workbenchBrowserViewport");
   const browserAddress=document.getElementById("browserAddress");
   const browserStatus=document.getElementById("browserStatus");
   const browserBack=document.getElementById("browserBack");
   const browserForward=document.getElementById("browserForward");
-  const browserAvailable=Boolean(window.httprunnerBrowser&&typeof window.httprunnerBrowser.normalizeAddress==="function");
-  const updateBrowserHistory=()=>{
-    try{browserBack.disabled=!browserView.canGoBack();browserForward.disabled=!browserView.canGoForward()}catch{}
-  };
+  const browserAvailable=Boolean(window.httprunnerBrowser&&typeof window.httprunnerBrowser.navigate==="function");
+  let browserBoundsFrame=0;
   const setBrowserStatus=message=>{browserStatus.textContent=message};
+  const updateBrowserState=state=>{
+    if(state.url&&browserAddress.value!==state.url)browserAddress.value=state.url;
+    browserBack.disabled=!state.canGoBack;
+    browserForward.disabled=!state.canGoForward;
+    if(state.status==="loading")setBrowserStatus("正在加载网页…");
+    else if(state.status==="ready")setBrowserStatus(state.title?"当前页面："+state.title:"网页加载完成");
+    else if(state.status==="error"||state.status==="crashed")setBrowserStatus("网页异常："+(state.error||"请重新加载。"));
+    else if(state.status==="stopped")setBrowserStatus("已停止加载。");
+  };
+  function updateBrowserBounds(){
+    if(!browserAvailable)return;
+    const rect=browserView.getBoundingClientRect();
+    const active=!browserPanel.hidden&&rect.width>0&&rect.height>0;
+    void window.httprunnerBrowser.setBounds({
+      x:active?rect.left:0,y:active?rect.top:0,
+      width:active?rect.width:0,height:active?rect.height:0,visible:active
+    }).catch(error=>setBrowserStatus("浏览器视图布局失败："+error.message));
+  }
+  function scheduleBrowserBounds(){
+    if(!browserAvailable||browserBoundsFrame)return;
+    browserBoundsFrame=requestAnimationFrame(()=>{
+      browserBoundsFrame=0;
+      updateBrowserBounds();
+    });
+  }
   if(!browserAvailable){
     document.querySelector(".browser-toolbar").hidden=true;
     browserView.hidden=true;
     setBrowserStatus("内置浏览器需要使用 Windows/macOS 桌面安装版打开。");
   }else{
-    document.getElementById("browserNavigate").addEventListener("submit",event=>{
+    document.getElementById("browserNavigate").addEventListener("submit",async event=>{
       event.preventDefault();
       try{
-        const target=window.httprunnerBrowser.normalizeAddress(browserAddress.value);
-        browserAddress.value=target;
-        setBrowserStatus("正在打开 "+target);
-        browserView.loadURL(target);
+        setBrowserStatus("正在打开网页…");
+        await window.httprunnerBrowser.navigate(browserAddress.value);
       }catch(error){setBrowserStatus(error.message)}
     });
     browserAddress.addEventListener("keydown",event=>{
-      if(event.key==="Escape"){browserAddress.value=browserView.getURL()||""}
+      if(event.key==="Escape")void window.httprunnerBrowser.getState().then(state=>{browserAddress.value=state.url||""});
     });
-    browserBack.addEventListener("click",()=>{if(browserView.canGoBack())browserView.goBack()});
-    browserForward.addEventListener("click",()=>{if(browserView.canGoForward())browserView.goForward()});
-    document.getElementById("browserReload").addEventListener("click",()=>browserView.reload());
-    document.getElementById("browserStop").addEventListener("click",()=>browserView.stop());
-    browserView.addEventListener("did-start-loading",()=>{setBrowserStatus("正在加载网页…");updateBrowserHistory()});
-    browserView.addEventListener("did-stop-loading",()=>{setBrowserStatus("网页加载完成");updateBrowserHistory()});
-    browserView.addEventListener("did-navigate",event=>{browserAddress.value=event.url;updateBrowserHistory()});
-    browserView.addEventListener("did-navigate-in-page",event=>{browserAddress.value=event.url;updateBrowserHistory()});
-    browserView.addEventListener("page-title-updated",event=>{setBrowserStatus("当前页面："+event.title);updateBrowserHistory()});
-    browserView.addEventListener("did-fail-load",event=>{
-      if(event.errorCode!==-3)setBrowserStatus("网页加载失败："+event.errorDescription);
-      updateBrowserHistory();
-    });
-    const allowBrowserNavigation=event=>{
-      try{const target=new URL(event.url);if(target.protocol!=="http:"&&target.protocol!=="https:")event.preventDefault()}
-      catch{event.preventDefault()}
-    };
-    browserView.addEventListener("will-navigate",allowBrowserNavigation);
-    browserView.addEventListener("will-redirect",allowBrowserNavigation);
-    browserView.addEventListener("new-window",event=>{
-      event.preventDefault();
-      setBrowserStatus("已拦截网页弹出的新窗口。请复制链接后在地址栏中打开。");
-    });
-    browserView.addEventListener("dom-ready",updateBrowserHistory);
-    browserView.addEventListener("did-attach",updateBrowserHistory);
+    browserBack.addEventListener("click",()=>void window.httprunnerBrowser.back());
+    browserForward.addEventListener("click",()=>void window.httprunnerBrowser.forward());
+    document.getElementById("browserReload").addEventListener("click",()=>void window.httprunnerBrowser.reload());
+    document.getElementById("browserStop").addEventListener("click",()=>void window.httprunnerBrowser.stop());
+    window.httprunnerBrowser.onState(updateBrowserState);
+    void window.httprunnerBrowser.getState().then(updateBrowserState).catch(error=>setBrowserStatus(error.message));
+    window.addEventListener("resize",scheduleBrowserBounds);
+    window.addEventListener("scroll",scheduleBrowserBounds,true);
+    scheduleBrowserBounds();
   }
-
   function category(node){
     const id=node.id||"";
     if(id==="projectManager"||id==="agentWorkbench")return "project";
@@ -2236,6 +2240,7 @@ if (agentPanel && window.httprunnerAgent) {
       panels.get(item.id).hidden=!selected;
     }
     try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
+    if(browserAvailable)scheduleBrowserBounds();
   }
   tabs.addEventListener("keydown",event=>{
     if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
