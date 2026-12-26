@@ -39,6 +39,14 @@ export async function verifyPackagedWorkspaces(asarPath) {
   const entries = await listPackage(absoluteAsarPath);
   const packagedFiles = new Set(entries.map(entry => entry.replace(/^[/\\\\]+/, "")));
 
+  const requiredGuideModule = "apps/workbench/web/workflow-guide-navigation.mjs";
+  const requiredWorkbenchHtml = "apps/workbench/web/index.html";
+  for (const requiredFile of [requiredGuideModule, requiredWorkbenchHtml]) {
+    if (!packagedFiles.has(requiredFile)) {
+      throw new Error(`Packaged app.asar is missing ${requiredFile}; the guided workbench cannot load completely.`);
+    }
+  }
+
   for (const packageName of REQUIRED_PACKAGES) {
     const packageRoot = `node_modules/${packageName}`;
     const packageJsonPath = `${packageRoot}/package.json`;
@@ -80,6 +88,19 @@ export async function verifyPackagedWorkspaces(asarPath) {
   const probePath = path.join(workbenchSourceDir, "verify-packaged-dependencies.mjs");
   try {
     await extractAll(absoluteAsarPath, extractedRoot);
+    const workbenchHtml = await readFile(path.join(extractedRoot, requiredWorkbenchHtml), "utf8");
+    if (!workbenchHtml.includes('./workflow-guide-navigation.mjs')) {
+      throw new Error("Packaged workbench HTML does not load workflow-guide-navigation.mjs.");
+    }
+    const guideModulePath = path.join(extractedRoot, requiredGuideModule);
+    const guideModule = await import(pathToFileURL(guideModulePath).href);
+    for (const exportName of ["resolveWorkflowGuideTarget", "focusWorkflowGuideTarget", "activateWorkflowGuideTab", "createWorkflowGuideNavigator"]) {
+      if (typeof guideModule[exportName] !== "function") {
+        throw new Error(`Packaged workflow guide module is missing export ${exportName}.`);
+      }
+    }
+    console.log("Verified packaged workflow guide module and its navigation exports.");
+
     await mkdir(workbenchSourceDir, { recursive: true });
     const probe = REQUIRED_PACKAGES
       .map(packageName => `await import(${JSON.stringify(packageName)});`)
