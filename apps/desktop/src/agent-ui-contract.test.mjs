@@ -12,11 +12,11 @@ const [html, workbenchModule, preload, ipc] = await Promise.all([
 
 const workbench = html + "\n" + workbenchModule;
 test("desktop workbench exposes an Agent conversation UI only when the secure preload bridge exists", () => {
-  assert.match(html, /id="agentWorkbench"[^>]*hidden/);
-  assert.match(html, /window\.httprunnerAgent/);
-  assert.match(html, /httprunnerAgent\.prompt\(input, agentSessionId\)/);
+  assert.match(workbench, /id="agentWorkbench"[^>]*hidden/);
+  assert.match(workbench, /window\.httprunnerAgent/);
+  assert.match(workbench, /httprunnerAgent\.prompt\(input, agentSessionId\)/);
   assert.match(workbench, /textContent = typeof content === "string"/);
-  assert.match(html, /maxlength="32768"/);
+  assert.match(workbench, /maxlength="32768"/);
 });
 
 test("preload bridge exposes only status and prompt methods and main process validates sender", () => {
@@ -28,9 +28,9 @@ test("preload bridge exposes only status and prompt methods and main process val
 });
 
 test("approval UI is connected to a one-time decision-only preload and trusted IPC route", async () => {
-  assert.match(html, /id="agentApprovalPanel"/);
-  assert.match(html, /仅允许本次/);
-  assert.match(html, /agentApprovalReject/);
+  assert.match(workbench, /id="agentApprovalPanel"/);
+  assert.match(workbench, /仅允许本次/);
+  assert.match(workbench, /agentApprovalReject/);
   assert.match(preload, /respondToApproval: \(id, outcome\)/);
   assert.match(preload, /onApprovalRequest: callback/);
   assert.match(ipc, /httprunner-agent:approval:respond/);
