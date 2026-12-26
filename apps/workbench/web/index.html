@@ -640,7 +640,6 @@ async function refresh(){
     guideScanState="error";guideScanCount=0;
     const option=document.createElement("option");option.value="";option.textContent="扫描失败，请点击“刷新项目”重试";select.append(option);
     $("hint").textContent="工作区状态/用例扫描失败："+error.message+"。这不会阻止你查看本地工作台其他功能。";
-    if($("health"))$("health").textContent="运行环境检查失败 · "+error.message;
     updateWorkflowGuide();
   }
 }
