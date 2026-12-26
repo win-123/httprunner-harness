@@ -73,9 +73,9 @@ function parseAssertions(hashTree, warnings, stepName) {
       continue;
     }
     for (const expected of strings) {
-      if (testType === 3) validate.push({ check, assert: "equals", expect: /^\d+$/.test(expected) && check === "status_code" ? Number(expected) : expected, msg: "Imported from JMeter ResponseAssertion" });
-      else if (testType === 1 || testType === 4) validate.push({ check, assert: "contains", expect: expected, msg: "Imported from JMeter ResponseAssertion" });
-      else warning(warnings, "UNSUPPORTED_RESPONSE_ASSERTION", stepName, "Regex-based JMeter ResponseAssertion requires manual review.");
+      if (testType === 8) validate.push({ check, assert: "equals", expect: /^\d+$/.test(expected) && check === "status_code" ? Number(expected) : expected, msg: "Imported from JMeter ResponseAssertion" });
+      else if (testType === 2 || testType === 16) validate.push({ check, assert: "contains", expect: expected, msg: "Imported from JMeter ResponseAssertion" });
+      else warning(warnings, "UNSUPPORTED_RESPONSE_ASSERTION", stepName, "Regex or negated JMeter ResponseAssertion requires manual review.");
     }
   }
   return validate;
