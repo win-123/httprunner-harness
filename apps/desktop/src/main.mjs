@@ -146,14 +146,19 @@ async function createWindow(port) {
   // This captures ReferenceErrors (including "workbench is not defined") with
   // their source file and line, rather than relying on a visible DevTools console.
   window.webContents.on("console-message", (_event, details) => {
-    if (details?.level !== 2) return;
+    // Chromium console levels: 0=verbose, 1=info, 2=warning, 3=error.
+    // Keep warnings and errors: module/CSP/resource failures can prevent the
+    // workbench module from running without producing an uncaught exception.
+    if (!details || !Number.isInteger(details.level) || details.level < 2) return;
     const diagnostic = {
+      level: details.level,
+      severity: details.level >= 3 ? "error" : "warning",
       message: String(details.message || "").slice(0, 12000),
       source: String(details.sourceId || "").slice(0, 2000),
       line: Number.isInteger(details.lineNumber) ? details.lineNumber : null,
     };
     rendererErrors.push(diagnostic);
-    void writeDesktopDiagnostic("renderer-console-error", diagnostic);
+    void writeDesktopDiagnostic("renderer-console-message", diagnostic);
   });
   window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     void writeDesktopDiagnostic("renderer-load-failed", {
