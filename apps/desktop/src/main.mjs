@@ -145,10 +145,13 @@ async function createWindow(port) {
   // Keep packaged-renderer failures in the user's application data directory.
   // This captures ReferenceErrors (including "workbench is not defined") with
   // their source file and line, rather than relying on a visible DevTools console.
-  window.webContents.on("console-message", (_event, details) => {
+  window.webContents.on("console-message", (event, legacyDetails) => {
+    // Electron 38 exposes console-message fields on the event itself. Older
+    // Electron releases supplied them as the second callback argument.
+    // Accept both shapes so packaged diagnostics never silently discard the
+    // renderer errors that explain a failed workbench module initialization.
+    const details = legacyDetails || event;
     // Chromium console levels: 0=verbose, 1=info, 2=warning, 3=error.
-    // Keep warnings and errors: module/CSP/resource failures can prevent the
-    // workbench module from running without producing an uncaught exception.
     if (!details || !Number.isInteger(details.level) || details.level < 2) return;
     const diagnostic = {
       level: details.level,
