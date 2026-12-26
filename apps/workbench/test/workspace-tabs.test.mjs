@@ -14,7 +14,7 @@ test("workbench exposes all ten functional areas as horizontal tabs", () => {
   assert.match(html, /\.workspace-tabs\{display:flex;gap:8px;overflow-x:auto/);
   for (const id of tabIds) {
     assert.match(workbench, new RegExp('id:"' + id + '",label:'));
-    assert.match(workbench, new RegExp('data-workbench-target="' + id + '"'));
+    assert.match(html, new RegExp('data-workbench-target="' + id + '"'));
   }
 });
 
