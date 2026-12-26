@@ -58,3 +58,19 @@ test("workflow guide scopes run and report completion to the active project", ()
   assert.match(html, /some\(report=>isInsideWorkspace\(report\.path\)\)/);
   assert.match(html, /else \{guideExecutionState="idle";guideExecutionMessage="";\}/);
 });
+
+test("workflow guide accepts workspace-relative run and report paths without accepting traversal paths", () => {
+  assert.match(html, /Run history stores testcase\/report paths relative to the active workspace/);
+  assert.match(html, /normalized!=="\.\."&&!normalized\.startsWith\("\.\.\/"\)/);
+  assert.match(html, /normalized\.split\("\/"\)\.includes\("\.\."\)/);
+});
+
+test("workflow guide navigation buttons target the existing workspace tabs", () => {
+  assert.match(html, /id="guideGoReports"/);
+  assert.match(html, /id="guideGoProject"/);
+  assert.match(html, /id="guideGoExecute"/);
+  assert.match(html, /activateGuideTab\("文件与报告"\)/);
+  assert.match(html, /activateGuideTab\("项目与 Agent"\)/);
+  assert.match(html, /activateGuideTab\("测试执行"\)/);
+  assert.match(html, /querySelectorAll\("\.workspace-tab"\)/);
+});
