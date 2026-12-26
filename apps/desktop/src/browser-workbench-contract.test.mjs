@@ -23,6 +23,19 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   assert.match(html, /内置浏览器需要使用 Windows\/macOS 桌面安装版打开/);
 });
 
+test("workbench sidebar provides real project context and shortcuts into every workspace area", async () => {
+  const html = await read("apps/workbench/web/index.html");
+  assert.match(html, /class="workbench-rail"/);
+  assert.match(html, /id="railProjectName"/);
+  assert.match(html, /data-workbench-target="execute"/);
+  assert.match(html, /data-workbench-target="browser"/);
+  assert.match(html, /data-workbench-target="convert"/);
+  assert.match(html, /data-workbench-target="workspace"/);
+  assert.match(html, /data-workbench-focus="agentWorkbench"/);
+  assert.match(html, /setAttribute\("aria-current",selected\?"page":"false"\)/);
+  assert.match(html, /new MutationObserver\(syncRailProject\)/);
+});
+
 test("embedded browser delegates URL normalization to the isolated preload API", async () => {
   const preload = await read("apps/desktop/src/preload.cjs");
   const main = await read("apps/desktop/src/main.mjs");
