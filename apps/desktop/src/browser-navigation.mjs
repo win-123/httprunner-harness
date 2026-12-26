@@ -2,13 +2,15 @@ const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
 
 /**
  * Convert an address-bar value into a safe absolute web URL.
- * Bare hostnames default to HTTPS; non-web protocols are rejected.
+ * Bare hostnames default to HTTPS; localhost and loopback addresses default to HTTP.
  */
 export function normalizeBrowserAddress(value) {
   if (typeof value !== "string") throw new TypeError("网址必须是文本。");
   const input = value.trim();
   if (!input) throw new Error("请输入网址。");
-  const candidate = /^[a-zA-Z][a-zA-Z\\d+.-]*:/.test(input) ? input : "https://" + input;
+  const hasWebScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(input);
+  const isLocalAddress = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(input);
+  const candidate = hasWebScheme ? input : (isLocalAddress ? "http://" : "https://") + input;
   let url;
   try {
     url = new URL(candidate);
