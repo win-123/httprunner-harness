@@ -77,6 +77,12 @@ test("workflow guide exposes a contextual next-step locator without auto-running
   assert.doesNotMatch(html, /guideFocusNext.*addEventListener\("click",\(\)=>\$\("run"\)\.click\(\)/);
 });
 
+test("workflow guide keeps runtime recovery focus inside the visible execution tab", () => {
+  assert.match(html, /if\(runtimeBlocked\)return focusGuideTarget\("runtimeRetry","测试执行"\)\|\|focusGuideTarget\("health","测试执行"\)/);
+  assert.match(html, /if\(!runtimeReady\)return focusGuideTarget\("health","测试执行"\)/);
+  assert.doesNotMatch(html, /focusGuideTarget\("runtimeRetry","HttpRunner 服务"\)/);
+});
+
 test("workflow guide navigation buttons target the existing workspace tabs", () => {
   assert.match(html, /id="guideGoReports"/);
   assert.match(html, /id="guideGoProject"/);
