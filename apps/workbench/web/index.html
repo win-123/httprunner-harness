@@ -76,7 +76,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
     <article class="workflow-guide-step" id="guideStepReport" data-state="todo"><strong>04 · 查看结果</strong><div class="guide-state" id="guideReportState">待完成</div><p>执行结束后查看成功/失败日志，在“文件与报告”页签打开 reports/ 中的报告；失败时先根据日志修复用例，再重新执行。</p></article>
   </div>
   <div class="workflow-guide-next" id="guideNext" role="status" aria-live="polite">下一步：先打开或新建一个项目。完成后这里会自动提示你接下来要做什么。</div>
-  <div class="actions" style="margin-top:10px"><button type="button" class="secondary" id="guideGoReports">打开文件与报告</button><button type="button" class="secondary" id="guideGoProject">返回项目与 Agent</button><button type="button" class="secondary" id="guideGoExecute">前往测试执行</button></div>
+  <div class="actions" style="margin-top:10px"><button type="button" class="primary" id="guideFocusNext">定位当前步骤</button><button type="button" class="secondary" id="guideGoReports">打开文件与报告</button><button type="button" class="secondary" id="guideGoProject">返回项目与 Agent</button><button type="button" class="secondary" id="guideGoExecute">前往测试执行</button></div>
 </section>
 
 
@@ -564,6 +564,29 @@ function updateWorkflowGuide(){
   overall.textContent="第 3 / 4 步";next.textContent="下一步：确认报告选项后点击“开始执行”。执行期间可查看实时日志，完成后自动检查执行历史和报告。";
 }
 function activeRunIdForGuide(){return !!active;}
+function focusGuideTarget(id,tab){
+  if(tab)activateGuideTab(tab);
+  const target=$(id);
+  if(!target)return false;
+  target.focus({preventScroll:false});
+  target.scrollIntoView?.({behavior:"smooth",block:"center"});
+  return true;
+}
+function locateCurrentGuideStep(){
+  const hasProject=!!guideWorkspacePath;
+  const hasCases=guideScanState==="ready"&&guideScanCount>0;
+  const hasCase=!!$("case")?.value;
+  const runtimeReady=guideRuntimePhase==="ready"||/hrp 已连接/.test($("health")?.textContent||"");
+  const runtimeBlocked=guideRuntimePhase==="error"||/检查失败|运行环境异常/.test($("health")?.textContent||"");
+  if(!hasProject)return focusGuideTarget("projectOpen","项目与 Agent");
+  if(guideScanState==="error"||guideScanState==="idle"||guideScanState==="scanning"||!hasCases)return focusGuideTarget("refresh","测试执行");
+  if(!hasCase)return focusGuideTarget("case","测试执行");
+  if(runtimeBlocked||!runtimeReady)return focusGuideTarget("runtimeRetry","HttpRunner 服务")||focusGuideTarget("health","测试执行");
+  if(activeRunIdForGuide()||guideExecutionState==="running")return focusGuideTarget("logs","测试执行");
+  if(guideLastRun||guideExecutionState==="done")return focusGuideTarget("history","文件与报告");
+  return focusGuideTarget("run","测试执行");
+}
+$("guideFocusNext")?.addEventListener("click",locateCurrentGuideStep);
 function activateGuideTab(label){
   const button=[...document.querySelectorAll(".workspace-tab")].find(item=>item.textContent.trim()===label);
   if(button){button.click();button.focus();return true;}
