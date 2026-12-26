@@ -28,8 +28,8 @@ test("every workspace tab has a concise functional description", () => {
 });
 
 test("browser and converter descriptions survive their panel templates", () => {
-  assert.match(workbench, /for\\(const id of \\[\"browser\",\"convert\"\\]\\)/);
-  assert.match(workbench, /panel\\.insertBefore\\(description,panel\\.firstChild\\)/);
+  assert.ok(workbench.includes('for(const id of ["browser","convert"])'));
+  assert.ok(workbench.includes("panel.insertBefore(description,panel.firstChild)"));
 });
 
 test("tabs and panels expose linked accessible semantics", () => {
