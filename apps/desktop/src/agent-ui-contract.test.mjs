@@ -3,17 +3,19 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 const root = new URL("../../../", import.meta.url);
-const [html, preload, ipc] = await Promise.all([
+const [html, workbenchModule, preload, ipc] = await Promise.all([
   readFile(new URL("apps/workbench/web/index.html", root), "utf8"),
+  readFile(new URL("apps/workbench/web/workbench.mjs", root), "utf8"),
   readFile(new URL("apps/desktop/src/preload.cjs", root), "utf8"),
   readFile(new URL("apps/desktop/src/agent-ipc.mjs", root), "utf8"),
 ]);
 
+const workbench = html + "\n" + workbenchModule;
 test("desktop workbench exposes an Agent conversation UI only when the secure preload bridge exists", () => {
   assert.match(html, /id="agentWorkbench"[^>]*hidden/);
   assert.match(html, /window\.httprunnerAgent/);
   assert.match(html, /httprunnerAgent\.prompt\(input, agentSessionId\)/);
-  assert.match(html, /textContent = typeof content === "string"/);
+  assert.match(workbench, /textContent = typeof content === "string"/);
   assert.match(html, /maxlength="32768"/);
 });
 
