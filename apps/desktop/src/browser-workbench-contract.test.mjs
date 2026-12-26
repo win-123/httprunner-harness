@@ -27,7 +27,9 @@ test("embedded browser delegates URL normalization to the isolated preload API",
   const preload = await read("apps/desktop/src/preload.cjs");
   const main = await read("apps/desktop/src/main.mjs");
   assert.match(preload, /httprunnerBrowser/);
-  assert.match(preload, /normalizeBrowserAddress/);
+  assert.match(preload, /navigate: address => ipcRenderer\.invoke/);
+  assert.match(preload, /setBounds: bounds => ipcRenderer\.invoke/);
+  assert.match(preload, /onState: callback/);
   assert.match(main, /WebContentsView/);
   assert.match(main, /createEmbeddedBrowserController/);
   assert.match(main, /embeddedBrowserController\?\.attach/);
