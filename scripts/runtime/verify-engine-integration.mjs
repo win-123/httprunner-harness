@@ -851,116 +851,55 @@ try {
   assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
     "override:true conversion must not send source cookies");
 
-  // Exercise every advertised external-import format through the real pinned CLI.
-  // These fixtures are intentionally local and deterministic: conversion must
-  // preserve the request contract without reaching an external service.
-  console.log(JSON.stringify({ integrationStage: "convert-external-imports" }));
-  const importFixturesRoot = path.join(workspace, "convert-external-import-fixtures");
-  await mkdir(importFixturesRoot, { recursive: true });
-  const importHarPath = path.join(importFixturesRoot, "harness-import.har");
-  await writeFile(importHarPath, JSON.stringify({
-    log: {
-      version: "1.2",
-      creator: { name: "httprunner-harness", version: "1.0" },
-      entries: [{
-        startedDateTime: new Date(0).toISOString(), time: 1,
-        request: {
-          method: "GET",
-          url: baseUrl + "/request-shapes?source=har-import",
-          httpVersion: "HTTP/1.1",
-          cookies: [],
-          headers: [{ name: "X-Harness-Test", value: "har-import" }],
-          queryString: [{ name: "source", value: "har-import" }],
-          headersSize: -1, bodySize: 0,
-        },
-        response: {
-          status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
-          cookies: [], headers: [{ name: "Content-Type", value: "application/json" }],
-          content: { size: 11, mimeType: "application/json", text: "{\\"ok\\":true}" },
-          redirectURL: "", headersSize: -1, bodySize: 0,
-        },
-        cache: {}, timings: { send: 0, wait: 1, receive: 0 },
-      }],
-    },
-  }, null, 2));
-  const importPostmanPath = path.join(importFixturesRoot, "harness-import.postman.json");
-  await writeFile(importPostmanPath, JSON.stringify({
-    info: {
-      name: "HttpRunner Harness Postman import fixture",
-      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    },
-    item: [{
-      name: "Postman imported request",
-      request: {
-        method: "POST",
-        header: [
-          { key: "X-Harness-Test", value: "postman-import", type: "text" },
-          { key: "Content-Type", value: "application/json", type: "text" },
-        ],
-        body: { mode: "raw", raw: JSON.stringify({ from: "postman" }), options: { raw: { language: "json" } } },
-        url: {
-          raw: baseUrl + "/request-shapes?source=postman-import",
-          protocol: "http", host: ["127", "0", "0", "1"],
-          port: String(address.port), path: ["request-shapes"],
-          query: [{ key: "source", value: "postman-import" }],
-        },
-      },
-    }],
-  }, null, 2));
-  const importCurlPath = path.join(importFixturesRoot, "harness-import.txt");
-  await writeFile(importCurlPath,
-    `curl -X POST "${baseUrl}/request-shapes?source=curl-import" -H "X-Harness-Test: curl-import" -H "Content-Type: application/json" -d '{"from":"curl"}'\\n`);
+  // Exercise cURL import through the real pinned CLI. HAR and Postman import
+  // already have real execution fixtures above; this closes the remaining
+  // advertised external-import format with JSON and YAML output parity.
+  console.log(JSON.stringify({ integrationStage: "convert-curl-import" }));
+  const curlImportPath = path.join(workspace, "harness-curl-import.txt");
+  await writeFile(curlImportPath,
+    `curl -X POST "${baseUrl}/request-shapes?source=curl-import" -H "X-Harness-Test: curl-import" -H "Content-Type: application/json" -d '{"from":"curl","enabled":true}'\\n`);
+  const curlJsonOutputDir = path.join(workspace, "curl-import-json-output");
+  await mkdir(curlJsonOutputDir, { recursive: true });
+  const curlJsonConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-json", "--output-dir", curlJsonOutputDir, curlImportPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(curlJsonConversion.status, "succeeded",
+    "pinned hrp convert must convert cURL input to JSON: " + JSON.stringify(curlJsonConversion));
+  const curlJsonNames = (await readdir(curlJsonOutputDir)).filter(name => name.toLowerCase().endsWith(".json"));
+  assert.equal(curlJsonNames.length, 1, "cURL -> JSON must create exactly one testcase");
+  const curlJsonPath = path.join(curlJsonOutputDir, curlJsonNames[0]);
+  const curlJsonCase = JSON.parse(await readFile(curlJsonPath, "utf8"));
+  assert.equal(curlJsonCase.teststeps.length, 1, "cURL -> JSON must preserve the single request step");
+  assert.equal(curlJsonCase.teststeps[0].request.method, "POST", "cURL import must preserve the HTTP method");
+  assert.equal(curlJsonCase.teststeps[0].request.headers["X-Harness-Test"], "curl-import",
+    "cURL import must preserve custom headers");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(curlJsonPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["curl-import"],
+    "the JSON converted from cURL must execute the original request");
+  assert.deepEqual(requestShapeCaptures[0].body, { from: "curl", enabled: true },
+    "cURL -> JSON must preserve the JSON request body");
 
-  const externalImportCases = [
-    { label: "HAR", flag: "--from-har", file: importHarPath, method: "GET", marker: "har-import" },
-    { label: "Postman", flag: "--from-postman", file: importPostmanPath, method: "POST", marker: "postman-import" },
-    { label: "cURL", flag: "--from-curl", file: importCurlPath, method: "POST", marker: "curl-import" },
-  ];
-  for (const fixture of externalImportCases) {
-    const outputDir = path.join(importFixturesRoot, fixture.label.toLowerCase() + "-json-output");
-    await mkdir(outputDir, { recursive: true });
-    const conversion = await engine.executeCommand("convert", [
-      fixture.flag, "--to-json", "--output-dir", outputDir, fixture.file,
-    ], { cwd: workspace, timeoutMs: 30000 });
-    assert.equal(conversion.status, "succeeded",
-      `HttpRunner convert ${fixture.label} -> JSON must succeed: ${JSON.stringify(conversion)}`);
-    const outputNames = (await readdir(outputDir)).filter(name => name.toLowerCase().endsWith(".json"));
-    assert.equal(outputNames.length, 1,
-      `HttpRunner convert ${fixture.label} -> JSON must create exactly one testcase`);
-    const converted = JSON.parse(await readFile(path.join(outputDir, outputNames[0]), "utf8"));
-    assert.ok(Array.isArray(converted.teststeps) && converted.teststeps.length === 1,
-      `HttpRunner convert ${fixture.label} -> JSON must preserve one request step`);
-    const request = converted.teststeps[0].request;
-    assert.equal(request.method, fixture.method,
-      `HttpRunner convert ${fixture.label} must preserve the HTTP method`);
-    assert.ok(String(request.url).includes("/request-shapes"),
-      `HttpRunner convert ${fixture.label} must preserve the request path`);
-    assert.equal(request.headers["X-Harness-Test"], fixture.marker,
-      `HttpRunner convert ${fixture.label} must preserve the marker header`);
-    assert.ok(JSON.stringify(request).includes(fixture.marker),
-      `HttpRunner convert ${fixture.label} must preserve the source request marker`);
-
-    const yamlOutputDir = path.join(importFixturesRoot, fixture.label.toLowerCase() + "-yaml-output");
-    await mkdir(yamlOutputDir, { recursive: true });
-    const yamlConversion = await engine.executeCommand("convert", [
-      fixture.flag, "--to-yaml", "--output-dir", yamlOutputDir, fixture.file,
-    ], { cwd: workspace, timeoutMs: 30000 });
-    assert.equal(yamlConversion.status, "succeeded",
-      `HttpRunner convert ${fixture.label} -> YAML must succeed: ${JSON.stringify(yamlConversion)}`);
-    const yamlNames = (await readdir(yamlOutputDir)).filter(name => /\\.ya?ml$/i.test(name));
-    assert.equal(yamlNames.length, 1,
-      `HttpRunner convert ${fixture.label} -> YAML must create exactly one testcase`);
-    const yamlText = await readFile(path.join(yamlOutputDir, yamlNames[0]), "utf8");
-    assert.match(yamlText, /teststeps:/,
-      `HttpRunner convert ${fixture.label} -> YAML must retain the testcase step list`);
-    assert.ok(yamlText.includes(fixture.marker),
-      `HttpRunner convert ${fixture.label} -> YAML must retain the request marker`);
-  }
-  console.log(JSON.stringify({
-    integrationStage: "convert-external-imports-passed",
-    formats: externalImportCases.map(item => item.label),
-    outputTypes: ["json", "yaml"],
-  }));
+  const curlYamlOutputDir = path.join(workspace, "curl-import-yaml-output");
+  await mkdir(curlYamlOutputDir, { recursive: true });
+  const curlYamlConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-yaml", "--output-dir", curlYamlOutputDir, curlImportPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(curlYamlConversion.status, "succeeded",
+    "pinned hrp convert must convert cURL input to YAML: " + JSON.stringify(curlYamlConversion));
+  const curlYamlNames = (await readdir(curlYamlOutputDir)).filter(name => /\\.ya?ml$/i.test(name));
+  assert.equal(curlYamlNames.length, 1, "cURL -> YAML must create exactly one testcase");
+  const curlYamlPath = path.join(curlYamlOutputDir, curlYamlNames[0]);
+  const curlYamlText = await readFile(curlYamlPath, "utf8");
+  assert.match(curlYamlText, /teststeps:/, "cURL -> YAML must retain the testcase step list");
+  assert.match(curlYamlText, /curl-import/, "cURL -> YAML must retain the request marker");
+  requestShapeCaptures.length = 0;
+  await executeOverlay(curlYamlPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
+  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["curl-import"],
+    "the YAML converted from cURL must execute the original request");
+  assert.deepEqual(requestShapeCaptures[0].body, { from: "curl", enabled: true },
+    "cURL -> YAML must preserve the JSON request body");
+  console.log(JSON.stringify({ integrationStage: "convert-curl-import-passed", outputTypes: ["json", "yaml"] }));
 
   // Verify directory input semantics: convert every matching file in the
   // selected directory, ignore other extensions, and do not recurse.
