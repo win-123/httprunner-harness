@@ -44,7 +44,7 @@ function parseHeaders(hashTree, warnings, stepName) {
   }
   return headers;
 }
-function parseArguments(sampler, warnings, stepName) {
+function parseArguments(sampler, method, warnings, stepName) {
   const params = {}, bodyParts = [];
   const raw = property(sampler, "boolProp", "HTTPSampler.postBodyRaw") === "true";
   const argumentsNode = elements(sampler, "elementProp").find(node => node.getAttribute("name") === "HTTPsampler.Arguments");
@@ -59,7 +59,7 @@ function parseArguments(sampler, warnings, stepName) {
       params[name] = value;
     } else bodyParts.push(value);
   }
-  return { params, body: raw ? bodyParts.join("") : (bodyParts.length ? bodyParts.join("") : undefined) };
+  const formBody = !raw && ["POST", "PUT", "PATCH"].includes(method) && Object.keys(params).length > 0;\n  return { params: formBody ? {} : params, form: formBody ? params : undefined, body: raw ? bodyParts.join("") : (bodyParts.length ? bodyParts.join("") : undefined) };
 }
 function parseAssertions(hashTree, warnings, stepName) {
   const validate = [];
@@ -68,7 +68,7 @@ function parseAssertions(hashTree, warnings, stepName) {
     const strings = elements(assertion, "stringProp").filter(node => node.getAttribute("name") === "Asserion.test_strings").map(node => node.textContent || "");
     const field = property(assertion, "stringProp", "Assertion.test_field") || "Assertion.response_data";
     const check = field.includes("code") ? "status_code" : field.includes("message") ? "headers.\"Content-Type\"" : "body";
-    if (![1, 2, 3, 4].includes(testType)) {
+    if (![1, 2, 4, 8, 16].includes(testType)) {
       warning(warnings, "UNSUPPORTED_RESPONSE_ASSERTION", stepName, "JMeter ResponseAssertion test type " + testType + " is not mapped.");
       continue;
     }
@@ -92,9 +92,9 @@ function convertSampler(sampler, hashTree, index, warnings) {
   const path = property(sampler, "stringProp", "HTTPSampler.path") || "/";
   const stepName = safeName(sampler.getAttribute("testname"), "HTTP Request " + index);
   const baseUrl = normalizeBaseUrl(protocol, domain, port);
-  const { params, body } = parseArguments(sampler, warnings, stepName);
+  const { params, form, body } = parseArguments(sampler, method, warnings, stepName);
   const request = { method, url: path.startsWith("http://") || path.startsWith("https://") ? path : path.startsWith("/") ? path : "/" + path };
-  if (Object.keys(params).length) request.params = params;
+  if (Object.keys(params).length) request.params = params;\n  if (form) request.data = form;
   const headers = parseHeaders(hashTree, warnings, stepName);
   if (Object.keys(headers).length) request.headers = headers;
   if (body !== undefined && body !== "") {
