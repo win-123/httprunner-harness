@@ -144,3 +144,13 @@ test("workflow guide navigation does not report success when the target control 
   assert.equal(navigator.locate(), false);
   assert.deepEqual(doc.events.slice(0,2).map(event=>event[0]), ["tab-click","tab-focus"]);
 });
+
+
+test("desktop archive verifier requires and imports the packaged workflow guide module", async () => {
+  const verifier = await readFile(new URL("scripts/verify-packaged-workspaces.mjs", root), "utf8");
+  assert.match(verifier, /apps\/workbench\/web\/workflow-guide-navigation\.mjs/);
+  assert.match(verifier, /apps\/workbench\/web\/index\.html/);
+  assert.match(verifier, /workbenchHtml\.includes\('\.\/workflow-guide-navigation\.mjs'\)/);
+  assert.match(verifier, /await import\(pathToFileURL\(guideModulePath\)\.href\)/);
+  assert.match(verifier, /createWorkflowGuideNavigator/);
+});
