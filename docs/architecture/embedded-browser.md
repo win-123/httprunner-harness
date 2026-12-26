@@ -72,7 +72,7 @@ This is not yet a full browser or a completed Agent browser operator.
 
 1. Add multi-tab browser sessions and tab lifecycle management.
 2. Add download handling, permission prompts, certificate/error pages, and crash recovery.
-3. Add an explicit “share current page with Agent” action. Only selected page metadata and approved DOM summaries should be exposed; password fields and sensitive form values must be excluded.
+3. [x] Add an explicit “share current page with Agent” action. The user must confirm before sharing; only the current page URL, title, meta description, and up to 6,000 characters of visible page text are read. Form control values are not collected, and page content is clearly marked as untrusted input to the Agent.
 4. Add controlled browser actions (click, type, select, scroll) with user-visible execution steps and confirmation for consequential actions.
 5. Connect browser-derived variables and user-approved page observations to HttpRunner testcase generation and debugging.
 
@@ -90,3 +90,4 @@ This is not yet a full browser or a completed Agent browser operator.
 - [ ] Browser content cannot access the workbench preload or Node.js APIs.
 - [ ] A browser guest cannot open an uncontrolled popup window.
 - [ ] The same manual browsing flow works with no AI model configured.
+- [ ] Sharing a page requires explicit confirmation and does not collect form control values.
