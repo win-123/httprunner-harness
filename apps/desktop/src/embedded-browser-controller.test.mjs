@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEmbeddedBrowserController } from "./embedded-browser-controller.mjs";
+
+function createHarness() {
+  const handlers = new Map();
+  const events = new Map();
+  const sent = [];
+  const guest = {
+    isDestroyed: () => false,
+    canGoBack: () => true,
+    canGoForward: () => false,
+    getURL: () => "https://example.com/",
+    setWindowOpenHandler: handler => { guest.windowOpenHandler = handler; },
+    on: (name, listener) => events.set(name, listener),
+    loadURL: async url => { guest.url = url; },
+    goBack: () => { guest.wentBack = true; },
+    goForward: () => { guest.wentForward = true; },
+    reload: () => { guest.reloaded = true; },
+    stop: () => { guest.stopped = true; },
+    close: () => { guest.closed = true; },
+  };
+  class FakeWebContentsView {
+    constructor(options) { this.options = options; this.webContents = guest; }
+    setBounds(value) { this.bounds = value; }
+    setVisible(value) { this.visible = value; }
+  }
+  const window = {
+    isDestroyed: () => false,
+    webContents: { send: (...args) => sent.push(args) },
+    contentView: {
+      addChildView: view => { window.added = view; },
+      removeChildView: view => { window.removed = view; },
+    },
+    getContentSize: () => [1000, 800],
+  };
+  const ipcMain = { handle: (name, handler) => handlers.set(name, handler) };
+  const controller = createEmbeddedBrowserController({
+    ipcMain,
+    WebContentsView: FakeWebContentsView,
+    getWindow: () => window,
+  });
+  const invoke = (name, ...args) => handlers.get("httprunner-browser:" + name)({ sender: window.webContents }, ...args);
+  return { controller, handlers, invoke, guest, window, sent };
+}
+
+test("embedded browser creates an isolated persistent WebContentsView", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "example.com");
+  assert.equal(h.window.added.options.webPreferences.partition, "persist:httprunner-harness-browser");
+  assert.equal(h.window.added.options.webPreferences.nodeIntegration, false);
+  assert.equal(h.window.added.options.webPreferences.contextIsolation, true);
+  assert.equal(h.window.added.options.webPreferences.sandbox, true);
+  assert.equal(h.guest.url, "https://example.com/");
+});
+
+test("embedded browser rejects unsafe protocols and untrusted IPC senders", async () => {
+  const h = createHarness();
+  await assert.rejects(h.invoke("navigate", "file:///etc/passwd"), /仅允许访问 HTTP\/HTTPS/);
+  const handler = h.handlers.get("httprunner-browser:navigate");
+  await assert.rejects(handler({ sender: {} }, "https://example.com"), /Untrusted/);
+});
+
+test("embedded browser clamps native view bounds to the workbench content area", async () => {
+  const h = createHarness();
+  const result = await h.invoke("bounds", { x: -10, y: 40, width: 2000, height: 1000, visible: true });
+  assert.deepEqual(result.bounds, { x: 0, y: 40, width: 1000, height: 760 });
+  assert.equal(h.window.added.visible, true);
+});
+
+test("embedded browser exposes navigation state and destroys the guest on detach", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "https://example.com");
+  await h.invoke("back");
+  await h.invoke("reload");
+  await h.invoke("stop");
+  assert.equal(h.guest.wentBack, true);
+  assert.equal(h.guest.reloaded, true);
+  assert.equal(h.guest.stopped, true);
+  h.controller.detach(h.window);
+  assert.equal(h.window.removed !== undefined, true);
+  assert.equal(h.guest.closed, true);
+});
