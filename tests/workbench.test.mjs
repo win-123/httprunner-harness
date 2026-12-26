@@ -357,9 +357,9 @@ test("exports quality history as Excel-compatible CSV and neutralizes formula in
 });
 
 test("renders the managed runtime download phase emitted before and during transfer", async () => {
-  const html = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
-  assert.match(html, /download:\s*"下载 HttpRunner"/);
-  assert.match(html, /downloading:\s*"下载 HttpRunner"/);
+  const runtimeModule = await readFile(new URL("../apps/workbench/web/workbench.mjs", import.meta.url), "utf8");
+  assert.match(runtimeModule, /download:\s*"下载 HttpRunner"/);
+  assert.match(runtimeModule, /downloading:\s*"下载 HttpRunner"/);
 });
 
 
