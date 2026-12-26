@@ -74,9 +74,9 @@ assert.ok(browserNavigation.includes("localhost"));
 const browserPreload = await readFile(new URL("../apps/desktop/src/preload.cjs", import.meta.url), "utf8");
 assert.ok(browserPreload.includes("httprunnerBrowser"));
 const workbenchBrowserHtml = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
-assert.match(workbenchBrowserHtml, /<script type="module" src="\\/workbench\\.mjs"><\\/script>/);
+assert.ok(workbenchBrowserHtml.includes('<script type="module" src="/workbench.mjs"></script>'));
 const workbenchBrowser = await readFile(new URL("../apps/workbench/web/workbench.mjs", import.meta.url), "utf8");
-assert.match(workbenchBrowser, /\\{id:"browser",label:"内置浏览器"\\}/);
+assert.ok(workbenchBrowser.includes('{id:"browser",label:"内置浏览器"}'));
 assert.ok(workbenchBrowser.includes("workbenchBrowserViewport"));
 assert.ok(workbenchBrowser.includes("window.httprunnerBrowser.navigate"));
 
