@@ -67,6 +67,17 @@ test("workflow guide accepts workspace-relative run and report paths without acc
   assert.match(html, /normalized\.split\("\/"\)\.includes\("\.\."\)/);
 });
 
+test("workflow guide renders a clickable horizontal four-step progress navigator", () => {
+  for (const id of ["guideStepProject","guideStepCase","guideStepRun","guideStepReport"]) {
+    assert.match(html, new RegExp('id="'+id+'"[^>]*role="button"'));
+    assert.match(html, new RegExp(id+'\\)\\;?'));
+  }
+  assert.match(html, /\.workflow-guide-steps\\{display:grid;grid-template-columns:repeat\\(4,minmax\\(0,1fr\\)\\)/);
+  assert.match(html, /guideStepTargets/);
+  assert.match(html, /event\.key==="Enter"\|\|event\.key===" "/);
+  assert.match(html, /guideStepReport:\\{id:"history",tab:"文件与报告"\\}/);
+});
+
 test("workflow guide exposes the extracted contextual locator without auto-running tests", () => {
   assert.match(html, /id="guideFocusNext"/);
   assert.match(html, /function locateCurrentGuideStep\(\)/);
