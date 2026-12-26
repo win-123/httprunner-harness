@@ -29,6 +29,16 @@ A PASS on one operating system does not imply PASS on another. A cancelled or sk
 
 The historical evidence rows below record earlier workflow snapshots and should not be interpreted as the latest release state.
 
+## Latest native-engine evidence (2026-12-26)
+
+| Evidence | Result | Interpretation |
+|---|---|---|
+| Native HttpRunner integration run [#51885316277](https://github.com/win-123/httprunner-harness/actions/runs/51885316277), Harness commit `23861114552d88a0847d02d078944178a9264089` | PASS | The native integration workflow completed successfully. The macOS job built and ran the pinned HttpRunner engine, verified the XTDriver external MCP call contract without physical devices, checked configured external MCP host and Parser round-trip behavior, and executed the real engine/workflow integration. The Windows real-engine job also passed. |
+| macOS native integration log artifact [`httprunner-integration-macOS.zip`](https://github.com/win-123/httprunner-harness/actions/runs/51885316277/artifacts/17888401166) | AVAILABLE | Retained platform log evidence for the successful macOS native integration job. |
+| Source CI run [#51887135758](https://github.com/win-123/httprunner-harness/actions/runs/51887135758), commit `1439e273b1cad59c04773a0e5b6999fd202bafc7` | PASS | Repository CI completed successfully after the workflow runner update. |
+| Runtime platform tests run [#51887135733](https://github.com/win-123/httprunner-harness/actions/runs/51887135733), commit `1439e273b1cad59c04773a0e5b6999fd202bafc7` | PASS | Runtime platform test workflow completed successfully. |
+| Development macOS Universal packaging run [#51885316266](https://github.com/win-123/httprunner-harness/actions/runs/51885316266) | IN_PROGRESS | Runtime staging and native helper build completed. The Electron installer build remains in progress; Universal Mach-O verification, packaged workspace-module verification, installer-output verification and DMG upload are still pending. This is packaging evidence only, not a functional compatibility result. |
+
 ## Evidence snapshot
 
 | Evidence | Result | Interpretation |
