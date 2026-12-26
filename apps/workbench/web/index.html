@@ -1023,12 +1023,13 @@ async function refreshHistory(){
     const data=await r.json();const archiveUsage=archiveResponse.ok?await archiveResponse.json():null;
     if(queueResponse.ok)renderRunQueue(await queueResponse.json());
     renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);
-    const workspace=guideWorkspacePath.replace(/[\\\\/]+$/,"");
+    const normalizeGuidePath=value=>String(value||"").split(String.fromCharCode(92)).join("/");
+    const trimGuidePath=value=>{let result=normalizeGuidePath(value);while(result.length>1&&result.endsWith("/"))result=result.slice(0,-1);return result;};
+    const workspace=trimGuidePath(guideWorkspacePath);
     const isInsideWorkspace=value=>{
       if(typeof value!=="string"||!workspace)return false;
-      const normalized=value.replace(/\\\\/g,"/");
-      const root=workspace.replace(/\\\\/g,"/").replace(/\\/+$/,"");
-      return normalized===root||normalized.startsWith(root+"/");
+      const normalized=trimGuidePath(value);
+      return normalized===workspace||normalized.startsWith(workspace+"/");
     };
     guideLastRun=(data.runs||[]).find(run=>run.kind!=="uixt"&&(
       isInsideWorkspace(run.testcase?.path)||
