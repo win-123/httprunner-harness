@@ -519,33 +519,42 @@ $("projectCreateName").addEventListener("keydown",event=>{
   if(event.key==="Escape")$("projectCreateCancel").click();
 });
 
-// The guide reflects live project, runtime, testcase and execution state.
+// The guide is driven by authoritative workspace, scan, runtime and run-history responses.
 let guideExecutionState = "idle";
 let guideExecutionMessage = "";
+let guideWorkspacePath = "";
+let guideScanState = "idle";
+let guideScanCount = 0;
+let guideRuntimePhase = "unknown";
+let guideRuntimeMessage = "";
+let guideLastRun = null;
 function setGuideStep(id,state,label){const card=$(id);if(!card)return;card.dataset.state=state;const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
 function updateWorkflowGuide(){
-  const project=$("projectName")?.textContent||"";
-  const hasProject=!!project&&!/读取当前项目|当前项目$/.test(project);
-  const runtime=$("health")?.textContent||"";
-  const runtimeReady=/hrp 已连接/.test(runtime);
-  const runtimeBlocked=/失败|错误|不可用/.test(runtime);
+  const hasProject=!!guideWorkspacePath;
+  const hasCases=guideScanState==="ready"&&guideScanCount>0;
   const hasCase=!!$("case")?.value;
-  const active=!!activeRunIdForGuide();
-  setGuideStep("guideStepProject",hasProject?"done":"active",hasProject?"已完成":"待完成");
-  setGuideStep("guideStepCase",hasCase?"done":hasProject?"active":"todo",hasCase?"已选择用例":hasProject?"等待选择":"等待项目");
-  const runBlocked=runtimeBlocked||(!runtimeReady&&hasCase);
-  setGuideStep("guideStepRun",active?"active":guideExecutionState==="running"?"active":guideExecutionState==="done"?"done":runBlocked?"blocked":hasCase?"active":"todo",active||guideExecutionState==="running"?"正在执行":guideExecutionState==="done"?"已执行":runBlocked?"运行环境受阻":hasCase?"可以开始":"等待用例");
-  setGuideStep("guideStepReport",guideExecutionState==="done"?"done":"todo",guideExecutionState==="done"?"已有执行结果":"等待执行完成");
+  const runtimeReady=guideRuntimePhase==="ready"||/hrp 已连接/.test($("health")?.textContent||"");
+  const runtimeBlocked=guideRuntimePhase==="error"||/检查失败|运行环境异常/.test($("health")?.textContent||"");
+  const running=!!activeRunIdForGuide()||guideExecutionState==="running";
+  const completed=!!guideLastRun||guideExecutionState==="done";
+  const failed=guideLastRun&&["failed","error","cancelled","interrupted"].includes(guideLastRun.status);
+  setGuideStep("guideStepProject",hasProject?"done":"active",hasProject?"项目已打开":"待完成");
+  setGuideStep("guideStepCase",!hasProject?"todo":guideScanState==="error"?"blocked":!hasCases?"active":hasCase?"done":"active",guideScanState==="error"?"扫描失败":!hasCases?"未发现用例":hasCase?"已选择用例":"发现 "+guideScanCount+" 个用例");
+  const runBlocked=runtimeBlocked||(hasCase&&!runtimeReady);
+  setGuideStep("guideStepRun",running?"active":completed?"done":runBlocked?"blocked":hasCase?"active":"todo",running?"正在执行":completed?(failed?"执行结束（有失败）":"执行完成"):runBlocked?"运行环境未就绪":hasCase?"可以开始":"等待选择用例");
+  setGuideStep("guideStepReport",completed?"done":"todo",completed?(guideLastRun?.reports?.length?"执行结果与报告已生成":"已有执行结果"):"等待执行完成");
   const next=$("guideNext"),overall=$("guideOverall");
-  if(runtimeBlocked){overall.textContent="运行环境异常";next.textContent="当前阻塞：HttpRunner 运行时初始化/状态检查失败。请先查看页面顶部状态和执行区错误信息，点击“重试运行时初始化”或检查应用内置运行时；修复前不要反复启动用例。";return;}
-  if(!hasProject){overall.textContent="第 1 / 4 步";next.textContent="下一步：点击“打开项目目录”选择已有项目，或点击“新建项目”创建一个项目。";return;}
-  if(!hasCase){overall.textContent="第 2 / 4 步";next.textContent="下一步：将 YAML / JSON 用例放入当前项目的 testcases/ 目录，然后点击“刷新项目”并选择一个用例。";return;}
-  if(!runtimeReady){overall.textContent="等待运行时";next.textContent="当前项目和用例已准备好，但 hrp 仍在初始化。请等待状态变为“hrp 已连接”；如果出现错误，按页面提示重试初始化。";return;}
-  if(active||guideExecutionState==="running"){overall.textContent="第 3 / 4 步 · 执行中";next.textContent="正在执行：查看右侧实时日志。任务完成后，引导会切换到报告查看步骤。";return;}
-  if(guideExecutionState==="done"){overall.textContent="第 4 / 4 步";next.textContent="执行已结束。下一步：打开“文件与报告”页签，在 reports/ 中查看 HTML 报告；若用例失败，请根据日志修改后重新执行。";return;}
-  overall.textContent="第 3 / 4 步";next.textContent="下一步：确认报告选项后点击“开始执行”。右侧会显示 HttpRunner 原生日志，完成后再查看测试报告。";
+  if(!hasProject){overall.textContent="第 1 / 4 步";next.textContent="下一步：点击“打开项目目录”选择已有 HttpRunner 项目，或点击“新建项目”。";return;}
+  if(guideScanState==="error"){overall.textContent="用例扫描异常";next.textContent="当前阻塞：项目已打开，但用例目录扫描失败。请查看执行区的错误详情，修复后点击“刷新项目”；不会把扫描失败误判为“没有用例”。";return;}
+  if(!hasCases){overall.textContent="第 2 / 4 步";next.textContent=guideScanState==="scanning"?"正在扫描当前项目的 testcases/ 目录，请稍候；如果长时间无响应，可点击“刷新项目”重试。":"下一步：将 YAML / JSON 用例放入 testcases/，然后点击“刷新项目”。";return;}
+  if(!hasCase){overall.textContent="第 2 / 4 步";next.textContent="已发现 "+guideScanCount+" 个用例。下一步：从用例下拉框选择要执行的 YAML / JSON 文件。";return;}
+  if(runtimeBlocked){overall.textContent="运行环境异常";next.textContent="当前阻塞：HttpRunner 内置运行时初始化失败。请查看运行环境错误详情并使用“重试运行时初始化”；修复前不要反复启动用例。";return;}
+  if(!runtimeReady){overall.textContent="等待运行时";next.textContent="项目和用例已准备好，正在等待应用内置 HttpRunner 运行时就绪。状态就绪后即可执行，无需单独安装 hrp。";return;}
+  if(running){overall.textContent="第 3 / 4 步 · 执行中";next.textContent="正在执行：请查看实时日志。任务结束后，系统会从执行历史读取结果并更新报告步骤。";return;}
+  if(completed){overall.textContent="第 4 / 4 步";next.textContent=guideLastRun?.reports?.length?"执行已完成且检测到报告记录。下一步：在“文件与报告”页签打开报告；如执行失败，先根据日志修复用例再重跑。":"执行已结束，但没有检测到关联报告。请查看执行历史与日志；如需 HTML 报告，请启用“生成 HTML 报告”后重新执行。";return;}
+  overall.textContent="第 3 / 4 步";next.textContent="下一步：确认报告选项后点击“开始执行”。执行期间可查看实时日志，完成后自动检查执行历史和报告。";
 }
-function activeRunIdForGuide(){return typeof active!=="undefined"&&!!active;}
+function activeRunIdForGuide(){return !!active;}
 $("case")?.addEventListener("change",updateWorkflowGuide);
 $("projectOpen")?.addEventListener("click",()=>setTimeout(updateWorkflowGuide,300));
 $("projectCreateConfirm")?.addEventListener("click",()=>setTimeout(updateWorkflowGuide,500));
@@ -561,6 +570,9 @@ async function refresh(){
     if(generation!==refreshGeneration)return;
     if(!response.ok)throw new Error(data.error||"读取运行状态失败");
     renderRuntime(data.hrp);
+    guideWorkspacePath=typeof data.workspace==="string"?data.workspace:"";
+    guideRuntimePhase=data.hrp?.phase|| (data.hrp?.available?"ready":"unknown");
+    guideRuntimeMessage=data.hrp?.message||"";
     await updateProjectDisplay(data.workspace);
     await refreshRecentProjects(data.workspace);
     $("health").textContent=data.hrp.available ? `hrp 已连接 · ${data.hrp.version || "版本可用"}` : `hrp 正在准备 · ${data.hrp.message}`;
@@ -582,6 +594,7 @@ async function refresh(){
   }catch(error){
     if(generation!==refreshGeneration)return;
     select.replaceChildren();
+    guideScanState="error";guideScanCount=0;
     const option=document.createElement("option");option.value="";option.textContent="扫描失败，请点击“刷新项目”重试";select.append(option);
     $("hint").textContent="工作区状态/用例扫描失败："+error.message+"。这不会阻止你查看本地工作台其他功能。";
     if($("health"))$("health").textContent="运行环境检查失败 · "+error.message;
@@ -999,7 +1012,10 @@ async function refreshHistory(){
     const [r,archiveResponse,queueResponse]=await Promise.all([fetch("/api/runs"),fetch("/api/reports/archive/status"),fetch("/api/runs/queue")]);
     const data=await r.json();const archiveUsage=archiveResponse.ok?await archiveResponse.json():null;
     if(queueResponse.ok)renderRunQueue(await queueResponse.json());
-    renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);refreshRecoveryDiagnostics();
+    renderQuality(data.quality);renderHistory(data.runs||[],archiveUsage);
+    guideLastRun=(data.runs||[]).find(run=>run.kind!=="uixt")||null;
+    if(guideLastRun){guideExecutionState="done";guideExecutionMessage=guideLastRun.status||"";}
+    updateWorkflowGuide();refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
 function watch(id){
