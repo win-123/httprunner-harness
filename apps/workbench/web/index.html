@@ -45,6 +45,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workflow-guide-step+.workflow-guide-step:before{content:"";position:absolute;width:13px;height:2px;left:-13px;top:25px;background:#425675}
 .workflow-guide-step:focus-visible{box-shadow:0 0 0 3px #83a9ff66}
 .workflow-guide-step[data-state="done"]{border-color:#32785f}.workflow-guide-step[data-state="active"]{border-color:#6f96e8;background:#111f38;box-shadow:inset 0 0 0 1px #6f96e855}.workflow-guide-step[data-state="blocked"]{border-color:#92505b}
+.workflow-guide-step[data-current="true"]{position:relative;padding-right:82px;outline:2px solid #83a9ff55;outline-offset:2px}.workflow-guide-step[data-current="true"]:after{content:"当前步骤";position:absolute;right:10px;top:10px;padding:4px 7px;border-radius:6px;background:#29436b;color:#cfe0ff;font-size:10px;font-weight:750;letter-spacing:.02em}.workflow-guide-step[data-current="true"][data-state="blocked"]:after{content:"优先处理";background:#63313d;color:#ffe0e4}.workflow-guide-step[data-current="true"][data-state="active"]{border-color:#9bb9ff;box-shadow:inset 0 0 0 1px #83a9ff99,0 0 0 2px #83a9ff22}
 .workflow-guide-step strong{display:flex;align-items:center;gap:7px;font-size:12px;color:#e8edf5}
 .workflow-guide-step strong:before{content:"";display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#263754;color:#dce7f8;font-size:11px}
 #guideStepProject strong:before{content:"1"}#guideStepCase strong:before{content:"2"}#guideStepRuntime strong:before{content:"3"}#guideStepRun strong:before{content:"4"}#guideStepReport strong:before{content:"5"}
@@ -548,7 +549,7 @@ let guideScanCount = 0;
 let guideRuntimePhase = "unknown";
 let guideRuntimeMessage = "";
 let guideLastRun = null;
-function setGuideStep(id,state,label){const card=$(id);if(!card)return;card.dataset.state=state;if(state==="active")card.setAttribute("aria-current","step");else card.removeAttribute("aria-current");card.setAttribute("aria-label",card.querySelector("strong")?.textContent+"："+label+"。点击定位此步骤");const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
+function setGuideStep(id,state,label,isCurrent=false){const card=$(id);if(!card)return;card.dataset.state=state;card.dataset.current=isCurrent?"true":"false";if(isCurrent)card.setAttribute("aria-current","step");else card.removeAttribute("aria-current");card.setAttribute("aria-label",card.querySelector("strong")?.textContent+"："+(isCurrent?(state==="blocked"?"当前需要优先处理。":"当前步骤。"):"非当前步骤。")+label+"。点击定位此步骤");const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
 function getWorkflowGuideState(){
   return {
     workspacePath:guideWorkspacePath,scanState:guideScanState,scanCount:guideScanCount,
@@ -560,7 +561,7 @@ function getWorkflowGuideState(){
 }
 function updateWorkflowGuide(){
   const model=deriveWorkflowGuide(getWorkflowGuideState());
-  for(const step of model.steps)setGuideStep(step.id,step.state,step.status);
+  for(const step of model.steps)setGuideStep(step.id,step.state,step.status,step.id===model.next.id);
   const next=$("guideNext"),overall=$("guideOverall");
   if(next)next.textContent=model.message;
   if(overall)overall.textContent=model.overall;
