@@ -4,8 +4,9 @@ import { readFile } from "node:fs/promises";
 import { createWorkflowGuideNavigator, deriveWorkflowGuide, focusWorkflowGuideTarget, resolveWorkflowGuideTarget } from "../web/workflow-guide-navigation.mjs";
 
 const root = new URL("../../../", import.meta.url);
-const [html, server, lifecycle, routes, navigationModule] = await Promise.all([
+const [html, workbenchModule, server, lifecycle, routes, navigationModule] = await Promise.all([
   readFile(new URL("apps/workbench/web/index.html", root), "utf8"),
+  readFile(new URL("apps/workbench/web/workbench.mjs", root), "utf8"),
   readFile(new URL("apps/workbench/src/server.mjs", root), "utf8"),
   readFile(new URL("apps/workbench/src/service-lifecycle.mjs", root), "utf8"),
   readFile(new URL("apps/workbench/src/runtime-http-routes.mjs", root), "utf8"),
@@ -13,17 +14,17 @@ const [html, server, lifecycle, routes, navigationModule] = await Promise.all([
 ]);
 
 test("workbench polls controller-backed runtime status and renders initialization errors", () => {
-  assert.match(html, /fetch\("\/api\/runtime\/status"\)/);
-  assert.match(html, /function renderRuntime\(state\)/);
-  assert.match(html, /state\.message/);
-  assert.match(html, /runtimeRetry/);
+  assert.match(workbench, /fetch\("\/api\/runtime\/status"\)/);
+  assert.match(workbench, /function renderRuntime\(state\)/);
+  assert.match(workbench, /state\.message/);
+  assert.match(workbench, /runtimeRetry/);
   assert.match(server, /handleRuntimeHttpRoute\(req\.method, url\.pathname\)/);
   assert.match(routes, /pathname === "\/api\/runtime\/status"[\s\S]{0,180}controller\.getSnapshot\(\)/);
 });
 
 test("runtime recovery UI submits service retry and renders the returned runtime snapshot", () => {
-  assert.match(html, /fetch\("\/api\/services\/retry",\{method:"POST"\}\)/);
-  assert.match(html, /renderRuntime\(result\.status\.runtime\|\|result\.status\)/);
+  assert.match(workbench, /fetch\("\/api\/services\/retry",\{method:"POST"\}\)/);
+  assert.match(workbench, /renderRuntime\(result\.status\.runtime\|\|result\.status\)/);
   assert.match(routes, /pathname === "\/api\/services\/retry"[\s\S]{0,160}getApplicationServiceLifecycle\(\)\.retry\(\)/);
 });
 
@@ -42,41 +43,41 @@ test("application lifecycle waits for runtime initialization before starting MCP
 
 
 test("first-run guide follows live workspace, testcase scan, runtime and execution history", () => {
-  assert.match(html, /guideWorkspacePath=typeof data\.workspace/);
-  assert.match(html, /guideScanState="scanning"/);
-  assert.match(html, /guideScanState="ready";guideScanCount=scan\.files\.length/);
-  assert.match(html, /guideScanState="error";guideScanCount=0/);
-  assert.match(html, /guideRuntimePhase=data\.hrp\?\.phase/);
-  assert.match(html, /guideLastRun=\(data\.runs\|\|\[\]\)\.find/);
-  assert.match(html, /function updateWorkflowGuide\(\)/);
-  assert.match(html, /执行历史与关联报告/);
+  assert.match(workbench, /guideWorkspacePath=typeof data\.workspace/);
+  assert.match(workbench, /guideScanState="scanning"/);
+  assert.match(workbench, /guideScanState="ready";guideScanCount=scan\.files\.length/);
+  assert.match(workbench, /guideScanState="error";guideScanCount=0/);
+  assert.match(workbench, /guideRuntimePhase=data\.hrp\?\.phase/);
+  assert.match(workbench, /guideLastRun=\(data\.runs\|\|\[\]\)\.find/);
+  assert.match(workbench, /function updateWorkflowGuide\(\)/);
+  assert.match(workbench, /执行历史与关联报告/);
 });
 
 
 test("workflow guide scopes run and report completion to the active project", () => {
-  assert.match(html, /previousWorkspace=guideWorkspacePath/);
-  assert.match(html, /guideLastRun=null;guideExecutionState="idle"/);
-  assert.match(html, /isInsideWorkspace\(run\.testcase\?\.path\)/);
-  assert.match(html, /some\(report=>isInsideWorkspace\(report\.path\)\)/);
-  assert.match(html, /else \{guideExecutionState="idle";guideExecutionMessage="";\}/);
+  assert.match(workbench, /previousWorkspace=guideWorkspacePath/);
+  assert.match(workbench, /guideLastRun=null;guideExecutionState="idle"/);
+  assert.match(workbench, /isInsideWorkspace\(run\.testcase\?\.path\)/);
+  assert.match(workbench, /some\(report=>isInsideWorkspace\(report\.path\)\)/);
+  assert.match(workbench, /else \{guideExecutionState="idle";guideExecutionMessage="";\}/);
 });
 
 test("workflow guide accepts workspace-relative run and report paths without accepting traversal paths", () => {
-  assert.match(html, /Run history stores testcase\/report paths relative to the active workspace/);
-  assert.match(html, /normalized!=="\.\."&&!normalized\.startsWith\("\.\.\/"\)/);
-  assert.match(html, /normalized\.split\("\/"\)\.includes\("\.\."\)/);
+  assert.match(workbench, /Run history stores testcase\/report paths relative to the active workspace/);
+  assert.match(workbench, /normalized!=="\.\."&&!normalized\.startsWith\("\.\.\/"\)/);
+  assert.match(workbench, /normalized\.split\("\/"\)\.includes\("\.\."\)/);
 });
 
 test("workflow guide renders a clickable horizontal five-step progress navigator", () => {
   for (const id of ["guideStepProject","guideStepCase","guideStepRuntime","guideStepRun","guideStepReport"]) {
-    assert.match(html, new RegExp('id="'+id+'"[^>]*role="button"'));
-    assert.match(html, new RegExp('id="'+id+'"[^>]*tabindex="0"'));
+    assert.match(workbench, new RegExp('id="'+id+'"[^>]*role="button"'));
+    assert.match(workbench, new RegExp('id="'+id+'"[^>]*tabindex="0"'));
   }
-  assert.ok(html.includes(".workflow-guide-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))"));
-  assert.match(html, /按顺序完成下面 5 步/);
-  assert.match(html, /guideStepTargets/);
-  assert.match(html, /event\\.key==="Enter"\\|\\|event\\.key===" "/);
-  assert.ok(html.includes('guideStepReport:{id:"history",tab:"文件与报告"}'));
+  assert.ok(workbench.includes(".workflow-guide-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))"));
+  assert.match(workbench, /按顺序完成下面 5 步/);
+  assert.match(workbench, /guideStepTargets/);
+  assert.match(workbench, /event\\.key==="Enter"\\|\\|event\\.key===" "/);
+  assert.ok(workbench.includes('guideStepReport:{id:"history",tab:"文件与报告"}'));
 });
 
 
@@ -89,49 +90,49 @@ test("each workflow step explains the action and its completion criteria", () =>
     assert.match(card,/要做：/);
     assert.match(card,/完成标准：/);
   }
-  assert.match(html,/testcases\//);
-  assert.match(html,/选择 YAML \/ JSON 用例/);
-  assert.match(html,/重试运行时初始化/);
-  assert.match(html,/开始执行/);
-  assert.match(html,/执行历史/);
+  assert.match(workbench,/testcases\//);
+  assert.match(workbench,/选择 YAML \/ JSON 用例/);
+  assert.match(workbench,/重试运行时初始化/);
+  assert.match(workbench,/开始执行/);
+  assert.match(workbench,/执行历史/);
 });
 
 test("workflow guide visibly marks the current step and prioritizes blocked steps", () => {
-  assert.match(html, /function setGuideStep\(id,state,label,isCurrent=false\)/);
-  assert.match(html, /card\.dataset\.current=isCurrent\?"true":"false"/);
-  assert.match(html, /step\.id===model\.next\.id/);
-  assert.match(html, /data-current="true"\]\[data-state="blocked"\]:after/);
-  assert.match(html, /content:"优先处理"/);
-  assert.match(html, /content:"当前步骤"/);
-  assert.match(html, /aria-current","step"/);
+  assert.match(workbench, /function setGuideStep\(id,state,label,isCurrent=false\)/);
+  assert.match(workbench, /card\.dataset\.current=isCurrent\?"true":"false"/);
+  assert.match(workbench, /step\.id===model\.next\.id/);
+  assert.match(workbench, /data-current="true"\]\[data-state="blocked"\]:after/);
+  assert.match(workbench, /content:"优先处理"/);
+  assert.match(workbench, /content:"当前步骤"/);
+  assert.match(workbench, /aria-current","step"/);
 });
 
 test("workflow guide exposes the extracted contextual locator without auto-running tests", () => {
-  assert.match(html, /id="guideFocusNext"/);
-  assert.match(html, /function locateCurrentGuideStep\(\)/);
-  assert.match(html, /guideNavigator\.locate\(\)/);
-  assert.match(html, /guideFocusNext.*addEventListener\("click",locateCurrentGuideStep\)/);
-  assert.doesNotMatch(html, /guideFocusNext.*addEventListener\("click",\(\)=>\$\("run"\)\.click\(\)/);
+  assert.match(workbench, /id="guideFocusNext"/);
+  assert.match(workbench, /function locateCurrentGuideStep\(\)/);
+  assert.match(workbench, /guideNavigator\.locate\(\)/);
+  assert.match(workbench, /guideFocusNext.*addEventListener\("click",locateCurrentGuideStep\)/);
+  assert.doesNotMatch(workbench, /guideFocusNext.*addEventListener\("click",\(\)=>\$\("run"\)\.click\(\)/);
   assert.match(navigationModule, /export function resolveWorkflowGuideTarget\(/);
   assert.match(navigationModule, /export function focusWorkflowGuideTarget\(/);
   assert.match(navigationModule, /export function activateWorkflowGuideTab\(/);
 });
 
 test("workflow guide keeps runtime recovery focus inside the visible execution tab", () => {
-  assert.match(html, /runtimePhase:guideRuntimePhase/);
-  assert.match(html, /guideNavigator\.locate\(\)/);
+  assert.match(workbench, /runtimePhase:guideRuntimePhase/);
+  assert.match(workbench, /guideNavigator\.locate\(\)/);
   assert.match(navigationModule, /export function resolveWorkflowGuideTarget\(/);
-  assert.doesNotMatch(html, /focusGuideTarget\("runtimeRetry","HttpRunner 服务"\)/);
+  assert.doesNotMatch(workbench, /focusGuideTarget\("runtimeRetry","HttpRunner 服务"\)/);
 });
 
 test("workflow guide navigation buttons target the existing workspace tabs", () => {
-  assert.match(html, /id="guideGoReports"/);
-  assert.match(html, /id="guideGoProject"/);
-  assert.match(html, /id="guideGoExecute"/);
-  assert.match(html, /activateGuideTab\("文件与报告"\)/);
-  assert.match(html, /activateGuideTab\("项目与 Agent"\)/);
-  assert.match(html, /activateGuideTab\("测试执行"\)/);
-  assert.match(html, /guideNavigator\.activate\(label\)/);
+  assert.match(workbench, /id="guideGoReports"/);
+  assert.match(workbench, /id="guideGoProject"/);
+  assert.match(workbench, /id="guideGoExecute"/);
+  assert.match(workbench, /activateGuideTab\("文件与报告"\)/);
+  assert.match(workbench, /activateGuideTab\("项目与 Agent"\)/);
+  assert.match(workbench, /activateGuideTab\("测试执行"\)/);
+  assert.match(workbench, /guideNavigator\.activate\(label\)/);
 });
 
 
@@ -180,13 +181,13 @@ test("workflow guide derives five live stages, blockers, and report outcomes", (
 
 
 test("workflow guide labels all five stages with matching step numbers", () => {
-  assert.match(html, /aria-label="第 4 步：执行测试/);
-  assert.match(html, /<strong>执行测试<\/strong>/);
-  assert.match(html, /aria-label="第 5 步：查看结果/);
+  assert.match(workbench, /aria-label="第 4 步：执行测试/);
+  assert.match(workbench, /<strong>执行测试<\/strong>/);
+  assert.match(workbench, /aria-label="第 5 步：查看结果/);
 });
 
 test("failed run step points users to logs instead of restarting immediately", () => {
-  assert.match(html, /guideStepRun:\(\)=>\(\{id:activeRunIdForGuide\(\)\|\|\["failed","failure","error","cancelled","cancel","interrupted","timeout"\]/);
+  assert.match(workbench, /guideStepRun:\(\)=>\(\{id:activeRunIdForGuide\(\)\|\|\["failed","failure","error","cancelled","cancel","interrupted","timeout"\]/);
 });
 
 test("workflow guide navigation performs real tab click, focus and target scrolling", () => {
