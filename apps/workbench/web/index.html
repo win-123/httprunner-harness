@@ -39,7 +39,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workflow-guide{margin:0 0 18px;padding:16px 18px;background:#111a2d;border:1px solid #344765;border-radius:14px}
 .workflow-guide-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
 .workflow-guide-head h2{font-size:15px;margin:0 0 5px}.workflow-guide-head p{font-size:12px;color:#94a4bd;margin:0;line-height:1.6}
-.workflow-guide-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;position:relative;align-items:stretch}
+.workflow-guide-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;position:relative;align-items:stretch}
 .workflow-guide-step{min-width:0;position:relative;padding:12px 14px 12px 18px;border:1px solid #2b3d5a;border-radius:10px;background:#0b1324;cursor:pointer;outline:none;transition:border-color .16s,background .16s}
 .workflow-guide-step+.workflow-guide-step{margin-left:12px}
 .workflow-guide-step+.workflow-guide-step:before{content:"";position:absolute;width:13px;height:2px;left:-13px;top:25px;background:#425675}
@@ -47,7 +47,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workflow-guide-step[data-state="done"]{border-color:#32785f}.workflow-guide-step[data-state="active"]{border-color:#6f96e8;background:#111f38;box-shadow:inset 0 0 0 1px #6f96e855}.workflow-guide-step[data-state="blocked"]{border-color:#92505b}
 .workflow-guide-step strong{display:flex;align-items:center;gap:7px;font-size:12px;color:#e8edf5}
 .workflow-guide-step strong:before{content:"";display:inline-grid;place-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:#263754;color:#dce7f8;font-size:11px}
-#guideStepProject strong:before{content:"1"}#guideStepCase strong:before{content:"2"}#guideStepRun strong:before{content:"3"}#guideStepReport strong:before{content:"4"}
+#guideStepProject strong:before{content:"1"}#guideStepCase strong:before{content:"2"}#guideStepRuntime strong:before{content:"3"}#guideStepRun strong:before{content:"4"}#guideStepReport strong:before{content:"5"}
 .workflow-guide-step[data-state="done"] strong:before{content:"✓";background:#23533f;color:#a6f0cb}
 .workflow-guide-step[data-state="active"] strong:before{background:#83a9ff;color:#091326}
 .workflow-guide-step[data-state="blocked"] strong:before{background:#6a303b;color:#ffdce2}
@@ -55,8 +55,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workflow-guide-step[data-state="done"] .guide-state{color:#77d6ad}.workflow-guide-step[data-state="blocked"] .guide-state{color:#ff9da8}
 .workflow-guide-step p{font-size:11px;line-height:1.55;color:#a9bad2;margin:0}
 .workflow-guide-next{margin-top:11px;padding:10px 12px;border-radius:8px;background:#17243a;color:#c5d3e8;font-size:12px;line-height:1.6}
-@media(max-width:1050px){.workflow-guide-steps{grid-template-columns:repeat(4,minmax(190px,1fr));overflow-x:auto;padding:3px 2px 9px;scroll-snap-type:x proximity}.workflow-guide-step{scroll-snap-align:start}}
-@media(max-width:560px){.workflow-guide-steps{grid-template-columns:repeat(4,minmax(220px,1fr))}}
+@media(max-width:1050px){.workflow-guide-steps{grid-template-columns:repeat(5,minmax(190px,1fr));overflow-x:auto;padding:3px 2px 9px;scroll-snap-type:x proximity}.workflow-guide-step{scroll-snap-align:start}}
+@media(max-width:560px){.workflow-guide-steps{grid-template-columns:repeat(5,minmax(220px,1fr))}}
 
 /* Functional horizontal workspace tabs */
 .workspace-tabs{display:flex;gap:8px;overflow-x:auto;position:sticky;top:0;z-index:20;padding:10px 2px 12px;margin:0 0 18px;background:#0b1020;border-bottom:1px solid #263651;scrollbar-width:thin}
@@ -80,6 +80,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
   <div class="workflow-guide-steps">
     <article class="workflow-guide-step" id="guideStepProject" data-state="active" role="button" tabindex="0" aria-label="第 1 步：准备项目，点击定位项目操作"><strong>准备项目</strong><div class="guide-state" id="guideProjectState">待完成</div><p>点击“打开项目目录”选择已有 HttpRunner 项目；没有项目就点“新建项目”。项目中会准备 testcases 和 reports 目录。</p></article>
     <article class="workflow-guide-step" id="guideStepCase" data-state="todo" role="button" tabindex="0" aria-label="第 2 步：准备用例，点击定位用例选择"><strong>准备用例</strong><div class="guide-state" id="guideCaseState">待完成</div><p>把 YAML / JSON 用例放入 testcases/，点击“刷新项目”，再从用例下拉框中选择。也可用“打开用例编辑器”创建或修改。</p></article>
+    <article class="workflow-guide-step" id="guideStepRuntime" data-state="todo" role="button" tabindex="0" aria-label="第 3 步：检查运行环境，点击定位运行时状态"><strong>检查运行环境</strong><div class="guide-state" id="guideRuntimeState">待完成</div><p>确认应用内置 HttpRunner 运行时已初始化，无需单独安装 hrp；异常时可从这里重试。</p></article>
     <article class="workflow-guide-step" id="guideStepRun" data-state="todo" role="button" tabindex="0" aria-label="第 3 步：执行验证，点击定位执行操作"><strong>执行验证</strong><div class="guide-state" id="guideRunState">待完成</div><p>确认内置 hrp 运行时已就绪，按需选择 HTML 报告等选项，然后点击“开始执行”；执行过程查看右侧实时日志。</p></article>
     <article class="workflow-guide-step" id="guideStepReport" data-state="todo" role="button" tabindex="0" aria-label="第 4 步：查看结果，点击打开执行历史"><strong>查看结果</strong><div class="guide-state" id="guideReportState">待完成</div><p>执行结束后查看成功/失败日志，在“文件与报告”页签打开 reports/ 中的报告；失败时先根据日志修复用例，再重新执行。</p></article>
   </div>
@@ -344,7 +345,7 @@ teststeps:
 </div>
 <script type="module">
 import { buildApiTestStep, parseApiExtract, parseApiValidate } from "./api-case-builder.mjs";
-import { createWorkflowGuideNavigator } from "./workflow-guide-navigation.mjs";
+import { createWorkflowGuideNavigator, deriveWorkflowGuide } from "./workflow-guide-navigation.mjs";
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
 function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
@@ -547,30 +548,23 @@ let guideRuntimePhase = "unknown";
 let guideRuntimeMessage = "";
 let guideLastRun = null;
 function setGuideStep(id,state,label){const card=$(id);if(!card)return;card.dataset.state=state;const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
+function getWorkflowGuideState(){
+  return {
+    workspacePath:guideWorkspacePath,scanState:guideScanState,scanCount:guideScanCount,
+    caseSelected:!!$("case")?.value,runtimePhase:guideRuntimePhase,healthText:$("health")?.textContent||"",
+    running:activeRunIdForGuide(),executionState:guideExecutionState,hasLastRun:!!guideLastRun,
+    lastRunStatus:guideLastRun?.status,reportCount:guideLastRun?.reports?.length||0,
+    reportEnabled:!!$("report")?.checked
+  };
+}
 function updateWorkflowGuide(){
-  const hasProject=!!guideWorkspacePath;
-  const hasCases=guideScanState==="ready"&&guideScanCount>0;
-  const hasCase=!!$("case")?.value;
-  const runtimeReady=guideRuntimePhase==="ready"||/hrp 已连接/.test($("health")?.textContent||"");
-  const runtimeBlocked=guideRuntimePhase==="error"||/检查失败|运行环境异常/.test($("health")?.textContent||"");
-  const running=!!activeRunIdForGuide()||guideExecutionState==="running";
-  const completed=!!guideLastRun||guideExecutionState==="done";
-  const failed=guideLastRun&&["failed","error","cancelled","interrupted"].includes(guideLastRun.status);
-  setGuideStep("guideStepProject",hasProject?"done":"active",hasProject?"项目已打开":"待完成");
-  setGuideStep("guideStepCase",!hasProject?"todo":guideScanState==="error"?"blocked":!hasCases?"active":hasCase?"done":"active",guideScanState==="error"?"扫描失败":!hasCases?"未发现用例":hasCase?"已选择用例":"发现 "+guideScanCount+" 个用例");
-  const runBlocked=runtimeBlocked||(hasCase&&!runtimeReady);
-  setGuideStep("guideStepRun",running?"active":completed?"done":runBlocked?"blocked":hasCase?"active":"todo",running?"正在执行":completed?(failed?"执行结束（有失败）":"执行完成"):runBlocked?"运行环境未就绪":hasCase?"可以开始":"等待选择用例");
-  setGuideStep("guideStepReport",completed?"done":"todo",completed?(guideLastRun?.reports?.length?"执行结果与报告已生成":"已有执行结果"):"等待执行完成");
+  const model=deriveWorkflowGuide(getWorkflowGuideState());
+  for(const step of model.steps)setGuideStep(step.id,step.state,step.status);
   const next=$("guideNext"),overall=$("guideOverall");
-  if(!hasProject){overall.textContent="第 1 / 4 步";next.textContent="下一步：点击“打开项目目录”选择已有 HttpRunner 项目，或点击“新建项目”。";return;}
-  if(guideScanState==="error"){overall.textContent="用例扫描异常";next.textContent="当前阻塞：项目已打开，但用例目录扫描失败。请查看执行区的错误详情，修复后点击“刷新项目”；不会把扫描失败误判为“没有用例”。";return;}
-  if(!hasCases){overall.textContent="第 2 / 4 步";next.textContent=guideScanState==="scanning"?"正在扫描当前项目的 testcases/ 目录，请稍候；如果长时间无响应，可点击“刷新项目”重试。":"下一步：将 YAML / JSON 用例放入 testcases/，然后点击“刷新项目”。";return;}
-  if(!hasCase){overall.textContent="第 2 / 4 步";next.textContent="已发现 "+guideScanCount+" 个用例。下一步：从用例下拉框选择要执行的 YAML / JSON 文件。";return;}
-  if(runtimeBlocked){overall.textContent="运行环境异常";next.textContent="当前阻塞：HttpRunner 内置运行时初始化失败。请查看运行环境错误详情并使用“重试运行时初始化”；修复前不要反复启动用例。";return;}
-  if(!runtimeReady){overall.textContent="等待运行时";next.textContent="项目和用例已准备好，正在等待应用内置 HttpRunner 运行时就绪。状态就绪后即可执行，无需单独安装 hrp。";return;}
-  if(running){overall.textContent="第 3 / 4 步 · 执行中";next.textContent="正在执行：请查看实时日志。任务结束后，系统会从执行历史读取结果并更新报告步骤。";return;}
-  if(completed){overall.textContent="第 4 / 4 步";next.textContent=guideLastRun?.reports?.length?"执行已完成且检测到报告记录。下一步：在“文件与报告”页签打开报告；如执行失败，先根据日志修复用例再重跑。":"执行已结束，但没有检测到关联报告。请查看执行历史与日志；如需 HTML 报告，请启用“生成 HTML 报告”后重新执行。";return;}
-  overall.textContent="第 3 / 4 步";next.textContent="下一步：确认报告选项后点击“开始执行”。执行期间可查看实时日志，完成后自动检查执行历史和报告。";
+  if(next)next.textContent=model.message;
+  if(overall)overall.textContent=model.overall;
+  const guide=$("workflowGuide");
+  if(guide)guide.dataset.progress=model.complete?"complete":String(model.nextIndex+1);
 }
 function activeRunIdForGuide(){return !!active;}
 const guideNavigator=createWorkflowGuideNavigator({
@@ -598,6 +592,7 @@ $("guideGoExecute")?.addEventListener("click",()=>activateGuideTab("测试执行
 const guideStepTargets={
   guideStepProject:{id:"projectOpen",tab:"项目与 Agent"},
   guideStepCase:{id:"case",tab:"测试执行"},
+  guideStepRuntime:{id:guideRuntimePhase==="error"?"runtimeRetry":"health",tab:"测试执行"},
   guideStepRun:{id:"run",tab:"测试执行"},
   guideStepReport:{id:"history",tab:"文件与报告"}
 };
@@ -609,6 +604,7 @@ for(const [stepId,target] of Object.entries(guideStepTargets)){
 }
 
 $("case")?.addEventListener("change",updateWorkflowGuide);
+$("report")?.addEventListener("change",updateWorkflowGuide);
 $("projectOpen")?.addEventListener("click",()=>setTimeout(updateWorkflowGuide,300));
 $("projectCreateConfirm")?.addEventListener("click",()=>setTimeout(updateWorkflowGuide,500));
 
