@@ -1039,7 +1039,11 @@ async function refreshHistory(){
     const isInsideWorkspace=value=>{
       if(typeof value!=="string"||!workspace)return false;
       const normalized=trimGuidePath(value);
-      return normalized===workspace||normalized.startsWith(workspace+"/");
+      if(!normalized)return false;
+      if(normalized===workspace||normalized.startsWith(workspace+"/"))return true;
+      // Run history stores testcase/report paths relative to the active workspace.
+      if(normalized.startsWith("/")||/^[a-z]:\//i.test(normalized))return false;
+      return normalized!==".."&&!normalized.startsWith("../")&&!normalized.split("/").includes("..");
     };
     guideLastRun=(data.runs||[]).find(run=>run.kind!=="uixt"&&(
       isInsideWorkspace(run.testcase?.path)||
