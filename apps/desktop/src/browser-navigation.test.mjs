@@ -11,6 +11,7 @@ test("bare hostnames default to HTTPS", () => {
 test("bare localhost addresses use HTTP for local development servers", () => {
   assert.equal(normalizeBrowserAddress("localhost:3000"), "http://localhost:3000/");
   assert.equal(normalizeBrowserAddress("127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
+  assert.equal(normalizeBrowserAddress("example.com:8443/api"), "https://example.com:8443/api");
 });
 
 test("preserves explicit HTTP and HTTPS URLs", () => {
