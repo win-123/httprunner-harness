@@ -16,11 +16,12 @@ const requiredFiles = [
   "packages/contracts/src/index.ts",
   "plugins/httprunner/README.md",
   "native/desktop-runtime/README.md",
-  "apps/desktop/src/browser-window.html",
-  "apps/desktop/src/browser-window.js",
-  "apps/desktop/src/browser-navigation.cjs",
-  "apps/desktop/src/browser-preload.cjs",
+  "docs/architecture/embedded-browser.md",
+  "apps/desktop/src/browser-navigation.mjs",
   "apps/desktop/src/browser-navigation.test.mjs",
+  "apps/desktop/src/embedded-browser-controller.mjs",
+  "apps/desktop/src/embedded-browser-controller.test.mjs",
+  "apps/desktop/src/browser-workbench-contract.test.mjs",
 ];
 
 for (const file of requiredFiles) {
