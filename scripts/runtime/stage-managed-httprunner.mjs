@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, copyFile, readFile, writeFile, chmod } from "node:fs/promises";
 import { HttpRunnerRuntimeManager } from "../../packages/httprunner-runtime/src/index.mjs";
+import { serializeBundledHttpRunnerMetadata } from "./bundled-runtime-metadata.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL, BUILT_IN_RUNTIME_PUBLIC_KEYS, BUILT_IN_RUNTIME_PUBLIC_KEY } from "../../packages/httprunner-runtime/src/trust-anchor.mjs";
 
 const platform = process.platform;
