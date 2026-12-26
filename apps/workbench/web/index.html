@@ -73,7 +73,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 <div class="shell">
 <aside><div class="brand"><img src="/logo.svg" alt="YonDiF 自动化平台标志"><span>HttpRunner Harness</span></div><div class="sub">HttpRunner 桌面测试工作台</div><div class="nav">项目管理</div><div class="navitem">当前项目 · 测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
 <main>
-<div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+<div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health" tabindex="-1">正在检查运行环境…</div></div>
 
 <section class="workflow-guide" id="workflowGuide" aria-labelledby="workflowGuideTitle">
   <div class="workflow-guide-head"><div><h2 id="workflowGuideTitle">上手引导 · 从项目到测试报告</h2><p>按顺序完成下面 4 步。状态会根据当前项目、用例选择和执行结果自动更新；遇到阻塞时会明确告诉你先处理什么。</p></div><span class="pill" id="guideOverall">等待开始</span></div>
@@ -547,7 +547,7 @@ let guideScanCount = 0;
 let guideRuntimePhase = "unknown";
 let guideRuntimeMessage = "";
 let guideLastRun = null;
-function setGuideStep(id,state,label){const card=$(id);if(!card)return;card.dataset.state=state;const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
+function setGuideStep(id,state,label){const card=$(id);if(!card)return;card.dataset.state=state;if(state==="active")card.setAttribute("aria-current","step");else card.removeAttribute("aria-current");card.setAttribute("aria-label",card.querySelector("strong")?.textContent+"："+label+"。点击定位此步骤");const target=card.querySelector(".guide-state");if(target)target.textContent=label;}
 function getWorkflowGuideState(){
   return {
     workspacePath:guideWorkspacePath,scanState:guideScanState,scanCount:guideScanCount,
@@ -570,17 +570,7 @@ function activeRunIdForGuide(){return !!active;}
 const guideNavigator=createWorkflowGuideNavigator({
   document,
   getElement:id=>$(id),
-  getState:()=>({
-    workspacePath:guideWorkspacePath,
-    scanState:guideScanState,
-    scanCount:guideScanCount,
-    caseSelected:!!$("case")?.value,
-    runtimePhase:guideRuntimePhase,
-    healthText:$("health")?.textContent||"",
-    running:activeRunIdForGuide()||guideExecutionState==="running",
-    hasLastRun:!!guideLastRun,
-    executionState:guideExecutionState
-  })
+  getState:()=>getWorkflowGuideState()
 });
 function focusGuideTarget(id,tab){return guideNavigator.focus(id,tab);}
 function locateCurrentGuideStep(){return guideNavigator.locate();}
@@ -591,14 +581,14 @@ $("guideGoProject")?.addEventListener("click",()=>activateGuideTab("项目与 Ag
 $("guideGoExecute")?.addEventListener("click",()=>activateGuideTab("测试执行"));
 const guideStepTargets={
   guideStepProject:{id:"projectOpen",tab:"项目与 Agent"},
-  guideStepCase:{id:"case",tab:"测试执行"},
-  guideStepRuntime:{id:guideRuntimePhase==="error"?"runtimeRetry":"health",tab:"测试执行"},
-  guideStepRun:{id:"run",tab:"测试执行"},
+  guideStepCase:()=>({id:guideScanState==="error"||guideScanState==="scanning"||guideScanCount===0?"refresh":"case",tab:"测试执行"}),
+  guideStepRuntime:()=>({id:guideRuntimePhase==="error"?"runtimeRetry":"health",tab:"测试执行"}),
+  guideStepRun:()=>({id:activeRunIdForGuide()?"logs":"run",tab:"测试执行"}),
   guideStepReport:{id:"history",tab:"文件与报告"}
 };
 for(const [stepId,target] of Object.entries(guideStepTargets)){
   const step=$(stepId);if(!step)continue;
-  const activate=()=>focusGuideTarget(target.id,target.tab);
+  const activate=()=>{const resolved=typeof target==="function"?target():target;focusGuideTarget(resolved.id,resolved.tab);};
   step.addEventListener("click",activate);
   step.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}});
 }
