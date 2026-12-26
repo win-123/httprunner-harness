@@ -1755,16 +1755,16 @@ if (agentPanel && window.httprunnerAgent) {
   const guide=main.querySelector("#workflowGuide");
   const modules=[...main.children].filter(node=>node!==top&&node!==guide);
   const definitions=[
-    {id:"project",label:"项目与 Agent"},
-    {id:"execute",label:"测试执行"},
-    {id:"browser",label:"内置浏览器"},
-    {id:"convert",label:"格式转换"},
-    {id:"api",label:"API 编排"},
-    {id:"workflow",label:"可视化工作流"},
-    {id:"services",label:"HttpRunner 服务"},
-    {id:"uixt",label:"UI 自动化"},
-    {id:"python",label:"Python 环境"},
-    {id:"workspace",label:"文件与报告"}
+    {id:"project",label:"项目与 Agent",description:"管理当前项目、最近项目与 AI Test Agent。"},
+    {id:"execute",label:"测试执行",description:"选择 YAML / JSON 用例，编辑、校验、执行测试并查看实时日志。"},
+    {id:"browser",label:"内置浏览器",description:"访问被测网站并使用独立浏览器会话；网页内容仅在你主动分享时发送给 Agent。"},
+    {id:"convert",label:"格式转换",description:"在 HAR、Postman、cURL、HttpRunner JSON / YAML 等格式之间转换测试资产。"},
+    {id:"api",label:"API 编排",description:"通过表单配置 HTTP 请求、认证、提取和断言，并生成原生 HttpRunner 用例。"},
+    {id:"workflow",label:"可视化工作流",description:"创建、连接、检查并运行可视化测试工作流。"},
+    {id:"services",label:"HttpRunner 服务",description:"管理应用托管的 HttpRunner server、mcphost 等服务进程。"},
+    {id:"uixt",label:"UI 自动化",description:"管理设备、调用 UIXT 工具、编排操作，并查看截图、审计和恢复诊断。"},
+    {id:"python",label:"Python 环境",description:"检查项目依赖，并管理隔离的 Python 执行环境。"},
+    {id:"workspace",label:"文件与报告",description:"浏览项目文件，查看执行历史、关联报告与质量数据。"}
   ];
   const tabs=document.createElement("nav");
   tabs.className="workspace-tabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","工作台功能区");
@@ -1773,11 +1773,18 @@ if (agentPanel && window.httprunnerAgent) {
     const panel=document.createElement("section");
     panel.className="workspace-panel";panel.dataset.workspacePanel=item.id;
     panel.setAttribute("role","tabpanel");panel.id="workspace-panel-"+item.id;
+    panel.setAttribute("aria-label",item.label);
+    const description=document.createElement("p");
+    description.className="workspace-panel-description";
+    const heading=document.createElement("strong");heading.textContent=item.label;
+    description.append(heading,document.createTextNode(item.description));
+    panel.append(description);
     panels.set(item.id,panel);
     const button=document.createElement("button");
-    button.type="button";button.className="workspace-tab";button.textContent=item.label;
+    button.type="button";button.className="workspace-tab";button.id="workspace-tab-"+item.id;button.textContent=item.label;
     button.setAttribute("role","tab");button.setAttribute("aria-controls",panel.id);
-    button.setAttribute("aria-selected","false");button.tabIndex=-1;
+    button.setAttribute("aria-selected","false");button.setAttribute("aria-label",item.label);button.tabIndex=-1;
+    panel.setAttribute("aria-labelledby",button.id);
     button.addEventListener("click",()=>activate(item.id));
     tabs.append(button);item.button=button;
   }
@@ -1973,6 +1980,7 @@ if (agentPanel && window.httprunnerAgent) {
       item.button.setAttribute("aria-selected",String(selected));
       item.button.tabIndex=selected?0:-1;
       panels.get(item.id).hidden=!selected;
+      if(selected)item.button.scrollIntoView?.({block:"nearest",inline:"nearest"});
     }
     try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
     for(const shortcut of document.querySelectorAll("[data-workbench-target]")){
