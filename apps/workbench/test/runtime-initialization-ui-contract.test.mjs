@@ -233,7 +233,8 @@ test("desktop archive verifier requires and imports the packaged workflow guide 
   const verifier = await readFile(new URL("scripts/verify-packaged-workspaces.mjs", root), "utf8");
   assert.match(verifier, /apps\/workbench\/web\/workflow-guide-navigation\.mjs/);
   assert.match(verifier, /apps\/workbench\/web\/index\.html/);
-  assert.match(verifier, /workbenchHtml\.includes\('\.\/workflow-guide-navigation\.mjs'\)/);
+  assert.match(verifier, /workbenchHtml\.includes\('src=\"\/workbench\.mjs\"'\)/);
+  assert.match(verifier, /workbenchModule\.includes\('\.\/workflow-guide-navigation\.mjs'\)/);
   assert.match(verifier, /await import\(pathToFileURL\(guideModulePath\)\.href\)/);
   assert.match(verifier, /createWorkflowGuideNavigator/);
 });
