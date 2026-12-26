@@ -49,6 +49,18 @@ test("embedded browser delegates URL normalization to the isolated preload API",
   assert.match(main, /embeddedBrowserController\?\.detach/);
 });
 
+test("browser page sharing requires explicit confirmation and sends a bounded summary to Agent", async () => {
+  const html = await read("apps/workbench/web/index.html");
+  const preload = await read("apps/desktop/src/preload.cjs");
+  const controller = await read("apps/desktop/src/embedded-browser-controller.mjs");
+  assert.match(html, /id="browserSharePage"/);
+  assert.match(html, /window\.confirm\("将把当前网页标题、地址、描述和最多 6000 个字符/);
+  assert.match(html, /请分析下面由用户明确分享的网页内容/);
+  assert.match(preload, /getPageSummary: \(\) => ipcRenderer\.invoke\("httprunner-browser:page-summary"\)/);
+  assert.match(controller, /document\.body\?\.innerText/);
+  assert.match(controller, /slice\(0, 6000\)/);
+});
+
 test("embedded browser controller blocks non-web navigation and popups", async () => {
   const controller = await read("apps/desktop/src/embedded-browser-controller.mjs");
   assert.match(controller, /will-navigate/);
