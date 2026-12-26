@@ -79,7 +79,8 @@ test("browser page summary is an explicit trusted IPC read of bounded visible pa
     description: "Test page",
     text: "Visible page text",
   });
-  assert.match(h.guest.executedSummaryScript, /document\.body\?\.innerText/);
+  assert.match(h.guest.executedSummaryScript, /document\.body\?\.cloneNode\(true\)/);
+  assert.match(h.guest.executedSummaryScript, /input, textarea, select, option, button/);
   assert.match(h.guest.executedSummaryScript, /slice\(0, 6000\)/);
   const handler = h.handlers.get("httprunner-browser:page-summary");
   await assert.rejects(handler({ sender: {} }), /Untrusted/);
