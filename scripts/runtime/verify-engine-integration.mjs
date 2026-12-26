@@ -851,6 +851,117 @@ try {
   assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
     "override:true conversion must not send source cookies");
 
+  // Exercise every advertised external-import format through the real pinned CLI.
+  // These fixtures are intentionally local and deterministic: conversion must
+  // preserve the request contract without reaching an external service.
+  console.log(JSON.stringify({ integrationStage: "convert-external-imports" }));
+  const importFixturesRoot = path.join(workspace, "convert-external-import-fixtures");
+  await mkdir(importFixturesRoot, { recursive: true });
+  const importHarPath = path.join(importFixturesRoot, "harness-import.har");
+  await writeFile(importHarPath, JSON.stringify({
+    log: {
+      version: "1.2",
+      creator: { name: "httprunner-harness", version: "1.0" },
+      entries: [{
+        startedDateTime: new Date(0).toISOString(), time: 1,
+        request: {
+          method: "GET",
+          url: baseUrl + "/request-shapes?source=har-import",
+          httpVersion: "HTTP/1.1",
+          cookies: [],
+          headers: [{ name: "X-Harness-Test", value: "har-import" }],
+          queryString: [{ name: "source", value: "har-import" }],
+          headersSize: -1, bodySize: 0,
+        },
+        response: {
+          status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
+          cookies: [], headers: [{ name: "Content-Type", value: "application/json" }],
+          content: { size: 11, mimeType: "application/json", text: "{\\"ok\\":true}" },
+          redirectURL: "", headersSize: -1, bodySize: 0,
+        },
+        cache: {}, timings: { send: 0, wait: 1, receive: 0 },
+      }],
+    },
+  }, null, 2));
+  const importPostmanPath = path.join(importFixturesRoot, "harness-import.postman.json");
+  await writeFile(importPostmanPath, JSON.stringify({
+    info: {
+      name: "HttpRunner Harness Postman import fixture",
+      schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    },
+    item: [{
+      name: "Postman imported request",
+      request: {
+        method: "POST",
+        header: [
+          { key: "X-Harness-Test", value: "postman-import", type: "text" },
+          { key: "Content-Type", value: "application/json", type: "text" },
+        ],
+        body: { mode: "raw", raw: JSON.stringify({ from: "postman" }), options: { raw: { language: "json" } } },
+        url: {
+          raw: baseUrl + "/request-shapes?source=postman-import",
+          protocol: "http", host: ["127", "0", "0", "1"],
+          port: String(address.port), path: ["request-shapes"],
+          query: [{ key: "source", value: "postman-import" }],
+        },
+      },
+    }],
+  }, null, 2));
+  const importCurlPath = path.join(importFixturesRoot, "harness-import.txt");
+  await writeFile(importCurlPath,
+    `curl -X POST "${baseUrl}/request-shapes?source=curl-import" -H "X-Harness-Test: curl-import" -H "Content-Type: application/json" -d '{"from":"curl"}'\\n`);
+
+  const externalImportCases = [
+    { label: "HAR", flag: "--from-har", file: importHarPath, method: "GET", marker: "har-import" },
+    { label: "Postman", flag: "--from-postman", file: importPostmanPath, method: "POST", marker: "postman-import" },
+    { label: "cURL", flag: "--from-curl", file: importCurlPath, method: "POST", marker: "curl-import" },
+  ];
+  for (const fixture of externalImportCases) {
+    const outputDir = path.join(importFixturesRoot, fixture.label.toLowerCase() + "-json-output");
+    await mkdir(outputDir, { recursive: true });
+    const conversion = await engine.executeCommand("convert", [
+      fixture.flag, "--to-json", "--output-dir", outputDir, fixture.file,
+    ], { cwd: workspace, timeoutMs: 30000 });
+    assert.equal(conversion.status, "succeeded",
+      `HttpRunner convert ${fixture.label} -> JSON must succeed: ${JSON.stringify(conversion)}`);
+    const outputNames = (await readdir(outputDir)).filter(name => name.toLowerCase().endsWith(".json"));
+    assert.equal(outputNames.length, 1,
+      `HttpRunner convert ${fixture.label} -> JSON must create exactly one testcase`);
+    const converted = JSON.parse(await readFile(path.join(outputDir, outputNames[0]), "utf8"));
+    assert.ok(Array.isArray(converted.teststeps) && converted.teststeps.length === 1,
+      `HttpRunner convert ${fixture.label} -> JSON must preserve one request step`);
+    const request = converted.teststeps[0].request;
+    assert.equal(request.method, fixture.method,
+      `HttpRunner convert ${fixture.label} must preserve the HTTP method`);
+    assert.ok(String(request.url).includes("/request-shapes"),
+      `HttpRunner convert ${fixture.label} must preserve the request path`);
+    assert.equal(request.headers["X-Harness-Test"], fixture.marker,
+      `HttpRunner convert ${fixture.label} must preserve the marker header`);
+    assert.ok(JSON.stringify(request).includes(fixture.marker),
+      `HttpRunner convert ${fixture.label} must preserve the source request marker`);
+
+    const yamlOutputDir = path.join(importFixturesRoot, fixture.label.toLowerCase() + "-yaml-output");
+    await mkdir(yamlOutputDir, { recursive: true });
+    const yamlConversion = await engine.executeCommand("convert", [
+      fixture.flag, "--to-yaml", "--output-dir", yamlOutputDir, fixture.file,
+    ], { cwd: workspace, timeoutMs: 30000 });
+    assert.equal(yamlConversion.status, "succeeded",
+      `HttpRunner convert ${fixture.label} -> YAML must succeed: ${JSON.stringify(yamlConversion)}`);
+    const yamlNames = (await readdir(yamlOutputDir)).filter(name => /\\.ya?ml$/i.test(name));
+    assert.equal(yamlNames.length, 1,
+      `HttpRunner convert ${fixture.label} -> YAML must create exactly one testcase`);
+    const yamlText = await readFile(path.join(yamlOutputDir, yamlNames[0]), "utf8");
+    assert.match(yamlText, /teststeps:/,
+      `HttpRunner convert ${fixture.label} -> YAML must retain the testcase step list`);
+    assert.ok(yamlText.includes(fixture.marker),
+      `HttpRunner convert ${fixture.label} -> YAML must retain the request marker`);
+  }
+  console.log(JSON.stringify({
+    integrationStage: "convert-external-imports-passed",
+    formats: externalImportCases.map(item => item.label),
+    outputTypes: ["json", "yaml"],
+  }));
+
   // Verify directory input semantics: convert every matching file in the
   // selected directory, ignore other extensions, and do not recurse.
   const convertBatchInputDir = path.join(workspace, "convert-batch-input");
