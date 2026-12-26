@@ -191,7 +191,7 @@ async function createWindow(port) {
     });
   });
   window.once("ready-to-show", () => {
-    if (!window.isDestroyed()) window.show();
+    if (!desktopSmokeTest && !window.isDestroyed()) window.show();
   });
   window.on("closed", () => {
     embeddedBrowserController?.detach(window);
