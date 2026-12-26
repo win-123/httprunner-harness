@@ -2276,7 +2276,7 @@ if (agentPanel && window.httprunnerAgent) {
           "页面描述："+(page.description||"（无描述）"),
           "可见文字（已截断）：",
           page.text||"（页面没有可提取的可见文字）"
-        ].join("\\n\\n");
+        ].join("\n\n");
         const input=document.getElementById("agentPrompt");
         input.value=prompt;
         const projectTab=document.querySelector('.workspace-tab[aria-controls="workspace-panel-project"]');
