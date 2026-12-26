@@ -2156,7 +2156,7 @@ if (agentPanel && window.httprunnerAgent) {
       <div id="workbenchBrowserViewport" class="browser-viewport" aria-label="网页显示区域"></div>
     </section>`;
   const convertPanel=panels.get("convert");
-  convertPanel.innerHTML=\`
+  convertPanel.innerHTML=`
     <section class="card" aria-label="HttpRunner 格式转换">
       <h2>HttpRunner 格式转换</h2>
       <p class="muted">调用应用内置的原生 hrp convert，不需要安装或运行外部命令。转换结果默认保存到当前项目的 testcases/converted/。</p>
@@ -2169,7 +2169,7 @@ if (agentPanel && window.httprunnerAgent) {
       <div class="actions"><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
       <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件并确认格式后开始转换。</div>
       <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
-    </section>\`;
+    </section>`;
   const browserView=document.getElementById("workbenchBrowserViewport");
   const browserAddress=document.getElementById("browserAddress");
   const browserStatus=document.getElementById("browserStatus");
