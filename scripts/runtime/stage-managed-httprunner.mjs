@@ -68,7 +68,7 @@ try {
     await copyFile(installed.executable, executable);
     if (platform !== "win32") await chmod(executable, 0o755);
     const metadata = JSON.parse(await readFile(path.join(installed.installDir, "runtime.json"), "utf8"));
-    await writeFile(path.join(destination, "runtime.json"), JSON.stringify(metadata, null, 2) + "\\n", { mode: 0o644 });
+    await writeFile(path.join(destination, "runtime.json"), serializeBundledHttpRunnerMetadata(metadata), { mode: 0o644 });
     console.log("Staged verified HttpRunner", installed.version, platform + "-" + arch, "at", executable);
   }
 } finally {
