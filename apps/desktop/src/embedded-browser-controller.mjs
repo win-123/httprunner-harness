@@ -161,6 +161,28 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     syncHistory();
     return state;
   });
+  ipcMain.handle(CHANNEL + ":page-summary", async event => {
+    requireTrustedWindow(event);
+    if (!view || view.webContents.isDestroyed() || !isWebUrl(view.webContents.getURL())) {
+      throw new Error("请先在内置浏览器中打开一个网页。");
+    }
+    const page = await view.webContents.executeJavaScript(`(() => {
+      const clean = value => String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
+      const description = document.querySelector('meta[name="description"]')?.content || "";
+      const visibleText = document.body?.innerText || "";
+      return {
+        title: clean(document.title).slice(0, 300),
+        description: clean(description).slice(0, 1000),
+        text: clean(visibleText).slice(0, 6000)
+      };
+    })()`, true);
+    return {
+      url: view.webContents.getURL(),
+      title: page.title,
+      description: page.description,
+      text: page.text
+    };
+  });
   ipcMain.handle(CHANNEL + ":bounds", (event, value) => updateBounds(event, value));
 
   function attach(window) {
