@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createWorkflowGuideNavigator, deriveWorkflowGuide, resolveWorkflowGuideTarget } from "../web/workflow-guide-navigation.mjs";
+import { createWorkflowGuideNavigator, deriveWorkflowGuide, focusWorkflowGuideTarget, resolveWorkflowGuideTarget } from "../web/workflow-guide-navigation.mjs";
 
 const root = new URL("../../../", import.meta.url);
 const [html, server, lifecycle, routes, navigationModule] = await Promise.all([
@@ -196,6 +196,26 @@ test("workflow guide navigation performs real tab click, focus and target scroll
   assert.deepEqual(doc.events.map(event=>event.slice(0,2)), [
     ["tab-click","测试执行"], ["tab-focus","测试执行"], ["focus","run"], ["scroll","run"]
   ]);
+});
+
+test("workflow guide refuses hidden targets and makes non-native targets programmatically focusable", () => {
+  const events=[];
+  const hiddenTarget={hidden:false,disabled:false,tabIndex:-1,closest:selector=>selector==="[hidden]"?{}:null,focus:()=>events.push("focus"),scrollIntoView:()=>events.push("scroll")};
+  const visibleTarget={hidden:false,disabled:false,tabIndex:-1,closest:()=>null,focus:()=>events.push("focus"),scrollIntoView:()=>events.push("scroll")};
+  const doc={querySelectorAll:()=>[]};
+  assert.equal(focusWorkflowGuideTarget(doc,()=>hiddenTarget,"target"),false);
+  assert.deepEqual(events,[]);
+  assert.equal(focusWorkflowGuideTarget(doc,()=>visibleTarget,"target"),true);
+  assert.equal(visibleTarget.tabIndex,-1);
+  assert.deepEqual(events,["focus","scroll"]);
+});
+
+test("workflow guide refuses disabled or non-focusable targets", () => {
+  const doc={querySelectorAll:()=>[]};
+  const disabled={disabled:true,focus(){throw new Error("must not focus")}};
+  const nonFocusable={disabled:false,focus:null};
+  assert.equal(focusWorkflowGuideTarget(doc,()=>disabled,"target"),false);
+  assert.equal(focusWorkflowGuideTarget(doc,()=>nonFocusable,"target"),false);
 });
 
 test("workflow guide navigation does not report success when the target control is missing", () => {
