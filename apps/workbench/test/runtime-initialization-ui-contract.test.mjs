@@ -13,6 +13,8 @@ const [html, workbenchModule, server, lifecycle, routes, navigationModule] = awa
   readFile(new URL("apps/workbench/web/workflow-guide-navigation.mjs", root), "utf8"),
 ]);
 
+const workbench = html + "\n" + workbenchModule;
+
 test("workbench polls controller-backed runtime status and renders initialization errors", () => {
   assert.match(workbench, /fetch\("\/api\/runtime\/status"\)/);
   assert.match(workbench, /function renderRuntime\(state\)/);
