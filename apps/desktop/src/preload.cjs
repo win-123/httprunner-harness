@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("httprunnerBrowser", Object.freeze({
   reload: () => ipcRenderer.invoke("httprunner-browser:reload"),
   stop: () => ipcRenderer.invoke("httprunner-browser:stop"),
   getState: () => ipcRenderer.invoke("httprunner-browser:state"),
+  getPageSummary: () => ipcRenderer.invoke("httprunner-browser:page-summary"),
   setBounds: bounds => ipcRenderer.invoke("httprunner-browser:bounds", bounds),
   onState: callback => {
     if (typeof callback !== "function") throw new TypeError("Browser state callback must be a function.");
