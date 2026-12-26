@@ -1823,6 +1823,19 @@ if (agentPanel && window.httprunnerAgent) {
       <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件并确认格式后开始转换。</div>
       <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
     </section>`;
+  // Browser and converter panels replace their inner markup above; restore the
+  // common functional description after those panel templates are installed.
+  for(const id of ["browser","convert"]){
+    const panel=panels.get(id);
+    if(!panel.querySelector(":scope > .workspace-panel-description")){
+      const item=definitions.find(entry=>entry.id===id);
+      const description=document.createElement("p");
+      description.className="workspace-panel-description";
+      const heading=document.createElement("strong");heading.textContent=item.label;
+      description.append(heading,document.createTextNode(item.description));
+      panel.insertBefore(description,panel.firstChild);
+    }
+  }
   main.insertBefore(tabs,top?top.nextSibling:main.firstChild);
   for(const item of definitions)main.append(panels.get(item.id));
   const browserView=document.getElementById("workbenchBrowserViewport");
