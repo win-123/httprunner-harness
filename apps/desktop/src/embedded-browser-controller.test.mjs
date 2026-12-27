@@ -6,6 +6,7 @@ function createHarness() {
   const handlers = new Map();
   const events = new Map();
   const sent = [];
+  const addedViews = [];
   const guest = {
     isDestroyed: () => false,
     canGoBack: () => true,
@@ -33,7 +34,7 @@ function createHarness() {
     isDestroyed: () => false,
     webContents: { isDestroyed: () => false, send: (...args) => sent.push(args) },
     contentView: {
-      addChildView: view => { window.added = view; },
+      addChildView: view => { window.added = view; addedViews.push(view); },
       removeChildView: view => { window.removed = view; },
     },
     getContentSize: () => [1000, 800],
@@ -45,7 +46,7 @@ function createHarness() {
     getWindow: () => window,
   });
   const invoke = (name, ...args) => handlers.get("httprunner-browser:" + name)({ sender: window.webContents }, ...args);
-  return { controller, handlers, invoke, guest, window, sent };
+  return { controller, handlers, invoke, guest, window, sent, addedViews };
 }
 
 test("embedded browser creates its Chromium guest only when its tab becomes visible", async () => {
@@ -112,4 +113,34 @@ test("embedded browser exposes navigation state and destroys the guest on detach
   h.controller.detach(h.window);
   assert.equal(h.window.removed !== undefined, true);
   assert.equal(h.guest.closed, true);
+});
+
+test("embedded browser supports independent tab navigation with a shared persistent login session", async () => {
+  const h = createHarness();
+  h.controller.attach(h.window);
+  const first = await h.invoke("state");
+  const firstId = first.activeTabId;
+  await h.invoke("navigate", "https://example.com/one");
+  const second = await h.invoke("open-tab", "https://example.org/two");
+  assert.equal(second.tabs.length, 2);
+  assert.notEqual(second.activeTabId, firstId);
+  assert.equal(h.addedViews.length, 2);
+  assert.equal(h.addedViews[0].options.webPreferences.partition, "persist:httprunner-harness-browser");
+  assert.equal(h.addedViews[1].options.webPreferences.partition, "persist:httprunner-harness-browser");
+  const restored = await h.invoke("activate-tab", firstId);
+  assert.equal(restored.activeTabId, firstId);
+  assert.equal(restored.url, "https://example.com/one");
+  const closed = await h.invoke("close-tab", firstId);
+  assert.equal(closed.tabs.length, 1);
+  assert.equal(closed.activeTabId, second.activeTabId);
+  h.controller.detach(h.window);
+});
+
+test("closing the final browser tab leaves a usable blank tab", async () => {
+  const h = createHarness();
+  const state = await h.invoke("state");
+  const closed = await h.invoke("close-tab", state.activeTabId);
+  assert.equal(closed.tabs.length, 1);
+  assert.notEqual(closed.activeTabId, state.activeTabId);
+  assert.equal(closed.status, "idle");
 });
