@@ -4,6 +4,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 // Expose only narrow Agent operations; no Node.js, filesystem, shell, or generic IPC.
 contextBridge.exposeInMainWorld("httprunnerBrowser", Object.freeze({
   navigate: address => ipcRenderer.invoke("httprunner-browser:navigate", address),
+  openTab: address => ipcRenderer.invoke("httprunner-browser:open-tab", address),
+  activateTab: id => ipcRenderer.invoke("httprunner-browser:activate-tab", id),
+  closeTab: id => ipcRenderer.invoke("httprunner-browser:close-tab", id),
   back: () => ipcRenderer.invoke("httprunner-browser:back"),
   forward: () => ipcRenderer.invoke("httprunner-browser:forward"),
   reload: () => ipcRenderer.invoke("httprunner-browser:reload"),
