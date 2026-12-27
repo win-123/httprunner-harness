@@ -116,6 +116,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
   }
 
   function ensureView(window, tab) {
+    ownerWindow = window;
     if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view;
     const view = new WebContentsView({
       webPreferences: {
