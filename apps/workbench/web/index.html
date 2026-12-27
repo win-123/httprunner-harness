@@ -87,6 +87,13 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workspace-tabs{overscroll-behavior-x:contain;scroll-behavior:smooth}
 
 .browser-workspace{display:flex;flex-direction:column;gap:10px;min-height:650px}
+.browser-tabstrip{display:flex;align-items:center;gap:6px;min-height:38px;overflow-x:auto;padding:3px 2px;border-bottom:1px solid #263651}
+.browser-tab-item{display:flex;align-items:center;flex:0 0 auto;max-width:240px;min-width:110px;border:1px solid #34435f;border-bottom:0;border-radius:9px 9px 0 0;background:#111a2e}
+.browser-tab-item.active{background:#20304a;border-color:#5c79a6}
+.browser-tab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent;border:0;border-radius:8px 0 0 0;padding:8px 10px;text-align:left;color:#dce7f8}
+.browser-tab-close{flex:0 0 auto;background:transparent;border:0;padding:6px 8px;color:#aab6cc}
+.browser-tab-close:hover{color:#fff;background:#34435f}
+.browser-new-tab{flex:0 0 auto;width:32px;height:32px;padding:0;border:1px solid #34435f;background:#111a2e;color:#dce7f8;border-radius:8px}
 .browser-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;background:#111a2e;border:1px solid #263651;border-radius:12px}
 .browser-toolbar button{flex:0 0 auto}
 .browser-toolbar form{display:flex;flex:1;min-width:220px;gap:8px}
