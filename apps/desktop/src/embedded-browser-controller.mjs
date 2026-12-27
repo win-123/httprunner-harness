@@ -1,6 +1,7 @@
 import { normalizeBrowserAddress } from "./browser-navigation.mjs";
 
 const CHANNEL = "httprunner-browser";
+const SESSION_PARTITION = "persist:httprunner-harness-browser";
 
 function isWebUrl(value) {
   try {
@@ -26,18 +27,12 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     throw new TypeError("Embedded browser dependencies are required.");
   }
 
-  let view = null;
+  const tabs = new Map();
   let ownerWindow = null;
+  let activeTabId = null;
+  let nextTabNumber = 1;
   let bounds = { x: 0, y: 0, width: 0, height: 0 };
   let visible = false;
-  let state = {
-    url: "",
-    title: "",
-    status: "idle",
-    canGoBack: false,
-    canGoForward: false,
-    error: "",
-  };
 
   function requireTrustedWindow(event) {
     const window = getWindow();
@@ -47,31 +42,84 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     return window;
   }
 
-  function publish(patch = {}) {
-    state = { ...state, ...patch };
+  function activeTab() {
+    return activeTabId ? tabs.get(activeTabId) || null : null;
+  }
+
+  function snapshot() {
+    const items = [...tabs.values()].map(tab => ({
+      id: tab.id,
+      url: tab.url,
+      title: tab.title,
+      status: tab.status,
+      canGoBack: tab.canGoBack,
+      canGoForward: tab.canGoForward,
+      error: tab.error,
+      label: tab.title || (tab.url ? new URL(tab.url).hostname : "新标签页"),
+    }));
+    const current = activeTab();
+    return {
+      tabs: items,
+      activeTabId,
+      url: current?.url || "",
+      title: current?.title || "",
+      status: current?.status || "idle",
+      canGoBack: current?.canGoBack || false,
+      canGoForward: current?.canGoForward || false,
+      error: current?.error || "",
+    };
+  }
+
+  function publish() {
+    const state = snapshot();
     if (ownerWindow && !ownerWindow.isDestroyed() && !ownerWindow.webContents.isDestroyed()) {
       ownerWindow.webContents.send(CHANNEL + ":state", state);
     }
     return state;
   }
 
-  function syncHistory() {
-    if (!view || view.webContents.isDestroyed()) {
-      publish({ canGoBack: false, canGoForward: false });
+  function syncHistory(tab = activeTab()) {
+    if (!tab?.view || tab.view.webContents.isDestroyed()) {
+      if (tab) {
+        tab.canGoBack = false;
+        tab.canGoForward = false;
+      }
       return;
     }
-    publish({
-      canGoBack: view.webContents.canGoBack(),
-      canGoForward: view.webContents.canGoForward(),
-    });
+    tab.canGoBack = tab.view.webContents.canGoBack();
+    tab.canGoForward = tab.view.webContents.canGoForward();
   }
 
-  function ensureView(window) {
-    if (view && !view.webContents.isDestroyed()) return view;
-    ownerWindow = window;
-    view = new WebContentsView({
+  function applyVisibility() {
+    for (const tab of tabs.values()) {
+      if (!tab.view || tab.view.webContents.isDestroyed()) continue;
+      const active = tab.id === activeTabId && visible && bounds.width > 0 && bounds.height > 0;
+      tab.view.setBounds(active ? bounds : { x: 0, y: 0, width: 0, height: 0 });
+      tab.view.setVisible(active);
+    }
+  }
+
+  function createTab() {
+    const id = "browser-tab-" + nextTabNumber++;
+    const tab = {
+      id,
+      view: null,
+      url: "",
+      title: "",
+      status: "idle",
+      canGoBack: false,
+      canGoForward: false,
+      error: "",
+    };
+    tabs.set(id, tab);
+    return tab;
+  }
+
+  function ensureView(window, tab) {
+    if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view;
+    const view = new WebContentsView({
       webPreferences: {
-        partition: "persist:httprunner-harness-browser",
+        partition: SESSION_PARTITION,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -79,6 +127,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
         allowRunningInsecureContent: false,
       },
     });
+    tab.view = view;
     window.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
     view.setVisible(false);
@@ -89,27 +138,46 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     view.webContents.on("will-redirect", (event, url) => {
       if (!isWebUrl(url)) event.preventDefault();
     });
-    view.webContents.on("did-start-loading", () => publish({ status: "loading", error: "" }));
+    view.webContents.on("did-start-loading", () => {
+      tab.status = "loading";
+      tab.error = "";
+      publish();
+    });
     view.webContents.on("did-stop-loading", () => {
-      publish({ status: "ready", url: view.webContents.getURL() });
-      syncHistory();
+      tab.status = "ready";
+      tab.url = view.webContents.getURL();
+      syncHistory(tab);
+      publish();
     });
     view.webContents.on("did-navigate", (_event, url) => {
-      publish({ url, status: "ready", error: "" });
-      syncHistory();
+      tab.url = url;
+      tab.status = "ready";
+      tab.error = "";
+      syncHistory(tab);
+      publish();
     });
     view.webContents.on("did-navigate-in-page", (_event, url) => {
-      publish({ url });
-      syncHistory();
+      tab.url = url;
+      syncHistory(tab);
+      publish();
     });
-    view.webContents.on("page-title-updated", (_event, title) => publish({ title }));
+    view.webContents.on("page-title-updated", (_event, title) => {
+      tab.title = title;
+      publish();
+    });
     view.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
       if (errorCode === -3) return;
-      publish({ status: "error", error: errorDescription, url: validatedURL || state.url });
+      tab.status = "error";
+      tab.error = errorDescription;
+      tab.url = validatedURL || tab.url;
+      publish();
     });
     view.webContents.on("render-process-gone", (_event, details) => {
-      publish({ status: "crashed", error: details?.reason || "网页进程已退出。" });
+      tab.status = "crashed";
+      tab.error = details?.reason || "网页进程已退出。";
+      publish();
     });
+    applyVisibility();
     return view;
   }
 
@@ -117,56 +185,111 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     const window = requireTrustedWindow(event);
     bounds = safeBounds(value, window.getContentSize());
     visible = bounds.width > 0 && bounds.height > 0 && value.visible !== false;
-    // Do not create a Chromium guest just to measure an inactive/hidden tab.
-    if (!view && !visible) {
-      ownerWindow = window;
-      return { bounds, visible };
+    if (!activeTab() && visible) {
+      const tab = createTab();
+      activeTabId = tab.id;
     }
-    const browserView = ensureView(window);
-    browserView.setBounds(bounds);
-    browserView.setVisible(visible);
-    return { bounds, visible };
+    if (visible && activeTab()) ensureView(window, activeTab());
+    applyVisibility();
+    return { bounds, visible, state: publish() };
   }
 
-  ipcMain.handle(CHANNEL + ":navigate", async (event, address) => {
+  async function navigate(event, address) {
     const window = requireTrustedWindow(event);
     const target = normalizeBrowserAddress(address);
-    const browserView = ensureView(window);
-    publish({ status: "loading", error: "", url: target });
+    if (!activeTab()) {
+      const tab = createTab();
+      activeTabId = tab.id;
+    }
+    const tab = activeTab();
+    const browserView = ensureView(window, tab);
+    tab.status = "loading";
+    tab.error = "";
+    tab.url = target;
+    publish();
     await browserView.webContents.loadURL(target);
-    return state;
+    return publish();
+  }
+
+  ipcMain.handle(CHANNEL + ":navigate", navigate);
+  ipcMain.handle(CHANNEL + ":open-tab", async (event, address = "") => {
+    const window = requireTrustedWindow(event);
+    const tab = createTab();
+    activeTabId = tab.id;
+    if (typeof address === "string" && address.trim()) {
+      await navigate(event, address);
+    } else {
+      applyVisibility();
+      publish();
+    }
+    return snapshot();
+  });
+  ipcMain.handle(CHANNEL + ":activate-tab", (event, id) => {
+    requireTrustedWindow(event);
+    if (typeof id !== "string" || !tabs.has(id)) throw new Error("所选浏览器标签页不存在。");
+    activeTabId = id;
+    if (visible) ensureView(getWindow(), activeTab());
+    applyVisibility();
+    syncHistory();
+    return publish();
+  });
+  ipcMain.handle(CHANNEL + ":close-tab", (event, id = activeTabId) => {
+    const window = requireTrustedWindow(event);
+    if (typeof id !== "string" || !tabs.has(id)) throw new Error("所选浏览器标签页不存在。");
+    const tab = tabs.get(id);
+    if (tab.view) {
+      try { window.contentView.removeChildView(tab.view); } catch {}
+      try { tab.view.webContents.close(); } catch {}
+    }
+    tabs.delete(id);
+    if (activeTabId === id) activeTabId = [...tabs.keys()].at(-1) || null;
+    if (!activeTab()) {
+      const replacement = createTab();
+      activeTabId = replacement.id;
+    }
+    if (visible && activeTab()) ensureView(window, activeTab());
+    applyVisibility();
+    return publish();
   });
   ipcMain.handle(CHANNEL + ":back", event => {
     requireTrustedWindow(event);
-    if (view && view.webContents.canGoBack()) view.webContents.goBack();
-    return syncHistory();
+    const tab = activeTab();
+    if (tab?.view && tab.view.webContents.canGoBack()) tab.view.webContents.goBack();
+    syncHistory(tab);
+    return publish();
   });
   ipcMain.handle(CHANNEL + ":forward", event => {
     requireTrustedWindow(event);
-    if (view && view.webContents.canGoForward()) view.webContents.goForward();
-    return syncHistory();
+    const tab = activeTab();
+    if (tab?.view && tab.view.webContents.canGoForward()) tab.view.webContents.goForward();
+    syncHistory(tab);
+    return publish();
   });
   ipcMain.handle(CHANNEL + ":reload", event => {
     requireTrustedWindow(event);
-    if (view && !view.webContents.isDestroyed()) view.webContents.reload();
-    return state;
+    const tab = activeTab();
+    if (tab?.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.reload();
+    return publish();
   });
   ipcMain.handle(CHANNEL + ":stop", event => {
     requireTrustedWindow(event);
-    if (view && !view.webContents.isDestroyed()) view.webContents.stop();
-    return publish({ status: "stopped" });
+    const tab = activeTab();
+    if (tab?.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.stop();
+    if (tab) tab.status = "stopped";
+    return publish();
   });
   ipcMain.handle(CHANNEL + ":state", event => {
     requireTrustedWindow(event);
     syncHistory();
-    return state;
+    return snapshot();
   });
   ipcMain.handle(CHANNEL + ":page-summary", async event => {
     requireTrustedWindow(event);
-    if (!view || view.webContents.isDestroyed() || !isWebUrl(view.webContents.getURL())) {
+    const tab = activeTab();
+    if (!tab?.view || tab.view.webContents.isDestroyed() || !isWebUrl(tab.view.webContents.getURL())) {
       throw new Error("请先在内置浏览器中打开一个网页。");
     }
-    const page = await view.webContents.executeJavaScript(`(() => {
+    const page = await tab.view.webContents.executeJavaScript(`(() => {
       const clean = value => String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
       const description = document.querySelector('meta[name="description"]')?.content || "";
       const pageCopy = document.body?.cloneNode(true);
@@ -179,10 +302,10 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
       };
     })()`, true);
     return {
-      url: view.webContents.getURL(),
+      url: tab.view.webContents.getURL(),
       title: page.title,
       description: page.description,
-      text: page.text
+      text: page.text,
     };
   });
   ipcMain.handle(CHANNEL + ":bounds", (event, value) => updateBounds(event, value));
@@ -190,20 +313,27 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
   function attach(window) {
     if (!window || window.isDestroyed()) throw new Error("A live workbench window is required.");
     ownerWindow = window;
+    if (!activeTab()) {
+      const tab = createTab();
+      activeTabId = tab.id;
+    }
+    publish();
   }
 
   function detach(window) {
     if (ownerWindow !== window) return;
     visible = false;
-    if (view) {
-      try { view.setVisible(false); } catch {}
-      try { window.contentView.removeChildView(view); } catch {}
-      try { view.webContents.close(); } catch {}
+    for (const tab of tabs.values()) {
+      if (!tab.view) continue;
+      try { tab.view.setVisible(false); } catch {}
+      try { window.contentView.removeChildView(tab.view); } catch {}
+      try { tab.view.webContents.close(); } catch {}
     }
-    view = null;
+    tabs.clear();
+    activeTabId = null;
     ownerWindow = null;
     bounds = { x: 0, y: 0, width: 0, height: 0 };
-    publish({ status: "idle", url: "", title: "", canGoBack: false, canGoForward: false, error: "" });
+    publish();
   }
 
   return Object.freeze({ attach, detach });
