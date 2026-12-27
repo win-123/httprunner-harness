@@ -138,6 +138,7 @@ test("embedded browser supports independent tab navigation with a shared persist
 
 test("closing the final browser tab leaves a usable blank tab", async () => {
   const h = createHarness();
+  h.controller.attach(h.window);
   const state = await h.invoke("state");
   const closed = await h.invoke("close-tab", state.activeTabId);
   assert.equal(closed.tabs.length, 1);
