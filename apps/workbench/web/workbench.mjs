@@ -1793,6 +1793,7 @@ if (agentPanel && window.httprunnerAgent) {
   const browserPanel=panels.get("browser");
   browserPanel.innerHTML=`
     <section class="browser-workspace" aria-label="内置浏览器">
+      <div class="browser-tabstrip" id="browserTabStrip" role="tablist" aria-label="浏览器标签页"><button type="button" id="browserNewTab" class="browser-new-tab" aria-label="新建标签页" title="新建标签页">＋</button></div>
       <div class="browser-toolbar">
         <button type="button" id="browserBack" title="后退" aria-label="后退" disabled>←</button>
         <button type="button" id="browserForward" title="前进" aria-label="前进" disabled>→</button>
@@ -1839,6 +1840,8 @@ if (agentPanel && window.httprunnerAgent) {
   main.insertBefore(tabs,top?top.nextSibling:main.firstChild);
   for(const item of definitions)main.append(panels.get(item.id));
   const browserView=document.getElementById("workbenchBrowserViewport");
+  const browserTabStrip=document.getElementById("browserTabStrip");
+  const browserNewTab=document.getElementById("browserNewTab");
   const browserAddress=document.getElementById("browserAddress");
   const browserStatus=document.getElementById("browserStatus");
   const browserBack=document.getElementById("browserBack");
@@ -1846,7 +1849,28 @@ if (agentPanel && window.httprunnerAgent) {
   const browserAvailable=Boolean(window.httprunnerBrowser&&typeof window.httprunnerBrowser.navigate==="function");
   let browserBoundsFrame=0;
   const setBrowserStatus=message=>{browserStatus.textContent=message};
+  function renderBrowserTabs(state){
+    if(!browserTabStrip||!Array.isArray(state.tabs))return;
+    browserTabStrip.replaceChildren();
+    for(const tab of state.tabs){
+      const item=document.createElement("div");
+      item.className="browser-tab-item"+(tab.id===state.activeTabId?" active":"");
+      const activate=document.createElement("button");
+      activate.type="button";activate.className="browser-tab";activate.setAttribute("role","tab");
+      activate.setAttribute("aria-selected",tab.id===state.activeTabId?"true":"false");
+      activate.textContent=tab.label||"新标签页";activate.title=tab.url||"新标签页";
+      activate.addEventListener("click",()=>void window.httprunnerBrowser.activateTab(tab.id).catch(error=>setBrowserStatus(error.message)));
+      const close=document.createElement("button");
+      close.type="button";close.className="browser-tab-close";close.textContent="×";
+      close.setAttribute("aria-label","关闭标签页 "+(tab.label||"新标签页"));
+      close.addEventListener("click",()=>void window.httprunnerBrowser.closeTab(tab.id).catch(error=>setBrowserStatus(error.message)));
+      item.append(activate,close);
+      browserTabStrip.append(item);
+    }
+    browserTabStrip.append(browserNewTab);
+  }
   const updateBrowserState=state=>{
+    renderBrowserTabs(state);
     if(state.url&&browserAddress.value!==state.url)browserAddress.value=state.url;
     browserBack.disabled=!state.canGoBack;
     browserForward.disabled=!state.canGoForward;
@@ -1876,6 +1900,7 @@ if (agentPanel && window.httprunnerAgent) {
     browserView.hidden=true;
     setBrowserStatus("内置浏览器需要使用 Windows/macOS 桌面安装版打开。");
   }else{
+    browserNewTab.addEventListener("click",()=>void window.httprunnerBrowser.openTab().catch(error=>setBrowserStatus(error.message)));
     document.getElementById("browserNavigate").addEventListener("submit",async event=>{
       event.preventDefault();
       try{
