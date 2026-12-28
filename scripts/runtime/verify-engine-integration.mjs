@@ -2016,6 +2016,41 @@ teststeps:
   assert.deepEqual(requestShapeCaptures.slice(httpStatCaptureStart).map(item => item.query.source),
     [httpStatMarker], "HttpRunner --http-stat must execute the HTTP request exactly once");
 
+  // The default run mode is fail-fast: after the first validation failure,
+  // the following step must not execute. This complements the explicit
+  // --continue-on-failure coverage below and guards the default CLI behavior.
+  const failFastPath = path.join(workspace, "run-default-fail-fast.yaml");
+  await writeFile(failFastPath, `config:
+  name: stop after first failed step by default
+  base_url: ${baseUrl}
+teststeps:
+  - name: deliberate validation failure
+    request:
+      method: GET
+      url: /request-shapes?source=fail-fast-first
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 201
+  - name: step that must not run in default fail-fast mode
+    request:
+      method: GET
+      url: /request-shapes?source=fail-fast-second
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const failFastCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(failFastPath, {}, false, 1, {
+    expectedTeststeps: 1,
+    allowFailedProcess: true,
+    expectedNonZeroExitCode: true,
+  });
+  assert.deepEqual(requestShapeCaptures.slice(failFastCaptureStart).map(item => item.query.source),
+    ["fail-fast-first"],
+    "HttpRunner run must stop after the first failed step by default when --continue-on-failure is absent");
+
   // Verify --continue-on-failure against the real pinned engine: the first
   // step deliberately fails validation, but the second HTTP request must run.
   const continueOnFailurePath = path.join(workspace, "continue-on-failure.yaml");
