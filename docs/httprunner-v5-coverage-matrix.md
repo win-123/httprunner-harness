@@ -336,3 +336,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Added a distinct Postman Collection v2.0.0 schema fixture instead of relying only on the existing v2.1.0 collection.
 - The fixture invokes the pinned `hrp convert --from-postman --to-json`, executes the generated HttpRunner testcase against the local HTTP server, and asserts method, query parameter, custom header, content type and JSON body.
 - This expands the checked-in fixture matrix but is not yet CI-verified; prior v2.1 Linux/Windows evidence does not establish v2.0 acceptance or macOS acceptance.
+
+
+## HAR selected-request native conversion fixture — 2026-12-28
+
+- Extended `verify-engine-integration.mjs` to construct a HAR containing an unrelated leading request, apply the same `selectHarEntries` helper used by Workbench with an explicit selected index, and write the resulting filtered archive.
+- The fixture passes that filtered archive to the pinned native `hrp convert --from-har --to-yaml`, executes the generated testcase against the local HTTP fixture, and asserts that exactly the selected request reaches the server with its method, query, custom header, content type, and JSON body intact.
+- This adds a real-engine acceptance fixture for the selection-helper → native-converter boundary. It does not yet exercise the live Workbench HTTP preview/convert routes or the browser UI.
+- The fixture is committed on `audit/cli-compatibility`; no workflow run is associated with the commit yet. Treat it as implemented, not passed.
