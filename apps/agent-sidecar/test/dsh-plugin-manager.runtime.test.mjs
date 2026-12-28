@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
+import { createManagedToolPathEnvironment, prepareManagedPnpm } from "../../desktop/src/managed-pnpm.mjs";
 
 function toolResultPayload(request) {
   const blocks = (request.messages ?? []).flatMap(message => message.content ?? []);
@@ -139,4 +140,154 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
   } finally {
     await harness.close();
   }
+});
+
+
+test("real DSH SDK profile installs, toggles, and removes an isolated local bundle with app-managed pnpm", async t => {
+  const root = await mkdtemp(join(tmpdir(), "httprunner-dsh-plugin-lifecycle-"));
+  const bundleName = "httprunner-harness-fixture-bundle";
+  const bundleDirectory = join(root, "fixture-bundle");
+  const dshHome = join(root, "dsh-home");
+  const appDataDir = join(root, "app-data");
+  const requests = [];
+  const approvals = [];
+  const toolResults = [];
+  let fixtureError;
+  let harness;
+
+  await mkdir(bundleDirectory, { recursive: true });
+  await writeFile(join(bundleDirectory, "package.json"), JSON.stringify({
+    name: bundleName,
+    version: "1.0.0",
+    type: "module",
+    dsh: { bundle: { patch: "./cordis.patch.yml" } }
+  }, null, 2) + "\n");
+  await writeFile(join(bundleDirectory, "cordis.patch.yml"), "[]\n");
+
+  const managedPnpm = await prepareManagedPnpm({
+    nodeExecutable: process.execPath,
+    appDataDir,
+    timeoutMs: 60_000
+  });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("DSH_")));
+  Object.assign(env, createManagedToolPathEnvironment(env, [managedPnpm.binDirectory]));
+  Object.assign(env, {
+    DSH_PERMISSION_MODE: "workspace-write",
+    DSH_TELEMETRY_DISABLED: "1",
+    DSH_AGENTS_HOME: join(root, "agents"),
+    DSH_PRIMARY_RUNTIME: "",
+    DEEPSEEK_API_KEY: "keyless-plugin-manager-lifecycle-test",
+    NODE_OPTIONS: "",
+    NODE_PATH: ""
+  });
+
+  const actions = [
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "install_bundle", target: "file:" + bundleDirectory },
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "set_bundle", target: bundleName, enabled: true },
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "set_bundle", target: bundleName, enabled: false },
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "remove_bundle", target: bundleName },
+    { action: "list_bundles", offset: 0, limit: 100 }
+  ];
+
+  const server = createServer((request, response) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", chunk => { body += chunk; });
+    request.on("end", () => {
+      try {
+        const current = JSON.parse(body);
+        requests.push(current);
+        if (requests.length > 1) toolResults.push(toolResultPayload(current));
+        const action = actions[requests.length - 1];
+        const call = action
+          ? {
+            type: "tool_use",
+            id: "plugin-lifecycle-" + requests.length,
+            name: "plugin_manager",
+            input: action
+          }
+          : { type: "text", text: "native-plugin-manager-lifecycle-complete" };
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(messagesResponse(call, action ? "tool_use" : "end_turn"));
+      } catch (error) {
+        fixtureError = error;
+        response.writeHead(400, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: String(error) }));
+      }
+    });
+  });
+
+  t.after(async () => {
+    if (harness) await harness.close().catch(() => {});
+    await new Promise(resolve => server.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  });
+
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  env.DEEPSEEK_BASE_URL = "http://127.0.0.1:" + address.port;
+
+  harness = new DeepSeekHarness({
+    profile: "sdk",
+    cwd: root,
+    processCwd: root,
+    dshHome,
+    provider: "deepseek-official",
+    model: "deepseek-v4-pro",
+    env,
+    approvalRequests: true
+  });
+
+  try {
+    harness.client.start();
+    harness.client.onRequest(createHarnessApprovalRequestHandler({
+      requestApproval: async approval => {
+        approvals.push(approval);
+        return true;
+      }
+    }));
+    await harness.start();
+    const result = await harness.run("Install the isolated local test bundle, enable it, disable it, remove it, and verify each resulting inventory. Do not install any other package.");
+    assert.ok(result && typeof result === "object");
+    assert.equal(fixtureError, undefined);
+    assert.equal(requests.length, actions.length + 1);
+    assert.ok(requests[0].tools.some(tool => tool.name === "plugin_manager"));
+    assert.equal(approvals.length, actions.length, "every lifecycle operation must receive its own native approval");
+    for (const approval of approvals) {
+      assert.equal(approval.toolName, "plugin_manager");
+      assert.equal(approval.risk, "control");
+    }
+
+    const findBundle = payload => {
+      assert.ok(Array.isArray(payload.entries), "native bundle inventory must expose entries");
+      assert.equal(payload.nextOffset, null, "fixture inventory must fit in one page");
+      return payload.entries.find(entry => entry.name === bundleName);
+    };
+    assert.equal(findBundle(toolResults[2])?.name, bundleName, "installed bundle must appear in the native inventory");
+    assert.equal(findBundle(toolResults[2])?.installed, true);
+    assert.equal(findBundle(toolResults[2])?.enabled, true, "newly installed bundles are enabled by default");
+    assert.equal(findBundle(toolResults[4])?.enabled, true, "set_bundle enabled state must be visible in a fresh inventory");
+    assert.equal(findBundle(toolResults[6])?.enabled, false, "set_bundle disabled state must be visible in a fresh inventory");
+    assert.equal(findBundle(toolResults[8]), undefined, "removed bundle must disappear from a fresh inventory");
+
+    for (const index of [1, 3, 5, 7]) {
+      const operation = toolResults[index];
+      assert.ok(operation && typeof operation === "object");
+      assert.ok(["applied", "restart-required"].includes(operation.application),
+        "native operation must report an authoritative application state: " + JSON.stringify(operation));
+    }
+  } finally {
+    await harness.close();
+    harness = undefined;
+  }
+
+  const profileManifestPath = join(dshHome, "profiles", "sdk", "package.json");
+  const profileManifest = JSON.parse(await (await import("node:fs/promises")).readFile(profileManifestPath, "utf8"));
+  assert.equal(profileManifest.dependencies?.[bundleName], undefined, "bundle dependency must be removed from the persisted profile manifest");
+  assert.ok(!profileManifest.dsh?.profile?.bundles?.includes(bundleName), "removed bundle must not remain in the persisted profile selection");
 });
