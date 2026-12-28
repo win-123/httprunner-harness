@@ -2955,7 +2955,7 @@ teststeps:
   await writeFile(pytestMissingDependencyPluginPath, [
     "import harness_acceptance_dependency_that_does_not_exist",
     "",
-  ].join("\\n"), "utf8");
+  ].join("\n"), "utf8");
   let pytestMissingDependencyOutput = "";
   const pytestMissingDependency = await engine.executeCommand("pytest", [
     "-p", "harness_missing_dependency_plugin", pytestGeneratedPath, "-q",
@@ -2980,7 +2980,7 @@ teststeps:
     "def pytest_sessionstart(session):",
     "    time.sleep(15)",
     "",
-  ].join("\\n"), "utf8");
+  ].join("\n"), "utf8");
   let pytestPluginTimeoutOutput = "";
   const pytestPluginTimeout = await engine.executeCommand("pytest", [
     "-p", "harness_timeout_plugin", pytestGeneratedPath, "-q",
