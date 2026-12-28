@@ -1871,7 +1871,8 @@ if (agentPanel && window.httprunnerAgent) {
   }
   const updateBrowserState=state=>{
     renderBrowserTabs(state);
-    if(state.url&&browserAddress.value!==state.url)browserAddress.value=state.url;
+    // A blank active tab must clear the previous tab's address. Preserve text only while the user is actively editing the address bar.
+    if(document.activeElement!==browserAddress){const nextAddress=state.url||"";if(browserAddress.value!==nextAddress)browserAddress.value=nextAddress;}
     browserBack.disabled=!state.canGoBack;
     browserForward.disabled=!state.canGoForward;
     if(state.status==="loading")setBrowserStatus("正在加载网页…");
