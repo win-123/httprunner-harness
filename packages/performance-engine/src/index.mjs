@@ -57,7 +57,7 @@ const BOOMER_VALUE_FLAGS = Object.freeze({
 });
 
 export function buildBoomerArgs({ testcase, spawnCount = 10, spawnRate = 1, runTime = 60, maxRps, loopCount, requestIncreaseRate, prometheusGateway } = {}) {
-  if (typeof testcase !== "string" || !testcase.trim() || testcase.includes("\\0") || /^(?:[a-z]+:|[\\/])/i.test(testcase) || testcase.split(/[\\\\/]/).includes("..")) {
+  if (typeof testcase !== "string" || !testcase.trim() || testcase.includes("\0") || /^(?:[a-z]+:|[\\/])/i.test(testcase) || testcase.split(/[\\/]/).includes("..")) {
     throw new TypeError("Boomer testcase must be a safe workspace-relative path.");
   }
   const values = { spawnCount, spawnRate, runTime, maxRps, loopCount };
@@ -65,7 +65,7 @@ export function buildBoomerArgs({ testcase, spawnCount = 10, spawnRate = 1, runT
     const value = values[name];
     if (value !== undefined && !valid(value)) throw new RangeError(name + " is outside the supported range.");
   }
-  if (requestIncreaseRate !== undefined && (typeof requestIncreaseRate !== "string" || !/^[1-9]\\d*(?:\\/[1-9]\\d*(?:ms|s|m))?$/.test(requestIncreaseRate))) {
+  if (requestIncreaseRate !== undefined && (typeof requestIncreaseRate !== "string" || !/^[1-9]\d*(?:\/[1-9]\d*(?:ms|s|m))?$/.test(requestIncreaseRate))) {
     throw new TypeError("requestIncreaseRate must be a positive rate such as 100 or 100/1s.");
   }
   if (prometheusGateway !== undefined) {
