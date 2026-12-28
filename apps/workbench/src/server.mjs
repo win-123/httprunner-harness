@@ -1011,6 +1011,7 @@ function startCommand(input) {
       const result = await getEngineService().executeCommand(run.command, input.args ?? [], {
         cwd: WORKSPACE,
         signal: run.controller.signal,
+        ...(Number.isFinite(input.timeoutMs) ? { timeoutMs: input.timeoutMs } : {}),
         onState: state => { run.status = state.status; publish(run, "status", { ...state, command: run.command, args }); },
         onOutput: event => publish(run, "log", event),
       });
@@ -1983,7 +1984,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req, 20 * 1024);
         const testcase = await workspaceFile(body.testcase);
         const args = buildBoomerArgs({ ...body, testcase: testcase.safe.split(path.sep).join("/") });
-        const run = startCommand({ command: "boom", args });
+        const run = startCommand({ command: "boom", args, timeoutMs: (body.runTime ?? 60) * 1000 + 60_000 });
         return json(res, 202, { id: run.id, command: "boom", status: run.status, testcase: testcase.safe, args });
       } catch (error) {
         return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: "BOOMER_INVALID_CONFIGURATION" });
