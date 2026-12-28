@@ -45,6 +45,8 @@ let agentSidecarFactoryOptions;
 let agentSidecarStartConfig;
 let dshPluginBundleRemover;
 let dshBundleRemovalInProgress = false;
+let dshBundleRemovalPromise;
+let dshBundleRemovalQuitPending = false;
 let recentProjectsFile;
 let quitting = false;
 const desktopSmokeTest = process.argv.includes("--smoke-test");
@@ -175,8 +177,12 @@ async function confirmAndRemoveDshBundle(target) {
   if (confirmation.response !== 0) return { application: "cancelled", target };
   if (dshBundleRemovalInProgress) throw new Error("A DSH Bundle removal is already in progress.");
   dshBundleRemovalInProgress = true;
-  try { return await getDshPluginBundleRemover().remove(target); }
-  finally { dshBundleRemovalInProgress = false; }
+  dshBundleRemovalPromise = getDshPluginBundleRemover().remove(target);
+  try { return await dshBundleRemovalPromise; }
+  finally {
+    dshBundleRemovalInProgress = false;
+    dshBundleRemovalPromise = undefined;
+  }
 }
 
 function installApplicationMenu() {
@@ -614,6 +620,17 @@ app.on("activate", () => {
 
 app.on("before-quit", event => {
   if (quitting) return;
+  if (dshBundleRemovalInProgress && dshBundleRemovalPromise) {
+    event.preventDefault();
+    if (!dshBundleRemovalQuitPending) {
+      dshBundleRemovalQuitPending = true;
+      void dshBundleRemovalPromise.finally(() => {
+        dshBundleRemovalQuitPending = false;
+        app.quit();
+      });
+    }
+    return;
+  }
   event.preventDefault();
   quitting = true;
   void (async () => {
