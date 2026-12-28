@@ -627,7 +627,7 @@ app.on("before-quit", event => {
       void dshBundleRemovalPromise.finally(() => {
         dshBundleRemovalQuitPending = false;
         app.quit();
-      });
+      }).catch(() => {});
     }
     return;
   }
