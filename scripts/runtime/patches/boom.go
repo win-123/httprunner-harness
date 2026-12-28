@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,6 +18,89 @@ import (
 
 	hrp "github.com/httprunner/httprunner/v5"
 )
+
+type harnessBoomerStats struct {
+	mu sync.Mutex
+	stopping bool
+	active int
+	idle chan struct{}
+	requests int64
+	failures int64
+	totalResponseTime int64
+	minResponseTime int64
+	maxResponseTime int64
+	totalContentLength int64
+	responseTimes map[string]int64
+	requestsPerSecond map[string]int64
+	failuresPerSecond map[string]int64
+}
+
+func newHarnessBoomerStats() *harnessBoomerStats {
+	idle := make(chan struct{})
+	close(idle)
+	return &harnessBoomerStats{
+		idle: idle,
+		responseTimes: make(map[string]int64),
+		requestsPerSecond: make(map[string]int64),
+		failuresPerSecond: make(map[string]int64),
+	}
+}
+
+func (s *harnessBoomerStats) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping { return false }
+	if s.active == 0 { s.idle = make(chan struct{}) }
+	s.active++
+	return true
+}
+
+func (s *harnessBoomerStats) finish(elapsed int64, succeeded bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	s.requests++
+	s.totalResponseTime += elapsed
+	if s.minResponseTime == 0 || elapsed < s.minResponseTime { s.minResponseTime = elapsed }
+	if elapsed > s.maxResponseTime { s.maxResponseTime = elapsed }
+	s.responseTimes[strconv.FormatInt(elapsed, 10)]++
+	s.requestsPerSecond[now]++
+	if !succeeded {
+		s.failures++
+		s.failuresPerSecond[now]++
+	}
+	s.active--
+	if s.active == 0 { close(s.idle) }
+}
+
+func (s *harnessBoomerStats) stop() {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+}
+
+func (s *harnessBoomerStats) wait() {
+	s.mu.Lock()
+	idle := s.idle
+	s.mu.Unlock()
+	<-idle
+}
+
+func (s *harnessBoomerStats) snapshot() map[string]interface{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return map[string]interface{}{
+		"num_requests": s.requests,
+		"num_failures": s.failures,
+		"total_response_time": s.totalResponseTime,
+		"min_response_time": s.minResponseTime,
+		"max_response_time": s.maxResponseTime,
+		"total_content_length": s.totalContentLength,
+		"response_times": s.responseTimes,
+		"num_reqs_per_sec": s.requestsPerSecond,
+		"num_fail_per_sec": s.failuresPerSecond,
+	}
+}
 
 type harnessBoomerOutput struct { started chan struct{} }
 
@@ -96,14 +181,17 @@ var CmdBoom = &cobra.Command{
 		}
 
 		var iterations int64
+		stats := newHarnessBoomerStats()
 		task := &boomer.Task{
 			Name:   filepath.Base(args[0]),
 			Weight: 1,
 			Fn: func() {
+				if !stats.begin() { return }
 				if boomLoopCount > 0 {
 					current := atomic.AddInt64(&iterations, 1)
 					if current > int64(boomLoopCount) {
 						atomic.AddInt64(&iterations, -1)
+						stats.finish(0, true)
 						time.Sleep(10 * time.Millisecond)
 						return
 					}
@@ -113,6 +201,7 @@ var CmdBoom = &cobra.Command{
 				defer runner.StopSignalNotifications()
 				err := runner.Run(&testcasePath)
 				elapsed := time.Since(started).Milliseconds()
+				stats.finish(elapsed, err == nil)
 				if err != nil {
 					loadGenerator.RecordFailure("API", filepath.Base(args[0]), elapsed, err.Error())
 				} else {
@@ -131,10 +220,13 @@ var CmdBoom = &cobra.Command{
 		case <-done:
 			return errors.New("Boomer stopped before startup")
 		case <-cmd.Context().Done():
+			stats.stop()
 			loadGenerator.Quit()
 			<-done
+			stats.wait()
 			return cmd.Context().Err()
 		case <-time.After(30 * time.Second):
+			stats.stop()
 			loadGenerator.Quit()
 			return errors.New("Boomer did not initialize within 30 seconds")
 		}
@@ -149,12 +241,20 @@ var CmdBoom = &cobra.Command{
 			default:
 			}
 		}
+		stats.stop()
 		loadGenerator.Quit()
 		select {
 		case <-done:
 		case <-time.After(30 * time.Second):
 			return errors.New("Boomer did not shut down within 30 seconds")
 		}
+		stats.wait()
+		finalMetrics, err := json.Marshal(map[string]interface{}{
+			"user_count": boomSpawnCount,
+			"stats_total": stats.snapshot(),
+		})
+		if err != nil { return fmt.Errorf("encode final Boomer metrics: %w", err) }
+		fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_FINAL %s\\n", finalMetrics)
 		if err := cmd.Context().Err(); err != nil {
 			return err
 		}
