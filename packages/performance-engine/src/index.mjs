@@ -48,6 +48,41 @@ export function summarizePerformance(samples, { elapsedMs } = {}) {
   };
 }
 
+const BOOMER_VALUE_FLAGS = Object.freeze({
+  "--spawn-count": ["spawnCount", value => Number.isInteger(value) && value >= 1 && value <= 100000],
+  "--spawn-rate": ["spawnRate", value => Number.isFinite(value) && value > 0 && value <= 100000],
+  "--run-time": ["runTime", value => Number.isInteger(value) && value >= 1 && value <= 86400],
+  "--max-rps": ["maxRps", value => Number.isInteger(value) && value >= 1 && value <= 1000000],
+  "--loop-count": ["loopCount", value => Number.isInteger(value) && value >= 1 && value <= 1000000000],
+});
+
+export function buildBoomerArgs({ testcase, spawnCount = 10, spawnRate = 1, runTime = 60, maxRps, loopCount, requestIncreaseRate, prometheusGateway } = {}) {
+  if (typeof testcase !== "string" || !testcase.trim() || testcase.includes("\\0") || /^(?:[a-z]+:|[\\/])/i.test(testcase) || testcase.split(/[\\\\/]/).includes("..")) {
+    throw new TypeError("Boomer testcase must be a safe workspace-relative path.");
+  }
+  const values = { spawnCount, spawnRate, runTime, maxRps, loopCount };
+  for (const [flag, [name, valid]] of Object.entries(BOOMER_VALUE_FLAGS)) {
+    const value = values[name];
+    if (value !== undefined && !valid(value)) throw new RangeError(name + " is outside the supported range.");
+  }
+  if (requestIncreaseRate !== undefined && (typeof requestIncreaseRate !== "string" || !/^[1-9]\\d*(?:\\/[1-9]\\d*(?:ms|s|m))?$/.test(requestIncreaseRate))) {
+    throw new TypeError("requestIncreaseRate must be a positive rate such as 100 or 100/1s.");
+  }
+  if (prometheusGateway !== undefined) {
+    let url;
+    try { url = new URL(prometheusGateway); } catch { throw new TypeError("prometheusGateway must be a valid HTTP(S) URL."); }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      throw new TypeError("prometheusGateway must be a valid HTTP(S) URL without embedded credentials.");
+    }
+  }
+  const args = [testcase, "--auto-start", "--spawn-count", String(spawnCount), "--spawn-rate", String(spawnRate), "--run-time", String(runTime)];
+  if (maxRps !== undefined) args.push("--max-rps", String(maxRps));
+  if (loopCount !== undefined) args.push("--loop-count", String(loopCount));
+  if (requestIncreaseRate !== undefined) args.push("--request-increase-rate", requestIncreaseRate);
+  if (prometheusGateway !== undefined) args.push("--prometheus-gateway", prometheusGateway);
+  return args;
+}
+
 export function createPerformanceTask({ id, name, startedAt = new Date().toISOString() }) {
   if (typeof id !== "string" || !id.trim()) throw new TypeError("Task id is required.");
   if (typeof name !== "string" || !name.trim()) throw new TypeError("Task name is required.");
