@@ -299,8 +299,7 @@ export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
   if (!mainSource.includes(registration)) {
     const anchor = "	cmd.RootCmd.AddCommand(cmd.CmdRun)";
     if (!mainSource.includes(anchor)) throw new Error("Pinned HttpRunner CLI command registration changed; cannot register Boomer safely.");
-    mainSource = mainSource.replace(anchor, anchor + "
-	" + registration);
+    mainSource = mainSource.replace(anchor, anchor + "\n\t" + registration);
     await writeFile(mainPath, mainSource, "utf8");
   }
 
