@@ -36,3 +36,11 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /精确 npm 包规格或 Git 安装规格/);
   assert.match(source, /application 和 nextStep/);
 });
+
+test("third-party DSH bundle installation requires an explicit trust warning and confirmation", async () => {
+  const source = await readFile(path.join(root, "apps/workbench/web/workbench.mjs"), "utf8");
+  assert.match(source, /第三方 Bundle 的 Host 代码会在 DSH 宿主进程内运行/);
+  assert.match(source, /action==="install"&&!window\.confirm\(/);
+  assert.match(source, /请确认你信任此插件的发布者和来源/);
+  assert.match(source, /安装脚本授权与插件本身的信任判断是两回事/);
+});
