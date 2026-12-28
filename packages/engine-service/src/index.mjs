@@ -63,20 +63,32 @@ export class HttpRunnerEngineService {
         executable: managedPython.executable,
         venvDir: managedPython.venvDir,
       };
-      if (this.resolveProjectPythonEnvironment && typeof options.cwd === "string") {
+      if (typeof options.cwd === "string" && this.acquireProjectPythonEnvironmentLease) {
+        // Acquire the lease first: resolving a path and leasing it in separate
+        // operations can select different dependency generations when a project
+        // changes requirements while a command is starting.
+        usageLease = await this.acquireProjectPythonEnvironmentLease(options.cwd);
+        const projectVenvPath = usageLease?.venvDir ?? null;
+        if (projectVenvPath !== null) {
+          if (typeof projectVenvPath !== "string" || !path.isAbsolute(projectVenvPath) || projectVenvPath.includes("\0")
+            || typeof usageLease.release !== "function") {
+            await usageLease?.release?.();
+            throw new Error("Project Python environment lease returned invalid runtime paths.");
+          }
+          pythonVenvPath = projectVenvPath;
+          pythonExecution = {
+            source: "project",
+            executable: path.join(projectVenvPath, process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"),
+            venvDir: projectVenvPath,
+          };
+        }
+      } else if (this.resolveProjectPythonEnvironment && typeof options.cwd === "string") {
         const projectVenvPath = await this.resolveProjectPythonEnvironment(options.cwd);
         if (projectVenvPath !== null && projectVenvPath !== undefined) {
           if (typeof projectVenvPath !== "string" || !path.isAbsolute(projectVenvPath) || projectVenvPath.includes("\0")) {
             throw new Error("Project Python environment resolver returned an invalid virtual environment path.");
           }
           pythonVenvPath = projectVenvPath;
-          if (this.acquireProjectPythonEnvironmentLease) {
-            usageLease = await this.acquireProjectPythonEnvironmentLease(options.cwd);
-            if (!usageLease || typeof usageLease.release !== "function" || usageLease.venvDir !== projectVenvPath) {
-              await usageLease?.release?.();
-              throw new Error("Project Python environment lease does not match the selected virtual environment.");
-            }
-          }
           pythonExecution = {
             source: "project",
             executable: path.join(projectVenvPath, process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python"),
