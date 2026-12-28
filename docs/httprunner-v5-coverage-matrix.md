@@ -420,3 +420,13 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Added `apps/workbench/test/har-workbench-contract.test.mjs` to assert that path/format freshness is checked before inventory acceptance and that rejected previews clear state.
 - Changes: `7057cc4ba7cd8552a57809b6c6d9c0ed1f311790`, `67e6c72bfe8812d44115e9eaa205ca3d6fe0c620`.
 - The new test has not been executed in a complete repository checkout. This is source-contract coverage only; browser interaction and real-engine acceptance remain pending.
+
+
+### HAR stale-preview fallback preserves other conversion formats — 2026-12-28
+
+- A further race was identified: when a HAR preview was in flight and the user switched the input format to JSON/YAML/Postman/cURL, the stale HAR response was correctly rejected, but the shared error handler unconditionally disabled the Convert button.
+- The error handler now disables conversion only when the currently selected input format is still HAR. Non-HAR conversion remains available after a rejected or failed HAR preview.
+- Updated `apps/workbench/test/har-workbench-contract.test.mjs` to assert the format-aware disabled state.
+- Changes: `7267564d227465c38668e5f1d8fca3f7d92f7b3c`, `2a508ec069bdeb3110b8f5c98178edcedf1bf603`.
+- Source review only; the new contract test has not been executed in a full checkout.
+- The existing `httprunner-native-integration.yml` workflow supports manual `workflow_dispatch` and includes `apps/workbench/test/**` in its push path filters. The linked GitHub integration does not expose a workflow-dispatch action, so this run must be started from GitHub Actions UI on branch `audit/cli-compatibility`; no workflow file or packaging trigger was changed.
