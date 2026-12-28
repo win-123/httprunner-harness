@@ -12,7 +12,7 @@ function fail(message, code = "HAR_MULTIPART_UNSUPPORTED") {
 function assertSafeUploadToken(value, label) {
   const unsafe = typeof value === "string" && [...value].some(character => {
     const code = character.charCodeAt(0);
-    return [";", "\r", "\n", '"', "\\", "/"].includes(character) || code < 32 || code === 127;
+    return [";", "=", "\r", "\n", '"', "\\", "/"].includes(character) || code < 32 || code === 127;
   });
   if (typeof value !== "string" || !value || unsafe) {
     fail(`HAR multipart ${label} 缺失或包含 HttpRunner upload 语法无法安全表达的字符。`);
