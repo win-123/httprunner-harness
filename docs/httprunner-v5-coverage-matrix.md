@@ -390,3 +390,9 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Reviewed the Workbench shutdown path: queued runs returned by `runScheduler.close()` are marked cancelled and passed through `finishRun()`; active runs receive an abort signal and shutdown waits for their completion. User-initiated queued cancellation also passes through `finishRun()`.
 - Added `apps/workbench/src/run-scheduler.test.mjs` for closed-scheduler rejection (including HTTP 503 metadata), shutdown of active + queued runs, and queued cancellation before execution.
 - Executed the three scheduler lifecycle cases with Node.js 22.16.0 against a local copy of the exact scheduler module source retrieved from this branch: **3 passed, 0 failed**. The test file itself is committed, but the full repository test command and Workbench process-level HAR route test have not been run; do not interpret this isolated scheduler test as full HAR acceptance.
+
+### Scheduler drain/shutdown race regression — 2026-12-28
+
+- Added a fourth scheduler test for the narrow race where `enqueue()` is immediately followed by `close()`, before the scheduler's `queueMicrotask` drain starts. The queued run is returned by shutdown, its abort signal is set, and its execute callback must never run.
+- Executed four scheduler lifecycle scenarios with Node.js 22.16.0 using the scheduler module source copied from the current branch: **4 passed, 0 failed**. The local network still cannot resolve GitHub, so the full repository checkout, full test suite, complete Workbench process test, and bundled-engine HAR conversion were not run.
+- The server shutdown implementation already routes queued shutdown cancellations through `finishRun()`, which unlinks run-owned temporary paths; user-initiated queued cancellation uses the same finish path. This is supported by source review, not yet by an end-to-end process test.
