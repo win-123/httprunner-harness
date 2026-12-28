@@ -2218,7 +2218,7 @@ if (agentPanel && window.httprunnerAgent) {
       if(query&&!((item.url+" "+item.host).toLowerCase().includes(query)))return false;
       if(type==="xhr"&&!/xhr|fetch/i.test(item.resourceType))return false;
       if(type==="document"&&!/document/i.test(item.resourceType))return false;
-      if(type==="static"&&!/\\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i.test(item.pathname))return false;
+      if(type==="static"&&!/\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i.test(item.pathname))return false;
       if(type==="suggested"&&!item.suggested)return false;
       if(type==="excluded"&&item.suggested)return false;
       return true;
