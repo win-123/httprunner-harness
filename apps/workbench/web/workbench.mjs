@@ -1972,6 +1972,7 @@ if (agentPanel && window.httprunnerAgent) {
   pluginPanel.querySelector("#dshPluginDisable").addEventListener("click",()=>void runNativeDshPluginAction("disable"));
   pluginPanel.querySelector("#dshPluginRemove").addEventListener("click",()=>void runNativeDshPluginAction("remove"));
   async function removeDshBundleAfterStoppingProfile(){
+    const removalButtons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove","dshPluginRemoveStopped"].map(id=>pluginPanel.querySelector("#"+id));
     const target=dshPluginTarget.value;
     if(dshPluginTargetKind.value!=="bundle"){dshPluginStatus.textContent="受控移除只支持 DSH Bundle；单个 Plugin 条目请先停用。";return;}
     if(!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)||target.length>214){
@@ -1981,7 +1982,7 @@ if (agentPanel && window.httprunnerAgent) {
     if(!window.httprunnerAgent||typeof window.httprunnerAgent.removeBundle!=="function"){
       dshPluginStatus.textContent="当前桌面版本尚未提供受控 Profile 停止与 Bundle 移除能力，请更新桌面运行版本。";return;
     }
-    buttons.forEach(button=>button.disabled=true);
+    removalButtons.forEach(button=>button.disabled=true);
     dshPluginStatus.textContent="等待桌面主进程确认。确认后当前 Agent 会话将中断，Profile 会停止、移除 Bundle 并重新启动。";
     dshPluginOutput.textContent="";
     try{
@@ -2012,7 +2013,7 @@ if (agentPanel && window.httprunnerAgent) {
     }catch(error){
       dshPluginStatus.textContent="受控 Bundle 移除失败："+error.message;
       dshPluginOutput.textContent=error.stack||error.message;
-    }finally{buttons.forEach(button=>button.disabled=false);}
+    }finally{removalButtons.forEach(button=>button.disabled=false);}
   }
   pluginPanel.querySelector("#dshPluginRemoveStopped").addEventListener("click",()=>void removeDshBundleAfterStoppingProfile());
 
