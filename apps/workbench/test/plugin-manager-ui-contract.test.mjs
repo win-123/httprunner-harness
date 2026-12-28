@@ -56,7 +56,7 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /当前 Agent 会话将中断/);
   assert.match(source, /DSH CLI 返回成功，Profile 清单核验通过且 Agent 已重启/);
   assert.match(source, /只调用 DeepSeek Harness 原生 plugin_manager action=list_bundles/);
-  assert.match(source, /确认目标是否缺席/);
+  assert.match(source, /明确回答目标是否缺席/);
   assert.match(source, /未完整分页或目标仍存在都不算最终完成/);
   assert.match(source, /先调用 DSH 原生 plugin_manager action=list_plugins 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_plugin/);
   assert.match(source, /先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_bundle/);
