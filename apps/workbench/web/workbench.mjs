@@ -1975,7 +1975,7 @@ if (agentPanel && window.httprunnerAgent) {
     const removalButtons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove","dshPluginRemoveStopped"].map(id=>pluginPanel.querySelector("#"+id));
     const target=dshPluginTarget.value;
     if(dshPluginTargetKind.value!=="bundle"){dshPluginStatus.textContent="受控移除只支持 DSH Bundle；单个 Plugin 条目请先停用。";return;}
-    if(!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)||target.length>214){
+    if(!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(target)||target.length>214){
       dshPluginStatus.textContent="请输入精确的 npm Bundle 包名（例如 @scope/dsh-bundle），不要填写版本号或 Git URL。";
       dshPluginTarget.focus();return;
     }
