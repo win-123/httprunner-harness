@@ -62,6 +62,15 @@ HAR 1.2 `postData.params[]` exposes `name`, optional `value`, optional `fileName
 - Asset cleanup is verified on success, native conversion failure, adapter failure, scheduling failure, cancellation, and application shutdown.
 - Existing JSON, URL-encoded, plain-text HAR conversions and non-HAR conversions remain unchanged.
 
-## Current acceptance status
+## Implementation and acceptance status
 
-Not implemented. The current native integration fixture intentionally guards the upstream limitation by asserting that native HAR multipart conversion does not produce a multipart request. No HAR multipart upload support should be advertised until the adapter and all required real-engine/wire-capture tests pass.
+The Harness post-conversion adapter is now implemented in `apps/workbench/src/har-multipart-adapter.mjs` and wired into the Workbench HAR conversion lifecycle:
+
+- Native `hrp convert` remains the converter; the adapter runs only after a successful native conversion.
+- It supports non-empty UTF-8 textual file values and ordinary text fields, maps them into `request.upload`, and removes stale multipart Content-Type/Content-Length headers so HttpRunner generates the boundary.
+- It rejects missing file content, binary MIME types without a verified encoding contract, duplicate field names, and values/filenames that cannot be safely represented by the pinned upload expression.
+- Per-run file assets are stored in a private temporary directory and removed through the run cleanup lifecycle, including failed conversion, adapter failure, queued cancellation, and normal completion.
+- Unit tests cover file-byte materialization, upload mapping, preservation of unrelated request fields, missing/binary content, duplicate fields, unsafe tokens, step identity mismatch, and non-multipart no-op behavior.
+- The native integration fixture now retains the negative upstream guard and adds a second execution after adapter application to verify the generated multipart request on the local HTTP wire.
+
+This is an implementation milestone, **not yet runtime acceptance**. The new unit tests and real-engine wire fixture have not been executed in a complete checkout/CI on this branch. Binary uploads and HAR exports that omit file bytes remain unsupported; the adapter does not claim to restore them.
