@@ -2993,6 +2993,45 @@ teststeps:
     "a blocking third-party pytest plugin must be terminated by the managed command timeout: " +
       JSON.stringify(pytestPluginTimeout) + "; output: " + pytestPluginTimeoutOutput.slice(-10000));
 
+
+  // Verify that hrp pytest selects a project's isolated Python environment
+  // for third-party plugin imports, not merely the application-wide runtime.
+  const pytestPluginProject = path.join(workspace, "pytest-plugin-project");
+  await mkdir(pytestPluginProject, { recursive: true });
+  await writeFile(path.join(pytestPluginProject, "requirements.txt"), "six==1.16.0\\npytest==8.3.5\\n");
+  const pytestPluginProjectRequirements = await projectPythonEnvironmentManager.inspect(pytestPluginProject);
+  const pytestPluginProjectEnvironment = await projectPythonEnvironmentManager.install(pytestPluginProject, {
+    expectedSha256: pytestPluginProjectRequirements.sha256,
+  });
+  const pytestProjectPluginPath = path.join(workspace, "harness_project_env_plugin.py");
+  const pytestProjectPluginMarkerPath = path.join(pytestPluginProject, "pytest-project-plugin-loaded.txt");
+  await writeFile(pytestProjectPluginPath, [
+    "from pathlib import Path",
+    "import six",
+    "def pytest_sessionstart(session):",
+    "    Path('pytest-project-plugin-loaded.txt').write_text(six.__version__, encoding='utf-8')",
+    "",
+  ].join("\\n"), "utf8");
+  let pytestProjectPluginPython = null;
+  let pytestProjectPluginOutput = "";
+  const pytestProjectPluginExecution = await engine.executeCommand("pytest", [
+    "-p", "harness_project_env_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: pytestPluginProject, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+    onState: state => { if (state.status === "running") pytestProjectPluginPython = state.python; },
+    onOutput: event => { pytestProjectPluginOutput = (pytestProjectPluginOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestProjectPluginExecution.status, "succeeded",
+    "hrp pytest must load a third-party plugin in the project Python environment: " +
+      JSON.stringify(pytestProjectPluginExecution) + "; output: " + pytestProjectPluginOutput.slice(-10000));
+  assert.equal(pytestProjectPluginPython?.source, "project",
+    "third-party pytest plugins must run with the selected project Python environment");
+  assert.equal(pytestProjectPluginPython?.executable, pytestPluginProjectEnvironment.venvPython,
+    "pytest plugin execution metadata must identify the isolated project Python executable");
+  assert.equal(await readFile(pytestProjectPluginMarkerPath, "utf8"), "1.16.0",
+    "the third-party pytest plugin must import the project's pinned six dependency");
+
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
