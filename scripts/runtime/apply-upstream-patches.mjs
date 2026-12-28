@@ -274,6 +274,43 @@ export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
   return { jsonNumberYAMLPatched: true };
 }
 
+export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
+  const root = path.resolve(sourceRoot);
+  const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
+  if (!moduleFile.split(/\\r?\\n/).some(line => line.trim() === EXPECTED_MODULE)) {
+    throw new Error("Refusing to add Boomer to an unexpected HttpRunner source tree.");
+  }
+  const commandPath = path.join(root, "cmd", "boom.go");
+  const templatePath = path.join(path.dirname(fileURLToPath(import.meta.url)), "patches", "boom.go");
+  const template = await readFile(templatePath, "utf8");
+  const commandMarker = "// HttpRunner Harness: embedded Boomer command.";
+  let commandSource = "";
+  try { commandSource = await readFile(commandPath, "utf8"); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  if (commandSource && !commandSource.includes(commandMarker)) {
+    throw new Error("Pinned HttpRunner cmd/boom.go already exists without the Harness marker; refusing to overwrite it.");
+  }
+  if (!commandSource.includes(commandMarker)) {
+    await writeFile(commandPath, commandMarker + "\\n" + template, "utf8");
+  }
+
+  const mainPath = path.join(root, "cmd", "cli", "main.go");
+  let mainSource = (await readFile(mainPath, "utf8")).replace(/\\r\\n/g, "\\n");
+  const registration = "cmd.RootCmd.AddCommand(cmd.CmdBoom)";
+  if (!mainSource.includes(registration)) {
+    const anchor = "\\tcmd.RootCmd.AddCommand(cmd.CmdRun)";
+    if (!mainSource.includes(anchor)) throw new Error("Pinned HttpRunner CLI command registration changed; cannot register Boomer safely.");
+    mainSource = mainSource.replace(anchor, anchor + "\\n\\t" + registration);
+    await writeFile(mainPath, mainSource, "utf8");
+  }
+
+  if (!moduleFile.includes("github.com/myzhan/boomer")) {
+    execFileSync("go", ["get", "github.com/myzhan/boomer@ffeaf658310046c903bfd4bb3129eaab9c9e41d4"], {
+      cwd: root, stdio: "inherit"
+    });
+  }
+  return { boomerCommandPatched: true };
+}
+
 export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   const root = path.resolve(sourceRoot);
   const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
@@ -476,7 +513,8 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
     response = response.replace("v.t.Fail()", "if v.t != nil { v.t.Fail() }");
   }
   await writeFile(responsePath, response, "utf8");
-  return { runnerPatched: true, responsePatched: true };
+  await applyHttpRunnerBoomerCommandPatch(root);
+  return { runnerPatched: true, responsePatched: true, boomerCommandPatched: true };
 }
 
 const scriptPath = fileURLToPath(import.meta.url);
