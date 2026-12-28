@@ -4,7 +4,7 @@ import http from "node:http";
 import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, truncate, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
 
@@ -161,4 +161,29 @@ test("failed HAR command scheduling removes the prepared temporary archive", asy
   assert.equal(response.status, 400);
   assert.ok(temporaryPath);
   assert.throws(() => readFileSync(temporaryPath), { code: "ENOENT" });
+});
+
+test("HAR conversion rejects duplicate, non-integer and out-of-range request indices", async t => {
+  const ctx = await withRoute(t);
+  const source = archive([entry("https://example.test/only")]);
+  await writeFile(path.join(ctx.workspace, "captures", "sample.har"), source);
+  const base = {
+    inputPath: "captures/sample.har", from: "har", to: "yaml",
+    sourceSha256: createHash("sha256").update(source).digest("hex"),
+  };
+  for (const selectedIndices of [[0, 0], ["0"], [1], [-1]]) {
+    const response = await ctx.post("/api/convert", { ...base, selectedIndices });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.code, "HRP_CONVERT_INVALID_INPUT");
+  }
+});
+
+test("HAR preview rejects missing files and files larger than the configured limit", async t => {
+  const ctx = await withRoute(t);
+  const missing = await ctx.post("/api/har/preview", { inputPath: "captures/missing.har" });
+  assert.equal(missing.status, 404);
+  await writeFile(path.join(ctx.workspace, "captures", "oversized.har"), "");
+  await truncate(path.join(ctx.workspace, "captures", "oversized.har"), 20 * 1024 * 1024 + 1);
+  const oversized = await ctx.post("/api/har/preview", { inputPath: "captures/oversized.har" });
+  assert.equal(oversized.status, 400);
 });
