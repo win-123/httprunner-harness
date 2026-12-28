@@ -25,6 +25,9 @@ test("workbench exposes Boomer load testing through the application-managed Http
   assert.ok(engine.includes('{ name: "boom", category: "performance", execution: "oneshot"'));
   assert.ok(engine.includes('"adb", "boom", "build"'));
   assert.ok(performance.includes('args = [testcase, "--auto-start"'));
+  assert.ok(performance.includes("export function parseBoomerOutput(output)"));
+  assert.ok(server.includes("run.performanceSummary = parseBoomerOutput(run.output)"));
+  assert.ok(module.includes("if(run.performanceSummary)"));
 });
 
 test("Boomer history is cancellable and does not expose API-test retry semantics", async () => {
