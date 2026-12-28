@@ -484,3 +484,13 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - HAR selection still preserves multipart params verbatim. End-to-end multipart import is not accepted as supported by the current native converter.
 - A future harness-side compatibility adapter may be considered without forking or rewriting `hrp convert`; it would need to materialize HAR file content safely and augment the generated testcase. Browser HAR exports that omit file bytes cannot be reconstructed and must be reported as incomplete.
 - Commits: `aa65371d12bc9b1942528ca13fa74fc6019e9cf9`, `845a5738188357aefe81773f11a0c7dcc13953f6`, `e0159124a1f285a3b5e6a2a1d05117c7d6af556a`.
+
+
+### HAR multipart adapter feasibility and safety contract — 2026-12-28
+
+- Verified the pinned HttpRunner request schema: `request.upload` is supported by the runtime, and the native multipart encoder accepts text fields plus file-path expressions carrying MIME type and filename metadata.
+- This confirms a Harness-side post-conversion adapter is technically feasible without replacing `hrp convert`; it does not change the current native HAR converter limitation.
+- Added [the adapter implementation contract](har-multipart-adapter-contract.md), including deterministic HAR-to-generated-step matching, generated boundary ownership, asset cleanup lifecycle, repeated-field handling, and fail-closed diagnostics.
+- Important data limitation: HAR file parameters expose an optional string `value` but no per-file encoding metadata in the pinned upstream struct. A filename is not file content; arbitrary binary fidelity cannot be assumed. Missing content must require user reselection and must never become an empty placeholder upload.
+- Status: design/source verification only. Adapter implementation and real-engine multipart wire acceptance remain outstanding.
+- Upstream references: [request upload schema](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/step_request.go#L42-L58), [multipart encoder](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/internal/builtin/function.go#L158-L222).
