@@ -7,10 +7,12 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	boomer "github.com/myzhan/boomer"
@@ -140,6 +142,8 @@ var CmdBoom = &cobra.Command{
 	Short: "Run an HttpRunner API testcase with Boomer load generation",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		signalContext, stopSignal := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stopSignal()
 		if boomSpawnCount < 1 || boomSpawnCount > 100000 {
 			return fmt.Errorf("spawn-count must be between 1 and 100000")
 		}
@@ -228,12 +232,12 @@ var CmdBoom = &cobra.Command{
 		case <-started:
 		case <-done:
 			return errors.New("Boomer stopped before startup")
-		case <-cmd.Context().Done():
+		case <-signalContext.Done()
 			stats.stop()
 			loadGenerator.Quit()
 			<-done
 			stats.wait()
-			return cmd.Context().Err()
+			return signalContext.Err()
 		case <-time.After(30 * time.Second):
 			stats.stop()
 			loadGenerator.Quit()
@@ -243,7 +247,7 @@ var CmdBoom = &cobra.Command{
 		timer := time.NewTimer(time.Duration(boomRunTime) * time.Second)
 		select {
 		case <-timer.C:
-		case <-cmd.Context().Done():
+		case <-signalContext.Done()
 		}
 		runDuration := time.Since(runStarted).Seconds()
 		if !timer.Stop() {
@@ -268,7 +272,7 @@ var CmdBoom = &cobra.Command{
 		})
 		if err != nil { return fmt.Errorf("encode final Boomer metrics: %w", err) }
 		fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_METRICS %s\n", finalMetrics)
-		if err := cmd.Context().Err(); err != nil {
+		if err := signalContext.Err(); err != nil {
 			return err
 		}
 		return nil
