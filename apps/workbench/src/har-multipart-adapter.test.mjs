@@ -120,7 +120,7 @@ test("HAR multipart adapter rejects generated-step identity mismatch", async t =
 test("HAR multipart adapter is a no-op when selected entries contain no multipart requests", async () => {
   const adapter = await prepareHarMultipartAdapter({
     workspaceDir: os.tmpdir(),
-    harArchive: makeHar([]),
+    harArchive: { log: { entries: [{ request: { method: "POST", url: "https://example.test/upload", postData: { mimeType: "application/json", text: "{}" } } }] } },
     outputPath: path.join(os.tmpdir(), "not-read.yaml"),
     outputFormat: "yaml",
   });
