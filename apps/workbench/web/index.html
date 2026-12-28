@@ -218,6 +218,18 @@ teststeps:
 <label class="check"><input id="continue" type="checkbox"> 失败后继续</label>
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
 </div>
+<details style="margin:10px 0">
+<summary style="cursor:pointer;color:#9fb0c8;font-size:12px">HttpRunner 运行高级参数</summary>
+<div class="mcp-tools" style="margin-top:10px">
+<label class="check"><input id="logRequestsOff" type="checkbox"> 关闭请求/响应明细日志（减少敏感数据输出）</label>
+<label class="check"><input id="logPlugin" type="checkbox"> 启用插件调试日志</label>
+<label class="check"><input id="autoPopupHandler" type="checkbox"> 启用自动弹窗处理器（UI 自动化）</label>
+<div><label for="proxyUrl">HTTP 代理地址</label><input id="proxyUrl" type="url" maxlength="2048" placeholder="http://127.0.0.1:8080"></div>
+<div><label for="caseTimeout">用例超时（秒）</label><input id="caseTimeout" type="number" min="0.001" max="86400" step="any" placeholder="不限制"></div>
+<div><label for="mcpConfig">MCP 配置文件（项目内 JSON 路径）</label><input id="mcpConfig" maxlength="1024" placeholder="例如 config/mcp.json"></div>
+</div>
+<p class="muted">高级参数由内置 hrp 原生执行。MCP 配置路径必须位于当前项目目录内。</p>
+</details>
 <div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="secondary" id="validateTestcase" disabled>校验格式</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><div id="testcaseDiagnostics" class="status" hidden></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">正在检查应用内置的 HttpRunner 运行环境。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
   <details id="boomerPanel" style="margin-top:16px;border-top:1px solid #263651;padding-top:12px">
