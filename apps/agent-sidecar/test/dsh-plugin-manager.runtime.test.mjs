@@ -152,6 +152,7 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
   const requests = [];
   const approvals = [];
   const toolResults = [];
+  let actionIndex = 0;
   let fixtureError;
   let harness;
 
@@ -200,7 +201,8 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
         const current = JSON.parse(body);
         requests.push(current);
         if ((current.messages ?? []).some(message => (message.content ?? []).some(block => block.type === "tool_result"))) toolResults.push(toolResultPayload(current));
-        const action = actions[requests.length - 1];
+        const action = actions[actionIndex];
+        if (action) actionIndex += 1;
         const call = action
           ? {
             type: "tool_use",
@@ -229,6 +231,11 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   env.DEEPSEEK_BASE_URL = "http://127.0.0.1:" + address.port;
+  const findBundle = payload => {
+    assert.ok(Array.isArray(payload.entries), "native bundle inventory must expose entries");
+    assert.equal(payload.nextOffset, null, "fixture inventory must fit in one page");
+    return payload.entries.find(entry => entry.name === bundleName);
+  };
 
   harness = new DeepSeekHarness({
     profile: "sdk",
@@ -250,7 +257,7 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
       }
     }));
     await harness.start();
-    const result = await harness.run("Install the isolated local test bundle, enable it, disable it, remove it, and verify each resulting inventory. Do not install any other package.");
+    const result = await harness.run("Install the isolated local test bundle, enable it, disable it, and verify each resulting inventory. Do not install any other package.");
     assert.ok(result && typeof result === "object");
     assert.equal(fixtureError, undefined);
     assert.equal(requests.length, 8, "the first SDK process must complete install and disable operations");
@@ -261,11 +268,6 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
       assert.equal(approval.risk, "control");
     }
 
-    const findBundle = payload => {
-      assert.ok(Array.isArray(payload.entries), "native bundle inventory must expose entries");
-      assert.equal(payload.nextOffset, null, "fixture inventory must fit in one page");
-      return payload.entries.find(entry => entry.name === bundleName);
-    };
     assert.equal(findBundle(toolResults[2])?.name, bundleName, "installed bundle must appear in the native inventory");
     assert.equal(findBundle(toolResults[2])?.installed, true);
     assert.equal(findBundle(toolResults[2])?.enabled, true, "newly installed bundles are enabled by default");
