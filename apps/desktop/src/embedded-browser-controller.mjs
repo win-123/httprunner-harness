@@ -132,7 +132,26 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     window.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
     view.setVisible(false);
-    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      // Route ordinary web popups into a fresh isolated workbench tab instead
+      // of allowing Chromium to create an unmanaged BrowserWindow.
+      if (isWebUrl(url) && ownerWindow && !ownerWindow.isDestroyed()) {
+        const popupTab = createTab();
+        activeTabId = popupTab.id;
+        const popupView = ensureView(ownerWindow, popupTab);
+        popupTab.url = url;
+        popupTab.status = "loading";
+        popupTab.error = "";
+        applyVisibility();
+        publish();
+        void popupView.webContents.loadURL(url).catch(error => {
+          popupTab.status = "error";
+          popupTab.error = error.message;
+          publish();
+        });
+      }
+      return { action: "deny" };
+    });
     view.webContents.on("will-navigate", (event, url) => {
       if (!isWebUrl(url)) event.preventDefault();
     });
