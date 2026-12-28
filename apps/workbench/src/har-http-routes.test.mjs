@@ -145,7 +145,9 @@ test("failed HAR command scheduling removes the prepared temporary archive", asy
     json: (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); return true; },
     startCommand: input => {
       temporaryPath = input.cleanupPaths[0];
-      throw new Error("scheduler unavailable");
+      throw Object.assign(new Error("scheduler unavailable"), {
+        code: "RUN_SCHEDULER_CLOSED", statusCode: 503,
+      });
     },
   });
   const server = http.createServer(async (req, res) => { await handler(req, res, new URL(req.url, "http://localhost").pathname); });
@@ -158,7 +160,9 @@ test("failed HAR command scheduling removes the prepared temporary archive", asy
       sourceSha256: createHash("sha256").update(source).digest("hex"), selectedIndices: [0],
     }),
   });
-  assert.equal(response.status, 400);
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.code, "RUN_SCHEDULER_CLOSED");
   assert.ok(temporaryPath);
   assert.throws(() => readFileSync(temporaryPath), { code: "ENOENT" });
 });
