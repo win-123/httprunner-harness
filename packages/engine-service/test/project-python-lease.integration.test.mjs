@@ -24,6 +24,56 @@ function fixtureSpawn() {
   };
 }
 
+test("retries lease acquisition when cleanup removes the resolved generation first", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-engine-lease-race-"));
+  try {
+    const project = path.join(root, "project");
+    await mkdir(project);
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"),
+      pythonExecutable: process.execPath,
+      spawnImpl: fixtureSpawn(),
+    });
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.1\n");
+    const firstInspection = await manager.inspect(project);
+    const first = await manager.install(project, { expectedSha256: firstInspection.sha256 });
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.2\n");
+    const secondInspection = await manager.inspect(project);
+    const second = await manager.install(project, { expectedSha256: secondInspection.sha256 });
+
+    const resolveNormally = manager.resolve.bind(manager);
+    let unblockResolve;
+    let enteredResolve;
+    const resolveEntered = new Promise(resolve => { enteredResolve = resolve; });
+    const blocked = new Promise(resolve => { unblockResolve = resolve; });
+    let firstResolve = true;
+    manager.resolve = async (...args) => {
+      if (firstResolve) {
+        firstResolve = false;
+        enteredResolve();
+        await blocked;
+        return first;
+      }
+      return resolveNormally(...args);
+    };
+
+    const acquiring = manager.acquireUsageLease(project);
+    await resolveEntered;
+    const cleanup = await manager.cleanup(project, { keep: 1 });
+    assert.ok(cleanup.removed.includes(firstInspection.sha256),
+      "cleanup wins the race and removes the stale generation before lease creation");
+    unblockResolve();
+
+    const lease = await acquiring;
+    assert.equal(lease.venvDir, second.venvDir,
+      "lease acquisition must re-resolve and lease the current generation after losing the race");
+    await lease.release();
+    assert.equal((await manager.list(project)).environments.length, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("real HttpRunner child keeps its project Python environment until process exit", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-engine-lease-"));
   try {
