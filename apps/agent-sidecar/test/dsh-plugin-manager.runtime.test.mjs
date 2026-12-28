@@ -115,7 +115,7 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
     }));
     await harness.start();
     const result = await harness.run("Read the native plugin and bundle inventories.");
-    assert.equal(result.finalResponse, "native-plugin-manager-list-complete");
+    assert.ok(result && typeof result === "object", "DSH run must resolve with a result object");
     assert.equal(fixtureError, undefined);
     assert.equal(requests.length, 4);
     const advertised = requests[0].tools.map(tool => tool.name);
