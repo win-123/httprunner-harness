@@ -273,6 +273,7 @@ app.whenReady().then(async () => {
     embeddedBrowserController = createEmbeddedBrowserController({
       ipcMain,
       WebContentsView,
+      dialog,
       getWindow: () => mainWindow,
     });
     agentApprovalBroker = createAgentApprovalBroker({ sendToRenderer: approval => {
