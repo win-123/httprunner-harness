@@ -2272,7 +2272,7 @@ if (agentPanel && window.httprunnerAgent) {
       for(const method of methods)methodSelect.add(new Option(method,method));
       harSelection.hidden=false;renderHarRequests();
       convertStatus.textContent="HAR 解析完成，请检查请求并调整选择后开始转换。";
-    }catch(error){convertStatus.textContent="HAR 解析失败："+error.message;harInventory=null;harSelected.clear();harSelection.hidden=true;convertStart.disabled=true}
+    }catch(error){convertStatus.textContent="HAR 解析失败："+error.message;harInventory=null;harSelected.clear();harSelection.hidden=true;convertStart.disabled=document.getElementById("convertFrom").value==="har"}
     finally{harPreviewButton.disabled=false}
   });
   for(const id of ["harFilterText","harFilterMethod","harFilterType"])document.getElementById(id).addEventListener("input",renderHarRequests);
