@@ -68,6 +68,7 @@ test("controlled removal closes the live SDK profile before CLI and restarts it 
     setSupervisor: value => { current = value; events.push(value ? "set-supervisor" : "clear-supervisor"); },
     getStartConfig: () => config,
     createSupervisor: () => ({
+      getStatus: () => ({ state: "ready" }),
       start: async received => { assert.equal(received, config); events.push("start"); return { state: "ready" }; },
     }),
     runRemove: async target => { events.push("remove:" + target); return { exitCode: 0, stdout: "ok", stderr: "" }; },
