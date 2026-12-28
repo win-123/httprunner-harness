@@ -476,9 +476,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - This is an executable acceptance test definition, not a passing result: the native integration script has not been run in a complete checkout for this change. Native converter behavior for these fields remains unverified until that run succeeds.
 
 
-### Native HAR multipart upload wire-fidelity fixture added — 2026-12-28
+### Native HAR multipart limitation confirmed from pinned upstream source — 2026-12-28
 
-- Added a HAR 1.2 fixture with `postData.mimeType=multipart/form-data` and a file parameter carrying field name, filename, MIME type, and content.
-- The integration script sends it through pinned native `hrp convert --from-har --to-yaml`, executes the generated testcase, and checks the local HTTP capture for multipart boundary, field name, filename, and exact file content.
-- This extends the executable test definition only. The pinned converter's actual support for HAR multipart file parameters remains unverified until the full native integration script is run; no pass is claimed.
-- Commits: `aa65371d12bc9b1942528ca13fa74fc6019e9cf9`, `845a5738188357aefe81773f11a0c7dcc13953f6`.
+- The runtime build workflow pins upstream HttpRunner source commit `47996ed22fb19dd911e382002cceb898a2897f06`.
+- Inspection of that exact upstream revision's `convert/from_har.go` shows `makeRequestBody()` only handles JSON, URL-encoded form, and plain text. Other MIME types, including `multipart/form-data`, enter a `TODO` branch and do not populate an upload body.
+- Updated the native integration fixture to record this as a known upstream limitation: native conversion should still emit the POST testcase, but the captured request currently has no multipart content type, boundary, filename, or file content. This is a negative compatibility guard, not a passing multipart feature.
+- HAR selection still preserves multipart params verbatim. End-to-end multipart import is not accepted as supported by the current native converter.
+- A future harness-side compatibility adapter may be considered without forking or rewriting `hrp convert`; it would need to materialize HAR file content safely and augment the generated testcase. Browser HAR exports that omit file bytes cannot be reconstructed and must be reported as incomplete.
+- Commits: `aa65371d12bc9b1942528ca13fa74fc6019e9cf9`, `845a5738188357aefe81773f11a0c7dcc13953f6`, `e0159124a1f285a3b5e6a2a1d05117c7d6af556a`.
