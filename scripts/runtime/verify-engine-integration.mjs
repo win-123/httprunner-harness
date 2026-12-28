@@ -2616,6 +2616,39 @@ teststeps:
   await access(curlAliasJsonPath);
   await executeOverlay(curlAliasJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
+  // Exercise every upstream-supported external import format through the
+  // pytest output path as well as JSON/YAML. A generated file is not enough:
+  // execute it and verify the actual request reaches the local HTTP fixture.
+  const verifyExternalImportPytest = async ({ sourcePath, sourceFlag, name, expectedSource }) => {
+    const outputDir = path.join(workspace, name + "-pytest-output");
+    await mkdir(outputDir, { recursive: true });
+    const conversion = await engine.executeCommand("convert", [
+      sourceFlag, "--to-pytest", "--output-dir", outputDir, sourcePath,
+    ], { cwd: workspace, timeoutMs: 120000 });
+    assert.equal(conversion.status, "succeeded",
+      name + " -> pytest conversion must succeed: " + JSON.stringify(conversion));
+    const candidates = (await readdir(outputDir)).filter(file => file.endsWith(".py"));
+    assert.equal(candidates.length, 1, name + " -> pytest must create exactly one Python testcase");
+    const generatedPath = path.join(outputDir, candidates[0]);
+    const xmlPath = path.join(outputDir, name + "-pytest-results.xml");
+    const captureStart = requestShapeCaptures.length;
+    let output = "";
+    const execution = await engine.executeCommand("pytest", [
+      generatedPath, "-q", "--junitxml=" + xmlPath,
+    ], {
+      cwd: workspace, timeoutMs: 120000,
+      onOutput: event => { output = (output + event.text).slice(-24000); },
+    });
+    assert.equal(execution.status, "succeeded",
+      name + " generated pytest testcase must execute: " + JSON.stringify(execution) +
+        "; output: " + output.slice(-12000));
+    const junit = await readFile(xmlPath, "utf8");
+    assert.match(junit, /<testsuite[^>]*tests="1"/, name + " pytest JUnit must contain one testcase");
+    assert.match(junit, /failures="0"/, name + " pytest JUnit must contain zero failures");
+    assert.deepEqual(requestShapeCaptures.slice(captureStart).map(item => item.query.source),
+      [expectedSource], name + " pytest conversion must execute the expected HTTP request");
+  };
+
   // Verify the native HAR converter with a deterministic, locally captured
   // request. Execute the generated YAML and assert the actual wire semantics.
   const harSourcePath = path.join(workspace, "recording.har");
