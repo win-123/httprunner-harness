@@ -853,6 +853,26 @@ try {
   assert.doesNotMatch(requestShapeCaptures[0].cookie, /source_cookie=/,
     "override:true conversion must not send source cookies");
 
+  // The pinned CLI also publishes short aliases for --profile and --output-dir.
+  // Exercise both aliases together so the application preserves Cobra's exact
+  // argument contract rather than only supporting the long-form UI examples.
+  const shortAliasOutputDir = path.join(workspace, "profile-short-alias-output");
+  await mkdir(shortAliasOutputDir, { recursive: true });
+  const shortAliasConversion = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "-p", mergeProfilePath, "-d", shortAliasOutputDir, profileSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(shortAliasConversion.status, "succeeded",
+    "hrp convert -p/-d aliases must accept profile and output directory arguments: " +
+    JSON.stringify(shortAliasConversion));
+  assert.equal(shortAliasConversion.exitCode, 0,
+    "hrp convert -p/-d aliases must return exit code 0");
+  const shortAliasOutputPath = path.join(shortAliasOutputDir, "profile-convert-input_test.json");
+  const shortAliasOutput = JSON.parse(await readFile(shortAliasOutputPath, "utf8"));
+  assert.equal(shortAliasOutput.teststeps[0].request.headers["X-Profile-Test"], "merged-header",
+    "the -p alias must apply the same profile merge behavior as --profile");
+  assert.equal(shortAliasOutput.teststeps[0].request.headers["X-Source-Only"], "keep-me",
+    "the -p alias must preserve source headers under the default merge behavior");
+
   {
   // Exercise cURL import through the real pinned CLI. HAR and Postman import
   // already have real execution fixtures above; this closes the remaining
