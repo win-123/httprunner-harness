@@ -11,6 +11,7 @@ import { HttpRunnerRuntimeManager, ProjectPythonEnvironmentManager } from "../..
 import { HttpRunnerEngineService, HttpRunnerMcpService, HttpRunnerServerService } from "../../packages/engine-service/src/index.mjs";
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
+import { selectHarEntries } from "../../apps/workbench/src/workspace-files.mjs";
 import { parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { convertKeployTestSuiteYaml, serializeHttpRunnerTestcase } from "../../plugins/keploy/src/index.mjs";
 
@@ -2612,6 +2613,60 @@ teststeps:
   const harJsonPath = path.join(workspace, "recording_test.json");
   await access(harJsonPath);
   await executeOverlay(harJsonPath, {}, true, 1, { expectedTeststeps: 1 });
+
+  // Exercise the same explicit-index selection helper used by Workbench before
+  // handing the filtered archive to the native converter. The first captured
+  // request is deliberately unrelated and must not appear in the generated case.
+  const harSelectionSourcePath = path.join(workspace, "recording-with-noise.har");
+  const harSelectionOutputDir = path.join(workspace, "har-selection-output");
+  await mkdir(harSelectionOutputDir, { recursive: true });
+  const harWithNoise = JSON.parse(await readFile(harSourcePath, "utf8"));
+  harWithNoise.log.entries.unshift({
+    startedDateTime: "2026-12-18T00:00:00.000Z",
+    time: 1,
+    request: {
+      method: "GET",
+      url: baseUrl + "/must-not-be-converted?noise=1",
+      httpVersion: "HTTP/1.1",
+      cookies: [],
+      headers: [],
+      queryString: [{ name: "noise", value: "1" }],
+      headersSize: -1,
+      bodySize: 0,
+    },
+    response: {
+      status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
+      cookies: [], headers: [],
+      content: { size: 0, mimeType: "application/json" },
+      redirectURL: "", headersSize: -1, bodySize: 0,
+    },
+    cache: {}, timings: {},
+  });
+  const selectedHar = selectHarEntries(harWithNoise, [1]);
+  assert.equal(selectedHar.log.entries.length, 1,
+    "Workbench HAR selection must retain only explicitly selected entries");
+  assert.equal(selectedHar.log.entries[0].request.url, baseUrl + "/request-shapes?source=har",
+    "HAR selection must preserve the chosen original request");
+  await writeFile(harSelectionSourcePath, JSON.stringify(selectedHar, null, 2));
+  const selectedHarConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-yaml", "--output-dir", harSelectionOutputDir, harSelectionSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(selectedHarConversion.status, "succeeded",
+    "native hrp convert must accept the HAR archive after Workbench request selection");
+  const selectedHarGeneratedPath = path.join(harSelectionOutputDir, "recording-with-noise_test.yaml");
+  await access(selectedHarGeneratedPath);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(selectedHarGeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1,
+    "only the explicitly selected HAR request may execute after native conversion");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "har" },
+    header: "har-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "har", enabled: true },
+  }, "selected HAR request must retain its HTTP semantics after native conversion");
 
   // Verify the native Postman Collection converter with a deterministic v2.1
   // collection. Run the generated testcase and assert the actual HTTP request.
