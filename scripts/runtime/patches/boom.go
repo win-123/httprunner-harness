@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,6 +144,19 @@ var CmdBoom = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		signalContext, stopSignal := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stopSignal()
+		runContext, cancelRun := context.WithCancel(signalContext)
+		defer cancelRun()
+		// The desktop process supervisor uses this stdin control message for a
+		// graceful stop on Windows, where POSIX signals cannot be delivered.
+		go func() {
+			scanner := bufio.NewScanner(os.Stdin)
+			for scanner.Scan() {
+				if scanner.Text() == "HTTPRUNNER_HARNESS_STOP" {
+					cancelRun()
+					return
+				}
+			}
+		}()
 		if boomSpawnCount < 1 || boomSpawnCount > 100000 {
 			return fmt.Errorf("spawn-count must be between 1 and 100000")
 		}
@@ -234,7 +249,7 @@ var CmdBoom = &cobra.Command{
 		case <-started:
 		case <-done:
 			return errors.New("Boomer stopped before startup")
-		case <-signalContext.Done():
+		case <-runContext.Done():
 			stats.stop()
 			return signalContext.Err()
 		case <-time.After(30 * time.Second):
@@ -271,7 +286,7 @@ var CmdBoom = &cobra.Command{
 		})
 		if err != nil { return fmt.Errorf("encode final Boomer metrics: %w", err) }
 		fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_METRICS %s\n", finalMetrics)
-		if err := signalContext.Err(); err != nil {
+		if err := runContext.Err(); err != nil {
 			return err
 		}
 		return nil
