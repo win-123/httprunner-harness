@@ -96,7 +96,8 @@ export async function prepareManagedPnpm({
   let executable;
   try {
     executable = await resolvePnpmExecutable(packageRoot);
-    await runNodeScript({ spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"], cwd: installRoot, env: process.env, timeoutMs });
+    const version = await runNodeScript({ spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"], cwd: installRoot, env: process.env, timeoutMs });
+    if (version !== MANAGED_PNPM_VERSION) throw new Error("Managed pnpm executable reported an unexpected version: " + version);
   } catch {
     const npmCli = await resolveNpmCli(nodeExecutable, platform);
     await runNodeScript({
