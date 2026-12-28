@@ -339,8 +339,12 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   let stage = "initial-list";
   let fixtureError;
   let initialInventory;
+  let initialEntries = [];
+  let initialPages = 0;
   let setResult;
   let restartedInventory;
+  let restartedEntries = [];
+  let restartedPages = 0;
 
   const server = createServer((request, response) => {
     let body = "";
@@ -360,18 +364,29 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
             input: { action: "list_plugins", offset: 0, limit: 100 }
           };
         } else if (stage === "initial-set") {
-          initialInventory = toolResultPayload(current);
-          assert.equal(initialInventory.nextOffset, null, "default SDK plugin inventory must fit in one page");
-          const target = initialInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
-          assert.ok(target, "default SDK profile must expose the native tool-web plugin entry");
-          assert.equal(target.enabled, true, "tool-web starts enabled in the default SDK profile");
-          stage = "initial-set-result";
-          call = {
-            type: "tool_use",
-            id: "plugin-entry-disable",
-            name: "plugin_manager",
-            input: { action: "set_plugin", target: target.entryId, enabled: false }
-          };
+          const page = toolResultPayload(current);
+          initialPages += 1;
+          initialEntries.push(...page.entries);
+          if (page.nextOffset !== null) {
+            call = {
+              type: "tool_use",
+              id: "plugin-entry-list-initial-" + page.nextOffset,
+              name: "plugin_manager",
+              input: { action: "list_plugins", offset: page.nextOffset, limit: 100 }
+            };
+          } else {
+            initialInventory = { ...page, entries: initialEntries };
+            const target = initialInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
+            assert.ok(target, "default SDK profile must expose the native tool-web plugin entry");
+            assert.equal(target.enabled, true, "tool-web starts enabled in the default SDK profile");
+            stage = "initial-set-result";
+            call = {
+              type: "tool_use",
+              id: "plugin-entry-disable",
+              name: "plugin_manager",
+              input: { action: "set_plugin", target: target.entryId, enabled: false }
+            };
+          }
         } else if (stage === "initial-set-result") {
           setResult = toolResultPayload(current);
           stage = "initial-done";
@@ -385,9 +400,21 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
             input: { action: "list_plugins", offset: 0, limit: 100 }
           };
         } else if (stage === "restart-list-result") {
-          restartedInventory = toolResultPayload(current);
-          stage = "restart-done";
-          call = { type: "text", text: "native-plugin-entry-persistence-verified" };
+          const page = toolResultPayload(current);
+          restartedPages += 1;
+          restartedEntries.push(...page.entries);
+          if (page.nextOffset !== null) {
+            call = {
+              type: "tool_use",
+              id: "plugin-entry-list-restarted-" + page.nextOffset,
+              name: "plugin_manager",
+              input: { action: "list_plugins", offset: page.nextOffset, limit: 100 }
+            };
+          } else {
+            restartedInventory = { ...page, entries: restartedEntries };
+            stage = "restart-done";
+            call = { type: "text", text: "native-plugin-entry-persistence-verified" };
+          }
         } else {
           throw new Error("unexpected model request after plugin entry verification");
         }
@@ -451,9 +478,9 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   await run("initial-list", "Disable the default tool-web plugin using the native plugin manager, then report the actual operation result.");
   assert.equal(fixtureError, undefined);
   assert.equal(stage, "initial-done");
-  assert.equal(requests.length, 3, "initial inventory, plugin toggle, and final response must complete");
+  assert.equal(requests.length, initialPages + 2, "all initial inventory pages, plugin toggle, and final response must complete");
   assert.ok(requests[0].tools.some(tool => tool.name === "plugin_manager"));
-  assert.equal(approvals.length, 2, "list_plugins and set_plugin each require separate native approval");
+  assert.equal(approvals.length, initialPages + 1, "each list_plugins page and set_plugin require separate native approval");
   assert.ok([ "applied", "restart-required" ].includes(setResult?.application),
     "set_plugin must report an authoritative application state: " + JSON.stringify(setResult));
   assert.equal(setResult.changed, true);
@@ -466,8 +493,8 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   await run("restart-list", "After restarting the SDK profile, list native plugins and verify tool-web remains disabled.");
   assert.equal(fixtureError, undefined);
   assert.equal(stage, "restart-done");
-  assert.equal(requests.length, 5, "restarted profile inventory and final response must complete");
-  assert.equal(approvals.length, 3, "the restarted native inventory also requires its own approval");
+  assert.equal(requests.length, initialPages + 1 + restartedPages + 1, "all initial and restarted inventory pages, toggle, and final responses must complete");
+  assert.equal(approvals.length, initialPages + 1 + restartedPages, "every restarted inventory page requires its own native approval");
   const persisted = restartedInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
   assert.ok(persisted, "disabled plugin remains present in the native inventory");
   assert.equal(persisted.enabled, false, "set_plugin state must survive an SDK profile restart");
