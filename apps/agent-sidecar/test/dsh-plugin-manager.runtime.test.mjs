@@ -345,6 +345,7 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   let restartedInventory;
   let restartedEntries = [];
   let restartedPages = 0;
+  let restartedManagerAvailable = false;
 
   const server = createServer((request, response) => {
     let body = "";
@@ -392,6 +393,7 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
           stage = "initial-done";
           call = { type: "text", text: "native-plugin-entry-disabled" };
         } else if (stage === "restart-list") {
+          restartedManagerAvailable = current.tools.some(tool => tool.name === "plugin_manager");
           stage = "restart-list-result";
           call = {
             type: "tool_use",
@@ -498,6 +500,6 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   const persisted = restartedInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
   assert.ok(persisted, "disabled plugin remains present in the native inventory");
   assert.equal(persisted.enabled, false, "set_plugin state must survive an SDK profile restart");
-  assert.ok(requests[3].tools.some(tool => tool.name === "plugin_manager"),
+  assert.equal(restartedManagerAvailable, true,
     "the native plugin manager tool must remain available after disabling tool-web");
 });
