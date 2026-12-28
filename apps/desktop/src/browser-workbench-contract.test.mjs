@@ -58,3 +58,10 @@ test("embedded browser exposes a horizontal multi-tab strip with tab lifecycle a
   for (const item of [':open-tab', ':activate-tab', ':close-tab', 'SESSION_PARTITION']) assert.ok(controller.includes(item));
   assert.ok(preload.includes('openTab: address => ipcRenderer.invoke("httprunner-browser:open-tab", address)'));
 });
+
+test("embedded browser defaults web permissions to denied and routes downloads through a save dialog", async () => {
+  const controller = await read("apps/desktop/src/embedded-browser-controller.mjs");
+  const main = await read("apps/desktop/src/main.mjs");
+  for (const item of ["setPermissionRequestHandler", "setPermissionCheckHandler", '"will-download"', "showSaveDialog", "item.setSavePath(choice.filePath)", "item.cancel()"]) assert.ok(controller.includes(item));
+  assert.ok(main.includes("dialog,\n      getWindow: () => mainWindow"));
+});
