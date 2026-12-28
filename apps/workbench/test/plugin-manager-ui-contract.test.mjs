@@ -19,3 +19,13 @@ test("required built-in capabilities are presented as non-toggleable", async () 
   assert.match(source, /if\(!plugin\.required\)/);
   assert.match(source, /核心内置/);
 });
+
+test("DeepSeek Harness bundle actions delegate to the native manager and never auto-approve build scripts", async () => {
+  const source = await readFile(path.join(root, "apps/workbench/web/workbench.mjs"), "utf8");
+  assert.match(source, /window\.httprunnerAgent\.prompt\(instructions\[action\]\)/);
+  assert.match(source, /action=install_bundle/);
+  assert.match(source, /action=set_bundle/);
+  assert.match(source, /action=remove_bundle/);
+  assert.match(source, /不要传 approvedBuilds/);
+  assert.match(source, /不要批准任何安装脚本/);
+});
