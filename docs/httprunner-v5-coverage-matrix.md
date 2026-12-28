@@ -316,6 +316,10 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The table does **not** claim every behavior has passed in the latest branch. The latest `--http-stat` summary assertions and the latest request-log marker assertion have no associated CI run on `audit/cli-compatibility`.
 - The upstream `httpstat` structure is not inferred from console text: `step.go` defines `StepResult.HttpStat map[string]int64` with JSON key `httpstat`, and `internal/httpstat/main.go` defines the duration keys. This is the contract asserted by audit commit `fe6f16a92442783d01ef57e6c1cce12df162c94d`.
 - The app-managed engine's Python `--venv` prefix is Harness runtime plumbing, not an upstream `hrp run` option. The forwarding unit test validates that app-managed prefix plus user arguments are preserved; it is not counted as an upstream CLI flag.
+
+- Workbench's testcase runner now exposes the complete pinned upstream `hrp run` flag set in its advanced options: request-log suppression, plugin logging, HTTP proxy, case timeout, MCP config, and auto-popup handler, in addition to the existing report/summary/continue/stat controls. The server validates proxy scheme, timeout bounds, and project-relative JSON MCP config paths before constructing argv.
+- Failed-run retry reconstructs all enabled run flags and their values, so retrying a testcase does not silently drop proxy, timeout, MCP, logging, or popup-handler settings.
+- A focused Workbench option/validation/retry test file was added. It is committed but has not been executed in this environment; it is not yet acceptance evidence.
 - Next real-engine gaps should focus on negative/edge semantics and cross-platform evidence, not re-testing flag registration or repeatedly rebuilding desktop installers.
 
 
