@@ -22,7 +22,7 @@ function safeBounds(value, [contentWidth, contentHeight]) {
   return { x, y, width, height };
 }
 
-export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getWindow }) {
+export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getWindow, dialog }) {
   if (!ipcMain || !WebContentsView || typeof getWindow !== "function") {
     throw new TypeError("Embedded browser dependencies are required.");
   }
@@ -33,6 +33,32 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
   let nextTabNumber = 1;
   let bounds = { x: 0, y: 0, width: 0, height: 0 };
   let visible = false;
+  const configuredSessions = new WeakSet();
+
+  function configureSession(browserSession) {
+    if (!browserSession || configuredSessions.has(browserSession)) return;
+    configuredSessions.add(browserSession);
+    // Browser permissions stay denied unless a future, explicit in-app consent flow is implemented.
+    browserSession.setPermissionRequestHandler?.((_contents, _permission, callback) => callback(false));
+    browserSession.setPermissionCheckHandler?.(() => false);
+    browserSession.on?.("will-download", async (_event, item) => {
+      try {
+        if (!dialog?.showSaveDialog || !ownerWindow || ownerWindow.isDestroyed()) {
+          item.cancel();
+          return;
+        }
+        const suggestedName = String(item.getFilename?.() || "download").replace(/[\\\\/\\\\0-\\\\x1f]/g, "_").slice(0, 180) || "download";
+        const choice = await dialog.showSaveDialog(ownerWindow, { defaultPath: suggestedName, title: "保存下载文件" });
+        if (choice?.canceled || !choice?.filePath) {
+          item.cancel();
+          return;
+        }
+        item.setSavePath(choice.filePath);
+      } catch {
+        try { item.cancel(); } catch {}
+      }
+    });
+  }
 
   function requireTrustedWindow(event) {
     const window = getWindow();
@@ -129,6 +155,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
       },
     });
     tab.view = view;
+    configureSession(view.webContents.session);
     window.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
     view.setVisible(false);
