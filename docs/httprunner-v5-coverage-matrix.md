@@ -442,3 +442,12 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - No workflow trigger, branch filter, desktop build, or packaging step was changed.
 - Commit: `4dfd9ba5d5fbecd57263af5418a17502c19c629f`.
 - The workflow has not been dispatched; this commit wires the tests into the manual native integration run but does not constitute a test result.
+
+
+### HAR inventory rejects unsupported URL schemes — 2026-12-28
+
+- Source review found that the HAR inventory treated any URL accepted by the JavaScript `URL` parser as a valid selectable request, including `ftp:` and `file:` URLs. Those are not HTTP requests and could make an otherwise valid selected batch fail during native HttpRunner conversion.
+- HAR inventory now marks non-HTTP/HTTPS URLs invalid and displays an explicit explanation; valid HTTP/HTTPS entries remain selectable.
+- Added inventory fixtures for FTP and file URLs in `apps/workbench/test/workspace-files.test.mjs`.
+- Commits: `738891ef8b846f74ddd441ed4c68c1c15eab1e53`, `f69f9795fea9d27a9617bc09e94eb5e4e07ddb94`.
+- Static source review only; the tests have not yet been executed in a full checkout.
