@@ -403,3 +403,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Expected contract: conversion returns HTTP 409 with `HAR_SOURCE_CHANGED`; the stale selection must not be applied to the modified archive.
 - Source review confirms the Workbench main HTTP dispatcher delegates both HAR endpoints to the shared handler and the conversion handler passes the selected temporary archive to the existing `convert` command through `startCommand`.
 - This new regression is committed but not executed in a full repository checkout. No workflow run is available for this branch; native `hrp convert` and complete Workbench process acceptance remain pending.
+
+
+### HAR preview response freshness — 2026-12-28
+
+- Source review found an asynchronous UI race: the user could change the HAR input path while the preview request was in flight; the response for the old path could then repopulate the request list and re-enable the conversion button.
+- The preview handler now compares the current input path with the path captured when the request started before accepting the response. A mismatch is rejected and the existing failure path clears the inventory and disables conversion.
+- The server-side preview SHA-256 check remains the authoritative protection against the file contents changing after preview. This UI guard addresses a separate stale-path response race.
+- The change is committed in `dbc5c1f9005d77a49229357d656e0edb92de21c3`. Browser-driven interaction coverage and full Workbench tests have not been executed in this environment; this is a source-level fix, not runtime acceptance.
