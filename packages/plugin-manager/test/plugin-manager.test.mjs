@@ -53,6 +53,20 @@ test("does not clear enablement when disable persistence fails", async () => {
   assert.equal(manager.get("example.adapter").enabled, true);
 });
 
+test("serializes concurrent enable and disable transitions per plugin", async () => {
+  const changes = [];
+  const manager = new PluginManager({
+    manifests: [manifest()], hostApiVersion: "1", runtimeVersion: "5.2.0",
+    persist: async change => {
+      if (change.enabled) await new Promise(resolve => setTimeout(resolve, 20));
+      changes.push(change.enabled);
+    }
+  });
+  await Promise.all([manager.enable("example.adapter"), manager.disable("example.adapter")]);
+  assert.deepEqual(changes, [true, false]);
+  assert.equal(manager.get("example.adapter").enabled, false);
+});
+
 test("rejects incompatible enablement and duplicate registration", async () => {
   const manager = new PluginManager({ manifests: [manifest()], hostApiVersion: "2", runtimeVersion: "5.2.0" });
   await assert.rejects(manager.enable("example.adapter"), error => error.code === "api-version-mismatch");
