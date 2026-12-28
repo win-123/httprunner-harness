@@ -100,8 +100,9 @@ export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, out
           if (typeof param.value !== "string") {
             fail(`HAR multipart 文本字段“${param.name}”缺少字符串 value。`);
           }
-          if (param.value.includes(";")) {
-            fail(`HAR multipart 文本字段“${param.name}”包含分号，无法通过当前 HttpRunner upload 表达式无损传递。`);
+          if (/[;=]/.test(param.value) || param.value.startsWith("@")
+            || param.value.startsWith('"') || param.value.endsWith('"')) {
+            fail(`HAR multipart 文本字段“${param.name}”包含 HttpRunner upload 表达式的保留语法字符，无法无损传递。`);
           }
           upload[param.name] = param.value;
         }
