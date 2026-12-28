@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerConvertErrorPatch, applyHttpRunnerMapKeyPatch, applyHttpRunnerUniqueParametersPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
+import { applyFunppyNoneReturnPatch, applyFunpluginPythonPackageCheckPatch, applyFunpluginRetryPatch, applyHttpRunnerConvertErrorPatch, applyHttpRunnerMapKeyPatch, applyHttpRunnerUniqueParametersPatch, applyHttpRunnerBoomerCommandPatch, applyUpstreamCompatibilityPatches } from "../apply-upstream-patches.mjs";
 
 test("patches CLI validation reporting safely and is idempotent", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "harness-hrp-patch-"));
   try {
-    await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\n");
+    await writeFile(path.join(root, "go.mod"), "module github.com/httprunner/httprunner/v5\nrequire github.com/myzhan/boomer v0.0.0-20240201000000-ffeaf6583100\n");
     const cmdDir = path.join(root, "cmd");
     await mkdir(cmdDir, { recursive: true });
+    const cliDir = path.join(cmdDir, "cli");
+    await mkdir(cliDir, { recursive: true });
+    await writeFile(path.join(cliDir, "main.go"), "package main\nfunc addAllCommands() {\n  cmd.RootCmd.AddCommand(cmd.CmdRun)\n}\n");
     const convertDir = path.join(root, "convert");
     await mkdir(convertDir, { recursive: true });
     await writeFile(path.join(convertDir, "to_yaml.go"), `package convert
@@ -84,6 +87,13 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     await applyUpstreamCompatibilityPatches(root);
     const runner = await readFile(path.join(root, "runner.go"), "utf8");
     const response = await readFile(path.join(root, "step_request_response.go"), "utf8");
+    const boomCommand = await readFile(path.join(cmdDir, "boom.go"), "utf8");
+    const cliMain = await readFile(path.join(cliDir, "main.go"), "utf8");
+    assert.match(boomCommand, /embedded Boomer command/);
+    assert.match(boomCommand, /boomer\.NewStandaloneBoomer/);
+    assert.match(boomCommand, /hrp\.NewRunner\(nil\)\.SetClientTransport/);
+    assert.match(boomCommand, /HTTPRUNNER_BOOMER_METRICS/);
+    assert.match(cliMain, /cmd\.RootCmd\.AddCommand\(cmd\.CmdBoom\)/);
     assert.match(runner, /CLI mode keeps a nil testing reporter/);
     assert.match(runner, /normalize YAML map keys before JSON testcase persistence/);
     assert.match(runner, /reflect\.ValueOf\(testCase\)\.Elem\(\)\.Set\(normalizeYAMLMapKeys/);
@@ -114,6 +124,10 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     assert.match(response, /assertFunc\(reporter, checkValue, expectValue\)/);
     assert.match(response, /if v\.t != nil \{ v\.t\.Fail\(\) \}/);
     await applyUpstreamCompatibilityPatches(root);
+    const boomCommandAfterSecondPass = await readFile(path.join(cmdDir, "boom.go"), "utf8");
+    const cliMainAfterSecondPass = await readFile(path.join(cliDir, "main.go"), "utf8");
+    assert.equal(boomCommandAfterSecondPass.split("embedded Boomer command").length - 1, 1);
+    assert.equal(cliMainAfterSecondPass.split("cmd.RootCmd.AddCommand(cmd.CmdBoom)").length - 1, 1);
     const runnerAfterSecondPass = await readFile(path.join(root, "runner.go"), "utf8");
     assert.equal(runnerAfterSecondPass.match(/HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/g)?.length, 1,
       "parameter iteration isolation marker must be inserted exactly once");
