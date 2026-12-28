@@ -1,12 +1,14 @@
 import { app, BrowserWindow, WebContentsView, dialog, shell, ipcMain, safeStorage, Menu } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { loadBundledNodeRuntime } from "./bundled-node-runtime.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 import { createManagedToolPathEnvironment, prepareManagedPnpm } from "./managed-pnpm.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
+import { createDshPluginBundleRemover, runDshPluginRemove } from "./dsh-plugin-bundle-removal.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
@@ -41,6 +43,7 @@ let embeddedBrowserController;
 let workbenchModule;
 let agentSidecarFactoryOptions;
 let agentSidecarStartConfig;
+let dshPluginBundleRemover;
 let recentProjectsFile;
 let quitting = false;
 const desktopSmokeTest = process.argv.includes("--smoke-test");
@@ -81,6 +84,91 @@ async function restartAgentForWorkspace(workspace) {
     agentSidecarSupervisor = null;
     return { state: "error", message: error.message };
   }
+}
+
+function getDshPluginBundleRemover() {
+  if (dshPluginBundleRemover) return dshPluginBundleRemover;
+  dshPluginBundleRemover = createDshPluginBundleRemover({
+    getSupervisor: () => agentSidecarSupervisor,
+    setSupervisor: supervisor => { agentSidecarSupervisor = supervisor; },
+    createSupervisor: () => createAgentSidecarSupervisor(agentSidecarFactoryOptions),
+    getStartConfig: () => agentSidecarStartConfig,
+    runRemove: async (target, config) => {
+      if (!agentSidecarFactoryOptions?.sidecarEntrypoint || !managedNodeRuntime?.executable) {
+        throw new Error("The managed DSH runtime is unavailable.");
+      }
+      const sidecarRequire = createRequire(agentSidecarFactoryOptions.sidecarEntrypoint);
+      const packageJsonPath = sidecarRequire.resolve("@deepseek-ai/dsh/package.json");
+      const packageRoot = path.dirname(packageJsonPath);
+      const dshPackage = JSON.parse(await readFile(packageJsonPath, "utf8"));
+      if (dshPackage.version !== "0.3.0-rc.4") {
+        throw new Error("The bundled DSH CLI version does not match the pinned SDK runtime.");
+      }
+      const relativeBin = typeof dshPackage.bin === "string" ? dshPackage.bin : dshPackage.bin?.dsh;
+      if (typeof relativeBin !== "string" || !relativeBin) throw new Error("The pinned DSH package does not declare its dsh CLI entrypoint.");
+      const cliEntrypoint = path.resolve(packageRoot, relativeBin);
+      const relativeEntry = path.relative(packageRoot, cliEntrypoint);
+      if (!relativeEntry || relativeEntry.startsWith("..") || path.isAbsolute(relativeEntry)) {
+        throw new Error("The DSH CLI entrypoint escaped its installed package directory.");
+      }
+      await access(cliEntrypoint);
+      const manifestPath = path.join(config.dshHome, "profiles", "sdk", "package.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      const dependencies = {
+        ...(manifest.dependencies || {}),
+        ...(manifest.devDependencies || {}),
+        ...(manifest.optionalDependencies || {}),
+      };
+      const selected = Array.isArray(manifest.dsh?.profile?.bundles)
+        && manifest.dsh.profile.bundles.includes(target);
+      if (!Object.hasOwn(dependencies, target) && !selected) {
+        throw new Error("The exact target is not present in the SDK Profile's installed Bundle manifest.");
+      }
+      const result = await runDshPluginRemove({
+        nodeExecutable: managedNodeRuntime.executable,
+        cliEntrypoint,
+        target,
+        workspace: config.workspace,
+        dshHome: config.dshHome,
+        env: config.env || {},
+      });
+      if (result.exitCode === 0) {
+        const after = JSON.parse(await readFile(manifestPath, "utf8"));
+        const afterDependencies = {
+          ...(after.dependencies || {}),
+          ...(after.devDependencies || {}),
+          ...(after.optionalDependencies || {}),
+        };
+        const stillSelected = Array.isArray(after.dsh?.profile?.bundles)
+          && after.dsh.profile.bundles.includes(target);
+        if (Object.hasOwn(afterDependencies, target) || stillSelected) {
+          return {
+            ...result,
+            exitCode: 1,
+            stderr: (result.stderr || "") + "\\nDSH CLI exited successfully, but the SDK Profile manifest still references the target Bundle.",
+          };
+        }
+      }
+      return result;
+    },
+  });
+  return dshPluginBundleRemover;
+}
+
+async function confirmAndRemoveDshBundle(target) {
+  if (!mainWindow || mainWindow.isDestroyed()) throw new Error("No trusted workbench window is available.");
+  const confirmation = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    title: "停止 Profile 并移除 DSH Bundle",
+    message: "此操作会暂时停止 AI Test Agent 的 DSH SDK Profile，移除指定 Bundle，然后重新启动 Profile。",
+    detail: "当前 Agent 会话会中断。将使用应用内托管的 DSH CLI 和 pnpm，不会调用系统 Shell。目标： " + target,
+    buttons: ["停止并移除", "取消"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (confirmation.response !== 0) return { application: "cancelled", target };
+  return getDshPluginBundleRemover().remove(target);
 }
 
 function installApplicationMenu() {
@@ -376,6 +464,7 @@ app.whenReady().then(async () => {
       configStore: agentConfigStore,
       getSupervisor: () => agentSidecarSupervisor,
       getApprovalBroker: () => agentApprovalBroker,
+      removeBundle: target => confirmAndRemoveDshBundle(target),
       isTrustedSender: sender => Boolean(sender && mainWindow && !mainWindow.isDestroyed()
         && sender === mainWindow.webContents),
     });
