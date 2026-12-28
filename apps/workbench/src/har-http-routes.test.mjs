@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -63,9 +64,9 @@ test("HAR HTTP preview returns inventory and source digest; conversion forwards 
   let convertedArchive;
   let convertedArgs;
   const ctx = await withRoute(t, {
-    onStart: async (input, tempPath) => {
+    onStart: (input, tempPath) => {
       convertedArgs = input;
-      convertedArchive = JSON.parse(await readFile(tempPath, "utf8"));
+      convertedArchive = JSON.parse(readFileSync(tempPath, "utf8"));
     },
   });
   const source = archive([entry("https://example.test/noise"), entry("https://example.test/selected", "POST")]);
