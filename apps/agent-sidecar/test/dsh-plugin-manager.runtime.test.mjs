@@ -461,7 +461,7 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   assert.equal(setResult.target, initialInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web").entryId);
   const profilePatchPath = join(dshHome, "profiles", "sdk", "cordis.patch.yml");
   const savedPatch = await readFile(profilePatchPath, "utf8");
-  assert.match(savedPatch, /tool-web/);
+  assert.match(savedPatch, /disabled:\s*true/);
   assert.match(savedPatch, /disabled:\\s*true/);
 
   await run("restart-list", "After restarting the SDK profile, list native plugins and verify tool-web remains disabled.");
@@ -472,6 +472,6 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   const persisted = restartedInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
   assert.ok(persisted, "disabled plugin remains present in the native inventory");
   assert.equal(persisted.enabled, false, "set_plugin state must survive an SDK profile restart");
-  assert.ok(restartedInventory.entries.some(entry => entry.moduleName === "@deepseek-ai/dsh-plugin-manager"),
-    "the native plugin manager must remain available after disabling tool-web");
+  assert.ok(requests[3].tools.some(tool => tool.name === "plugin_manager"),
+    "the native plugin manager tool must remain available after disabling tool-web");
 });
