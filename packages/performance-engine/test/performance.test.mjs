@@ -109,6 +109,37 @@ test("aggregates structured native Boomer statistics across reporting intervals"
 });
 
 
+test("prefers final Boomer totals over partial interval snapshots", () => {
+  const interval = {
+    user_count: 2,
+    stats_total: {
+      num_requests: 3, num_failures: 0, total_response_time: 60,
+      min_response_time: 10, max_response_time: 30, total_content_length: 100,
+      num_reqs_per_sec: { "1": 3 }, num_fail_per_sec: {},
+      response_times: { "10": 1, "20": 1, "30": 1 }
+    }
+  };
+  const final = {
+    final: true, user_count: 2, duration_seconds: 4,
+    stats_total: {
+      num_requests: 5, num_failures: 1, total_response_time: 200,
+      min_response_time: 10, max_response_time: 100, total_content_length: 4096,
+      num_reqs_per_sec: { "1": 3, "2": 2 }, num_fail_per_sec: { "2": 1 },
+      response_times: { "10": 1, "20": 1, "30": 1, "40": 1, "100": 1 }
+    }
+  };
+  const output = [
+    "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify(interval),
+    "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify(final),
+  ].join("\n");
+  const result = parseBoomerOutput(output);
+  assert.equal(result.totalRequests, 5);
+  assert.equal(result.failedRequests, 1);
+  assert.equal(result.durationSeconds, 4);
+  assert.equal(result.requestsPerSecond, 1.25);
+  assert.equal(result.averageMs, 40);
+});
+
 test("enforces performance task lifecycle transitions", () => {
   const task = createPerformanceTask({ id: "perf-1", name: "smoke", startedAt: "2026-12-07T00:00:00.000Z" });
   const running = transitionPerformanceTask(task, "running");
