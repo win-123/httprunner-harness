@@ -430,3 +430,15 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Changes: `7267564d227465c38668e5f1d8fca3f7d92f7b3c`, `2a508ec069bdeb3110b8f5c98178edcedf1bf603`.
 - Source review only; the new contract test has not been executed in a full checkout.
 - The existing `httprunner-native-integration.yml` workflow supports manual `workflow_dispatch` and includes `apps/workbench/test/**` in its push path filters. The linked GitHub integration does not expose a workflow-dispatch action, so this run must be started from GitHub Actions UI on branch `audit/cli-compatibility`; no workflow file or packaging trigger was changed.
+
+
+### HAR regression tests wired into the native integration workflow — 2026-12-28
+
+- Source review found that `httprunner-native-integration.yml` had path filters covering Workbench tests but did not actually execute the HAR route, workspace-file, or UI contract tests. The workflow's real-engine script alone does not exercise the HAR conversion endpoint.
+- Added a focused Node test step after dependency installation to execute:
+  - `apps/workbench/src/har-http-routes.test.mjs`
+  - `apps/workbench/test/workspace-files.test.mjs`
+  - `apps/workbench/test/har-workbench-contract.test.mjs`
+- No workflow trigger, branch filter, desktop build, or packaging step was changed.
+- Commit: `4dfd9ba5d5fbecd57263af5418a17502c19c629f`.
+- The workflow has not been dispatched; this commit wires the tests into the manual native integration run but does not constitute a test result.
