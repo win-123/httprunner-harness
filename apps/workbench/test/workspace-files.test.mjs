@@ -177,3 +177,18 @@ test("HAR conversion rejects stale preview hashes and invalid selections without
     await rm(root, { recursive: true, force: true });
   }
 });
+
+
+test("HAR selection rejects unsupported and malformed URLs even when indices are submitted directly", async () => {
+  const { selectHarEntries } = await import("../src/workspace-files.mjs");
+  const archive = { log: { entries: [
+    { request: { method: "GET", url: "https://api.example.test/valid" } },
+    { request: { method: "GET", url: "ftp://files.example.test/archive.zip" } },
+    { request: { method: "GET", url: "file:///etc/passwd" } },
+    { request: { method: "GET", url: "not a url" } },
+  ] } };
+  assert.deepEqual(selectHarEntries(archive, [0]).log.entries, [archive.log.entries[0]]);
+  assert.throws(() => selectHarEntries(archive, [1]), /仅支持 HTTP\/HTTPS/);
+  assert.throws(() => selectHarEntries(archive, [2]), /仅支持 HTTP\/HTTPS/);
+  assert.throws(() => selectHarEntries(archive, [3]), /无效 URL/);
+});
