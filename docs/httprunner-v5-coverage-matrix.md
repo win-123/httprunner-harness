@@ -396,3 +396,10 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Added a fourth scheduler test for the narrow race where `enqueue()` is immediately followed by `close()`, before the scheduler's `queueMicrotask` drain starts. The queued run is returned by shutdown, its abort signal is set, and its execute callback must never run.
 - Executed four scheduler lifecycle scenarios with Node.js 22.16.0 using the scheduler module source copied from the current branch: **4 passed, 0 failed**. The local network still cannot resolve GitHub, so the full repository checkout, full test suite, complete Workbench process test, and bundled-engine HAR conversion were not run.
 - The server shutdown implementation already routes queued shutdown cancellations through `finishRun()`, which unlinks run-owned temporary paths; user-initiated queued cancellation uses the same finish path. This is supported by source review, not yet by an end-to-end process test.
+
+### HAR preview-to-conversion source mutation regression — 2026-12-28
+
+- Added an HTTP-level regression that previews a HAR file, rewrites that same path with different request content, then submits the original preview SHA and selection.
+- Expected contract: conversion returns HTTP 409 with `HAR_SOURCE_CHANGED`; the stale selection must not be applied to the modified archive.
+- Source review confirms the Workbench main HTTP dispatcher delegates both HAR endpoints to the shared handler and the conversion handler passes the selected temporary archive to the existing `convert` command through `startCommand`.
+- This new regression is committed but not executed in a full repository checkout. No workflow run is available for this branch; native `hrp convert` and complete Workbench process acceptance remain pending.
