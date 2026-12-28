@@ -91,8 +91,8 @@ export const WORKSPACE_FILE_LIMITS = Object.freeze({
 });
 
 
-const HAR_STATIC_RESOURCE = /\\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i;
-const HAR_ANALYTICS_HOST = /(?:^|\\.)(?:google-analytics\\.com|googletagmanager\\.com|doubleclick\\.net|segment\\.io|amplitude\\.com|mixpanel\\.com)$/i;
+const HAR_STATIC_RESOURCE = /\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i;
+const HAR_ANALYTICS_HOST = /(?:^|\.)(?:google-analytics\.com|googletagmanager\.com|doubleclick\.net|segment\.io|amplitude\.com|mixpanel\.com)$/i;
 
 /**
  * Parse a HAR archive into a safe, display-oriented request inventory.
