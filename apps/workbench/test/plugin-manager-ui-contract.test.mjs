@@ -26,6 +26,10 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /action=install_bundle/);
   assert.match(source, /action=set_bundle/);
   assert.match(source, /action=remove_bundle/);
-  assert.match(source, /不要传 approvedBuilds/);
-  assert.match(source, /不要批准任何安装脚本/);
+  assert.match(source, /action=set_plugin/);
+  assert.match(source, /plugin_market/);
+  assert.match(source, /action=list_indexes/);
+  assert.match(source, /installTarget\.spec/);
+  assert.match(source, /不要自动批准构建脚本/);
+  assert.match(source, /application 和 nextStep/);
 });
