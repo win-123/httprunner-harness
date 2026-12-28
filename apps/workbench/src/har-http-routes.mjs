@@ -117,7 +117,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           conversionInputPath = path.basename(temporaryInputPath);
           if (to === "yaml" || to === "json") {
             const selectedArchive = JSON.parse(await readFile(temporaryInputPath, "utf8"));
-            const outputPath = path.join(outputAbsolute, path.basename(conversionInputPath).replace(/\\.har$/i, "_test." + to));
+            const outputPath = path.join(outputAbsolute, path.basename(conversionInputPath).replace(/\.har$/i, "_test." + to));
             multipartAdapter = await prepareHarMultipartAdapter({
               workspaceDir: workspace, harArchive: selectedArchive, outputPath, outputFormat: to,
             });
