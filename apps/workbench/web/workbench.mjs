@@ -2268,6 +2268,7 @@ if (agentPanel && window.httprunnerAgent) {
   document.getElementById("harSelectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.add(item.index);renderHarRequests()});
   document.getElementById("harDeselectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.delete(item.index);renderHarRequests()});
   document.getElementById("harSelectSuggested").addEventListener("click",()=>{harSelected.clear();for(const item of harInventory?.requests||[])if(item.valid&&item.suggested)harSelected.add(item.index);renderHarRequests()});
+  document.getElementById("convertFrom").addEventListener("change",()=>{const isHar=document.getElementById("convertFrom").value==="har";harSelection.hidden=!isHar||!harInventory;convertStart.disabled=isHar?(!harInventory||harSelected.size===0):false});
   document.getElementById("convertRefresh").addEventListener("click",async()=>{
     try{
       const response=await fetch("/api/testcases",{cache:"no-store"});
