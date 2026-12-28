@@ -3,14 +3,9 @@ import assert from "node:assert/strict";
 import { PluginManager, assessPluginCompatibility, validatePluginManifest } from "../src/index.mjs";
 
 const manifest = (overrides = {}) => ({
-  id: "example.adapter",
-  name: "Example adapter",
-  version: "1.2.0",
-  apiVersion: "1",
-  installation: "builtin",
-  capabilities: ["testcase.import", "testcase.import"],
-  runtime: { min: "5.0.0", max: "5.9.9" },
-  ...overrides
+  id: "example.adapter", name: "Example adapter", version: "1.2.0", apiVersion: "1",
+  installation: "builtin", capabilities: ["testcase.import", "testcase.import"],
+  runtime: { min: "5.0.0", max: "5.9.9" }, ...overrides
 });
 
 test("validates and normalizes plugin manifests", () => {
@@ -19,6 +14,9 @@ test("validates and normalizes plugin manifests", () => {
   assert.equal(Object.isFrozen(value), true);
   assert.throws(() => validatePluginManifest(manifest({ id: "../escape" })), /identifier/);
   assert.throws(() => validatePluginManifest(manifest({ version: "latest" })), /major.minor.patch/);
+  assert.throws(() => validatePluginManifest(manifest({ runtime: { min: "5.2", max: "6.0.0" } })), /major.minor.patch/);
+  assert.throws(() => validatePluginManifest(manifest({ runtime: { min: "6.0.0", max: "5.9.9" } })), /cannot exceed/);
+  assert.equal(validatePluginManifest(manifest({ installation: "managed" })).installation, "managed");
 });
 
 test("assesses host API and runtime compatibility", () => {
@@ -26,32 +24,40 @@ test("assesses host API and runtime compatibility", () => {
   assert.equal(assessPluginCompatibility(manifest(), "2", "5.2.0").reason, "api-version-mismatch");
   assert.equal(assessPluginCompatibility(manifest(), "1", "4.9.0").reason, "runtime-too-old");
   assert.equal(assessPluginCompatibility(manifest(), "1", "6.0.0").reason, "runtime-too-new");
+  assert.throws(() => assessPluginCompatibility(manifest(), "1", "5.x.0"), /major.minor.patch/);
 });
 
 test("registers, enables and disables compatible plugins with persistence", async () => {
   const changes = [];
-  const manager = new PluginManager({
-    manifests: [manifest()],
-    hostApiVersion: "1",
-    runtimeVersion: "5.2.0",
-    persist: async change => changes.push(change)
-  });
+  const manager = new PluginManager({ manifests: [manifest()], hostApiVersion: "1", runtimeVersion: "5.2.0", persist: async change => changes.push(change) });
   assert.equal(manager.list()[0].enabled, false);
   await manager.enable("example.adapter");
   assert.equal(manager.get("example.adapter").enabled, true);
   await manager.disable("example.adapter");
   assert.equal(manager.get("example.adapter").enabled, false);
-  assert.deepEqual(changes, [
-    { id: "example.adapter", enabled: true },
-    { id: "example.adapter", enabled: false }
-  ]);
+  assert.deepEqual(changes, [{ id: "example.adapter", enabled: true }, { id: "example.adapter", enabled: false }]);
+});
+
+test("does not mutate enablement when persistence fails", async () => {
+  const manager = new PluginManager({ manifests: [manifest()], hostApiVersion: "1", runtimeVersion: "5.2.0", persist: async () => { throw new Error("disk unavailable"); } });
+  await assert.rejects(manager.enable("example.adapter"), /disk unavailable/);
+  assert.equal(manager.get("example.adapter").enabled, false);
+});
+
+test("does not clear enablement when disable persistence fails", async () => {
+  let fail = false;
+  const manager = new PluginManager({ manifests: [manifest()], hostApiVersion: "1", runtimeVersion: "5.2.0", persist: async () => { if (fail) throw new Error("disk unavailable"); } });
+  await manager.enable("example.adapter");
+  fail = true;
+  await assert.rejects(manager.disable("example.adapter"), /disk unavailable/);
+  assert.equal(manager.get("example.adapter").enabled, true);
 });
 
 test("rejects incompatible enablement and duplicate registration", async () => {
   const manager = new PluginManager({ manifests: [manifest()], hostApiVersion: "2", runtimeVersion: "5.2.0" });
   await assert.rejects(manager.enable("example.adapter"), error => error.code === "api-version-mismatch");
   assert.throws(() => manager.register(manifest()), /already registered/);
-  assert.throws(() => manager.register(manifest({ id: "another.adapter" })), /already registered/);
+  assert.equal(manager.register(manifest({ id: "another.adapter" })).id, "another.adapter");
 });
 
 test("does not load or execute plugin code during registration", () => {
