@@ -510,3 +510,5 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The native `request.upload` field is a map and cannot guarantee original multipart part ordering. Repeated field names and unsafe field tokens are rejected; order-sensitive multipart APIs remain outside the current support boundary.
 
 - Follow-up parser audit against pinned `internal/builtin/function.go`: the native multipart encoder splits upload expressions on `;`, parses `=` as options, interprets a leading `@` as a local file path, and strips surrounding quotes. Harness now rejects text field values containing these ambiguous forms and has regression cases for `;`, `=`, leading `@`, and boundary quotes rather than silently corrupting the request.
+
+- Added JSON-format parity coverage: a unit test verifies that JSON testcase output receives the same upload mapping and preserves unrelated headers, and the native integration fixture now exercises the adapted JSON testcase through the pinned HttpRunner engine and local multipart wire capture. These tests are authored but have not yet run in CI/runtime.
