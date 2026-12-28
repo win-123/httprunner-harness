@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { createRequire } from "node:module";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
@@ -391,7 +391,9 @@ test("real DSH SDK profile installs and toggles a local bundle, then requires pr
   const dshBin = typeof dshPackage.bin === "string" ? dshPackage.bin : dshPackage.bin?.dsh;
   assert.equal(typeof dshBin, "string", "the pinned DSH package must declare its CLI entrypoint");
   const cliEntrypoint = resolve(dshPackageRoot, dshBin);
-  assert.ok(cliEntrypoint.startsWith(dshPackageRoot + "/"), "the CLI entrypoint must remain inside the pinned DSH package");
+  const cliRelativePath = relative(dshPackageRoot, cliEntrypoint);
+  assert.ok(cliRelativePath && !cliRelativePath.startsWith("..") && !isAbsolute(cliRelativePath),
+    "the CLI entrypoint must remain inside the pinned DSH package");
   const removal = await runDshPluginRemove({
     nodeExecutable: process.execPath,
     cliEntrypoint,
@@ -430,7 +432,7 @@ test("real DSH SDK profile installs and toggles a local bundle, then requires pr
     const finalInventory = await harness.run("Only inspect the native DSH Bundle inventory using plugin_manager list_bundles. Do not modify anything.");
     assert.ok(finalInventory && typeof finalInventory === "object");
     assert.equal(fixtureError, undefined);
-    assert.equal(requests.length, actions.length + 2, "the restarted SDK profile must complete the final native inventory request");
+    assert.equal(requests.length, actions.length + 4, "all four SDK profile sessions must complete their final responses");
     assert.equal(approvals.length, actions.length, "the final native inventory query must receive its own approval");
     assert.equal(findBundle(toolResults.at(-1)), undefined, "removed Bundle must be absent from the restarted SDK Profile's native inventory");
   } finally {
