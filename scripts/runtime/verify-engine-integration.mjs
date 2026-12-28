@@ -2876,7 +2876,7 @@ teststeps:
   await executeOverlay(harMultipartYamlPath, {}, true, 1, { expectedTeststeps: 1 });
   assert.equal(uploadCaptures.length, 1,
     "native HAR multipart testcase must send exactly one upload request");
-  assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\\s*boundary=/i,
+  assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\s*boundary=/i,
     "native HAR multipart conversion must produce a multipart boundary");
   assert.equal(uploadCaptures[0].boundaryPresent, true);
   assert.deepEqual({
