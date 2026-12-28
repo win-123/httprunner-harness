@@ -156,6 +156,21 @@ test("HAR multipart adapter rejects generated-step identity mismatch", async t =
   await rm(adapter.cleanupDirectory, { recursive: true, force: true });
 });
 
+test("HAR multipart adapter rejects query-parameter identity mismatch", async t => {
+  const ctx = await fixture(t);
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace,
+    harArchive: makeHar(),
+    outputPath: ctx.outputPath,
+    outputFormat: "yaml",
+  });
+  const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+  document.teststeps[0].request.params = { source: "different-request" };
+  await writeFile(ctx.outputPath, YAML.stringify(document));
+  await assert.rejects(adapter.apply(), error => error.code === "HAR_MULTIPART_STEP_MISMATCH");
+  await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+});
+
 test("HAR multipart adapter is a no-op when selected entries contain no multipart requests", async () => {
   const adapter = await prepareHarMultipartAdapter({
     workspaceDir: os.tmpdir(),
