@@ -411,3 +411,12 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The preview handler now compares the current input path with the path captured when the request started before accepting the response. A mismatch is rejected and the existing failure path clears the inventory and disables conversion.
 - The server-side preview SHA-256 check remains the authoritative protection against the file contents changing after preview. This UI guard addresses a separate stale-path response race.
 - The change is committed in `dbc5c1f9005d77a49229357d656e0edb92de21c3`. Browser-driven interaction coverage and full Workbench tests have not been executed in this environment; this is a source-level fix, not runtime acceptance.
+
+
+### HAR preview context freshness — 2026-12-28
+
+- Extended the stale-response guard: a preview response is accepted only if both the HAR input path is unchanged and the current input format is still `har`.
+- Switching formats while preview is in flight now rejects the response; the existing failure path clears the inventory/selection and keeps conversion disabled.
+- Added `apps/workbench/test/har-workbench-contract.test.mjs` to assert that path/format freshness is checked before inventory acceptance and that rejected previews clear state.
+- Changes: `7057cc4ba7cd8552a57809b6c6d9c0ed1f311790`, `67e6c72bfe8812d44115e9eaa205ca3d6fe0c620`.
+- The new test has not been executed in a complete repository checkout. This is source-contract coverage only; browser interaction and real-engine acceptance remain pending.
