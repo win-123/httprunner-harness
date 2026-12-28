@@ -1069,9 +1069,6 @@ function startCommand(input) {
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
   const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
-  runs.set(id, run);
-  publish(run, "status", { status: "queued", command: run.command, args });
-  void persistRuns();
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
     trackActiveRunCompletion(run);
@@ -1096,6 +1093,9 @@ function startCommand(input) {
       await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
   });
+  runs.set(id, run);
+  publish(run, "status", { status: "queued", command: run.command, args });
+  void persistRuns();
   return run;
 }
 
