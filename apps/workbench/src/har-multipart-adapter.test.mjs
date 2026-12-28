@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import os from "node:os";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import YAML from "yaml";
+import { prepareHarMultipartAdapter } from "./har-multipart-adapter.mjs";
+
+const makeHar = (params = [{ name: "note", value: "hello" }, {
+  name: "attachment", fileName: "note.txt", contentType: "text/plain", value: "fixture-file-content",
+}]) => ({
+  log: { entries: [{
+    request: {
+      method: "POST",
+      url: "https://example.test/upload?source=har",
+      postData: { mimeType: "multipart/form-data; boundary=browser-boundary", params },
+    },
+  }] },
+});
+
+async function fixture(t) {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-har-multipart-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const outputPath = path.join(workspace, "generated_test.yaml");
+  await writeFile(outputPath, YAML.stringify({
+    config: { name: "native converted testcase" },
+    teststeps: [{
+      name: "native HAR request",
+      request: {
+        method: "POST",
+        url: "https://example.test/upload",
+        headers: { "Content-Type": "multipart/form-data; boundary=stale", "X-Keep": "yes" },
+        params: { source: "har" },
+        validate: [{ eq: ["status_code", 200] }],
+      },
+    }],
+  }));
+  return { workspace, outputPath };
+}
+
+test("HAR multipart adapter adds native upload map and materializes UTF-8 file bytes", async t => {
+  const ctx = await fixture(t);
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive: makeHar(), outputPath: ctx.outputPath, outputFormat: "yaml",
+  });
+  assert.ok(adapter.cleanupDirectory);
+  const result = await adapter.apply();
+  assert.deepEqual(result, { adaptedRequests: 1, files: 1 });
+  const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+  const request = document.teststeps[0].request;
+  assert.equal(request.headers["X-Keep"], "yes");
+  assert.equal(Object.keys(request.headers).some(key => /^content-type$/i.test(key)), false);
+  assert.equal(Object.keys(request.headers).some(key => /^content-length$/i.test(key)), false);
+  assert.equal(request.params.source, "har");
+  assert.equal(request.upload.note, "hello");
+  const fileExpression = request.upload.attachment;
+  const match = fileExpression.match(/^@"([^"]+)";type=([^;]+);filename=([^;]+)$/);
+  assert.ok(match, "file upload must use the HttpRunner native upload expression");
+  assert.equal(match[2], "text/plain");
+  assert.equal(match[3], "note.txt");
+  assert.equal(await readFile(path.join(ctx.workspace, match[1]), "utf8"), "fixture-file-content");
+  await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+});
+
+test("HAR multipart adapter rejects missing file bytes instead of creating an empty upload", async t => {
+  const ctx = await fixture(t);
+  await assert.rejects(
+    prepareHarMultipartAdapter({
+      workspaceDir: ctx.workspace,
+      harArchive: makeHar([{ name: "attachment", fileName: "missing.txt", contentType: "text/plain" }]),
+      outputPath: ctx.outputPath, outputFormat: "yaml",
+    }),
+    error => error.code === "HAR_MULTIPART_UNSUPPORTED" && /未包含文件/.test(error.message),
+  );
+  const leftovers = (await import("node:fs/promises")).readdir(ctx.workspace);
+  assert.deepEqual((await leftovers).filter(name => name.startsWith(".httprunner-har-assets-")), []);
+});
+
+test("HAR multipart adapter rejects binary file data without a verified HAR encoding contract", async t => {
+  const ctx = await fixture(t);
+  await assert.rejects(
+    prepareHarMultipartAdapter({
+      workspaceDir: ctx.workspace,
+      harArchive: makeHar([{ name: "blob", fileName: "blob.bin", contentType: "application/octet-stream", value: "YWJj" }]),
+      outputPath: ctx.outputPath, outputFormat: "yaml",
+    }),
+    error => error.code === "HAR_MULTIPART_UNSUPPORTED" && /不能从 HAR 文本 value 证明/.test(error.message),
+  );
+});
+
+test("HAR multipart adapter fails closed for duplicate fields and upload-expression delimiters", async t => {
+  const ctx = await fixture(t);
+  for (const params of [
+    [{ name: "tag", value: "a" }, { name: "tag", value: "b" }],
+    [{ name: "tag", value: "a;b" }],
+    [{ name: "file", fileName: "bad;name.txt", contentType: "text/plain", value: "x" }],
+  ]) {
+    await assert.rejects(
+      prepareHarMultipartAdapter({
+        workspaceDir: ctx.workspace, harArchive: makeHar(params),
+        outputPath: ctx.outputPath, outputFormat: "yaml",
+      }),
+      error => error.code === "HAR_MULTIPART_UNSUPPORTED",
+    );
+  }
+});
+
+test("HAR multipart adapter rejects generated-step identity mismatch", async t => {
+  const ctx = await fixture(t);
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive: makeHar(), outputPath: ctx.outputPath, outputFormat: "yaml",
+  });
+  const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+  document.teststeps[0].request.url = "https://attacker.test/other";
+  await writeFile(ctx.outputPath, YAML.stringify(document));
+  await assert.rejects(adapter.apply(), error => error.code === "HAR_MULTIPART_STEP_MISMATCH");
+  await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+});
+
+test("HAR multipart adapter is a no-op when selected entries contain no multipart requests", async () => {
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: os.tmpdir(),
+    harArchive: makeHar([]),
+    outputPath: path.join(os.tmpdir(), "not-read.yaml"),
+    outputFormat: "yaml",
+  });
+  assert.equal(adapter.cleanupDirectory, null);
+  assert.deepEqual(await adapter.apply(), { adaptedRequests: 0, files: 0 });
+});
