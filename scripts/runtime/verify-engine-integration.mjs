@@ -1844,6 +1844,29 @@ teststeps:
     ["mcp-config-initialized"],
     "the API testcase must execute after the MCP server initializes successfully");
 
+  // A configured MCP file is required to initialize successfully. A missing
+  // config must fail the run before any testcase HTTP request is sent.
+  const missingMcpConfigPath = path.join(workspace, "mcp-config-does-not-exist.json");
+  const invalidMcpCaptureStart = requestShapeCaptures.length;
+  let invalidMcpOutput = "";
+  const invalidMcpResult = await engine.executeCommand("run", [
+    path.relative(workspace, mcpTestcasePath).split(path.sep).join("/"),
+    "--mcp-config", missingMcpConfigPath,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { invalidMcpOutput = (invalidMcpOutput + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(invalidMcpResult.status, "failed",
+    "hrp run --mcp-config must fail when the configured MCP file does not exist: " +
+      JSON.stringify(invalidMcpResult) + "; output: " + invalidMcpOutput.slice(-8000));
+  assert.ok(Number.isInteger(invalidMcpResult.exitCode) && invalidMcpResult.exitCode !== 0,
+    "hrp run --mcp-config with a missing file must return a non-zero exit code");
+  assert.match(invalidMcpOutput, /init mcp config|no such file|cannot find|does not exist/i,
+    "hrp run --mcp-config must report the MCP initialization failure: " + invalidMcpOutput.slice(-8000));
+  assert.equal(requestShapeCaptures.length, invalidMcpCaptureStart,
+    "hrp run must not send testcase HTTP requests when MCP config initialization fails");
+
   // Verify the public mcphost --dump path against the same real stdio MCP
   // fixture. This covers server initialization, tools/list, record conversion,
   // nested output-directory creation, and the exported JSON contract.
