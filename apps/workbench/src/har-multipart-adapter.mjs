@@ -86,9 +86,13 @@ export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, out
           if (typeof param.value !== "string" || param.value.length === 0) {
             fail(`HAR 未包含文件“${param.fileName}”的可恢复内容；请重新选择原始文件后再转换。`);
           }
+          const fileBytes = Buffer.from(param.value, "utf8");
+          if (fileBytes.toString("utf8") !== param.value) {
+            fail(`文件“${param.fileName}”包含无效 UTF-8 字符序列，无法保证 HAR 文件内容无损。`);
+          }
           const assetName = crypto.randomUUID() + ".upload";
           const assetPath = path.join(assetDirectory, assetName);
-          await writeFile(assetPath, Buffer.from(param.value, "utf8"), { flag: "wx", mode: 0o600 });
+          await writeFile(assetPath, fileBytes, { flag: "wx", mode: 0o600 });
           const relativePath = path.relative(workspaceDir, assetPath).split(path.sep).join("/");
           upload[param.name] = `@"${relativePath}";type=${mimeType};filename=${param.fileName}`;
           fileCount += 1;
