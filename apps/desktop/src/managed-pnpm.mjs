@@ -62,6 +62,18 @@ function runNodeScript({ spawnImpl, nodeExecutable, scriptPath, args, cwd, env, 
   });
 }
 
+function createBootstrapEnvironment(environment, npmCache) {
+  const result = {};
+  for (const [key, value] of Object.entries(environment || {})) {
+    if (/token|password|secret|api[_-]?key|private[_-]?key|credential/i.test(key)) continue;
+    result[key] = value;
+  }
+  result.npm_config_cache = npmCache;
+  result.npm_config_audit = "false";
+  result.npm_config_fund = "false";
+  return result;
+}
+
 async function resolvePnpmExecutable(packageRoot) {
   const manifestPath = path.join(packageRoot, "package.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
@@ -101,12 +113,15 @@ export async function prepareManagedPnpm({
   const installRoot = path.join(appDataDir, "agent-tools");
   const packageRoot = path.join(installRoot, "node_modules", "pnpm");
   const npmCache = path.join(installRoot, "npm-cache");
+  const bootstrapEnv = createBootstrapEnvironment(process.env, npmCache);
+  const binDirectory = path.join(installRoot, "node_modules", ".bin");
   await mkdir(installRoot, { recursive: true });
 
   let executable;
   try {
     executable = await resolvePnpmExecutable(packageRoot);
-    const version = await runNodeScript({ spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"], cwd: installRoot, env: process.env, timeoutMs });
+    const version = await runNodeScript({ spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"], cwd: installRoot, env: bootstrapEnv, timeoutMs });
+    await access(binDirectory);
     if (version !== MANAGED_PNPM_VERSION) throw new Error("Managed pnpm executable reported an unexpected version: " + version);
   } catch (error) {
     if (error.code && !["ENOENT", "PNPM_VERSION_MISMATCH"].includes(error.code)) throw error;
@@ -118,20 +133,21 @@ export async function prepareManagedPnpm({
         "--ignore-scripts", "--no-audit", "--no-fund", "--no-progress",
         "--cache", npmCache, "pnpm@" + MANAGED_PNPM_VERSION,
       ],
-      cwd: installRoot, env: process.env, timeoutMs,
+      cwd: installRoot, env: bootstrapEnv, timeoutMs,
     });
     executable = await resolvePnpmExecutable(packageRoot);
     const version = await runNodeScript({
       spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"],
-      cwd: installRoot, env: process.env, timeoutMs,
+      cwd: installRoot, env: bootstrapEnv, timeoutMs,
     });
+    await access(binDirectory);
     if (version !== MANAGED_PNPM_VERSION) throw new Error("Managed pnpm reported an unexpected version: " + version);
   }
 
   return Object.freeze({
     version: MANAGED_PNPM_VERSION,
     executable,
-    binDirectory: path.join(installRoot, "node_modules", ".bin"),
+    binDirectory,
     installRoot,
   });
 }
