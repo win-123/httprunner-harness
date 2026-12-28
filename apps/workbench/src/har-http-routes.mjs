@@ -137,8 +137,9 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
             if (cleanupError.code !== "ENOENT") error.cleanupError = cleanupError.message;
           }
         }
-        const status = error.code === "ENOENT" ? 404
-          : error.code === "HAR_SOURCE_CHANGED" ? 409 : 400;
+        const status = Number.isInteger(error.statusCode) ? error.statusCode
+          : error.code === "ENOENT" ? 404
+            : error.code === "HAR_SOURCE_CHANGED" ? 409 : 400;
         return json(res, status, {
           error: error.message,
           ...(error.cleanupError ? { cleanupError: error.cleanupError } : {}),
