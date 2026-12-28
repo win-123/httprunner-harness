@@ -71,7 +71,8 @@ The Harness post-conversion adapter is now implemented in `apps/workbench/src/ha
 - It rejects missing file content, binary MIME types without a verified encoding contract, duplicate field names, and values/filenames that cannot be safely represented by the pinned upload expression.
 - The pinned `request.upload` schema is a map, so it cannot guarantee original multipart part ordering. Repeated field names are rejected; APIs that depend on part order remain outside the adapter acceptance boundary.
 - Per-run file assets are stored in a private temporary directory and removed through the run cleanup lifecycle, including failed conversion, adapter failure, queued cancellation, and normal completion.
-- Unit tests cover YAML and JSON testcase adaptation, file-byte materialization, upload mapping, preservation of unrelated request fields, missing/binary content, duplicate fields, unsafe tokens, step identity mismatch, and non-multipart no-op behavior.
+- Request identity validation compares method, origin, pathname, and query parameters (including native `request.params`) before injecting upload data; a mismatch fails closed.
+- Unit tests cover YAML and JSON testcase adaptation, file-byte materialization, upload mapping, preservation of unrelated request fields, missing/binary content, duplicate fields, unsafe tokens, path/query identity mismatch, and non-multipart no-op behavior.
 - The native integration fixture now retains the negative upstream guard and adds executions after YAML and JSON adapter application to verify generated multipart requests on the local HTTP wire.
 
 This is an implementation milestone, **not yet runtime acceptance**. The new unit tests and real-engine wire fixture have not been executed in a complete checkout/CI on this branch. Binary uploads and HAR exports that omit file bytes remain unsupported; the adapter does not claim to restore them.
