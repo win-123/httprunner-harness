@@ -1487,6 +1487,36 @@ teststeps:
   assert.ok((await findSummaryFiles(workspace)).length > 0,
     "HttpRunner -s must persist hrp_summary.json");
 
+  // --log-requests-off suppresses request/response detail logging only; it
+  // must not suppress the HTTP request itself or change testcase success.
+  const requestLogOffMarker = "request-log-off-secret-marker-7f3c";
+  const requestLogOffPath = path.join(workspace, "request-logging-disabled.yaml");
+  await writeFile(requestLogOffPath, `config:
+  name: disable verbose request response logs
+  base_url: ${baseUrl}
+teststeps:
+  - name: send request while request detail logging is disabled
+    request:
+      method: GET
+      url: /request-shapes?source=request-log-off
+      headers:
+        X-Harness-Test: ${requestLogOffMarker}
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const requestLogOffCaptureStart = requestShapeCaptures.length;
+  await executeOverlay(requestLogOffPath, {}, true, 1, {
+    expectedTeststeps: 1,
+    runArgs: ["--log-requests-off"],
+    forbiddenOutput: requestLogOffMarker,
+    expectedExitCode: 0,
+  });
+  assert.deepEqual(requestShapeCaptures.slice(requestLogOffCaptureStart).map(item => item.header),
+    [requestLogOffMarker],
+    "HttpRunner --log-requests-off must suppress verbose output without dropping request headers or execution");
+
   // The upstream run command accepts directories and multiple positional
   // paths. Verify recursive directory discovery, JSON/YAML loading, hidden
   // directory exclusion, and aggregation with an additional explicit path.
