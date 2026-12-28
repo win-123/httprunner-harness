@@ -368,7 +368,7 @@ test("real DSH SDK profile installs and toggles a local bundle, then requires pr
       "the native manager must provide the required stop-and-remove next step");
     assert.equal(findBundle(toolResults[12])?.installed, true,
       "a refused removal must leave the bundle installed");
-    assert.ok(JSON.parse(await readFile(profileManifestPath, "utf8")).dependencies?.[bundleName],
+    assert.ok(JSON.parse(await readFile(join(dshHome, "profiles", "sdk", "package.json"), "utf8")).dependencies?.[bundleName],
       "a refused removal must preserve the installed bundle dependency");
   } finally {
     await harness.close();
