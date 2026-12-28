@@ -53,3 +53,18 @@ test("a queued run cancelled before execution is returned for finishRun cleanup"
   release();
   await new Promise(resolve => setImmediate(resolve));
 });
+
+test("shutdown immediately after enqueue captures work before the drain microtask starts", async () => {
+  const scheduler = createRunScheduler();
+  let executed = false;
+  const queued = { id: "queued-before-drain", controller: new AbortController() };
+
+  scheduler.enqueue(queued, async () => { executed = true; });
+  const closed = scheduler.close();
+
+  assert.deepEqual(closed.cancelled, [queued]);
+  assert.equal(queued.controller.signal.aborted, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(executed, false);
+  assert.equal(scheduler.size, 0);
+});
