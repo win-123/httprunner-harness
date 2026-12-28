@@ -45,6 +45,30 @@ function writeTestcaseDocument(document, format) {
   return format === "json" ? JSON.stringify(document, null, 2) + "\n" : YAML.stringify(document);
 }
 
+function queryPairs(url, params) {
+  const pairs = [...url.searchParams.entries()];
+  if (params !== undefined && params !== null) {
+    if (typeof params !== "object" || Array.isArray(params)) {
+      fail("HttpRunner 生成的 query params 结构无效，无法验证 HAR 请求身份。", "HAR_MULTIPART_STEP_MISMATCH");
+    }
+    for (const [name, value] of Object.entries(params)) {
+      if (Array.isArray(value)) {
+        for (const item of value) pairs.push([name, String(item)]);
+      } else if (value !== undefined && value !== null) {
+        pairs.push([name, String(value)]);
+      }
+    }
+  }
+  return pairs.map(([name, value]) => JSON.stringify([name, value])).sort();
+}
+
+function sameQuery(sourceUrl, generatedUrl, generatedParams) {
+  const sourcePairs = queryPairs(sourceUrl);
+  const generatedPairs = queryPairs(generatedUrl, generatedParams);
+  return sourcePairs.length === generatedPairs.length
+    && sourcePairs.every((pair, index) => pair === generatedPairs[index]);
+}
+
 /**
  * Prepare a post-conversion compatibility adapter for selected HAR multipart entries.
  * File bytes are accepted only as non-empty UTF-8 text from HAR postData.params[].value.
@@ -135,7 +159,8 @@ export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, out
         const sourceUrl = new URL(entry.request.url);
         const generatedUrl = new URL(String(request.url || ""));
         if (String(request.method || "").toUpperCase() !== String(entry.request.method || "").toUpperCase()
-          || generatedUrl.origin !== sourceUrl.origin || generatedUrl.pathname !== sourceUrl.pathname) {
+          || generatedUrl.origin !== sourceUrl.origin || generatedUrl.pathname !== sourceUrl.pathname
+          || !sameQuery(sourceUrl, generatedUrl, request.params)) {
           fail(`第 ${index + 1} 个 HAR 请求与生成的 HttpRunner step 身份不匹配，拒绝错误注入上传数据。`, "HAR_MULTIPART_STEP_MISMATCH");
         }
         request.upload = upload;
