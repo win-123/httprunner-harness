@@ -340,6 +340,14 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - This expands the checked-in fixture matrix but is not yet CI-verified; prior v2.1 Linux/Windows evidence does not establish v2.0 acceptance or macOS acceptance.
 
 
+
+## HAR preview freshness and selection UI contract — 2026-12-28
+
+- Fixed a stale-preview state edge case in the Workbench converter: changing the HAR input path now clears the old request inventory and selected indices, hides the stale list, and disables conversion until the new file is previewed.
+- A failed preview now also clears the previous selection and disables conversion, rather than leaving a previously enabled action visible.
+- Added a browser Workbench contract test covering the preview controls, URL/method/type filters, bulk selection actions, SHA-256 + explicit selected-index submission, mandatory selection at the server route, and stale-preview invalidation.
+- This is a source-contract regression test. It does not replace a browser-driven interaction test or a live `/api/har/preview` → `/api/convert` route integration test. The new test is committed but has not been executed in this environment.
+
 ## HAR selected-request native conversion fixture — 2026-12-28
 
 - Extended `verify-engine-integration.mjs` to construct a HAR containing an unrelated leading request, apply the same `selectHarEntries` helper used by Workbench with an explicit selected index, and write the resulting filtered archive.
