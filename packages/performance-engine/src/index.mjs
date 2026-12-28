@@ -48,6 +48,53 @@ export function summarizePerformance(samples, { elapsedMs } = {}) {
   };
 }
 
+function parseMetricNumber(value) {
+  if (typeof value !== "string") return null;
+  const parsed = Number(value.replace(/,/g, "").replace(/%$/, "").replace(/ms$/i, "").trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function parseBoomerOutput(output) {
+  const text = String(output || "");
+  if (!text.trim()) return null;
+  const lines = text.split(/\\r?\\n/);
+  const latestLiveLine = [...lines].reverse().find(line => /Users:\\s*\\d+/.test(line) && /Total RPS:/.test(line));
+  const latestLive = latestLiveLine?.match(/Users:\\s*(\\d+).*?Total RPS:\\s*([\\d,.]+).*?Total Average Response Time:\\s*([\\d,.]+)ms.*?Total Fail Ratio:\\s*([\\d,.]+)%/);
+  const summaryIndex = text.lastIndexOf("Statistics Summary");
+  const summaryText = summaryIndex >= 0 ? text.slice(summaryIndex) : "";
+  const summaryLine = summaryText.split(/\\r?\\n/).find(line => /Users:\\s*\\d+/.test(line) && /Duration:/.test(line));
+  const durationMatch = summaryLine?.match(/Users:\\s*(\\d+).*?Duration:\\s*([\\d,.]+)s/);
+  const transactionLine = summaryText.split(/\\r?\\n/).find(line => /Accumulated Transactions:/.test(line));
+  const transactions = transactionLine?.match(/Accumulated Transactions:\\s*([\\d,]+)\\s*Passed,\\s*([\\d,]+)\\s*Failed/);
+  const totalRow = summaryText.split(/\\r?\\n/).find(line => /^\\s*\\|\\s*Total\\s*\\|/.test(line));
+  let table = null;
+  if (totalRow) {
+    const cells = totalRow.split("|").slice(1, -1).map(value => value.trim());
+    if (cells.length >= 10) table = {
+      totalRequests: parseMetricNumber(cells[1]),
+      failedRequests: parseMetricNumber(cells[2]),
+      medianMs: parseMetricNumber(cells[3]),
+      averageMs: parseMetricNumber(cells[4]),
+      minMs: parseMetricNumber(cells[5]),
+      maxMs: parseMetricNumber(cells[6]),
+      contentSizeBytes: parseMetricNumber(cells[7]),
+      requestsPerSecond: parseMetricNumber(cells[8]),
+      failuresPerSecond: parseMetricNumber(cells[9]),
+    };
+  }
+  if (!latestLive && !durationMatch && !table && !transactions) return null;
+  return {
+    users: durationMatch ? Number(durationMatch[1]) : latestLive ? Number(latestLive[1]) : null,
+    durationSeconds: durationMatch ? parseMetricNumber(durationMatch[2]) : null,
+    totalRps: latestLive ? parseMetricNumber(latestLive[2]) : null,
+    totalAverageResponseMs: latestLive ? parseMetricNumber(latestLive[3]) : null,
+    failRatioPercent: latestLive ? parseMetricNumber(latestLive[4]) : null,
+    transactionsPassed: transactions ? parseMetricNumber(transactions[1]) : null,
+    transactionsFailed: transactions ? parseMetricNumber(transactions[2]) : null,
+    ...(table || {}),
+  };
+}
+
 const BOOMER_VALUE_FLAGS = Object.freeze({
   "--spawn-count": ["spawnCount", value => Number.isInteger(value) && value >= 1 && value <= 100000],
   "--spawn-rate": ["spawnRate", value => Number.isFinite(value) && value > 0 && value <= 100000],
