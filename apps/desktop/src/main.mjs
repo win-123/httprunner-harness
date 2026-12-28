@@ -44,6 +44,7 @@ let workbenchModule;
 let agentSidecarFactoryOptions;
 let agentSidecarStartConfig;
 let dshPluginBundleRemover;
+let dshBundleRemovalInProgress = false;
 let recentProjectsFile;
 let quitting = false;
 const desktopSmokeTest = process.argv.includes("--smoke-test");
@@ -71,6 +72,7 @@ async function rememberProject(workspace) {
 }
 
 async function restartAgentForWorkspace(workspace) {
+  if (dshBundleRemovalInProgress) return { state: "error", message: "DSH Bundle removal is in progress; project switching is temporarily unavailable." };
   if (!agentSidecarFactoryOptions || !agentSidecarStartConfig) return { state: "idle" };
   try {
     await agentSidecarSupervisor?.close();
@@ -168,7 +170,10 @@ async function confirmAndRemoveDshBundle(target) {
     noLink: true,
   });
   if (confirmation.response !== 0) return { application: "cancelled", target };
-  return getDshPluginBundleRemover().remove(target);
+  if (dshBundleRemovalInProgress) throw new Error("A DSH Bundle removal is already in progress.");
+  dshBundleRemovalInProgress = true;
+  try { return await getDshPluginBundleRemover().remove(target); }
+  finally { dshBundleRemovalInProgress = false; }
 }
 
 function installApplicationMenu() {
