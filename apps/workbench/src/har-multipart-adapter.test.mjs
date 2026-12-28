@@ -94,6 +94,8 @@ test("HAR multipart adapter fails closed for duplicate fields and upload-express
     [{ name: "tag", value: "a" }, { name: "tag", value: "b" }],
     [{ name: "tag", value: "a;b" }],
     [{ name: "file", fileName: "bad;name.txt", contentType: "text/plain", value: "x" }],
+    [{ name: "file", fileName: "", contentType: "text/plain", value: "x" }],
+    [{ name: "bad\\nfield", value: "x" }],
   ]) {
     await assert.rejects(
       prepareHarMultipartAdapter({
@@ -126,4 +128,16 @@ test("HAR multipart adapter is a no-op when selected entries contain no multipar
   });
   assert.equal(adapter.cleanupDirectory, null);
   assert.deepEqual(await adapter.apply(), { adaptedRequests: 0, files: 0 });
+});
+
+test("HAR multipart adapter rejects non-UTF-8 file charset declarations", async t => {
+  const ctx = await fixture(t);
+  await assert.rejects(
+    prepareHarMultipartAdapter({
+      workspaceDir: ctx.workspace,
+      harArchive: makeHar([{ name: "attachment", fileName: "legacy.txt", contentType: "text/plain; charset=iso-8859-1", value: "text" }]),
+      outputPath: ctx.outputPath, outputFormat: "yaml",
+    }),
+    error => error.code === "HAR_MULTIPART_UNSUPPORTED" && /非 UTF-8 字符集/.test(error.message),
+  );
 });
