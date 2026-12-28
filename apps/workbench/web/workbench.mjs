@@ -145,7 +145,7 @@ $("projectOpenRecent").addEventListener("click",()=>{
   switchProject(()=>window.httprunnerProjects.openRecent(workspace));
 });
 async function updateProjectDisplay(workspace){
-  $("projectName").textContent=workspace?workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
+  $("projectName").textContent=workspace?workspace.split(/[\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
 }
 async function switchProject(action){
   const status=$("projectStatus");
@@ -514,7 +514,7 @@ function renderHistory(runs,archiveUsage=null){
       if((result.diagnostics||[]).length){
         const diagnostics=document.createElement("details"),summary=document.createElement("summary"),body=document.createElement("pre");
         summary.textContent="解析诊断（"+result.diagnostics.length+"）";body.className="mcp-output";
-        body.textContent=result.diagnostics.map(entry=>"第 "+entry.line+" 行："+entry.message).join("\\n");
+        body.textContent=result.diagnostics.map(entry=>"第 "+entry.line+" 行："+entry.message).join("\n");
         diagnostics.append(summary,body);item.append(diagnostics);
       }
     }
@@ -607,9 +607,9 @@ function renderHistory(runs,archiveUsage=null){
           const data=await response.json();if(!response.ok)throw new Error(data.error||"读取历史用例快照失败");
           const panel=document.createElement("details");panel.open=true;
           const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
-          const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\\n"+data.snapshot;panel.append(source);
+          const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\n"+data.snapshot;panel.append(source);
           if(data.current!==null){
-            const oldLines=data.snapshot.split("\\n"),newLines=data.current.split("\\n");
+            const oldLines=data.snapshot.split("\n"),newLines=data.current.split("\n");
             const diff=[];const cells=(oldLines.length+1)*(newLines.length+1);
             if(cells<=200000){
               const width=newLines.length+1,dp=new Uint32Array(cells);
@@ -630,7 +630,7 @@ function renderHistory(runs,archiveUsage=null){
               for(let j=start;j<=newEnd;j++)diff.push("+ "+String(j+1)+" | "+newLines[j]);
               if(oldEnd-start+newEnd-start>10000)diff.push("差异较大，已采用首尾匹配的简化比较。");
             }
-            const comparison=document.createElement("pre");comparison.className="mcp-output";comparison.textContent="【当前版本差异】\\n"+(diff.join("\\n")||"无差异");panel.append(comparison);
+            const comparison=document.createElement("pre");comparison.className="mcp-output";comparison.textContent="【当前版本差异】\n"+(diff.join("\n")||"无差异");panel.append(comparison);
           }else{const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="当前用例文件不可读取；仍可查看保存的执行版本。";panel.append(unavailable)}
           item.append(panel);sourceButton.remove();
         }catch(error){sourceButton.textContent=error.message;sourceButton.disabled=false}
@@ -1974,7 +1974,7 @@ if (agentPanel && window.httprunnerAgent) {
   async function removeDshBundleAfterStoppingProfile(){
     const target=dshPluginTarget.value;
     if(dshPluginTargetKind.value!=="bundle"){dshPluginStatus.textContent="受控移除只支持 DSH Bundle；单个 Plugin 条目请先停用。";return;}
-    if(!/^(?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)||target.length>214){
+    if(!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)||target.length>214){
       dshPluginStatus.textContent="请输入精确的 npm Bundle 包名（例如 @scope/dsh-bundle），不要填写版本号或 Git URL。";
       dshPluginTarget.focus();return;
     }
@@ -2001,13 +2001,13 @@ if (agentPanel && window.httprunnerAgent) {
           "只调用 DeepSeek Harness 原生 plugin_manager action=list_bundles，使用 offset=0、limit=100，并严格按每页响应的 nextOffset 完整分页，直到 nextOffset=null。不要执行任何修改操作。核对 Bundle "+JSON.stringify(target)+" 是否仍出现在当前 SDK Profile 的 Bundle 清单中。明确列出完整分页结果，并明确回答目标是否缺席；若工具未实际调用、授权未通过或分页不完整，必须报告未完成复核，不得猜测。"
         );
         const detail=typeof verification?.finalResponse==="string"?verification.finalResponse:JSON.stringify(verification,null,2);
-        dshPluginOutput.textContent+="\\n\\nDSH 原生清单复核：\\n"+detail;
+        dshPluginOutput.textContent+="\n\nDSH 原生清单复核：\n"+detail;
         dshPluginStatus.textContent=verification?.finishReason==="error"
           ?"CLI 和 Profile 清单核验已通过，但 DSH 原生清单复核返回错误；不能宣称最终验收完成。"
           :"CLI 和 Profile 清单核验已通过。请检查下方 DSH 原生清单复核，确认目标 Bundle 已缺席；未完整分页或目标仍存在都不算最终完成。";
       }catch(error){
         dshPluginStatus.textContent="CLI 和 Profile 清单核验已通过，但 DSH 原生清单复核未完成："+error.message;
-        dshPluginOutput.textContent+="\\n\\n原生清单复核失败："+(error.stack||error.message);
+        dshPluginOutput.textContent+="\n\n原生清单复核失败："+(error.stack||error.message);
       }
     }catch(error){
       dshPluginStatus.textContent="受控 Bundle 移除失败："+error.message;
@@ -2211,11 +2211,11 @@ if (agentPanel && window.httprunnerAgent) {
       convertEvents.onmessage=async event=>{
         const item=JSON.parse(event.data);
         if(item.type==="log")convertOutput.textContent+=item.text;
-        else if(item.type==="error"){convertOutput.textContent+="\\n转换错误："+item.message;convertStatus.textContent="转换失败："+item.message}
+        else if(item.type==="error"){convertOutput.textContent+="\n转换错误："+item.message;convertStatus.textContent="转换失败："+item.message}
         else if(item.type==="status")convertStatus.textContent="转换任务状态："+item.status;
         else if(item.type==="complete"){
           convertStatus.textContent=item.status==="succeeded"?"转换完成。结果已保存到 testcases/converted/。":"转换未成功，退出码："+item.exitCode;
-          convertOutput.textContent+="\\n任务结束："+item.status+" · exit "+item.exitCode;
+          convertOutput.textContent+="\n任务结束："+item.status+" · exit "+item.exitCode;
           convertEvents.close();convertEvents=null;convertStart.disabled=false;
           await refresh();
         }
