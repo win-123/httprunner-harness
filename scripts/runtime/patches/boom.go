@@ -250,8 +250,8 @@ var CmdBoom = &cobra.Command{
 		case <-done:
 			return errors.New("Boomer stopped before startup")
 		case <-runContext.Done():
-			stats.stop()
-			return signalContext.Err()
+			// Continue into the common shutdown path so even an early graceful
+			// stop emits the final cumulative metrics snapshot.
 		case <-time.After(30 * time.Second):
 			stats.stop()
 			loadGenerator.Quit()
@@ -261,7 +261,7 @@ var CmdBoom = &cobra.Command{
 		timer := time.NewTimer(time.Duration(boomRunTime) * time.Second)
 		select {
 		case <-timer.C:
-		case <-signalContext.Done():
+		case <-runContext.Done():
 		}
 		runDuration := time.Since(runStarted).Seconds()
 		if !timer.Stop() {
