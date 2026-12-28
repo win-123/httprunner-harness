@@ -57,6 +57,7 @@ const fetchImpl = async url => {
 const workspace = await realpath(await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-e2e-")));
 const appDataDir = path.join(workspace, "app-data");
 const receivedTokens = [];
+const boomerRequests = [];
 const resourceRequests = [];
 const parameterRequests = [];
 const environmentRequests = [];
@@ -75,6 +76,7 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://127.0.0.1").pathname.replace(/\/+$/, "") || "/";
   const token = pathname === "/login" ? "real-login-token" : req.headers["x-workflow-token"] || null;
   if (pathname === "/protected") receivedTokens.push(token);
+  if (pathname === "/boomer-smoke") boomerRequests.push({ method: req.method });
   if (pathname.startsWith("/dataset/") || pathname === "/priority" || pathname.startsWith("/random/") || pathname.startsWith("/mixed/")) parameterRequests.push({ pathname, tenant: req.headers["x-tenant"] || null });
   if (pathname === "/environment") environmentRequests.push({ tenant: req.headers["x-tenant"] || null });
   if (pathname === "/hook-check") hookRequests.push({ value: new URL(req.url, baseUrl).searchParams.get("value") });
@@ -4086,6 +4088,45 @@ teststeps:
     await new Promise((resolve, reject) => occupiedPortServer.close(error => error ? reject(error) : resolve()));
   }
 
+  // Boomer is part of the pinned HttpRunner CLI. Verify both its help surface
+  // and a bounded two-user load against the local fixture server; this must not
+  // contact an external service or require a locally installed hrp command.
+  console.log(JSON.stringify({ integrationStage: "boomer-cli-smoke" }));
+  let boomerHelpOutput = "";
+  const boomerHelp = await engine.executeCommand("boom", ["--help"], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { boomerHelpOutput = (boomerHelpOutput + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(boomerHelp.status, "succeeded", "hrp boom --help must succeed: " + boomerHelpOutput.slice(-8000));
+  for (const marker of ["run load test with boomer", "--spawn-count", "--spawn-rate", "--auto-start", "--run-time"]) {
+    assert.ok(boomerHelpOutput.includes(marker), "hrp boom help must include " + marker + ": " + boomerHelpOutput.slice(-8000));
+  }
+  const boomerCase = path.join(workspace, "boomer-smoke.yaml");
+  await writeFile(boomerCase, `config:
+  name: bounded Boomer smoke test
+  base_url: ${baseUrl}
+teststeps:
+  - name: send a load request
+    request:
+      method: GET
+      url: /boomer-smoke
+    validate:
+      - check: status_code
+        assert: eq
+        expect: 200
+`, "utf8");
+  let boomerOutput = "";
+  const boomerResult = await engine.executeCommand("boom", [
+    "boomer-smoke.yaml", "--auto-start", "--spawn-count", "2", "--spawn-rate", "2", "--run-time", "2",
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { boomerOutput = (boomerOutput + event.text).slice(-256 * 1024); },
+  });
+  assert.equal(boomerResult.status, "succeeded", "bounded Boomer load test must complete: " + boomerOutput.slice(-12000));
+  assert.equal(boomerResult.exitCode, 0, "bounded Boomer load test must return exit code 0: " + boomerOutput.slice(-12000));
+  assert.ok(boomerRequests.length > 0, "Boomer must send at least one request to the local mock API");
+  console.log(JSON.stringify({ integrationStage: "boomer-cli-smoke-passed", requests: boomerRequests.length }));
+
   // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
   // and ensure these commands remain discoverable without attached hardware.
   console.log(JSON.stringify({ integrationStage: "mobile-cli-help" }));
@@ -4161,6 +4202,7 @@ teststeps:
     checks: [
       "signed manifest verification and managed runtime installation",
       "real hrp -v health check",
+      "real hrp boom help and bounded two-user load test against local mock API",
       "real upstream root, convert and run CLI help/command-surface smoke checks",
       "real hrp run with JSON testcase variable injection",
       "real hrp run with YAML testcase variable injection",
