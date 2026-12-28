@@ -156,3 +156,32 @@ test("the real SDK client times out unanswered approval requests without grantin
     );
   }, { requestTimeoutMs: 150 });
 });
+
+test("the real SDK approval protocol gates native plugin_manager operations as one-shot control actions", async () => {
+  const requests = [];
+  await withSdkClient(async approval => {
+    requests.push(approval);
+    return approval.toolName === "plugin_manager";
+  }, async client => {
+    const allowed = await client.request("approval/test", {
+      sessionId: "plugin-manager-approval-session",
+      toolName: "plugin_manager"
+    });
+    assert.deepEqual(allowed, { outcome: "allowed-once" });
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].toolName, "plugin_manager");
+  assert.equal(requests[0].risk, "control");
+  assert.equal(requests[0].sessionId, "plugin-manager-approval-session");
+
+  await withSdkClient(async approval => {
+    assert.equal(approval.toolName, "plugin_manager");
+    return false;
+  }, async client => {
+    const rejected = await client.request("approval/test", {
+      sessionId: "plugin-manager-rejection-session",
+      toolName: "plugin_manager"
+    });
+    assert.deepEqual(rejected, { outcome: "rejected" });
+  });
+});
