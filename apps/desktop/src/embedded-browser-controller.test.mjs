@@ -185,14 +185,18 @@ test("embedded browser denies device permissions and asks before saving download
   const downloadHandler = h.sessionHandlers.get("will-download");
   let savedPath = "";
   let cancelled = false;
+  const downloadEvents = [];
   const item = {
     getFilename: () => "report.pdf",
-    setSavePath: value => { savedPath = value; },
-    cancel: () => { cancelled = true; },
+    pause: () => downloadEvents.push("pause"),
+    setSavePath: value => { savedPath = value; downloadEvents.push("set-path"); },
+    resume: () => downloadEvents.push("resume"),
+    cancel: () => { cancelled = true; downloadEvents.push("cancel"); },
   };
   await downloadHandler({}, item, h.guest);
   assert.equal(h.dialogCalls.length, 1);
   assert.equal(savedPath, "/tmp/approved-download.pdf");
+  assert.deepEqual(downloadEvents, ["pause", "set-path", "resume"]);
   assert.equal(cancelled, false);
   h.controller.detach(h.window);
 });
@@ -202,11 +206,15 @@ test("embedded browser cancels downloads when the user cancels the save dialog",
   await h.invoke("navigate", "https://example.com");
   h.dialog.showSaveDialog = async () => ({ canceled: true });
   let cancelled = false;
+  const downloadEvents = [];
   await h.sessionHandlers.get("will-download")({}, {
     getFilename: () => "private.zip",
+    pause: () => downloadEvents.push("pause"),
     setSavePath: () => assert.fail("cancelled download must not be saved"),
-    cancel: () => { cancelled = true; },
+    resume: () => assert.fail("cancelled download must not resume"),
+    cancel: () => { cancelled = true; downloadEvents.push("cancel"); },
   }, h.guest);
   assert.equal(cancelled, true);
+  assert.deepEqual(downloadEvents, ["pause", "cancel"]);
   h.controller.detach(h.window);
 });
