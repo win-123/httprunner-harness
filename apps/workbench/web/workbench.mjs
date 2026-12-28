@@ -386,7 +386,7 @@ function renderHistory(runs,archiveUsage=null){
       const retry=document.createElement("button");retry.className="secondary";retry.textContent="重跑整个用例";retry.onclick=async()=>{
         retry.disabled=true;
         try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry",{method:"POST"});const result=await response.json();if(!response.ok)throw new Error(result.error||"重新执行失败");
-          $("logs").replaceChildren();line("从失败记录重新执行整个测试用例："+run.args[1]+"（第 "+(result.retryOf?((run.retryAttempt||0)+1):1)+" 次重试）","info");active=result.id;$("run").disabled=true;$("stop").disabled=false;watch(active);
+          $("logs").replaceChildren();line("从失败记录重新执行整个测试用例："+run.args[1]+"（第 "+(result.retryOf?((run.retryAttempt||0)+1):1)+" 次重试）","info");active=result.id;$("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;$("stop").disabled=false;watch(active);
         }catch(error){alert(error.message);retry.disabled=false}
       };tools.append(retry);
     }
