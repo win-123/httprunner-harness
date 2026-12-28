@@ -1058,7 +1058,8 @@ async function finishRun(run, code, signal) {
 
 async function finishRunUnlocked(run, code, signal) {
   if (run.finishedAt) return;
-  for (const temporaryPath of run.cleanupPaths || []) { try { await unlink(temporaryPath); } catch (error) { if (error.code !== "ENOENT") publish(run, "error", { message: "临时 HAR 清理失败：" + error.message, code: "HAR_TEMP_CLEANUP_FAILED" }); } }\n  run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
+  for (const temporaryPath of run.cleanupPaths || []) { try { await unlink(temporaryPath); } catch (error) { if (error.code !== "ENOENT") publish(run, "error", { message: "临时 HAR 清理失败：" + error.message, code: "HAR_TEMP_CLEANUP_FAILED" }); } }
+  run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
   run.resultSummary = summarizeExecutionResult(run.output);
   if (run.command === "boom") run.performanceSummary = parseBoomerOutput(run.output);
   if (run.reportSnapshot) {
@@ -1929,7 +1930,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJson(req, 24 * 1024 * 1024);
         const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\\\/]/).includes("..") || path.extname(inputPath).toLowerCase() !== ".har") {
+        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..") || path.extname(inputPath).toLowerCase() !== ".har") {
           return json(res, 400, { error: "请选择工作区内有效的 .har 文件路径。" });
         }
         const workspaceReal = await realpath(WORKSPACE);
