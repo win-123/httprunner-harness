@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
@@ -287,7 +287,7 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
   }
 
   const profileManifestPath = join(dshHome, "profiles", "sdk", "package.json");
-  const profileManifest = JSON.parse(await (await import("node:fs/promises")).readFile(profileManifestPath, "utf8"));
+  const profileManifest = JSON.parse(await readFile(profileManifestPath, "utf8"));
   assert.equal(profileManifest.dependencies?.[bundleName], undefined, "bundle dependency must be removed from the persisted profile manifest");
   assert.ok(!profileManifest.dsh?.profile?.bundles?.includes(bundleName), "removed bundle must not remain in the persisted profile selection");
 });
