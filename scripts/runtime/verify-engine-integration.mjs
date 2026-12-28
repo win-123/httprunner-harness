@@ -157,6 +157,24 @@ const server = http.createServer((req, res) => {
     res.end(body);
     return;
   }
+  if (pathname === "/har-fidelity") {
+    const chunks = [];
+    req.on("data", chunk => chunks.push(chunk));
+    req.on("end", () => {
+      const capture = {
+        method: req.method,
+        pathname: new URL(req.url, baseUrl).pathname,
+        queryPairs: [...new URL(req.url, baseUrl).searchParams.entries()],
+        rawHeaders: req.rawHeaders,
+        body: Buffer.concat(chunks).toString("utf8"),
+      };
+      requestShapeCaptures.push(capture);
+      const body = JSON.stringify({ ok: true });
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    });
+    return;
+  }
   if (pathname === "/request-shapes") {
     const chunks = [];
     req.on("data", chunk => chunks.push(chunk));
@@ -2735,6 +2753,78 @@ teststeps:
     contentType: "application/json",
     body: { from: "har", enabled: true },
   }, "HAR conversion must preserve method, URL query, custom header and JSON body through real execution");
+  // Verify authentication, cookies, repeated headers and repeated query pairs survive
+  // the pinned native HAR converter and are observed on the local HTTP wire.
+  const fidelityHarPath = path.join(workspace, "recording-fidelity.har");
+  const fidelityYamlPath = path.join(workspace, "recording-fidelity_test.yaml");
+  const fidelityBody = JSON.stringify({ upload: "payload", sequence: 2 });
+  await writeFile(fidelityHarPath, JSON.stringify({
+    log: {
+      version: "1.2",
+      creator: { name: "httprunner-harness", version: "1.0" },
+      entries: [{
+        startedDateTime: "2026-12-28T12:00:00.000Z",
+        time: 1,
+        request: {
+          method: "POST",
+          url: baseUrl + "/har-fidelity?tag=first&tag=second%2Fvalue",
+          httpVersion: "HTTP/1.1",
+          cookies: [{ name: "har_session", value: "session-fixture" }],
+          headers: [
+            { name: "Authorization", value: "Bearer har-fixture-token" },
+            { name: "Cookie", value: "har_session=session-fixture" },
+            { name: "X-Har-Duplicate", value: "first" },
+            { name: "X-Har-Duplicate", value: "second" },
+            { name: "Content-Type", value: "application/json" },
+          ],
+          queryString: [
+            { name: "tag", value: "first" },
+            { name: "tag", value: "second/value" },
+          ],
+          postData: { mimeType: "application/json", text: fidelityBody },
+          headersSize: -1,
+          bodySize: Buffer.byteLength(fidelityBody),
+        },
+        response: {
+          status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
+          cookies: [], headers: [{ name: "Content-Type", value: "application/json" }],
+          content: { size: 0, mimeType: "application/json" },
+          redirectURL: "", headersSize: -1, bodySize: 0,
+        },
+        cache: {}, timings: {},
+      }],
+    },
+  }, null, 2));
+  const fidelityConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-yaml", "--output-dir", workspace, fidelityHarPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(fidelityConversion.status, "succeeded", "native HAR converter must accept the fidelity fixture");
+  await access(fidelityYamlPath);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(fidelityYamlPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1, "HAR fidelity testcase must make exactly one HTTP request");
+  const fidelityCapture = requestShapeCaptures[0];
+  const rawHeaderValues = [];
+  for (let index = 0; index < fidelityCapture.rawHeaders.length; index += 2) {
+    if (fidelityCapture.rawHeaders[index].toLowerCase() === "x-har-duplicate") {
+      rawHeaderValues.push(fidelityCapture.rawHeaders[index + 1]);
+    }
+  }
+  assert.equal(fidelityCapture.method, "POST", "HAR fidelity must preserve method");
+  assert.deepEqual(fidelityCapture.queryPairs, [["tag", "first"], ["tag", "second/value"]],
+    "HAR fidelity must preserve repeated query parameters and decoded values");
+  assert.ok(fidelityCapture.rawHeaders.some((value, index) =>
+    index % 2 === 0 && value.toLowerCase() === "authorization" &&
+    fidelityCapture.rawHeaders[index + 1] === "Bearer har-fixture-token"),
+  "HAR fidelity must preserve Authorization");
+  assert.ok(fidelityCapture.rawHeaders.some((value, index) =>
+    index % 2 === 0 && value.toLowerCase() === "cookie" &&
+    value !== undefined && fidelityCapture.rawHeaders[index + 1] === "har_session=session-fixture"),
+  "HAR fidelity must preserve Cookie");
+  assert.deepEqual(rawHeaderValues, ["first", "second"],
+    "HAR fidelity must preserve duplicate same-name headers in wire order");
+  assert.equal(fidelityCapture.body, fidelityBody, "HAR fidelity must preserve the exact JSON request body");
+
   const harJsonConversion = await engine.executeCommand("convert", [
     "--from-har", "--to-json", "--output-dir", workspace, harSourcePath,
   ], { cwd: workspace, timeoutMs: 30000 });
