@@ -168,6 +168,12 @@ export function selectHarEntries(raw, selectedIndices) {
     if (!entry?.request || typeof entry.request.method !== "string" || typeof entry.request.url !== "string") {
       throw new Error("所选请求中包含无法转换的 HAR 条目（索引 " + index + "）。");
     }
+    let parsedUrl;
+    try { parsedUrl = new URL(entry.request.url); }
+    catch { throw new Error("所选请求包含无效 URL（索引 " + index + "）。"); }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error("所选请求仅支持 HTTP/HTTPS 协议（索引 " + index + "）。");
+    }
   }
   return {
     ...archive,
