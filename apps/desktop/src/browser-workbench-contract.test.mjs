@@ -86,11 +86,13 @@ test("HAR import requires a fresh request preview and submits only explicitly se
     "changing the HAR path must invalidate the old request inventory and selection");
   assert.match(module, /catch\(error\)\{convertStatus\.textContent="HAR 解析失败："\+error\.message;harInventory=null;harSelected\.clear\(\);harSelection\.hidden=true;convertStart\.disabled=true\}/,
     "a failed HAR preview must clear stale selections and disable conversion");
-  assert.match(server, /url\.pathname === "\/api\/har\/preview"/,
-    "the Workbench server must expose the HAR preview endpoint");
-  assert.match(server, /HAR 转换前必须先预览并明确选择请求/,
+  assert.ok(server.includes('createHarHttpRouteHandler({') && server.includes('await handleHarHttpRoute(req, res, url.pathname);'),
+    "the Workbench server must delegate HTTP requests to the HAR route handler");
+  assert.ok(harRoutes.includes('pathname === "/api/har/preview"'),
+    "the HAR route handler must expose the preview endpoint");
+  assert.ok(harRoutes.includes("HAR 转换前必须先预览并明确选择请求"),
     "the conversion API must reject HAR requests without explicit selection");
-  assert.match(server, /expectedSha256: body\.sourceSha256[\s\S]*?selectedIndices: body\.selectedIndices/,
+  assert.match(harRoutes, /expectedSha256: body\.sourceSha256[\s\S]*?selectedIndices: body\.selectedIndices/,
     "the conversion API must verify the preview hash and selected original indices");
   assert.ok(workspaceFiles.includes("export function inspectHarRequests"),
     "the request inventory must be parsed by the shared HAR inspection helper");
