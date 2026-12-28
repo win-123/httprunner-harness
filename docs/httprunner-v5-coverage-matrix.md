@@ -459,3 +459,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Selection now parses each chosen URL and independently enforces `http:` or `https:`; malformed URLs and unsupported schemes are rejected before a filtered HAR is written or passed to native `hrp convert`.
 - Added regression coverage for valid HTTPS, FTP, file, and malformed URL selections.
 - Source changes and tests are committed, but the full HAR/workspace test suite has not been executed on this audit branch. This is not runtime acceptance evidence.
+
+
+### HAR selection preserves full request payload — 2026-12-28
+
+- Added a focused selection-helper regression fixture with Authorization, Cookie headers and cookie records, repeated same-name headers, repeated/encoded query parameters, multipart form parameters and body text, response metadata, and HAR page/archive metadata.
+- The fixture asserts the selected entry's nested request/response structures are retained unchanged and that duplicate header entries are not collapsed during selection.
+- This validates the HAR inventory-selection/filtering boundary only. It does not prove that pinned native `hrp convert` preserves every authentication or multipart detail in its generated testcase or on the wire; that requires the real-engine fixture to be extended and executed.
+- The new test is committed but has not been run in a complete checkout or CI on this branch.
