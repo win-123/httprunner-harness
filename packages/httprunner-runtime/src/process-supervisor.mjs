@@ -18,7 +18,7 @@ async function stopChild(force=false){
  if(gracefulStdinStop){
   try{
    process.stdin.unpipe(child.stdin);
-   child.stdin.write("HTTPRUNNER_HARNESS_STOP\\n");
+   child.stdin.write("HTTPRUNNER_HARNESS_STOP\n");
    child.stdin.end();
   }catch{}
   if(await waitForClose(child,5000))return true;
