@@ -70,3 +70,51 @@ test("workspace file access rejects traversal, absolute paths, symlink escape an
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+
+test("HAR request inventory exposes safe request metadata and suggests noise without hiding it", async () => {
+  const { inspectHarRequests } = await import("../src/workspace-files.mjs");
+  const archive = { log: { version: "1.2", entries: [
+    { request: { method: "GET", url: "https://api.example.test/users?page=1" }, response: { status: 200, content: { mimeType: "application/json" } }, time: 24 },
+    { request: { method: "OPTIONS", url: "https://api.example.test/users" }, response: { status: 204 } },
+    { request: { method: "GET", url: "https://cdn.example.test/app.js" }, response: { status: 200 } },
+    { request: { method: "POST", url: "https://www.google-analytics.com/collect" }, response: { status: 204 } },
+    { request: { method: "GET", url: "not a url" } },
+    { request: { method: "GET" } },
+  ] } };
+  const result = inspectHarRequests(archive);
+  assert.equal(result.total, 6);
+  assert.equal(result.validCount, 4);
+  assert.equal(result.suggestedCount, 1);
+  assert.equal(result.requests[0].host, "api.example.test");
+  assert.equal(result.requests[0].status, 200);
+  assert.equal(result.requests[1].suggested, false);
+  assert.match(result.requests[1].suggestion, /OPTIONS/);
+  assert.equal(result.requests[2].suggested, false);
+  assert.equal(result.requests[3].suggested, false);
+  assert.equal(result.requests[4].valid, false);
+  assert.equal(result.requests[5].valid, false);
+});
+
+test("HAR selection preserves archive metadata and original request order", async () => {
+  const { selectHarEntries } = await import("../src/workspace-files.mjs");
+  const archive = { log: { version: "1.2", creator: { name: "Browser" }, entries: [
+    { request: { method: "GET", url: "https://example.test/one" } },
+    { request: { method: "POST", url: "https://example.test/two" } },
+    { request: { method: "DELETE", url: "https://example.test/three" } },
+  ] } };
+  const filtered = selectHarEntries(archive, [2, 0]);
+  assert.deepEqual(filtered.log.creator, archive.log.creator);
+  assert.deepEqual(filtered.log.entries, [archive.log.entries[0], archive.log.entries[2]]);
+  assert.throws(() => selectHarEntries(archive, []), /至少选择一个/);
+  assert.throws(() => selectHarEntries(archive, [1, 1]), /重复或越界/);
+  assert.throws(() => selectHarEntries(archive, [3]), /重复或越界/);
+  assert.throws(() => selectHarEntries(archive, [0, 1.5]), /重复或越界/);
+});
+
+test("HAR inspection and selection reject malformed archive shapes", async () => {
+  const { inspectHarRequests, selectHarEntries } = await import("../src/workspace-files.mjs");
+  assert.throws(() => inspectHarRequests("{"), /合法 JSON/);
+  assert.throws(() => inspectHarRequests({ log: {} }), /log.entries/);
+  assert.throws(() => selectHarEntries({ log: { entries: [] } }, [0]), /至少选择一个/);
+});
