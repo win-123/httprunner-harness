@@ -494,3 +494,14 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Important data limitation: HAR file parameters expose an optional string `value` but no per-file encoding metadata in the pinned upstream struct. A filename is not file content; arbitrary binary fidelity cannot be assumed. Missing content must require user reselection and must never become an empty placeholder upload.
 - Status: design/source verification only. Adapter implementation and real-engine multipart wire acceptance remain outstanding.
 - Upstream references: [request upload schema](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/step_request.go#L42-L58), [multipart encoder](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/internal/builtin/function.go#L158-L222).
+
+
+### Harness HAR multipart compatibility adapter implemented — 2026-12-28
+
+- Added `apps/workbench/src/har-multipart-adapter.mjs`: after native `hrp convert` succeeds, it matches selected HAR entries to generated HttpRunner steps in source order and augments only multipart requests with the native `request.upload` field.
+- The adapter materializes non-empty UTF-8 textual file values into per-run private temporary assets, preserves ordinary text fields, removes stale multipart Content-Type/Content-Length headers, and leaves boundary generation to HttpRunner.
+- It fails closed for absent file bytes, unverified binary encodings, duplicate field names, unsafe filename tokens, and unsupported upload-expression values. It never reads a HAR-provided local path or fabricates an empty file.
+- Workbench scheduling now runs the post-conversion adapter before marking the conversion complete and removes asset directories through the run cleanup lifecycle.
+- Added unit tests at `apps/workbench/src/har-multipart-adapter.test.mjs`; added a real-engine integration fixture that first proves the native upstream limitation, then applies the adapter and asserts multipart boundary, field name, filename, and captured file content on the local HTTP wire.
+- Added the unit test to the existing manual native integration workflow. No workflow triggers, desktop packaging, or build workflows were changed.
+- Status: implementation and test definitions committed; **tests not yet executed** on this branch. Real-engine multipart wire acceptance remains pending. Binary upload and missing HAR file bytes remain unsupported.
