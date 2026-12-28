@@ -48,7 +48,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
           item.cancel();
           return;
         }
-        const suggestedName = String(item.getFilename?.() || "download").replace(/[\\/]/g, "_").replace(/[\\u0000-\\u001f]/g, "_").slice(0, 180) || "download";
+        const suggestedName = String(item.getFilename?.() || "download").replace(/[\\/]/g, "_").replace(/[\u0000-\u001f\u007f]/g, "_").slice(0, 180) || "download";
         const choice = await dialog.showSaveDialog(ownerWindow, { defaultPath: suggestedName, title: "保存下载文件" });
         if (choice?.canceled || !choice?.filePath) {
           item.cancel();
