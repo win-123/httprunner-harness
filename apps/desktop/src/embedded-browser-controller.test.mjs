@@ -197,6 +197,7 @@ test("embedded browser denies device permissions and asks before saving download
   };
   await downloadHandler({}, item, h.guest);
   assert.equal(h.dialogCalls.length, 1);
+  assert.equal(h.dialogCalls[0][1].defaultPath, "report.pdf");
   assert.equal(savedPath, "/tmp/approved-download.pdf");
   assert.deepEqual(downloadEvents, ["pause", "set-path", "resume"]);
   assert.equal(cancelled, false);
