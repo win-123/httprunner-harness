@@ -38,6 +38,7 @@ test("installs and verifies the pinned pnpm with the managed Node/npm runtime", 
         const packageRoot = path.join(appDataDir, "agent-tools", "node_modules", "pnpm");
         return fakeChild("added pnpm", 0, async () => {
           await mkdir(path.join(packageRoot, "bin"), { recursive: true });
+          await mkdir(path.join(appDataDir, "agent-tools", "node_modules", ".bin"), { recursive: true });
           await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: MANAGED_PNPM_VERSION, bin: { pnpm: "bin/pnpm.cjs" } }));
           await writeFile(path.join(packageRoot, "bin", "pnpm.cjs"), "");
         });
@@ -59,6 +60,7 @@ test("reuses an already installed exact pnpm version without invoking npm", asyn
   const packageRoot = path.join(appDataDir, "agent-tools", "node_modules", "pnpm");
   try {
     await mkdir(path.join(packageRoot, "bin"), { recursive: true });
+    await mkdir(path.join(appDataDir, "agent-tools", "node_modules", ".bin"), { recursive: true });
     await writeFile(nodeExecutable, "");
     await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: MANAGED_PNPM_VERSION, bin: { pnpm: "bin/pnpm.cjs" } }));
     await writeFile(path.join(packageRoot, "bin", "pnpm.cjs"), "");
