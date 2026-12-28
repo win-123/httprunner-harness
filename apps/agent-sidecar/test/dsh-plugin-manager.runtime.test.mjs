@@ -19,13 +19,27 @@ function toolResultPayload(request) {
 }
 
 function messagesResponse(content, stopReason) {
-  return [
+  const events = [
     { type: "message_start", message: { id: "plugin-manager-runtime-test", model: "deepseek-v4-pro", usage: { input_tokens: 3, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: content },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: content.type === "text" ? { type: "text", text: "" } : content
+    }
+  ];
+  if (content.type === "text") {
+    events.push({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: content.text }
+    });
+  }
+  events.push(
     { type: "content_block_stop", index: 0 },
     { type: "message_delta", delta: { stop_reason: stopReason }, usage: { output_tokens: 1 } },
     { type: "message_stop" }
-  ].map(event => "event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n").join("");
+  );
+  return events.map(event => "event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n").join("");
 }
 
 test("real DSH SDK profile exposes plugin_manager and executes separately approved read-only inventories", async t => {
