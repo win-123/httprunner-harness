@@ -354,3 +354,10 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The fixture passes that filtered archive to the pinned native `hrp convert --from-har --to-yaml`, executes the generated testcase against the local HTTP fixture, and asserts that exactly the selected request reaches the server with its method, query, custom header, content type, and JSON body intact.
 - This adds a real-engine acceptance fixture for the selection-helper → native-converter boundary. It does not yet exercise the live Workbench HTTP preview/convert routes or the browser UI.
 - The fixture is committed on `audit/cli-compatibility`; no workflow run is associated with the commit yet. Treat it as implemented, not passed.
+
+
+## HAR HTTP route integration boundary — 2026-12-28
+
+- Extracted the two HAR endpoints into `apps/workbench/src/har-http-routes.mjs`; the Workbench server now delegates `POST /api/har/preview` and the HAR branch of `POST /api/convert` to this handler. Workspace containment, regular-file/20 MiB checks, SHA-256 freshness, explicit non-empty selection, temporary filtered HAR creation, native `hrp convert` argument construction, and cleanup ownership remain in the request path.
+- Added `apps/workbench/src/har-http-routes.test.mjs`, which starts a real local HTTP server around the extracted handler and sends HTTP requests. The cases assert preview inventory/digest, selected-entry-only temporary HAR contents passed to the conversion launcher, missing/empty selection rejection, stale digest conflict, traversal rejection, wrong extension rejection, and malformed HAR rejection.
+- This closes the extracted route-handler HTTP boundary, but it is **not** a full process-level test of the complete `server.mjs` listener, browser-driven UI, or the bundled native HttpRunner engine. The new tests have not been executed in this environment; no pass is claimed. Native `hrp convert` remains covered separately by the checked-in engine integration fixture, which also awaits CI for the current audit branch.
