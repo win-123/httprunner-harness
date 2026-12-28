@@ -518,6 +518,19 @@ function renderHistory(runs,archiveUsage=null){
         diagnostics.append(summary,body);item.append(diagnostics);
       }
     }
+    if(run.performanceSummary){
+      const p=run.performanceSummary;
+      const metric=value=>value===null||value===undefined?"—":String(value);
+      const section=document.createElement("div");section.className="run-item";
+      const heading=document.createElement("strong");heading.textContent="Boomer 压测统计";
+      const detail=document.createElement("div");detail.className="run-meta";
+      detail.textContent="并发用户 "+metric(p.users)+" · 时长 "+metric(p.durationSeconds)+" s · 请求 "+metric(p.totalRequests)+" · 失败 "+metric(p.failedRequests)+" · RPS "+metric(p.requestsPerSecond)+" · 失败/秒 "+metric(p.failuresPerSecond);
+      const latency=document.createElement("div");latency.className="run-meta";
+      latency.textContent="响应时间：中位数 "+metric(p.medianMs)+" ms · 平均 "+metric(p.averageMs)+" ms · 最小 "+metric(p.minMs)+" ms · 最大 "+metric(p.maxMs)+" ms · 内容 "+metric(p.contentSizeBytes)+" bytes";
+      const transactions=document.createElement("div");transactions.className="run-meta";
+      transactions.textContent="事务：成功 "+metric(p.transactionsPassed)+" · 失败 "+metric(p.transactionsFailed)+(p.totalRps!==null&&p.totalRps!==undefined?" · 实时 RPS "+metric(p.totalRps):"")+(p.failRatioPercent!==null&&p.failRatioPercent!==undefined?" · 实时失败率 "+metric(p.failRatioPercent)+"%":"");
+      section.append(heading,detail,latency,transactions);item.append(section);
+    }
     if(run.kind==="uixt"&&run.uixt){
       if(run.failureCategory){const category=document.createElement("div");category.className="run-meta";category.style.color="#ffbd80";category.textContent="失败分类："+({device_disconnected:"设备断开",timeout:"操作超时",mcp_error:"MCP 错误",user_cancelled:"用户取消",unknown:"原因未知"}[run.failureCategory]||run.failureCategory);item.append(category)}
       if(run.recoveryHint){const hint=document.createElement("div");hint.className="run-meta";hint.textContent="恢复建议："+run.recoveryHint;item.append(hint)}
