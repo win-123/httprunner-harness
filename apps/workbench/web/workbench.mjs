@@ -1925,7 +1925,7 @@ if (agentPanel && window.httprunnerAgent) {
     const target=dshPluginTarget.value;
     const kind=dshPluginTargetKind.value;
     const needsTarget=["install","enable","disable","remove"].includes(action);
-    if(needsTarget&&!target){dshPluginStatus.textContent="请填写精确安装规格，或从已安装插件列表复制精确标识。";dshPluginTarget.focus();return;}
+    if(needsTarget&&!target.trim()){dshPluginStatus.textContent="请填写精确安装规格，或从已安装插件列表复制精确标识。";dshPluginTarget.focus();return;}
     if(action==="remove"&&kind!=="bundle"){dshPluginStatus.textContent="当前 DSH 原生 plugin_manager 仅支持移除 Bundle；单个 Plugin 条目请先停用，或移除其所属 Bundle。";return;}
     if(!window.httprunnerAgent||typeof window.httprunnerAgent.prompt!=="function"){
       dshPluginStatus.textContent="原生 DSH 插件管理需要桌面安装版中的 AI Test Agent 已配置并启动。";
