@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("httprunnerAgent", Object.freeze({
     input,
     ...(sessionId === undefined ? {} : { sessionId }),
   }),
+  removeBundle: target => ipcRenderer.invoke("httprunner-agent:plugin:bundle:remove", { target }),
   getConfig: () => ipcRenderer.invoke("httprunner-agent:config:get"),
   saveConfig: config => ipcRenderer.invoke("httprunner-agent:config:save", config),
   clearConfig: () => ipcRenderer.invoke("httprunner-agent:config:clear"),
