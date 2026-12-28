@@ -376,3 +376,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - HAR preview now checks the byte count again after reading the file, in addition to the earlier file-stat check, so a file that grows between stat and read cannot bypass the 20 MiB cap.
 - Extended the HTTP route fixture with negative cases for duplicate, non-integer, negative, and out-of-range selected request indices; missing HAR files; and an oversized HAR file created as a sparse fixture.
 - The route tests now contain seven HTTP-level cases in total. They remain test source only: this environment did not execute Node, so no runtime pass is claimed. The complete Workbench server listener and the native HttpRunner engine are still not process-level accepted.
+
+### HAR scheduler rejection consistency — 2026-12-28
+
+- Source review found that `startCommand` inserted a run into the in-memory/history snapshot before calling `runScheduler.enqueue`. If the scheduler was already closed, enqueue threw synchronously, leaving an orphaned queued run even though the HAR route removed its temporary archive.
+- Reordered run registration and history persistence to occur only after the scheduler accepts the task. A rejected task is therefore not added to the run map or persisted as queued.
+- The HAR route now preserves an integer `error.statusCode` from the scheduler, so `RUN_SCHEDULER_CLOSED` is returned as HTTP 503 instead of being flattened to HTTP 400.
+- Updated the HTTP-level failure fixture to assert HTTP 503, the scheduler error code, and temporary HAR cleanup.
+- These changes are committed but not executed here. They are not a runtime pass; full Workbench process and native `hrp convert` acceptance remain pending.
