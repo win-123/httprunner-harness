@@ -7,7 +7,7 @@ import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } fr
 import { readWorkbenchAsset } from "./web-assets.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
-import { listWorkspaceFiles, readWorkspaceFile, inspectHarRequests } from "./workspace-files.mjs";
+import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
 import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
 import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
