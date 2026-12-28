@@ -42,7 +42,7 @@ export function registerAgentIpcHandlers({ ipcMain, getSupervisor, getApprovalBr
       authorize(event);
       const target = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.target : undefined;
       if (typeof target !== "string" || target.length > 214 || target !== target.trim()
-        || !/^(?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)) {
+        || !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)) {
         const error = new TypeError("DSH Bundle removal requires an exact npm package name without a version or URL.");
         error.code = "AGENT_PLUGIN_TARGET_INVALID";
         throw error;
