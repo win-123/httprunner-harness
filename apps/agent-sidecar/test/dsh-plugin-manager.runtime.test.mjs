@@ -41,15 +41,18 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
       try {
         const current = JSON.parse(body);
         requests.push(current);
-        const action = requests.length === 1 ? "list_plugins"
-          : requests.length === 2 ? "list_bundles" : undefined;
+        const previousPluginPage = requests.length === 2 ? toolResultPayload(current) : undefined;
+        const action = requests.length <= 2 ? "list_plugins"
+          : requests.length === 3 ? "list_bundles" : undefined;
+        const offset = requests.length === 2 ? previousPluginPage.nextOffset : 0;
+        if (requests.length === 2) assert.equal(typeof offset, "number", "first plugin page must return nextOffset");
         const call = action === undefined
           ? { type: "text", text: "native-plugin-manager-list-complete" }
           : {
             type: "tool_use",
-            id: "plugin-manager-" + action,
+            id: "plugin-manager-" + action + "-" + requests.length,
             name: "plugin_manager",
-            input: { action, offset: 0, limit: 100 }
+            input: { action, offset, limit: 1 }
           };
         response.writeHead(200, { "content-type": "text/event-stream" });
         response.end(messagesResponse(call, action === undefined ? "end_turn" : "tool_use"));
@@ -100,23 +103,25 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
     const result = await harness.run("Read the native plugin and bundle inventories.");
     assert.equal(result.finalResponse, "native-plugin-manager-list-complete");
     assert.equal(fixtureError, undefined);
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     const advertised = requests[0].tools.map(tool => tool.name);
     assert.ok(advertised.includes("plugin_manager"), "SDK profile must advertise native plugin_manager");
-    assert.equal(approvals.length, 2, "each native plugin_manager call must request its own approval");
+    assert.equal(approvals.length, 3, "each native plugin_manager call must request its own approval");
     for (const approval of approvals) {
       assert.equal(approval.toolName, "plugin_manager");
       assert.equal(approval.risk, "control");
     }
-    const plugins = toolResultPayload(requests[1]);
-    const bundles = toolResultPayload(requests[2]);
-    for (const inventory of [plugins, bundles]) {
-      assert.ok(Array.isArray(inventory.entries));
-      assert.equal(typeof inventory.total, "number");
-      assert.ok(Object.hasOwn(inventory, "nextOffset"));
-      assert.equal(inventory.nextOffset,
-        inventory.total > inventory.entries.length ? inventory.entries.length : null);
-    }
+    const firstPluginPage = toolResultPayload(requests[1]);
+    const secondPluginPage = toolResultPayload(requests[2]);
+    const firstBundlePage = toolResultPayload(requests[3]);
+    assert.equal(firstPluginPage.entries.length, 1);
+    assert.ok(firstPluginPage.total > 1);
+    assert.equal(firstPluginPage.nextOffset, 1);
+    assert.equal(secondPluginPage.entries.length, 1);
+    assert.equal(secondPluginPage.nextOffset, secondPluginPage.total > 2 ? 2 : null);
+    assert.ok(Array.isArray(firstBundlePage.entries));
+    assert.equal(typeof firstBundlePage.total, "number");
+    assert.equal(firstBundlePage.nextOffset, firstBundlePage.total > 1 ? 1 : null);
   } finally {
     await harness.close();
   }
