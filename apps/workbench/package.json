@@ -12,6 +12,7 @@
     "@httprunner-harness/performance": "0.2.0",
     "@httprunner-harness/results": "0.2.0",
     "yaml": "^2.8.1",
-    "proper-lockfile": "^4.1.2"
+    "proper-lockfile": "^4.1.2",
+    "@httprunner-harness/plugin-manager": "0.1.0"
   }
 }
