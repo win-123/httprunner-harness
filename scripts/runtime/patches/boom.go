@@ -166,6 +166,10 @@ var CmdBoom = &cobra.Command{
 			}
 		}
 
+		// Load generation must not emit per-iteration HttpRunner analytics traffic.
+		if err := os.Setenv("DISABLE_GA", "true"); err != nil {
+			return fmt.Errorf("disable HttpRunner telemetry during load test: %w", err)
+		}
 		testcasePath := hrp.TestCasePath(filepath.Clean(args[0]))
 		if _, err := os.Stat(string(testcasePath)); err != nil {
 			return fmt.Errorf("load testcase %q: %w", args[0], err)
