@@ -54,9 +54,59 @@ function parseMetricNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function parseBoomerStructuredMetrics(output) {
+  const prefix = "HTTPRUNNER_BOOMER_METRICS ";
+  const line = String(output || "").split(/\r?\n/).reverse().find(value => value.includes(prefix));
+  if (!line) return null;
+  let payload;
+  try { payload = JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)); } catch { return null; }
+  const total = payload?.stats_total;
+  if (!total || typeof total !== "object") return null;
+  const number = value => Number.isFinite(Number(value)) ? Number(value) : null;
+  const requests = number(total.num_requests) ?? 0;
+  const failures = number(total.num_failures) ?? 0;
+  const seconds = value => value && typeof value === "object" ? Object.keys(value).length : 0;
+  const requestSeconds = seconds(total.num_reqs_per_sec);
+  const failureSeconds = seconds(total.num_fail_per_sec);
+  const responseTimes = total.response_times && typeof total.response_times === "object" ? total.response_times : {};
+  const sortedBuckets = Object.keys(responseTimes).map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
+  let medianMs = null;
+  if (requests > 0) {
+    let position = Math.floor((requests - 1) / 2);
+    for (const bucket of sortedBuckets) {
+      const count = number(responseTimes[String(bucket)]) ?? 0;
+      if (position < count) { medianMs = bucket; break; }
+      position -= count;
+    }
+  }
+  const averageMs = requests > 0 ? (number(total.total_response_time) ?? 0) / requests : 0;
+  const rps = number(payload.total_rps) ?? (requestSeconds > 0 ? requests / requestSeconds : 0);
+  const failRatio = number(payload.total_fail_ratio) ?? (requests > 0 ? failures / requests : 0);
+  return {
+    users: number(payload.user_count),
+    durationSeconds: null,
+    totalRps: rps,
+    totalAverageResponseMs: averageMs,
+    failRatioPercent: failRatio * 100,
+    transactionsPassed: Math.max(0, requests - failures),
+    transactionsFailed: failures,
+    totalRequests: requests,
+    failedRequests: failures,
+    medianMs,
+    averageMs,
+    minMs: number(total.min_response_time),
+    maxMs: number(total.max_response_time),
+    contentSizeBytes: number(total.total_content_length),
+    requestsPerSecond: rps,
+    failuresPerSecond: failureSeconds > 0 ? failures / failureSeconds : 0,
+  };
+}
+
 export function parseBoomerOutput(output) {
   const text = String(output || "");
   if (!text.trim()) return null;
+  const structured = parseBoomerStructuredMetrics(text);
+  if (structured) return structured;
   const lines = text.split(/\r?\n/);
   const latestLiveLine = [...lines].reverse().find(line => /Users:\s*\d+/.test(line) && /Total RPS:/.test(line));
   const latestLive = latestLiveLine?.match(/Users:\s*(\d+).*?Total RPS:\s*([\d,.]+).*?Total Average Response Time:\s*([\d,.]+)ms.*?Total Fail Ratio:\s*([\d,.]+)%/);
