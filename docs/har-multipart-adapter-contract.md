@@ -1,0 +1,67 @@
+# HAR multipart compatibility adapter — implementation contract
+
+## Status
+
+Design verified against the exact HttpRunner source revision bundled by this repository:
+
+- Upstream commit: `47996ed22fb19dd911e382002cceb898a2897f06`
+- HAR conversion: `convert/from_har.go`
+- Request schema: `step_request.go`
+- Multipart runtime: `internal/builtin/function.go`
+
+This document is an implementation contract, not a claim that HAR multipart import is implemented or accepted.
+
+## Confirmed upstream behavior
+
+The pinned native HAR converter's `makeRequestBody()` handles JSON, URL-encoded form data, and plain text. Other MIME types fall through a TODO branch. In particular, `multipart/form-data` is not mapped into a request body or upload map.
+
+The pinned HttpRunner runtime does support multipart requests independently:
+
+- `Request.Upload` is serialized as `request.upload` in JSON/YAML.
+- `initUpload()` sets the multipart content type from the runtime-generated boundary and uses the multipart encoder as the request body.
+- `multipartEncoder()` accepts ordinary text fields and file paths.
+- A file item uses the form `@"<path>";type=<mime>;filename=<name>`.
+- The encoder reads the referenced file from disk when the testcase executes.
+
+Relevant pinned source:
+- [HAR body conversion](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/convert/from_har.go#L505-L540)
+- [Request upload field and initialization](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/step_request.go#L42-L58)
+- [Multipart encoder and file handling](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/internal/builtin/function.go#L79-L140)
+- [Multipart value parsing](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/internal/builtin/function.go#L158-L222)
+
+## Adapter boundary
+
+Keep `hrp convert --from-har` as the canonical converter. The Harness adapter should be a post-conversion compatibility step, not a fork or replacement converter.
+
+1. Continue to create the selected, digest-checked temporary HAR using the existing selection flow.
+2. Run the pinned native `hrp convert --from-har --to-yaml`.
+3. Inspect only selected HAR entries whose request `postData.mimeType` is `multipart/form-data`.
+4. Match generated testcase steps to their source HAR entries by deterministic selected-entry order, and fail closed if the counts or request identities do not match.
+5. Preserve all native-generated request fields. Add only the missing `request.upload` map and remove a stale literal multipart Content-Type header if present; HttpRunner itself must generate the boundary.
+6. Keep materialized file assets in a per-conversion asset directory under the workspace. Pass those paths into the run's existing cleanup lifecycle together with the temporary HAR. Do not leave generated assets after failed scheduling, cancellation, completion, or app shutdown.
+7. Do not rewrite or collapse repeated ordinary form fields silently. If the pinned `upload` map cannot represent the source field multiplicity, report the request as unsupported rather than dropping data.
+
+## HAR file-content safety
+
+HAR 1.2 `postData.params[]` exposes `name`, optional `value`, optional `fileName`, and optional `contentType`. The presence of `fileName` identifies a file parameter, but it does not prove that the export contains recoverable original bytes.
+
+- Never read a local path from a HAR field or treat `fileName` as a path.
+- Never fabricate an empty file when `value` is absent or empty.
+- Do not assume a JSON string in `value` is a lossless representation of arbitrary binary file bytes. The pinned HAR parameter struct has no per-file encoding field.
+- Until an explicit, verified encoding contract exists, binary file upload must be reported as requiring the original file to be attached/reselected by the user. A textual file value may only be supported under a documented UTF-8 interpretation and must be tested byte-for-byte.
+- Reject values that cannot be represented safely by the pinned encoder's semicolon-delimited upload expression; do not silently truncate or alter file names, paths, MIME types, or form fields.
+
+## Required tests before acceptance
+
+- Native converter still produces the expected testcase for the selected HAR request.
+- Adapter adds `request.upload` while preserving URL, method, headers other than generated multipart Content-Type, query, validators, and unrelated request fields.
+- A local HTTP capture proves the actual multipart boundary, text field, field name, filename, MIME type, and file bytes.
+- Missing file content produces an explicit incomplete/unsupported diagnostic and no empty upload artifact.
+- Unsafe filename/value and repeated-field cases fail closed with actionable diagnostics.
+- Multiple selected HAR entries retain source order and are mapped to the correct generated testcase.
+- Asset cleanup is verified on success, native conversion failure, adapter failure, scheduling failure, cancellation, and application shutdown.
+- Existing JSON, URL-encoded, plain-text HAR conversions and non-HAR conversions remain unchanged.
+
+## Current acceptance status
+
+Not implemented. The current native integration fixture intentionally guards the upstream limitation by asserting that native HAR multipart conversion does not produce a multipart request. No HAR multipart upload support should be advertised until the adapter and all required real-engine/wire-capture tests pass.
