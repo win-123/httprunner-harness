@@ -2287,7 +2287,7 @@ if (agentPanel && window.httprunnerAgent) {
     if(from==="har"&&(!harInventory||harInventory.inputPath!==inputPath||harSelected.size===0)){convertStatus.textContent="请先解析当前 HAR 文件，并至少选择一个请求。";return}
     convertStart.disabled=true;convertOutput.textContent="正在提交转换任务…";
     try{
-      const response=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath,from,to,...(from==="har"?{selectedIndices:[...harSelected].sort((a,b)=>a-b)}:{})})});
+      const response=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath,from,to,...(from==="har"?{sourceSha256:harInventory.sourceSha256,selectedIndices:[...harSelected].sort((a,b)=>a-b)}:{})})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"无法启动转换");
       convertStatus.textContent="转换任务已进入队列："+result.id+"；输出目录："+result.outputDirectory;
