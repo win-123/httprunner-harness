@@ -7,12 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { createManagedToolPathEnvironment, MANAGED_PNPM_VERSION, prepareManagedPnpm } from "./managed-pnpm.mjs";
 
-function fakeChild(output, code = 0) {
+function fakeChild(output, code = 0, beforeClose = async () => {}) {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
   child.kill = () => {};
-  queueMicrotask(() => {
+  queueMicrotask(async () => {
+    await beforeClose();
     if (output) child.stdout.write(output);
     child.emit("close", code, null);
   });
@@ -35,10 +36,11 @@ test("installs and verifies the pinned pnpm with the managed Node/npm runtime", 
       if (script === npmCli) {
         installs += 1;
         const packageRoot = path.join(appDataDir, "agent-tools", "node_modules", "pnpm");
-        return {
-          ...fakeChild("added pnpm"),
-          stdout: Object.assign(new PassThrough(), { _fake: true }),
-        };
+        return fakeChild("added pnpm", 0, async () => {
+          await mkdir(path.join(packageRoot, "bin"), { recursive: true });
+          await writeFile(path.join(packageRoot, "package.json"), JSON.stringify({ version: MANAGED_PNPM_VERSION, bin: { pnpm: "bin/pnpm.cjs" } }));
+          await writeFile(path.join(packageRoot, "bin", "pnpm.cjs"), "");
+        });
       }
       return fakeChild(MANAGED_PNPM_VERSION);
     };
