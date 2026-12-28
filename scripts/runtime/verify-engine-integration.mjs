@@ -2915,6 +2915,34 @@ teststeps:
     "adapted HAR upload must preserve the captured UTF-8 file bytes");
   await rm(multipartAdapter.cleanupDirectory, { recursive: true, force: true });
 
+  const harMultipartJsonConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-json", "--output-dir", workspace, harMultipartPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(harMultipartJsonConversion.status, "succeeded",
+    "native HAR multipart conversion must also support JSON testcase output");
+  const harMultipartJsonPath = path.join(workspace, "recording-multipart_test.json");
+  await access(harMultipartJsonPath);
+  const multipartJsonAdapter = await prepareHarMultipartAdapter({
+    workspaceDir: workspace,
+    harArchive: JSON.parse(await readFile(harMultipartPath, "utf8")),
+    outputPath: harMultipartJsonPath,
+    outputFormat: "json",
+  });
+  try {
+    assert.deepEqual(await multipartJsonAdapter.apply(), { adaptedRequests: 1, files: 1 });
+    uploadCaptures.length = 0;
+    await executeOverlay(harMultipartJsonPath, {}, true, 1, { expectedTeststeps: 1 });
+    assert.equal(uploadCaptures.length, 1, "adapted HAR JSON testcase must issue exactly one multipart upload");
+    assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i);
+    assert.equal(uploadCaptures[0].boundaryPresent, true);
+    assert.equal(uploadCaptures[0].fieldName, "attachment");
+    assert.equal(uploadCaptures[0].fileName, "har-upload.txt");
+    assert.equal(uploadCaptures[0].fileContent, harMultipartContent,
+      "adapted HAR JSON testcase must preserve the captured UTF-8 file bytes");
+  } finally {
+    await rm(multipartJsonAdapter.cleanupDirectory, { recursive: true, force: true });
+  }
+
   const harJsonConversion = await engine.executeCommand("convert", [
     "--from-har", "--to-json", "--output-dir", workspace, harSourcePath,
   ], { cwd: workspace, timeoutMs: 30000 });
