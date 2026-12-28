@@ -73,6 +73,13 @@ func (s *harnessBoomerStats) finish(elapsed int64, succeeded bool) {
 	if s.active == 0 { close(s.idle) }
 }
 
+func (s *harnessBoomerStats) release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active--
+	if s.active == 0 { close(s.idle) }
+}
+
 func (s *harnessBoomerStats) stop() {
 	s.mu.Lock()
 	s.stopping = true
@@ -187,11 +194,12 @@ var CmdBoom = &cobra.Command{
 			Weight: 1,
 			Fn: func() {
 				if !stats.begin() { return }
+				recorded := false
+				defer func() { if !recorded { stats.release() } }()
 				if boomLoopCount > 0 {
 					current := atomic.AddInt64(&iterations, 1)
 					if current > int64(boomLoopCount) {
 						atomic.AddInt64(&iterations, -1)
-						stats.finish(0, true)
 						time.Sleep(10 * time.Millisecond)
 						return
 					}
@@ -202,6 +210,7 @@ var CmdBoom = &cobra.Command{
 				err := runner.Run(&testcasePath)
 				elapsed := time.Since(started).Milliseconds()
 				stats.finish(elapsed, err == nil)
+				recorded = true
 				if err != nil {
 					loadGenerator.RecordFailure("API", filepath.Base(args[0]), elapsed, err.Error())
 				} else {
@@ -230,11 +239,13 @@ var CmdBoom = &cobra.Command{
 			loadGenerator.Quit()
 			return errors.New("Boomer did not initialize within 30 seconds")
 		}
+		runStarted := time.Now()
 		timer := time.NewTimer(time.Duration(boomRunTime) * time.Second)
 		select {
 		case <-timer.C:
 		case <-cmd.Context().Done():
 		}
+		runDuration := time.Since(runStarted).Seconds()
 		if !timer.Stop() {
 			select {
 			case <-timer.C:
@@ -250,11 +261,13 @@ var CmdBoom = &cobra.Command{
 		}
 		stats.wait()
 		finalMetrics, err := json.Marshal(map[string]interface{}{
+			"final": true,
 			"user_count": boomSpawnCount,
+			"duration_seconds": runDuration,
 			"stats_total": stats.snapshot(),
 		})
 		if err != nil { return fmt.Errorf("encode final Boomer metrics: %w", err) }
-		fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_FINAL %s\\n", finalMetrics)
+		fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_METRICS %s\n", finalMetrics)
 		if err := cmd.Context().Err(); err != nil {
 			return err
 		}
