@@ -3,10 +3,12 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
 import { createManagedToolPathEnvironment, prepareManagedPnpm } from "../../desktop/src/managed-pnpm.mjs";
+import { runDshPluginRemove } from "../../desktop/src/dsh-plugin-bundle-removal.mjs";
 
 function toolResultPayload(request) {
   const blocks = (request.messages ?? []).flatMap(message => message.content ?? []);
@@ -379,6 +381,62 @@ test("real DSH SDK profile installs and toggles a local bundle, then requires pr
   const profileManifest = JSON.parse(await readFile(profileManifestPath, "utf8"));
   assert.ok(profileManifest.dependencies?.[bundleName], "bundle dependency must remain until the required stopped-profile removal is performed");
   assert.ok(profileManifest.dsh?.profile?.bundles?.includes(bundleName), "bundle selection must remain unchanged after a refused live-profile removal");
+
+  // With the SDK profile fully stopped, remove the same installed Bundle through the pinned official DSH CLI.
+  const sidecarRequire = createRequire(new URL("../main.mjs", import.meta.url));
+  const dshPackageJsonPath = sidecarRequire.resolve("@deepseek-ai/dsh/package.json");
+  const dshPackageRoot = dirname(dshPackageJsonPath);
+  const dshPackage = JSON.parse(await readFile(dshPackageJsonPath, "utf8"));
+  assert.equal(dshPackage.version, "0.3.0-rc.4", "the CLI must match the pinned DSH SDK version");
+  const dshBin = typeof dshPackage.bin === "string" ? dshPackage.bin : dshPackage.bin?.dsh;
+  assert.equal(typeof dshBin, "string", "the pinned DSH package must declare its CLI entrypoint");
+  const cliEntrypoint = resolve(dshPackageRoot, dshBin);
+  assert.ok(cliEntrypoint.startsWith(dshPackageRoot + "/"), "the CLI entrypoint must remain inside the pinned DSH package");
+  const removal = await runDshPluginRemove({
+    nodeExecutable: process.execPath,
+    cliEntrypoint,
+    target: bundleName,
+    workspace: root,
+    dshHome,
+    env
+  });
+  assert.equal(removal.exitCode, 0, "official DSH CLI must remove the Bundle after the SDK Profile has stopped: " + removal.stderr);
+  const removedManifest = JSON.parse(await readFile(profileManifestPath, "utf8"));
+  assert.equal(removedManifest.dependencies?.[bundleName], undefined, "official removal must delete the Profile dependency");
+  assert.equal(removedManifest.dsh?.profile?.bundles?.includes(bundleName) ?? false, false,
+    "official removal must remove the Bundle from Profile selection");
+
+  // Restart the real SDK profile once more and verify the native inventory no longer contains the Bundle.
+  actions.push({ action: "list_bundles", offset: 0, limit: 100 });
+  harness = new DeepSeekHarness({
+    profile: "sdk",
+    cwd: root,
+    processCwd: root,
+    dshHome,
+    provider: "deepseek-official",
+    model: "deepseek-v4-pro",
+    env,
+    approvalRequests: true
+  });
+  try {
+    harness.client.start();
+    harness.client.onRequest(createHarnessApprovalRequestHandler({
+      requestApproval: async approval => {
+        approvals.push(approval);
+        return true;
+      }
+    }));
+    await harness.start();
+    const finalInventory = await harness.run("Only inspect the native DSH Bundle inventory using plugin_manager list_bundles. Do not modify anything.");
+    assert.ok(finalInventory && typeof finalInventory === "object");
+    assert.equal(fixtureError, undefined);
+    assert.equal(requests.length, actions.length + 2, "the restarted SDK profile must complete the final native inventory request");
+    assert.equal(approvals.length, actions.length, "the final native inventory query must receive its own approval");
+    assert.equal(findBundle(toolResults.at(-1)), undefined, "removed Bundle must be absent from the restarted SDK Profile's native inventory");
+  } finally {
+    await harness.close();
+    harness = undefined;
+  }
 });
 
 
