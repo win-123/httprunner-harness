@@ -53,6 +53,9 @@ import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from 
 export { summarizeDeviceConnection };
 import { summarizePerformance, buildBoomerArgs, parseBoomerOutput } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
+import { PluginManager } from "@httprunner-harness/plugin-manager";
+import { createPluginStateStore } from "./plugin-state-store.mjs";
+import { createPluginHttpRouteHandler } from "./plugin-http-routes.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -64,6 +67,7 @@ const USER_DATA_ROOT = process.env.HTTPRUNNER_HARNESS_DATA_DIR
     : process.platform === "darwin" ? path.join(os.homedir(), "Library", "Application Support", "HttpRunner Harness")
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "httprunner-harness"));
 const RUN_HISTORY_FILE = path.join(USER_DATA_ROOT, "run-history.json");
+const PLUGIN_STATE_FILE = path.join(USER_DATA_ROOT, "plugins.json");
 const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
 const REPORT_ARCHIVE_ROOT = path.join(USER_DATA_ROOT, "report-archives");
 const reportArchiveStore = createReportArchiveStore({ root: REPORT_ARCHIVE_ROOT });
@@ -80,6 +84,26 @@ const runScheduler = createRunScheduler({
 await reportArchiveStore.initialize();
 const testcaseSnapshotStore = createTestcaseSnapshotStore({ root: TESTCASE_SNAPSHOT_ROOT });
 await testcaseSnapshotStore.initialize();
+const pluginStateStore = createPluginStateStore({ filePath: PLUGIN_STATE_FILE });
+const persistedPluginState = await pluginStateStore.initialize();
+const pluginManager = new PluginManager({
+  hostApiVersion: "1",
+  runtimeVersion: "1.0.0",
+  enabledPluginIds: persistedPluginState.enabled,
+  persist: ({ id, enabled }) => pluginStateStore.setEnabled(id, enabled),
+  manifests: [
+    {
+      id: "httprunner.core", name: "HttpRunner 5.0 Runtime", version: "5.0.0",
+      apiVersion: "1", installation: "builtin", required: true,
+      capabilities: ["testcase.yaml", "testcase.json", "testcase.run", "performance.boomer", "mcp.tools"],
+    },
+    {
+      id: "keploy.converter", name: "Keploy Recording Converter", version: "0.1.0",
+      apiVersion: "1", installation: "builtin",
+      capabilities: ["recording.http.import", "testcase.yaml.export"],
+    },
+  ],
+});
 const UIXT_REQUEST_GUARD_FILE = path.join(USER_DATA_ROOT, "uixt-request-guard.json");
 const UIXT_WORKFLOW_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-workflow-history.json");
 const UIXT_ISSUE_HISTORY_FILE = path.join(USER_DATA_ROOT, "uixt-issues.json");
@@ -1120,6 +1144,7 @@ const handleRuntimeHttpRoute = createRuntimeHttpRouteHandler({
   getRuntimeInitializationController,
   getApplicationServiceLifecycle,
 });
+const handlePluginHttpRoute = createPluginHttpRouteHandler({ pluginManager });
 
 const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
@@ -1128,6 +1153,8 @@ const server = http.createServer(async (req, res) => {
   try {
     const runtimeRoute = await handleRuntimeHttpRoute(req.method, url.pathname);
     if (runtimeRoute) return json(res, runtimeRoute.statusCode, runtimeRoute.body);
+    const pluginRoute = await handlePluginHttpRoute(req.method, url.pathname);
+    if (pluginRoute) return json(res, pluginRoute.statusCode, pluginRoute.body);
     if (req.method === "GET" && url.pathname === "/api/health") return json(res, 200, createWorkbenchHealthResponse());
     if (req.method === "GET" && url.pathname === "/api/workflows") return json(res, 200, { workflows: await listStoredWorkflows(WORKFLOW_STORAGE_ROOT) });
     if (req.method === "GET" && url.pathname === "/api/workflow-capabilities") {
