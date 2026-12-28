@@ -67,3 +67,34 @@ test("embedded browser defaults web permissions to denied and routes downloads t
   for (const item of ["setPermissionRequestHandler", "setPermissionCheckHandler", '"will-download"', "showSaveDialog", "item.setSavePath(choice.filePath)", "item.cancel()"]) assert.ok(controller.includes(item));
   assert.ok(main.includes("dialog,\n      getWindow: () => mainWindow"));
 });
+
+test("HAR import requires a fresh request preview and submits only explicitly selected entries", async () => {
+  const module = await read("apps/workbench/web/workbench.mjs");
+  const server = await read("apps/workbench/src/server.mjs");
+  const workspaceFiles = await read("apps/workbench/src/workspace-files.mjs");
+  const harConversion = await read("apps/workbench/src/har-conversion.mjs");
+  for (const item of [
+    'id="harPreview"', 'id="harSelection"', 'id="harFilterText"',
+    'id="harFilterMethod"', 'id="harFilterType"', 'id="harSelectVisible"',
+    'id="harDeselectVisible"', 'id="harSelectSuggested"', 'id="harRequestList"',
+    '/api/har/preview', 'sourceSha256:harInventory.sourceSha256',
+    'selectedIndices:[...harSelected].sort((a,b)=>a-b)',
+    'HAR 文件路径已变化，请重新解析请求。',
+  ]) assert.ok(module.includes(item), "HAR request selection UI must retain " + item);
+  assert.match(module, /convertInput\.addEventListener\("input",\(\)=>\{[\s\S]*?harInventory=null;harSelected\.clear\(\)/,
+    "changing the HAR path must invalidate the old request inventory and selection");
+  assert.match(module, /catch\(error\)\{convertStatus\.textContent="HAR 解析失败："\+error\.message;harInventory=null;harSelected\.clear\(\);harSelection\.hidden=true;convertStart\.disabled=true\}/,
+    "a failed HAR preview must clear stale selections and disable conversion");
+  assert.match(server, /url\.pathname === "\/api\/har\/preview"/,
+    "the Workbench server must expose the HAR preview endpoint");
+  assert.match(server, /HAR 转换前必须先预览并明确选择请求/,
+    "the conversion API must reject HAR requests without explicit selection");
+  assert.match(server, /expectedSha256: body\.sourceSha256[\s\S]*?selectedIndices: body\.selectedIndices/,
+    "the conversion API must verify the preview hash and selected original indices");
+  assert.ok(workspaceFiles.includes("export function inspectHarRequests"),
+    "the request inventory must be parsed by the shared HAR inspection helper");
+  assert.ok(workspaceFiles.includes("export function selectHarEntries"),
+    "the selected HAR archive must be built by the shared selection helper");
+  assert.ok(harConversion.includes("HAR_SOURCE_CHANGED"),
+    "the conversion helper must reject a HAR changed after preview");
+});
