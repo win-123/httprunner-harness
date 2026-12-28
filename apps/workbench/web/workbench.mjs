@@ -1949,7 +1949,7 @@ if (agentPanel && window.httprunnerAgent) {
       disable:kind==="plugin"
         ?"先调用 DSH 原生 plugin_manager action=list_plugins 并按 offset/limit 完整分页；只有当 target 与清单中的 entry ID 完全一致且唯一匹配时，才调用 action=set_plugin，target="+quoted+"，enabled=false。若不存在或匹配不唯一，停止操作并报告，不得猜测或修改其他目标。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。"
         :"先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset/limit 完整分页；只有当 target 与清单中的 Bundle 包名完全一致且唯一匹配时，才调用 action=set_bundle，target="+quoted+"，enabled=false。若不存在或匹配不唯一，停止操作并报告，不得猜测或修改其他 Bundle。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。",
-      remove:"先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset/limit 完整分页；只有当 target 与清单中的 Bundle 包名完全一致且唯一匹配时，才调用 action=remove_bundle，target="+quoted+"。若不存在或匹配不唯一，停止操作并报告，不得猜测或移除其他包。移除后再次调用 list_bundles，确认目标 Bundle 已从 Profile 清单消失。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查仍存在，明确报告未移除，不得声称成功。"
+      remove:"先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset/limit 完整分页；只有当 target 与清单中的 Bundle 包名完全一致且唯一匹配时，才调用 action=remove_bundle，target="+quoted+"。若不存在或匹配不唯一，停止操作并报告，不得猜测或移除其他包。若工具返回 application=failed 且 error.code=stop-profile，必须如实说明当前 SDK Profile 仍在运行、原生工具拒绝移除；严格遵循 nextStep，先停止 DSH Profile，再通过 DSH 指定的原生移除流程完成操作。当前 Agent 会话不得谎称已停止自身、不得重复调用 remove_bundle，也不得声称移除成功。只有在 Profile 已停止后完成移除，并在重新启动 Profile 后再次调用 list_bundles 确认目标消失，才可报告完成。返回工具结果的 application、error、nextStep 和复查结果；若未实际调用工具或复查仍存在，明确报告未移除，不得声称成功。"
     };
     const buttons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove"].map(id=>pluginPanel.querySelector("#"+id));
     buttons.forEach(button=>button.disabled=true);
@@ -1958,7 +1958,7 @@ if (agentPanel && window.httprunnerAgent) {
     try{
       const result=await window.httprunnerAgent.prompt(instructions[action]);
       dshPluginOutput.textContent=typeof result?.finalResponse==="string"?result.finalResponse:JSON.stringify(result,null,2);
-      dshPluginStatus.textContent=result?.finishReason==="error"?"DSH 操作返回错误，请查看诊断信息。":"Agent 已返回文本结果；这不代表插件操作成功。请核对原生工具 application、nextStep 和复查清单；restart-required 表示需按提示重启后再刷新验证。";
+      dshPluginStatus.textContent=result?.finishReason==="error"?"DSH 操作返回错误，请查看诊断信息。":"Agent 已返回文本结果；这不代表插件操作成功。请核对原生工具 application、error、nextStep 和复查清单；restart-required 表示需按提示重启后再刷新验证；stop-profile 表示当前 Profile 必须先停止，原生移除操作尚未执行。";
     }catch(error){
       dshPluginStatus.textContent="DSH 原生插件操作失败："+error.message;
       dshPluginOutput.textContent=error.stack||error.message;
