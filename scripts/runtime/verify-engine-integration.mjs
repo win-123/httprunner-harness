@@ -2998,7 +2998,7 @@ teststeps:
   // for third-party plugin imports, not merely the application-wide runtime.
   const pytestPluginProject = path.join(workspace, "pytest-plugin-project");
   await mkdir(pytestPluginProject, { recursive: true });
-  await writeFile(path.join(pytestPluginProject, "requirements.txt"), "six==1.16.0\\npytest==8.3.5\\n");
+  await writeFile(path.join(pytestPluginProject, "requirements.txt"), "six==1.16.0\npytest==8.3.5\n");
   const pytestPluginProjectRequirements = await projectPythonEnvironmentManager.inspect(pytestPluginProject);
   const pytestPluginProjectEnvironment = await projectPythonEnvironmentManager.install(pytestPluginProject, {
     expectedSha256: pytestPluginProjectRequirements.sha256,
@@ -3011,7 +3011,7 @@ teststeps:
     "def pytest_sessionstart(session):",
     "    Path('pytest-project-plugin-loaded.txt').write_text(six.__version__, encoding='utf-8')",
     "",
-  ].join("\\n"), "utf8");
+  ].join("\n"), "utf8");
   let pytestProjectPluginPython = null;
   let pytestProjectPluginOutput = "";
   const pytestProjectPluginExecution = await engine.executeCommand("pytest", [
