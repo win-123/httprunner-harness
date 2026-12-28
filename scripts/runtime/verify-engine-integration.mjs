@@ -2906,7 +2906,7 @@ teststeps:
   uploadCaptures.length = 0;
   await executeOverlay(harMultipartYamlPath, {}, true, 1, { expectedTeststeps: 1 });
   assert.equal(uploadCaptures.length, 1, "adapted HAR testcase must issue exactly one multipart upload");
-  assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i,
+  assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\s*boundary=/i,
     "HttpRunner must generate the multipart content type and boundary");
   assert.equal(uploadCaptures[0].boundaryPresent, true);
   assert.equal(uploadCaptures[0].fieldName, "attachment");
