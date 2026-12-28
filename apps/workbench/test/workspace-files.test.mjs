@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, symlink, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, symlink, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -117,4 +117,57 @@ test("HAR inspection and selection reject malformed archive shapes", async () =>
   assert.throws(() => inspectHarRequests("{"), /合法 JSON/);
   assert.throws(() => inspectHarRequests({ log: {} }), /log.entries/);
   assert.throws(() => selectHarEntries({ log: { entries: [] } }, [0]), /至少选择一个/);
+});
+
+
+test("HAR conversion writes only selected entries and returns a cleanup path", async () => {
+  const { createSelectedHarTempFile } = await import("../src/har-conversion.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-har-convert-"));
+  const archive = { log: { version: "1.2", creator: { name: "Browser" }, entries: [
+    { request: { method: "GET", url: "https://api.example.test/keep" } },
+    { request: { method: "GET", url: "https://analytics.example.test/drop" } },
+    { request: { method: "POST", url: "https://api.example.test/also-keep" } },
+  ] } };
+  const sourceBytes = Buffer.from(JSON.stringify(archive));
+  const sourceSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+  let prepared;
+  try {
+    prepared = await createSelectedHarTempFile({
+      workspaceDir: root,
+      sourceBytes,
+      expectedSha256: sourceSha256,
+      selectedIndices: [2, 0],
+    });
+    assert.equal(prepared.selectedCount, 2);
+    const filtered = JSON.parse(await readFile(prepared.path, "utf8"));
+    assert.deepEqual(filtered.log.creator, archive.log.creator);
+    assert.deepEqual(filtered.log.entries, [archive.log.entries[0], archive.log.entries[2]]);
+    assert.equal(path.dirname(prepared.path), root);
+    assert.match(path.basename(prepared.path), /^\.httprunner-har-[0-9a-f-]+\.har$/);
+  } finally {
+    if (prepared?.path) await rm(prepared.path, { force: true });
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("HAR conversion rejects stale preview hashes and invalid selections without creating temp files", async () => {
+  const { createSelectedHarTempFile } = await import("../src/har-conversion.mjs");
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-har-stale-"));
+  const sourceBytes = Buffer.from(JSON.stringify({ log: { entries: [
+    { request: { method: "GET", url: "https://example.test/one" } },
+  ] } }));
+  try {
+    await assert.rejects(
+      createSelectedHarTempFile({ workspaceDir: root, sourceBytes, expectedSha256: "stale", selectedIndices: [0] }),
+      error => error.code === "HAR_SOURCE_CHANGED",
+    );
+    const sourceSha256 = crypto.createHash("sha256").update(sourceBytes).digest("hex");
+    await assert.rejects(
+      createSelectedHarTempFile({ workspaceDir: root, sourceBytes, expectedSha256: sourceSha256, selectedIndices: [] }),
+      /至少选择一个/,
+    );
+    assert.deepEqual(await (await import("node:fs/promises")).readdir(root), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
