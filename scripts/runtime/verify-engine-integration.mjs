@@ -4153,7 +4153,7 @@ teststeps:
   assert.equal(cancelledBoomerResult.status, "cancelled", "stopping Boomer must terminate the native CLI: " + cancelledBoomerOutput.slice(-12000));
   assert.ok(boomerCancelElapsedMs < 15000, "stopping Boomer must not wait for the configured 60-second duration");
   assert.ok(boomerRequests.length > requestsBeforeCancellation, "the cancellable Boomer run must reach the local mock API before stopping");
-  assert.ok(cancelledBoomerOutput.includes('"final":true'), "cancelled Boomer runs must emit their final cumulative metrics");
+  assert.ok(cancelledBoomerOutput.includes('"final":true'), "cancelled Boomer runs must emit their final cumulative metrics: " + cancelledBoomerOutput.slice(-12000));
   const finalBoomerLine = cancelledBoomerOutput.split(/\r?\n/).filter(line => line.startsWith("HTTPRUNNER_BOOMER_METRICS ") && line.includes('"final":true')).at(-1);
   const finalBoomerMetrics = JSON.parse(finalBoomerLine.slice("HTTPRUNNER_BOOMER_METRICS ".length));
   assert.equal(finalBoomerMetrics.stats_total.total_content_length, undefined, "final metrics must not claim response bytes that HttpRunner did not measure");
