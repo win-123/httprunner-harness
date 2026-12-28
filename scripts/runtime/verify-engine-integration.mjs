@@ -369,6 +369,24 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       assert.equal(summary.totals.teststeps.total, options.expectedTeststeps,
         `HttpRunner report must record ${options.expectedTeststeps} executed step(s) for ${path.basename(testcasePath)}; raw summary: ${JSON.stringify(summary.raw)}`);
     }
+    if (options.expectedHttpStat === true) {
+      const records = summary.raw?.details?.flatMap(detail => detail.records ?? []) ?? [];
+      assert.equal(records.length, summary.totals.teststeps.total,
+        `HttpRunner summary must retain one record per executed step when --http-stat is enabled; raw summary: ${JSON.stringify(summary.raw)}`);
+      const httpStat = records[0]?.httpstat;
+      assert.ok(httpStat && typeof httpStat === "object" && !Array.isArray(httpStat),
+        `HttpRunner --http-stat must persist per-step httpstat data in hrp_summary.json; raw summary: ${JSON.stringify(summary.raw)}`);
+      const expectedKeys = [
+        "DNSLookup", "TCPConnection", "TLSHandshake", "ServerProcessing", "ContentTransfer",
+        "NameLookup", "Connect", "Pretransfer", "StartTransfer", "Total",
+      ];
+      for (const key of expectedKeys) {
+        assert.ok(Number.isInteger(httpStat[key]) && httpStat[key] >= 0,
+          `HttpRunner --http-stat summary field ${key} must be a non-negative integer; httpstat: ${JSON.stringify(httpStat)}`);
+      }
+      assert.ok(httpStat.Total > 0,
+        `HttpRunner --http-stat must record positive total request latency; httpstat: ${JSON.stringify(httpStat)}`);
+    }
     assert.equal(summary.success, expectedSuccess,
       `Unexpected HttpRunner testcase result for ${path.basename(testcasePath)}: ${summary.status}; failed steps: ${summary.totals.teststeps.failed}; raw summary: ${JSON.stringify(summary.raw)}; output: ${output.slice(-12000)}`);
     if (!expectedSuccess) assert.ok(summary.totals.teststeps.failed > 0, "the negative testcase must contain a real failed validation");
@@ -2043,9 +2061,8 @@ teststeps:
   const logJsonSummaries = await findSummaryFiles(workspace);
   assert.ok(logJsonSummaries.length, "--log-json testcase must retain its requested --save-tests summary");
 
-  // Verify --http-stat emits the real per-request latency trace and does not
-  // alter request execution. The pinned engine's httpstat logger exposes its
-  // structured duration map alongside the human-readable phase breakdown.
+  // Verify --http-stat emits the human-readable trace and persists the
+  // complete per-request duration map in the native hrp_summary.json record.
   const httpStatMarker = "http-stat-real-request-91bd42";
   const httpStatPath = path.join(workspace, "http-stat.yaml");
   await writeFile(httpStatPath, `config:
@@ -2066,6 +2083,7 @@ teststeps:
     expectedTeststeps: 1,
     runArgs: ["--http-stat"],
     requiredOutput: ["HTTP latency statistics", "httpstat(ms)", "Total"],
+    expectedHttpStat: true,
   });
   assert.deepEqual(requestShapeCaptures.slice(httpStatCaptureStart).map(item => item.query.source),
     [httpStatMarker], "HttpRunner --http-stat must execute the HTTP request exactly once");
