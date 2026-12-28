@@ -2122,6 +2122,44 @@ teststeps:
     ["continue-alias-first", "continue-alias-second"],
     "HttpRunner -c must behave identically to --continue-on-failure");
 
+  // Exercise native hrp run cancellation through the same AbortSignal path
+  // used by the Workbench Stop action. The fixture must have reached the
+  // local server before cancellation, and the process must report cancelled.
+  const runCancelPath = path.join(workspace, "run-cancel.yaml");
+  await writeFile(runCancelPath, `config:
+  name: cancel native HttpRunner run
+  base_url: ${baseUrl}
+teststeps:
+  - name: slow request interrupted by user
+    request:
+      method: GET
+      url: /slow
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+  const runCancelController = new AbortController();
+  const runCancelCaptureStart = slowRequestCaptures.length;
+  let runCancelTimer;
+  let runCancelOutput = "";
+  let runCancelResult;
+  try {
+    const runCancelPromise = engine.executeCommand("run", [
+      path.relative(workspace, runCancelPath).split(path.sep).join("/"),
+    ], {
+      cwd: workspace, timeoutMs: 30000, signal: runCancelController.signal,
+      onOutput: event => { runCancelOutput = (runCancelOutput + event.text).slice(-256 * 1024); },
+    });
+    runCancelTimer = setTimeout(() => runCancelController.abort(), 250);
+    runCancelResult = await runCancelPromise;
+  } finally {
+    if (runCancelTimer) clearTimeout(runCancelTimer);
+  }
+  assert.equal(runCancelResult.status, "cancelled",
+    "stopping a native hrp run must terminate the process as cancelled: " + runCancelOutput.slice(-8000));
+  assert.ok(slowRequestCaptures.length > runCancelCaptureStart,
+    "the cancellable native hrp run must reach the local HTTP fixture before stopping");
   // Verify --case-timeout at the upstream runner's testcase-step boundary.
   // HttpRunner checks the case timer before each step (not while a step is in
   // flight), so the slow first request completes and the second step must not run.
