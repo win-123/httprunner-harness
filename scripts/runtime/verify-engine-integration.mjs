@@ -352,6 +352,10 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       assert.equal(result.exitCode, options.expectedExitCode,
         `HttpRunner must return exit code ${options.expectedExitCode} for ${path.basename(testcasePath)}; output: ${output.slice(-8000)}`);
     }
+    if (options.expectedNonZeroExitCode === true) {
+      assert.ok(Number.isInteger(result.exitCode) && result.exitCode !== 0,
+        `HttpRunner must return a non-zero exit code for ${path.basename(testcasePath)}; result: ${JSON.stringify(result)}`);
+    }
     const summaries = await findSummaryFiles(workspace);
     assert.ok(summaries.length, `HttpRunner did not create hrp_summary.json for ${path.basename(testcasePath)}. Output: ${output.slice(-4000)}`);
     const newest = await Promise.all(summaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
@@ -2039,6 +2043,8 @@ teststeps:
   const captureStart = requestShapeCaptures.length;
   await executeOverlay(continueOnFailurePath, {}, false, 1, {
     expectedTeststeps: 2,
+    allowFailedProcess: true,
+    expectedNonZeroExitCode: true,
     runArgs: ["--continue-on-failure"],
   });
   const continuedRequests = requestShapeCaptures.slice(captureStart);
@@ -2073,6 +2079,8 @@ teststeps:
   const aliasCaptureStart = requestShapeCaptures.length;
   await executeOverlay(continueOnFailureAliasPath, {}, false, 1, {
     expectedTeststeps: 2,
+    allowFailedProcess: true,
+    expectedNonZeroExitCode: true,
     runArgs: ["-c"],
   });
   assert.deepEqual(requestShapeCaptures.slice(aliasCaptureStart).map(item => item.query.source),
