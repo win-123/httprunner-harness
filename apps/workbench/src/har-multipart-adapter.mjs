@@ -23,6 +23,12 @@ function normalizeMimeType(value) {
   if (!/^[A-Za-z0-9!#^_.+-]+\/[A-Za-z0-9!#^_.+-]+$/.test(mediaType)) {
     fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
   }
+  const charset = typeof value === "string"
+    ? value.split(";").slice(1).map(part => part.trim()).find(part => /^charset=/i.test(part))
+    : null;
+  if (charset && !/^charset=["']?utf-?8["']?$/i.test(charset)) {
+    fail("HAR multipart 文件声明了非 UTF-8 字符集；当前适配器不能保证文件字节无损。");
+  }
   return mediaType;
 }
 function readTestcaseDocument(source, format) {
