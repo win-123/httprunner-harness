@@ -285,7 +285,51 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
     harness = undefined;
   }
 
-  // Restart the real SDK profile before checking persisted disabled state and removing the bundle.
+  // Restart the real SDK profile, verify disabled state, re-enable the bundle, and verify the new inventory.
+  actions.push(
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "set_bundle", target: bundleName, enabled: true },
+    { action: "list_bundles", offset: 0, limit: 100 }
+  );
+  harness = new DeepSeekHarness({
+    profile: "sdk",
+    cwd: root,
+    processCwd: root,
+    dshHome,
+    provider: "deepseek-official",
+    model: "deepseek-v4-pro",
+    env,
+    approvalRequests: true
+  });
+  try {
+    harness.client.start();
+    harness.client.onRequest(createHarnessApprovalRequestHandler({
+      requestApproval: async approval => {
+        approvals.push(approval);
+        return true;
+      }
+    }));
+    await harness.start();
+    const restartedResult = await harness.run("After restarting the SDK profile, verify the disabled bundle is still disabled, re-enable it, and verify the resulting inventory. Do not install any other package.");
+    assert.ok(restartedResult && typeof restartedResult === "object");
+    assert.equal(fixtureError, undefined);
+    assert.equal(requests.length, actions.length + 2, "both SDK processes must complete their tool calls and final responses");
+    assert.equal(approvals.length, actions.length, "every native plugin_manager call across both processes must receive its own approval");
+    assert.equal(findBundle(toolResults[7])?.enabled, false, "disabled bundle state must survive an SDK profile restart");
+    assert.ok(["applied", "restart-required"].includes(toolResults[8]?.application),
+      "re-enabling a bundle must report an authoritative application state: " + JSON.stringify(toolResults[8]));
+    assert.equal(toolResults[8]?.changed, true, "re-enabling the previously disabled bundle must change Profile state");
+    assert.equal(findBundle(toolResults[9])?.enabled, true, "re-enabled bundle state must appear in the fresh native inventory");
+
+    const enabledManifest = JSON.parse(await readFile(join(dshHome, "profiles", "sdk", "package.json"), "utf8"));
+    assert.ok(enabledManifest.dsh?.profile?.bundles?.includes(bundleName),
+      "re-enabled bundle must be restored to the persisted Profile bundle selection");
+  } finally {
+    await harness.close();
+    harness = undefined;
+  }
+
+  // Restart again to prove the enabled selection persists, then remove the bundle.
   actions.push(
     { action: "list_bundles", offset: 0, limit: 100 },
     { action: "remove_bundle", target: bundleName },
@@ -310,15 +354,15 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
       }
     }));
     await harness.start();
-    const restartedResult = await harness.run("After restarting the SDK profile, verify the disabled bundle is still disabled, remove it, and verify it is absent. Do not install any other package.");
-    assert.ok(restartedResult && typeof restartedResult === "object");
+    const removedResult = await harness.run("After restarting the SDK profile again, verify the re-enabled bundle is still enabled, remove it, and verify it is absent. Do not install any other package.");
+    assert.ok(removedResult && typeof removedResult === "object");
     assert.equal(fixtureError, undefined);
-    assert.equal(requests.length, actions.length + 2, "both SDK processes must complete their tool calls and final responses");
-    assert.equal(approvals.length, actions.length, "every native plugin_manager call across both processes must receive its own approval");
-    assert.equal(findBundle(toolResults[7])?.enabled, false, "disabled bundle state must survive an SDK profile restart");
-    assert.equal(findBundle(toolResults[9]), undefined, "removed bundle must disappear from the post-removal inventory");
-    assert.ok(["applied", "restart-required"].includes(toolResults[8]?.application),
-      "remove_bundle must report an authoritative application state: " + JSON.stringify(toolResults[8]));
+    assert.equal(requests.length, actions.length + 3, "all three SDK processes must complete their tool calls and final responses");
+    assert.equal(approvals.length, actions.length, "every native plugin_manager call across all three processes must receive its own approval");
+    assert.equal(findBundle(toolResults[10])?.enabled, true, "re-enabled bundle state must survive a second SDK profile restart");
+    assert.ok(["applied", "restart-required"].includes(toolResults[11]?.application),
+      "remove_bundle must report an authoritative application state: " + JSON.stringify(toolResults[11]));
+    assert.equal(findBundle(toolResults[12]), undefined, "removed bundle must disappear from the post-removal inventory");
   } finally {
     await harness.close();
     harness = undefined;
