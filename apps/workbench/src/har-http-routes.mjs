@@ -4,6 +4,29 @@ import crypto from "node:crypto";
 import { inspectHarRequests } from "./workspace-files.mjs";
 import { createSelectedHarTempFile } from "./har-conversion.mjs";
 
+const MAX_INPUT_BYTES = 20 * 1024 * 1024;
+
+function isSafeWorkspaceRelativePath(inputPath) {
+  return typeof inputPath === "string"
+    && inputPath.length > 0
+    && inputPath.length <= 1024
+    && !inputPath.includes(String.fromCharCode(0))
+    && !path.isAbsolute(inputPath)
+    && !inputPath.split(/[\\\\/]/).includes("..");
+}
+
+async function resolveWorkspaceFile(workspace, workspaceReal, inputPath) {
+  const inputReal = await realpath(path.resolve(workspace, inputPath));
+  if (!inputReal.startsWith(workspaceReal + path.sep)) {
+    throw new Error("输入文件必须位于当前项目目录内。");
+  }
+  const info = await stat(inputReal);
+  if (!info.isFile() || info.size > MAX_INPUT_BYTES) {
+    throw new Error("输入必须是小于 20 MiB 的普通文件。");
+  }
+  return inputReal;
+}
+
 export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startCommand }) {
   if (typeof getWorkspace !== "function" || typeof readJson !== "function"
     || typeof json !== "function" || typeof startCommand !== "function") {
@@ -16,24 +39,13 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
         const workspace = getWorkspace();
         const body = await readJson(req, 16 * 1024);
         const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes(String.fromCharCode(0))
-          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
+        if (!isSafeWorkspaceRelativePath(inputPath)
           || path.extname(inputPath).toLowerCase() !== ".har") {
           return json(res, 400, { error: "请选择工作区内有效的 .har 文件路径。" });
         }
         const workspaceReal = await realpath(workspace);
-        const inputReal = await realpath(path.resolve(workspace, inputPath));
-        if (!inputReal.startsWith(workspaceReal + path.sep)) {
-          return json(res, 400, { error: "HAR 文件必须位于当前项目目录内。" });
-        }
-        const inputInfo = await stat(inputReal);
-        if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) {
-          return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
-        }
+        const inputReal = await resolveWorkspaceFile(workspace, workspaceReal, inputPath);
         const harBytes = await readFile(inputReal);
-        if (harBytes.length > 20 * 1024 * 1024) {
-          return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
-        }
         const inventory = inspectHarRequests(harBytes.toString("utf8"));
         const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
         return json(res, 200, { inputPath, sourceSha256, ...inventory });
@@ -56,8 +68,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           json: [".json"], yaml: [".yaml", ".yml"], har: [".har"],
           postman: [".json"], curl: [".txt", ".curl"],
         };
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes(String.fromCharCode(0))
-          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
+        if (!isSafeWorkspaceRelativePath(inputPath)) {
           return json(res, 400, { error: "请选择工作区内的有效相对文件路径。" });
         }
         if (!Object.hasOwn(inputExtensions, from) || !["json", "yaml", "pytest"].includes(to)) {
@@ -71,14 +82,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           return json(res, 400, { error: "输入文件扩展名与所选输入格式不匹配。" });
         }
         const workspaceReal = await realpath(workspace);
-        const inputReal = await realpath(path.resolve(workspace, inputPath));
-        if (!inputReal.startsWith(workspaceReal + path.sep)) {
-          return json(res, 400, { error: "输入文件必须位于当前项目目录内。" });
-        }
-        const inputInfo = await stat(inputReal);
-        if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) {
-          return json(res, 400, { error: "输入必须是小于 20 MiB 的普通文件。" });
-        }
+        const inputReal = await resolveWorkspaceFile(workspace, workspaceReal, inputPath);
         const outputRelative = "testcases/converted";
         const outputAbsolute = path.resolve(workspace, outputRelative);
         await mkdir(outputAbsolute, { recursive: true });
@@ -87,7 +91,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
         }
 
-          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
+        let conversionInputPath = path.relative(workspaceReal, inputReal).split(path.sep).join("/");
         let selectedCount = null;
         if (from === "har") {
           if (!Array.isArray(body.selectedIndices) || body.selectedIndices.length === 0) {
@@ -113,7 +117,8 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           "--output-dir", outputRelative, conversionInputPath,
         ];
         const run = startCommand({
-          command: "convert", args,
+          command: "convert",
+          args,
           ...(temporaryInputPath ? { cleanupPaths: [temporaryInputPath] } : {}),
         });
         temporaryInputPath = null;
@@ -125,7 +130,9 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
       } catch (error) {
         if (temporaryInputPath) {
           try { await unlink(temporaryInputPath); }
-          catch (cleanupError) { if (cleanupError.code !== "ENOENT") error.cleanupError = cleanupError.message; }
+          catch (cleanupError) {
+            if (cleanupError.code !== "ENOENT") error.cleanupError = cleanupError.message;
+          }
         }
         const status = error.code === "ENOENT" ? 404
           : error.code === "HAR_SOURCE_CHANGED" ? 409 : 400;
