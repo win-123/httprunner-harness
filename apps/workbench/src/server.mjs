@@ -834,7 +834,7 @@ export function validateCommandRequest(command, args) {
 
 function validateMcpConfigPath(input) {
   if (typeof input !== "string" || !input.trim()) return null;
-  if (input.includes("\\0") || path.isAbsolute(input)) throw new Error("MCP 配置必须使用项目内相对路径。");
+  if (input.includes("\0") || path.isAbsolute(input)) throw new Error("MCP 配置必须使用项目内相对路径。");
   const normalized = path.normalize(input.trim());
   if (normalized === ".." || normalized.startsWith(".." + path.sep) || path.extname(normalized).toLowerCase() !== ".json") {
     throw new Error("MCP 配置必须是项目目录内的 JSON 文件。");
