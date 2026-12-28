@@ -19,7 +19,7 @@ function normalizeMimeType(value) {
   if (typeof value !== "string" || !/^[\w!#$&^_.+-]+\/[\w!#$&^_.+-]+$/.test(value)) {
     fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
   }
-  return value;
+  return mediaType;
 }
 
 function readTestcaseDocument(source, format) {
