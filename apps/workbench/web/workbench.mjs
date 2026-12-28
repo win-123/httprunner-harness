@@ -2049,8 +2049,23 @@ if (agentPanel && window.httprunnerAgent) {
         <div><label for="convertTo">输出格式</label><select id="convertTo"><option value="yaml">HttpRunner YAML</option><option value="json">HttpRunner JSON</option><option value="pytest">Pytest</option></select></div>
         <div><label>输出目录</label><div class="status">testcases/converted/（自动创建）</div></div>
       </div>
-      <div class="actions"><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
-      <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件并确认格式后开始转换。</div>
+      <div class="actions"><button type="button" class="secondary" id="harPreview">解析 HAR 请求</button><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
+      <section id="harSelection" class="card" aria-label="HAR 请求筛选" hidden style="margin-top:12px">
+        <h3>选择需要转换的请求</h3>
+        <p id="harSelectionSummary" class="muted" role="status">请先解析 HAR 文件。</p>
+        <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+          <div><label for="harFilterText">URL / 域名搜索</label><input id="harFilterText" placeholder="输入关键词"></div>
+          <div><label for="harFilterMethod">请求方法</label><select id="harFilterMethod"><option value="">全部方法</option></select></div>
+          <div><label for="harFilterType">资源类型</label><select id="harFilterType"><option value="">全部类型</option><option value="xhr">XHR / Fetch</option><option value="document">Document</option><option value="static">静态资源</option><option value="suggested">建议保留</option><option value="excluded">建议排除</option></select></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="secondary" id="harSelectVisible">全选当前筛选</button>
+          <button type="button" class="secondary" id="harDeselectVisible">取消当前筛选</button>
+          <button type="button" class="secondary" id="harSelectSuggested">仅选择建议保留项</button>
+        </div>
+        <div id="harRequestList" style="max-height:360px;overflow:auto;border:1px solid var(--border,#ddd);border-radius:8px;padding:8px"></div>
+      </section>
+      <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件；HAR 需要先解析并筛选请求。</div>
       <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
     </section>`;
   // Browser and converter panels replace their inner markup above; restore the
@@ -2185,7 +2200,74 @@ if (agentPanel && window.httprunnerAgent) {
   const convertStart=document.getElementById("convertStart");
   const convertStatus=document.getElementById("convertStatus");
   const convertOutput=document.getElementById("convertOutput");
+  const harPreviewButton=document.getElementById("harPreview");
+  const harSelection=document.getElementById("harSelection");
+  const harRequestList=document.getElementById("harRequestList");
+  const harSelectionSummary=document.getElementById("harSelectionSummary");
+  let harInventory=null;
+  const harSelected=new Set();
   let convertEvents=null;
+  function visibleHarRequests(){
+    if(!harInventory)return [];
+    const query=document.getElementById("harFilterText").value.trim().toLowerCase();
+    const method=document.getElementById("harFilterMethod").value;
+    const type=document.getElementById("harFilterType").value;
+    return harInventory.requests.filter(item=>{
+      if(!item.valid)return false;
+      if(method&&item.method!==method)return false;
+      if(query&&!((item.url+" "+item.host).toLowerCase().includes(query)))return false;
+      if(type==="xhr"&&!/xhr|fetch/i.test(item.resourceType))return false;
+      if(type==="document"&&!/document/i.test(item.resourceType))return false;
+      if(type==="static"&&!/\\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i.test(item.pathname))return false;
+      if(type==="suggested"&&!item.suggested)return false;
+      if(type==="excluded"&&item.suggested)return false;
+      return true;
+    });
+  }
+  function renderHarRequests(){
+    const visible=visibleHarRequests();
+    harRequestList.replaceChildren();
+    for(const item of visible){
+      const row=document.createElement("label");
+      row.style.cssText="display:flex;gap:10px;align-items:flex-start;padding:8px;border-bottom:1px solid var(--border,#ddd);cursor:pointer";
+      const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.checked=harSelected.has(item.index);
+      checkbox.addEventListener("change",()=>{checkbox.checked?harSelected.add(item.index):harSelected.delete(item.index);updateHarSelectionSummary()});
+      const details=document.createElement("span");details.style.cssText="min-width:0;flex:1";
+      const title=document.createElement("strong");title.textContent=item.method+"  "+item.pathname;
+      const meta=document.createElement("span");meta.className="muted";meta.style.cssText="display:block;overflow-wrap:anywhere;font-size:12px";
+      meta.textContent=item.host+" · "+(item.status===null?"无状态码":item.status)+" · "+(item.mimeType||item.resourceType||"类型未知")+(item.duplicateCount>1?" · 重复第 "+item.duplicateCount+" 次":"")+(item.suggestion?" · 建议排除："+item.suggestion:"");
+      details.append(title,meta);row.append(checkbox,details);harRequestList.append(row);
+    }
+    if(!visible.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="当前筛选条件下没有请求。";harRequestList.append(empty)}
+    updateHarSelectionSummary();
+  }
+  function updateHarSelectionSummary(){
+    if(!harInventory)return;
+    harSelectionSummary.textContent="共 "+harInventory.total+" 条，请求结构有效 "+harInventory.validCount+" 条；当前选择 "+harSelected.size+" 条。建议保留 "+harInventory.suggestedCount+" 条（仅供参考，不会自动排除）。";
+    convertStart.disabled=harSelected.size===0;
+  }
+  harPreviewButton.addEventListener("click",async()=>{
+    const inputPath=document.getElementById("convertInput").value.trim();
+    if(!inputPath){convertStatus.textContent="请先填写项目内 HAR 文件路径。";return}
+    if(document.getElementById("convertFrom").value!=="har"){convertStatus.textContent="请先将输入格式切换为 HAR。";return}
+    harPreviewButton.disabled=true;convertStatus.textContent="正在解析 HAR 请求…";
+    try{
+      const response=await fetch("/api/har/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath})});
+      const result=await response.json();if(!response.ok)throw new Error(result.error||"HAR 解析失败");
+      harInventory=result;harSelected.clear();
+      for(const item of result.requests)if(item.valid&&item.suggested)harSelected.add(item.index);
+      const methods=[...new Set(result.requests.filter(item=>item.valid).map(item=>item.method))].sort();
+      const methodSelect=document.getElementById("harFilterMethod");methodSelect.replaceChildren(new Option("全部方法",""));
+      for(const method of methods)methodSelect.add(new Option(method,method));
+      harSelection.hidden=false;renderHarRequests();
+      convertStatus.textContent="HAR 解析完成，请检查请求并调整选择后开始转换。";
+    }catch(error){convertStatus.textContent="HAR 解析失败："+error.message;harInventory=null;harSelection.hidden=true}
+    finally{harPreviewButton.disabled=false}
+  });
+  for(const id of ["harFilterText","harFilterMethod","harFilterType"])document.getElementById(id).addEventListener("input",renderHarRequests);
+  document.getElementById("harSelectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.add(item.index);renderHarRequests()});
+  document.getElementById("harDeselectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.delete(item.index);renderHarRequests()});
+  document.getElementById("harSelectSuggested").addEventListener("click",()=>{harSelected.clear();for(const item of harInventory?.requests||[])if(item.valid&&item.suggested)harSelected.add(item.index);renderHarRequests()});
   document.getElementById("convertRefresh").addEventListener("click",async()=>{
     try{
       const response=await fetch("/api/testcases",{cache:"no-store"});
@@ -2201,9 +2283,10 @@ if (agentPanel && window.httprunnerAgent) {
     const to=document.getElementById("convertTo").value;
     if(!inputPath){convertStatus.textContent="请先填写项目内的输入文件路径。";return}
     if(to==="pytest"&&!["json","yaml"].includes(from)){convertStatus.textContent="Pytest 输出仅支持 HttpRunner JSON/YAML 输入。";return}
+    if(from==="har"&&(!harInventory||harInventory.inputPath!==inputPath||harSelected.size===0)){convertStatus.textContent="请先解析当前 HAR 文件，并至少选择一个请求。";return}
     convertStart.disabled=true;convertOutput.textContent="正在提交转换任务…";
     try{
-      const response=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath,from,to})});
+      const response=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath,from,to,...(from==="har"?{selectedIndices:[...harSelected].sort((a,b)=>a-b)}:{})})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"无法启动转换");
       convertStatus.textContent="转换任务已进入队列："+result.id+"；输出目录："+result.outputDirectory;
