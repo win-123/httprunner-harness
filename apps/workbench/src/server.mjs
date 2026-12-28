@@ -51,7 +51,7 @@ import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
 import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "./uixt-shutdown.mjs";
 import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from "./uixt-device-session-lifecycle.mjs";
 export { summarizeDeviceConnection };
-import { summarizePerformance } from "@httprunner-harness/performance";
+import { summarizePerformance, buildBoomerArgs } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1977,6 +1977,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/results/parse") {
       const body = await readJson(req, 2 * 1024 * 1024);
       return json(res, 200, parseHttpRunnerOutput(body.output));
+    }
+    if (req.method === "POST" && url.pathname === "/api/performance/runs") {
+      try {
+        const body = await readJson(req, 20 * 1024);
+        const testcase = await workspaceFile(body.testcase);
+        const args = buildBoomerArgs({ ...body, testcase: testcase.safe.split(path.sep).join("/") });
+        const run = startCommand({ command: "boom", args });
+        return json(res, 202, { id: run.id, command: "boom", status: run.status, testcase: testcase.safe, args });
+      } catch (error) {
+        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: "BOOMER_INVALID_CONFIGURATION" });
+      }
     }
     if (req.method === "POST" && url.pathname === "/api/performance/summarize") {
       const body = await readJson(req, 2 * 1024 * 1024);
