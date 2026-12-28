@@ -4098,7 +4098,7 @@ teststeps:
     onOutput: event => { boomerHelpOutput = (boomerHelpOutput + event.text).slice(-128 * 1024); },
   });
   assert.equal(boomerHelp.status, "succeeded", "hrp boom --help must succeed: " + boomerHelpOutput.slice(-8000));
-  for (const marker of ["Load Testing: run API testcase concurrently with boomer", "--spawn-count", "--spawn-rate", "--auto-start", "--run-time"]) {
+  for (const marker of ["Run an HttpRunner API testcase with Boomer load generation", "--spawn-count", "--spawn-rate", "--auto-start", "--run-time"]) {
     assert.ok(boomerHelpOutput.includes(marker), "hrp boom help must include " + marker + ": " + boomerHelpOutput.slice(-8000));
   }
   const boomerCase = path.join(workspace, "boomer-smoke.yaml");
@@ -4117,7 +4117,7 @@ teststeps:
 `, "utf8");
   let boomerOutput = "";
   const boomerResult = await engine.executeCommand("boom", [
-    "boomer-smoke.yaml", "--auto-start", "--spawn-count", "2", "--spawn-rate", "2", "--run-time", "2",
+    "boomer-smoke.yaml", "--auto-start", "--spawn-count", "2", "--spawn-rate", "2", "--run-time", "4",
   ], {
     cwd: workspace, timeoutMs: 30000,
     onOutput: event => { boomerOutput = (boomerOutput + event.text).slice(-256 * 1024); },
@@ -4125,6 +4125,7 @@ teststeps:
   assert.equal(boomerResult.status, "succeeded", "bounded Boomer load test must complete: " + boomerOutput.slice(-12000));
   assert.equal(boomerResult.exitCode, 0, "bounded Boomer load test must return exit code 0: " + boomerOutput.slice(-12000));
   assert.ok(boomerRequests.length > 0, "Boomer must send at least one request to the local mock API");
+  assert.ok(boomerOutput.includes("HTTPRUNNER_BOOMER_METRICS "), "Boomer must emit structured performance metrics");
   console.log(JSON.stringify({ integrationStage: "boomer-cli-smoke-passed", requests: boomerRequests.length }));
 
   // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
