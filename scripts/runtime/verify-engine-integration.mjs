@@ -2856,6 +2856,7 @@ teststeps:
     pytestGeneratedPath, "-q", "--junitxml=" + pytestXmlPath,
   ], {
     cwd: workspace, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
     onOutput: event => { pytestOutput = (pytestOutput + event.text).slice(-65536); },
   });
   assert.equal(pytestExecution.status, "succeeded",
@@ -2935,6 +2936,7 @@ teststeps:
     "-p", "harness_failing_plugin", pytestGeneratedPath, "-q",
   ], {
     cwd: workspace, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
     onOutput: event => { pytestPluginFailureOutput = (pytestPluginFailureOutput + event.text).slice(-65536); },
   });
   assert.equal(pytestPluginFailure.status, "failed",
