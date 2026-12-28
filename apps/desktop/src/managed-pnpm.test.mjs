@@ -90,7 +90,9 @@ test("rejects a pnpm executable that escapes its package directory", async () =>
   }
 });
 
-test("prepends app-managed tools while preserving the platform PATH key", () => {
-  const result = createManagedToolPathEnvironment({ Path: "C:\\Windows\\System32;C:\\Windows" }, ["C:\\App\\tools", "C:\\Node"]);
-  assert.equal(result.Path, ["C:\\App\\tools", "C:\\Node", "C:\\Windows\\System32", "C:\\Windows"].join(path.delimiter));
+test("prepends app-managed tools while preserving the existing PATH key", () => {
+  const tools = path.resolve("app-tools"), node = path.resolve("managed-node");
+  const existing = path.resolve("system-bin");
+  const result = createManagedToolPathEnvironment({ Path: existing }, [tools, node]);
+  assert.equal(result.Path, [tools, node, existing].join(path.delimiter));
 });
