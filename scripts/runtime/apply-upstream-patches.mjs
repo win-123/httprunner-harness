@@ -277,7 +277,7 @@ export async function applyHttpRunnerJSONNumberYAMLPatch(sourcePath) {
 export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
   const root = path.resolve(sourceRoot);
   const moduleFile = await readFile(path.join(root, "go.mod"), "utf8");
-  if (!moduleFile.split(/\\r?\\n/).some(line => line.trim() === EXPECTED_MODULE)) {
+  if (!moduleFile.split(/\r?\n/).some(line => line.trim() === EXPECTED_MODULE)) {
     throw new Error("Refusing to add Boomer to an unexpected HttpRunner source tree.");
   }
   const commandPath = path.join(root, "cmd", "boom.go");
@@ -290,16 +290,18 @@ export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
     throw new Error("Pinned HttpRunner cmd/boom.go already exists without the Harness marker; refusing to overwrite it.");
   }
   if (!commandSource.includes(commandMarker)) {
-    await writeFile(commandPath, commandMarker + "\\n" + template, "utf8");
+    await writeFile(commandPath, commandMarker + "
+" + template, "utf8");
   }
 
   const mainPath = path.join(root, "cmd", "cli", "main.go");
-  let mainSource = (await readFile(mainPath, "utf8")).replace(/\\r\\n/g, "\\n");
+  let mainSource = (await readFile(mainPath, "utf8")).replace(/\r\n/g, "\n");
   const registration = "cmd.RootCmd.AddCommand(cmd.CmdBoom)";
   if (!mainSource.includes(registration)) {
-    const anchor = "\\tcmd.RootCmd.AddCommand(cmd.CmdRun)";
+    const anchor = "	cmd.RootCmd.AddCommand(cmd.CmdRun)";
     if (!mainSource.includes(anchor)) throw new Error("Pinned HttpRunner CLI command registration changed; cannot register Boomer safely.");
-    mainSource = mainSource.replace(anchor, anchor + "\\n\\t" + registration);
+    mainSource = mainSource.replace(anchor, anchor + "
+	" + registration);
     await writeFile(mainPath, mainSource, "utf8");
   }
 
