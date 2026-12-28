@@ -81,9 +81,11 @@ test("HAR request inventory exposes safe request metadata and suggests noise wit
     { request: { method: "POST", url: "https://www.google-analytics.com/collect" }, response: { status: 204 } },
     { request: { method: "GET", url: "not a url" } },
     { request: { method: "GET" } },
+    { request: { method: "GET", url: "ftp://files.example.test/archive.zip" } },
+    { request: { method: "GET", url: "file:///etc/passwd" } },
   ] } };
   const result = inspectHarRequests(archive);
-  assert.equal(result.total, 6);
+  assert.equal(result.total, 8);
   assert.equal(result.validCount, 4);
   assert.equal(result.suggestedCount, 1);
   assert.equal(result.requests[0].host, "api.example.test");
@@ -94,6 +96,10 @@ test("HAR request inventory exposes safe request metadata and suggests noise wit
   assert.equal(result.requests[3].suggested, false);
   assert.equal(result.requests[4].valid, false);
   assert.equal(result.requests[5].valid, false);
+  assert.equal(result.requests[6].valid, false);
+  assert.match(result.requests[6].suggestion, /HTTP\/HTTPS/);
+  assert.equal(result.requests[7].valid, false);
+  assert.match(result.requests[7].suggestion, /HTTP\/HTTPS/);
 });
 
 test("HAR selection preserves archive metadata and original request order", async () => {
