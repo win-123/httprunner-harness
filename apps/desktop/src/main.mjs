@@ -247,6 +247,38 @@ async function createWindow(port) {
           fatalRendererErrors,
         }));
       }
+      const browserSmoke = await window.webContents.executeJavaScript(`(async () => {
+        const api = window.httprunnerBrowser;
+        if (!api) throw new Error("Embedded browser preload API is unavailable.");
+        document.querySelector('.workspace-tab[aria-controls="workspace-panel-browser"]')?.click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const target = "http://127.0.0.1:${port}/";
+        await api.navigate(target);
+        let state = await api.getState();
+        const startedAt = Date.now();
+        while (state.status !== "ready" && Date.now() - startedAt < 10000) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          state = await api.getState();
+        }
+        if (state.status !== "ready" || state.url !== target) {
+          throw new Error("Embedded browser local navigation failed: " + JSON.stringify(state));
+        }
+        const firstTabId = state.activeTabId;
+        const blank = await api.openTab();
+        if (blank.tabs.length !== 2 || blank.activeTabId === firstTabId || blank.url !== "") {
+          throw new Error("Embedded browser new-tab lifecycle failed: " + JSON.stringify(blank));
+        }
+        const restored = await api.activateTab(firstTabId);
+        if (restored.activeTabId !== firstTabId || restored.url !== target) {
+          throw new Error("Embedded browser tab restoration failed: " + JSON.stringify(restored));
+        }
+        const closed = await api.closeTab(blank.activeTabId);
+        if (closed.tabs.length !== 1 || closed.activeTabId !== firstTabId || closed.url !== target) {
+          throw new Error("Embedded browser tab close failed: " + JSON.stringify(closed));
+        }
+        return { status: "passed", url: state.url, tabCountAfterClose: closed.tabs.length };
+      })()`);
+      console.info("[desktop-smoke-test] Embedded browser navigation and tab lifecycle passed:", JSON.stringify(browserSmoke));
       console.info("[desktop-smoke-test] Packaged workbench rendered successfully:", JSON.stringify(page));
       app.quit();
     }
