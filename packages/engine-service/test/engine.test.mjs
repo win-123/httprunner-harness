@@ -31,6 +31,22 @@ test("executes supported commands through the managed runtime", async () => {
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
   assert.deepEqual(received[0], ["convert", "case.json", "-o", "case.yaml"]);
 });
+test("executes HttpRunner Boomer load tests through the managed Go runtime without initializing Python", async () => {
+  const child = fakeChild(); let received; let pythonInitialized = 0;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: { initialize: async () => { pythonInitialized++; throw new Error("Boomer must not initialize Python"); } },
+  });
+  const args = ["testcases/load.yaml", "--spawn-count", "100", "--spawn-rate", "10", "--loop-count", "20", "--max-rps", "500"];
+  const promise = engine.executeCommand("boom", args, { cwd: "/workspace/project" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received[0], ["boom", ...args]);
+  assert.equal(received[1].cwd, "/workspace/project");
+  assert.equal(pythonInitialized, 0);
+  child.emit("close", 0, null);
+  assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
+});
+
 test("forwards HttpRunner run CLI flags and values without rewriting or dropping arguments", async () => {
   const child = fakeChild(); let received;
   const engine = new HttpRunnerEngineService({
@@ -168,7 +184,7 @@ test("does not add Python venv flags to commands that do not need Python plugins
 test("lists the pinned HttpRunner v5 CLI command names and lifecycle availability", () => {
   const commands = listHttpRunnerCommands();
   const byName = new Map(commands.map(item => [item.name, item]));
-  for (const name of ["adb", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]) {
+  for (const name of ["adb", "boom", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]) {
     assert.equal(byName.get(name)?.available, true, name + " must be available as a one-shot command");
   }
   for (const name of ["mcp-server", "mcphost", "server"]) {
