@@ -18,6 +18,8 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   assert.ok(module.includes("const nextAddress=state.url||"));
   assert.ok(module.includes("browserAddress.value=nextAddress;"));
   assert.ok(module.includes("browserAvailable=Boolean(window.httprunnerBrowser"));
+  const main = await read("apps/desktop/src/main.mjs");
+  for (const item of ["Embedded browser local navigation failed", "Embedded browser new-tab lifecycle failed", "Embedded browser tab restoration failed", "Embedded browser tab close failed", "api.openTab()", "api.activateTab(firstTabId)", "api.closeTab(blank.activeTabId)"]) assert.ok(main.includes(item));
   assert.ok(module.includes("内置浏览器需要使用 Windows/macOS 桌面安装版打开。"));
 });
 
