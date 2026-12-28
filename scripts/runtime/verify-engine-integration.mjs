@@ -4129,6 +4129,33 @@ teststeps:
   assert.ok(boomerOutput.includes('"final":true'), "Boomer must emit complete final-run metrics after shutdown");
   console.log(JSON.stringify({ integrationStage: "boomer-cli-smoke-passed", requests: boomerRequests.length }));
 
+  // Exercise the same SIGTERM cancellation path used by the workbench Stop action.
+  console.log(JSON.stringify({ integrationStage: "boomer-cancellation-smoke" }));
+  const requestsBeforeCancellation = boomerRequests.length;
+  const boomerCancelController = new AbortController();
+  let boomerCancelTimer;
+  let cancelledBoomerOutput = "";
+  const boomerCancelStartedAt = Date.now();
+  let cancelledBoomerResult;
+  try {
+    const cancelledBoomerPromise = engine.executeCommand("boom", [
+      "boomer-smoke.yaml", "--auto-start", "--spawn-count", "2", "--spawn-rate", "2", "--run-time", "60",
+    ], {
+      cwd: workspace, timeoutMs: 30000, signal: boomerCancelController.signal,
+      onOutput: event => { cancelledBoomerOutput = (cancelledBoomerOutput + event.text).slice(-256 * 1024); },
+    });
+    boomerCancelTimer = setTimeout(() => boomerCancelController.abort(), 1500);
+    cancelledBoomerResult = await cancelledBoomerPromise;
+  } finally {
+    if (boomerCancelTimer) clearTimeout(boomerCancelTimer);
+  }
+  const boomerCancelElapsedMs = Date.now() - boomerCancelStartedAt;
+  assert.equal(cancelledBoomerResult.status, "cancelled", "stopping Boomer must terminate the native CLI: " + cancelledBoomerOutput.slice(-12000));
+  assert.ok(boomerCancelElapsedMs < 15000, "stopping Boomer must not wait for the configured 60-second duration");
+  assert.ok(boomerRequests.length > requestsBeforeCancellation, "the cancellable Boomer run must reach the local mock API before stopping");
+  assert.ok(cancelledBoomerOutput.includes('"final":true'), "cancelled Boomer runs must emit their final cumulative metrics");
+  console.log(JSON.stringify({ integrationStage: "boomer-cancellation-smoke-passed", elapsedMs: boomerCancelElapsedMs, requests: boomerRequests.length - requestsBeforeCancellation }));
+
   // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
   // and ensure these commands remain discoverable without attached hardware.
   console.log(JSON.stringify({ integrationStage: "mobile-cli-help" }));
