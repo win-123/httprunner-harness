@@ -2825,6 +2825,70 @@ teststeps:
     "HAR fidelity must preserve duplicate same-name headers in wire order");
   assert.equal(fidelityCapture.body, fidelityBody, "HAR fidelity must preserve the exact JSON request body");
 
+  // Exercise HAR multipart params through native conversion and verify the
+  // generated testcase uploads the original filename and file content on wire.
+  const harMultipartPath = path.join(workspace, "recording-multipart.har");
+  const harMultipartYamlPath = path.join(workspace, "recording-multipart_test.yaml");
+  const harMultipartContent = "har-multipart-file-fixture";
+  await writeFile(harMultipartPath, JSON.stringify({
+    log: {
+      version: "1.2",
+      creator: { name: "httprunner-harness", version: "1.0" },
+      entries: [{
+        startedDateTime: "2026-12-28T12:05:00.000Z",
+        time: 1,
+        request: {
+          method: "POST",
+          url: baseUrl + "/upload-check",
+          httpVersion: "HTTP/1.1",
+          cookies: [],
+          headers: [],
+          queryString: [],
+          postData: {
+            mimeType: "multipart/form-data",
+            params: [{
+              name: "attachment",
+              fileName: "har-upload.txt",
+              contentType: "text/plain",
+              value: harMultipartContent,
+            }],
+          },
+          headersSize: -1,
+          bodySize: harMultipartContent.length,
+        },
+        response: {
+          status: 200, statusText: "OK", httpVersion: "HTTP/1.1",
+          cookies: [], headers: [{ name: "Content-Type", value: "application/json" }],
+          content: { size: 0, mimeType: "application/json" },
+          redirectURL: "", headersSize: -1, bodySize: 0,
+        },
+        cache: {}, timings: {},
+      }],
+    },
+  }, null, 2));
+  const harMultipartConversion = await engine.executeCommand("convert", [
+    "--from-har", "--to-yaml", "--output-dir", workspace, harMultipartPath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(harMultipartConversion.status, "succeeded",
+    "native HAR converter must accept multipart params fixture");
+  await access(harMultipartYamlPath);
+  uploadCaptures.length = 0;
+  await executeOverlay(harMultipartYamlPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(uploadCaptures.length, 1,
+    "native HAR multipart testcase must send exactly one upload request");
+  assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\\s*boundary=/i,
+    "native HAR multipart conversion must produce a multipart boundary");
+  assert.equal(uploadCaptures[0].boundaryPresent, true);
+  assert.deepEqual({
+    fieldName: uploadCaptures[0].fieldName,
+    fileName: uploadCaptures[0].fileName,
+    fileContent: uploadCaptures[0].fileContent,
+  }, {
+    fieldName: "attachment",
+    fileName: "har-upload.txt",
+    fileContent: harMultipartContent,
+  }, "native HAR multipart conversion must preserve field name, filename and exact file content");
+
   const harJsonConversion = await engine.executeCommand("convert", [
     "--from-har", "--to-json", "--output-dir", workspace, harSourcePath,
   ], { cwd: workspace, timeoutMs: 30000 });
