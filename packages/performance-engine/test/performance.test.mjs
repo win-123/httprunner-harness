@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizePerformance, normalizePerformanceSample, createPerformanceTask, transitionPerformanceTask, buildBoomerArgs } from "../src/index.mjs";
+import { summarizePerformance, normalizePerformanceSample, createPerformanceTask, transitionPerformanceTask, buildBoomerArgs, parseBoomerOutput } from "../src/index.mjs";
 
 test("summarizes request counts, latency percentiles, throughput, and bytes", () => {
   const result = summarizePerformance([
@@ -55,6 +55,26 @@ test("rejects unsafe Boomer testcase paths, invalid load limits, and untrusted P
   assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", requestIncreaseRate: "fast" }), /requestIncreaseRate/);
   assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", prometheusGateway: "file:///tmp/push" }), /HTTP\(S\)/);
   assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", prometheusGateway: "https://user:pass@example.com" }), /without embedded credentials/);
+});
+
+test("parses live and final Boomer performance statistics", () => {
+  const output = [
+    "Current time: 2026/12/28 01:00:03, Users: 10, State: running, Total RPS: 61.0, Total Average Response Time: 25.5ms, Total Fail Ratio: 1.6%",
+    "Accumulated Transactions: 120 Passed, 2 Failed",
+    "=========================================== Statistics Summary ==========================================",
+    "Current time: 2026/12/28 01:00:05, Users: 10, Duration: 2s, Accumulated Transactions: 120 Passed, 2 Failed",
+    "+-------+------------+---------+--------+---------+-----+-------+--------------+------------+-------------+",
+    "| NAME  | # REQUESTS | # FAILS | MEDIAN | AVERAGE | MIN |  MAX  | CONTENT SIZE | # REQS/SEC | # FAILS/SEC |",
+    "| Total |      122   |    2    |   20   |  25.50  | 10  |  120  |     512      |    61.00   |    1.00     |",
+    "+-------+------------+---------+--------+---------+-----+-------+--------------+------------+-------------+",
+  ].join("\n");
+  assert.deepEqual(parseBoomerOutput(output), {
+    users: 10, durationSeconds: 2, totalRps: 61, totalAverageResponseMs: 25.5, failRatioPercent: 1.6,
+    transactionsPassed: 120, transactionsFailed: 2, totalRequests: 122, failedRequests: 2,
+    medianMs: 20, averageMs: 25.5, minMs: 10, maxMs: 120, contentSizeBytes: 512,
+    requestsPerSecond: 61, failuresPerSecond: 1,
+  });
+  assert.equal(parseBoomerOutput("ordinary HttpRunner output"), null);
 });
 
 test("enforces performance task lifecycle transitions", () => {
