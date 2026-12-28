@@ -1945,9 +1945,9 @@ if (agentPanel && window.httprunnerAgent) {
       install:"只调用 DeepSeek Harness 原生 plugin_manager action=install_bundle，target="+quoted+(registry?", registry="+JSON.stringify(registry):"")+"。target 必须逐字使用用户输入的精确 npm 包规格或 Git 安装规格；如果用户提供的是外部来源给出的安装规格，必须保持原样，不得改写或猜测。"+(registry?"registry 必须使用用户填写的精确 Registry URL。":"未指定 registry 时使用 DSH 当前配置的 registry。")+"让 DSH 执行版本和兼容性检查。不要绕过任何权限检查，不要自动批准构建脚本；如果 DSH 请求授权，应显示原生授权请求并等待用户明确批准。安装完成后，紧接着再次调用 list_plugins 和 list_bundles 并分页，核对新 Bundle 是否真实出现在 Profile 清单中。返回 install_bundle 的完整 application、nextStep、安装诊断和复查清单；若安装工具未实际调用或复查失败，明确报告未验收，不得声称安装成功。",
       enable:kind==="plugin"
         ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=true。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他条目。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。"
-        :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=true。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他 Bundle。返回 application 和 nextStep。",
+        :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=true。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他目标。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。",
       disable:kind==="plugin"
-        ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=false。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他条目。返回 application 和 nextStep。"
+        ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=false。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他目标。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。"
         :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=false。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他 Bundle。返回 application 和 nextStep。",
       remove:"只调用 DSH 原生 plugin_manager action=remove_bundle，target="+quoted+"。target 必须是 list_bundles 返回的精确 Bundle 包名，不要移除其他包。移除后再次调用 list_bundles，确认目标 Bundle 已从 Profile 清单消失。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查仍存在，明确报告未移除，不得声称成功。"
     };
