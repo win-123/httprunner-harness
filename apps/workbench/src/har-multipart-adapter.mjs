@@ -1,0 +1,138 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import crypto from "node:crypto";
+import YAML from "yaml";
+
+const TEXTUAL_FILE_TYPES = /^(?:text\/|application\/(?:json|xml|javascript|x-javascript|x-www-form-urlencoded)(?:$|[;+]))/i;
+
+function fail(message, code = "HAR_MULTIPART_UNSUPPORTED") {
+  throw Object.assign(new Error(message), { code, statusCode: 422 });
+}
+
+function assertSafeUploadToken(value, label) {
+  if (typeof value !== "string" || !value || /[;\r\n"\\]/.test(value)) {
+    fail(`HAR multipart ${label} 缺失或包含 HttpRunner upload 语法无法安全表达的字符。`);
+  }
+}
+
+function normalizeMimeType(value) {
+  if (typeof value !== "string" || !/^[\w!#$&^_.+-]+\/[\w!#$&^_.+-]+$/.test(value)) {
+    fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
+  }
+  return value;
+}
+
+function readTestcaseDocument(source, format) {
+  try {
+    if (format === "json") return JSON.parse(source);
+    if (format === "yaml") return YAML.parse(source);
+  } catch (error) {
+    fail("HttpRunner 原生转换输出无法解析，multipart 适配已中止：" + error.message, "HAR_MULTIPART_OUTPUT_INVALID");
+  }
+  fail("HAR multipart 适配目前只支持 JSON/YAML testcase 输出。");
+}
+
+function writeTestcaseDocument(document, format) {
+  return format === "json" ? JSON.stringify(document, null, 2) + "\n" : YAML.stringify(document);
+}
+
+/**
+ * Prepare a post-conversion compatibility adapter for selected HAR multipart entries.
+ * File bytes are accepted only as non-empty UTF-8 text from HAR postData.params[].value.
+ * The returned asset directory must be registered in the run cleanup lifecycle.
+ */
+export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, outputPath, outputFormat }) {
+  const entries = harArchive?.log?.entries;
+  if (!Array.isArray(entries)) throw new TypeError("A selected HAR archive is required.");
+  const multipartEntries = entries.filter(entry =>
+    /^multipart\/form-data(?:\s*;|$)/i.test(entry?.request?.postData?.mimeType || ""),
+  );
+  if (!multipartEntries.length) return { cleanupDirectory: null, apply: async () => ({ adaptedRequests: 0, files: 0 }) };
+
+  const assetDirectory = await mkdtemp(path.join(workspaceDir, ".httprunner-har-assets-"));
+  let fileCount = 0;
+  const mappings = new Map();
+  try {
+    for (const entry of multipartEntries) {
+      const request = entry.request;
+      const params = request.postData?.params;
+      if (!Array.isArray(params) || !params.length) {
+        fail("HAR multipart 请求缺少 postData.params；请重新导出 HAR 或手动补充请求表单。");
+      }
+      const upload = Object.create(null);
+      for (const param of params) {
+        if (!param || typeof param.name !== "string" || !param.name) {
+          fail("HAR multipart 表单字段缺少有效名称，无法安全转换。");
+        }
+        if (Object.hasOwn(upload, param.name)) {
+          fail(`HAR multipart 包含重复字段“${param.name}”，HttpRunner upload 映射无法无损表达；已停止转换以避免丢数据。`);
+        }
+        if (typeof param.fileName === "string" && param.fileName.length) {
+          assertSafeUploadToken(param.fileName, "filename");
+          const mimeType = normalizeMimeType(param.contentType);
+          if (!TEXTUAL_FILE_TYPES.test(mimeType)) {
+            fail(`文件“${param.fileName}”的类型 ${mimeType} 不能从 HAR 文本 value 证明为无损内容；请在转换后重新选择原始文件。`);
+          }
+          if (typeof param.value !== "string" || param.value.length === 0) {
+            fail(`HAR 未包含文件“${param.fileName}”的可恢复内容；请重新选择原始文件后再转换。`);
+          }
+          const assetName = crypto.randomUUID() + ".upload";
+          const assetPath = path.join(assetDirectory, assetName);
+          await writeFile(assetPath, Buffer.from(param.value, "utf8"), { flag: "wx", mode: 0o600 });
+          const relativePath = path.relative(workspaceDir, assetPath).split(path.sep).join("/");
+          upload[param.name] = `@"${relativePath}";type=${mimeType};filename=${param.fileName}`;
+          fileCount += 1;
+        } else {
+          if (typeof param.value !== "string") {
+            fail(`HAR multipart 文本字段“${param.name}”缺少字符串 value。`);
+          }
+          if (param.value.includes(";")) {
+            fail(`HAR multipart 文本字段“${param.name}”包含分号，无法通过当前 HttpRunner upload 表达式无损传递。`);
+          }
+          upload[param.name] = param.value;
+        }
+      }
+      mappings.set(entry, upload);
+    }
+  } catch (error) {
+    await rm(assetDirectory, { recursive: true, force: true });
+    throw error;
+  }
+
+  return {
+    cleanupDirectory: assetDirectory,
+    async apply() {
+      const source = await readFile(outputPath, "utf8");
+      const document = readTestcaseDocument(source, outputFormat);
+      if (!document || !Array.isArray(document.teststeps) || document.teststeps.length !== entries.length) {
+        fail("HAR 选中请求数与 HttpRunner 生成的 testcase step 数不一致，拒绝猜测 multipart 对应关系。", "HAR_MULTIPART_STEP_MISMATCH");
+      }
+      let adaptedRequests = 0;
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        const upload = mappings.get(entry);
+        if (!upload) continue;
+        const step = document.teststeps[index];
+        const request = step?.request;
+        if (!request || typeof request !== "object" || Array.isArray(request)) {
+          fail(`第 ${index + 1} 个 HAR 请求未能匹配到 HttpRunner request step。`, "HAR_MULTIPART_STEP_MISMATCH");
+        }
+        const sourceUrl = new URL(entry.request.url);
+        const generatedUrl = new URL(String(request.url || ""));
+        if (String(request.method || "").toUpperCase() !== String(entry.request.method || "").toUpperCase()
+          || generatedUrl.origin !== sourceUrl.origin || generatedUrl.pathname !== sourceUrl.pathname) {
+          fail(`第 ${index + 1} 个 HAR 请求与生成的 HttpRunner step 身份不匹配，拒绝错误注入上传数据。`, "HAR_MULTIPART_STEP_MISMATCH");
+        }
+        request.upload = upload;
+        if (request.headers && typeof request.headers === "object" && !Array.isArray(request.headers)) {
+          for (const key of Object.keys(request.headers)) {
+            if (/^(?:content-type|content-length)$/i.test(key)) delete request.headers[key];
+          }
+        }
+        adaptedRequests += 1;
+      }
+      await writeFile(outputPath, writeTestcaseDocument(document, outputFormat), { mode: 0o600 });
+      return { adaptedRequests, files: fileCount };
+    },
+  };
+}
