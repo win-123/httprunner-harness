@@ -145,7 +145,7 @@ function getDshPluginBundleRemover() {
           return {
             ...result,
             exitCode: 1,
-            stderr: (result.stderr || "") + "\\nDSH CLI exited successfully, but the SDK Profile manifest still references the target Bundle.",
+            stderr: (result.stderr || "") + "\nDSH CLI exited successfully, but the SDK Profile manifest still references the target Bundle.",
           };
         }
       }
