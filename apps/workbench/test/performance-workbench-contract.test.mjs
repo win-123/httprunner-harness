@@ -19,7 +19,7 @@ test("workbench exposes Boomer load testing through the application-managed Http
   for (const item of ['fetch("/api/performance/runs"', 'watch(active,"boom")', 'window.confirm("即将对所选用例发起真实性能测试']) {
     assert.ok(module.includes(item), item + " must be wired to the UI");
   }
-  for (const item of ['url.pathname === "/api/performance/runs"', "await workspaceFile(body.testcase)", "buildBoomerArgs(", 'startCommand({ command: "boom", args })']) {
+  for (const item of ['url.pathname === "/api/performance/runs"', "await workspaceFile(body.testcase)", "buildBoomerArgs(", 'startCommand({ command: "boom", args, timeoutMs: (body.runTime ?? 60) * 1000 + 60_000 })']) {
     assert.ok(server.includes(item), item + " must be wired to the managed API");
   }
   assert.ok(engine.includes('{ name: "boom", category: "performance", execution: "oneshot"'));
