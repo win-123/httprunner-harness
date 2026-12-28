@@ -13,6 +13,8 @@ test("workbench exposes Boomer load testing through the application-managed Http
   const server = await read("apps/workbench/src/server.mjs");
   const engine = await read("packages/engine-service/src/index.mjs");
   const performance = await read("packages/performance-engine/src/index.mjs");
+  const boomerPatch = await read("scripts/runtime/patches/boom.go");
+  const patcher = await read("scripts/runtime/apply-upstream-patches.mjs");
   for (const id of ["boomerPanel", "boomSpawnCount", "boomSpawnRate", "boomRunTime", "boomMaxRps", "boomLoopCount", "boomRequestIncreaseRate", "boomPrometheusGateway", "boomStart", "boomStatus"]) {
     assert.ok(html.includes('id="' + id + '"'), id + " must be present in the performance panel");
   }
@@ -26,6 +28,11 @@ test("workbench exposes Boomer load testing through the application-managed Http
   assert.ok(engine.includes('"adb", "boom", "build"'));
   assert.ok(performance.includes('args = [testcase, "--auto-start"'));
   assert.ok(performance.includes("export function parseBoomerOutput(output)"));
+  assert.ok(boomerPatch.includes("boomer.NewStandaloneBoomer"));
+  assert.ok(boomerPatch.includes("hrp.NewRunner(nil).SetClientTransport"));
+  assert.ok(boomerPatch.includes("HTTPRUNNER_BOOMER_METRICS"));
+  assert.ok(patcher.includes("applyHttpRunnerBoomerCommandPatch(root)"));
+  assert.ok(patcher.includes("cmd.RootCmd.AddCommand(cmd.CmdBoom)"));
   assert.ok(server.includes("run.performanceSummary = parseBoomerOutput(run.output)"));
   assert.ok(module.includes("if(run.performanceSummary)"));
 });
