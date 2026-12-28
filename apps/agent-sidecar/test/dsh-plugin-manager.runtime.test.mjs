@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createServer } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
+import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
+
+function messagesResponse(content, stopReason) {
+  return [
+    { type: "message_start", message: { id: "plugin-manager-runtime-test", model: "deepseek-v4-pro", usage: { input_tokens: 3, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: content },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: stopReason }, usage: { output_tokens: 1 } },
+    { type: "message_stop" }
+  ].map(event => "event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n").join("");
+}
+
+test("real DSH SDK profile exposes plugin_manager and executes separately approved read-only inventories", async t => {
+  const root = await mkdtemp(join(tmpdir(), "httprunner-dsh-plugin-manager-"));
+  const requests = [];
+  const approvals = [];
+  let fixtureError;
+  const server = createServer((request, response) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", chunk => { body += chunk; });
+    request.on("end", () => {
+      try {
+        const current = JSON.parse(body);
+        requests.push(current);
+        const action = requests.length === 1 ? "list_plugins"
+          : requests.length === 2 ? "list_bundles" : undefined;
+        const call = action === undefined
+          ? { type: "text", text: "native-plugin-manager-list-complete" }
+          : {
+            type: "tool_use",
+            id: "plugin-manager-" + action,
+            name: "plugin_manager",
+            input: { action, offset: 0, limit: 100 }
+          };
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(messagesResponse(call, action === undefined ? "end_turn" : "tool_use"));
+      } catch (error) {
+        fixtureError = error;
+        response.writeHead(400, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: String(error) }));
+      }
+    });
+  });
+  t.after(async () => {
+    await new Promise(resolve => server.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("DSH_")));
+  Object.assign(env, {
+    DSH_PERMISSION_MODE: "workspace-write",
+    DSH_TELEMETRY_DISABLED: "1",
+    DSH_AGENTS_HOME: join(root, "agents"),
+    DSH_PRIMARY_RUNTIME: "",
+    DEEPSEEK_API_KEY: "keyless-plugin-manager-test",
+    DEEPSEEK_BASE_URL: "http://127.0.0.1:" + address.port,
+    NODE_OPTIONS: "",
+    NODE_PATH: ""
+  });
+  const harness = new DeepSeekHarness({
+    profile: "sdk",
+    cwd: root,
+    processCwd: root,
+    dshHome: join(root, "dsh-home"),
+    provider: "deepseek-official",
+    model: "deepseek-v4-pro",
+    env,
+    approvalRequests: true
+  });
+  try {
+    harness.client.start();
+    harness.client.onRequest(createHarnessApprovalRequestHandler({
+      requestApproval: async approval => {
+        approvals.push(approval);
+        return { outcome: "allowed-once" };
+      }
+    }));
+    await harness.start();
+    const result = await harness.run("Read the native plugin and bundle inventories.");
+    assert.equal(result.finalResponse, "native-plugin-manager-list-complete");
+    assert.equal(fixtureError, undefined);
+    assert.equal(requests.length, 3);
+    const advertised = requests[0].tools.map(tool => tool.name);
+    assert.ok(advertised.includes("plugin_manager"), "SDK profile must advertise native plugin_manager");
+    assert.equal(approvals.length, 2, "each native plugin_manager call must request its own approval");
+    for (const approval of approvals) {
+      assert.equal(approval.toolName, "plugin_manager");
+      assert.equal(approval.risk, "control");
+    }
+    const firstToolResult = JSON.stringify(requests[1].messages);
+    const secondToolResult = JSON.stringify(requests[2].messages);
+    assert.match(firstToolResult, /list_plugins|entries|nextOffset/);
+    assert.match(secondToolResult, /list_bundles|entries|nextOffset/);
+  } finally {
+    await harness.close();
+  }
+});
