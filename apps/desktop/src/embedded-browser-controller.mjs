@@ -43,6 +43,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
     browserSession.setPermissionCheckHandler?.(() => false);
     browserSession.on?.("will-download", async (_event, item) => {
       try {
+        item.pause();
         if (!dialog?.showSaveDialog || !ownerWindow || ownerWindow.isDestroyed()) {
           item.cancel();
           return;
@@ -54,6 +55,7 @@ export function createEmbeddedBrowserController({ ipcMain, WebContentsView, getW
           return;
         }
         item.setSavePath(choice.filePath);
+        item.resume();
       } catch {
         try { item.cancel(); } catch {}
       }
