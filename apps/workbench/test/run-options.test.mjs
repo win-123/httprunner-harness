@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildHrpArgs, buildRetryRunInput } from "../src/server.mjs";
+
+test("Workbench forwards every exposed upstream hrp run option", () => {
+  assert.deepEqual(buildHrpArgs({
+    testcase: "tests/api.yaml",
+    genHtmlReport: true,
+    saveTests: true,
+    continueOnFailure: true,
+    httpStat: true,
+    logRequestsOff: true,
+    logPlugin: true,
+    enableAutoPopupHandler: true,
+    proxyUrl: "http://127.0.0.1:8080",
+    caseTimeout: "12.5",
+    mcpConfig: "config/mcp.json",
+  }), [
+    "run", "tests/api.yaml", "--log-json",
+    "--gen-html-report", "--save-tests", "--continue-on-failure", "--http-stat",
+    "--log-requests-off", "--log-plugin", "--enable-auto-popup-handler",
+    "--proxy-url", "http://127.0.0.1:8080",
+    "--case-timeout", "12.5",
+    "--mcp-config", "config/mcp.json",
+  ]);
+});
+
+test("Workbench rejects unsafe MCP paths, invalid proxy URLs and invalid timeouts", () => {
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", mcpConfig: "../outside.json" }), /项目目录内/);
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", mcpConfig: "config/mcp.yaml" }), /JSON 文件/);
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", proxyUrl: "file:///tmp/proxy" }), /HTTP\/HTTPS/);
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", caseTimeout: "0" }), /用例超时/);
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", caseTimeout: "86401" }), /用例超时/);
+});
+
+test("failed-run retry reconstructs all enabled flags and valued options", () => {
+  const input = buildRetryRunInput({
+    finishedAt: "2026-12-28T00:00:00.000Z",
+    status: "failed",
+    retryAttempt: 0,
+    args: [
+      "run", "tests/api.yaml", "--log-json", "--gen-html-report", "--save-tests",
+      "--continue-on-failure", "--http-stat", "--log-requests-off", "--log-plugin",
+      "--enable-auto-popup-handler", "--proxy-url", "http://127.0.0.1:8080",
+      "--case-timeout", "12.5", "--mcp-config", "config/mcp.json",
+    ],
+  });
+  assert.deepEqual(input, {
+    testcase: "tests/api.yaml",
+    genHtmlReport: true, saveTests: true, continueOnFailure: true, httpStat: true,
+    logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true,
+    proxyUrl: "http://127.0.0.1:8080", caseTimeout: "12.5", mcpConfig: "config/mcp.json",
+  });
+  assert.deepEqual(buildHrpArgs(input), [
+    "run", "tests/api.yaml", "--log-json",
+    "--gen-html-report", "--save-tests", "--continue-on-failure", "--http-stat",
+    "--log-requests-off", "--log-plugin", "--enable-auto-popup-handler",
+    "--proxy-url", "http://127.0.0.1:8080",
+    "--case-timeout", "12.5", "--mcp-config", "config/mcp.json",
+  ]);
+});
