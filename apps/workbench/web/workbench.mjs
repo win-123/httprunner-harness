@@ -2246,6 +2246,14 @@ if (agentPanel && window.httprunnerAgent) {
     harSelectionSummary.textContent="共 "+harInventory.total+" 条，请求结构有效 "+harInventory.validCount+" 条；当前选择 "+harSelected.size+" 条。建议保留 "+harInventory.suggestedCount+" 条（仅供参考，不会自动排除）。";
     convertStart.disabled=harSelected.size===0;
   }
+  const convertInput=document.getElementById("convertInput");
+  convertInput.addEventListener("input",()=>{
+    if(harInventory&&harInventory.inputPath!==convertInput.value.trim()){
+      harInventory=null;harSelected.clear();harSelection.hidden=true;harRequestList.replaceChildren();
+      harSelectionSummary.textContent="HAR 文件路径已变化，请重新解析请求。";
+      if(document.getElementById("convertFrom").value==="har")convertStart.disabled=true;
+    }
+  });
   harPreviewButton.addEventListener("click",async()=>{
     const inputPath=document.getElementById("convertInput").value.trim();
     if(!inputPath){convertStatus.textContent="请先填写项目内 HAR 文件路径。";return}
@@ -2261,7 +2269,7 @@ if (agentPanel && window.httprunnerAgent) {
       for(const method of methods)methodSelect.add(new Option(method,method));
       harSelection.hidden=false;renderHarRequests();
       convertStatus.textContent="HAR 解析完成，请检查请求并调整选择后开始转换。";
-    }catch(error){convertStatus.textContent="HAR 解析失败："+error.message;harInventory=null;harSelection.hidden=true}
+    }catch(error){convertStatus.textContent="HAR 解析失败："+error.message;harInventory=null;harSelected.clear();harSelection.hidden=true;convertStart.disabled=true}
     finally{harPreviewButton.disabled=false}
   });
   for(const id of ["harFilterText","harFilterMethod","harFilterType"])document.getElementById(id).addEventListener("input",renderHarRequests);
