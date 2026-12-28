@@ -250,7 +250,9 @@ async function createWindow(port) {
       const browserSmoke = await window.webContents.executeJavaScript(`(async () => {
         const api = window.httprunnerBrowser;
         if (!api) throw new Error("Embedded browser preload API is unavailable.");
-        document.querySelector('.workspace-tab[aria-controls="workspace-panel-browser"]')?.click();
+        const browserTab = document.querySelector('.workspace-tab[aria-controls="workspace-panel-browser"]');
+        if (!browserTab) throw new Error("Embedded browser workspace tab is unavailable.");
+        browserTab.click();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const target = "http://127.0.0.1:${port}/";
         await api.navigate(target);
