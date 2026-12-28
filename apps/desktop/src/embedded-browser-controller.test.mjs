@@ -52,7 +52,8 @@ function createHarness() {
   const controller = createEmbeddedBrowserController({
     ipcMain,
     WebContentsView: FakeWebContentsView,
-    getWindow: () => window,\n    dialog,
+    getWindow: () => window,
+    dialog,
   });
   const invoke = (name, ...args) => handlers.get("httprunner-browser:" + name)({ sender: window.webContents }, ...args);
   return { controller, handlers, invoke, guest, window, sent, addedViews, sessionHandlers, dialogCalls };
