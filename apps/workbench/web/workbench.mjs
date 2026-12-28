@@ -1845,6 +1845,23 @@ if (agentPanel && window.httprunnerAgent) {
       <p class="muted">管理应用内置的 HttpRunner 与录制转换适配器。插件状态保存在本机应用数据目录中；此处不会执行未知来源代码。</p>
       <div id="pluginManagerStatus" class="status" role="status">正在读取插件状态…</div>
       <div id="pluginManagerList" class="run-list" aria-live="polite"></div>
+    </section>
+    <section class="card" aria-label="DeepSeek Harness 原生插件管理" style="margin-top:18px">
+      <h2>DeepSeek Harness Profile 插件</h2>
+      <p class="muted">通过 SDK profile 的原生 plugin_manager 工具管理 Bundle。安装、启停和移除由 DSH 执行兼容性检查；需要授权时会弹出确认。安装脚本授权是独立步骤，本页面不会自动批准。</p>
+      <div class="actions">
+        <button type="button" id="dshPluginRefresh" class="secondary">读取已安装插件</button>
+      </div>
+      <label for="dshPluginTarget">Bundle 名称或安装规格</label>
+      <input id="dshPluginTarget" type="text" maxlength="512" placeholder="@scope/plugin 或 package@version">
+      <div class="actions">
+        <button type="button" id="dshPluginInstall" class="primary">安装 Bundle</button>
+        <button type="button" id="dshPluginEnable" class="secondary">启用 Bundle</button>
+        <button type="button" id="dshPluginDisable" class="secondary">停用 Bundle</button>
+        <button type="button" id="dshPluginRemove" class="danger">移除 Bundle</button>
+      </div>
+      <div id="dshPluginStatus" class="status" role="status">等待操作。此功能需要 AI Test Agent 已启动。</div>
+      <pre id="dshPluginOutput" class="mcp-output" style="white-space:pre-wrap;max-height:320px;overflow:auto">原生插件管理结果会显示在这里。</pre>
     </section>`;
   const pluginStatus=pluginPanel.querySelector("#pluginManagerStatus");
   const pluginList=pluginPanel.querySelector("#pluginManagerList");
@@ -1890,6 +1907,44 @@ if (agentPanel && window.httprunnerAgent) {
     }catch(error){pluginStatus.textContent="插件状态读取失败："+error.message;}
   }
   void refreshPluginManager();
+
+  const dshPluginStatus=pluginPanel.querySelector("#dshPluginStatus");
+  const dshPluginOutput=pluginPanel.querySelector("#dshPluginOutput");
+  const dshPluginTarget=pluginPanel.querySelector("#dshPluginTarget");
+  async function runNativeDshPluginAction(action){
+    const target=dshPluginTarget.value.trim();
+    if(action!=="list"&&!target){dshPluginStatus.textContent="请先填写 Bundle 名称或安装规格。";dshPluginTarget.focus();return;}
+    if(!window.httprunnerAgent||typeof window.httprunnerAgent.prompt!=="function"){
+      dshPluginStatus.textContent="原生 DSH 插件管理需要在桌面安装版中使用，并确保 AI Test Agent 已配置启动。";
+      return;
+    }
+    if(action==="remove"&&!window.confirm("确定从当前 DeepSeek Harness Profile 移除 "+target+"？这会修改 Profile 依赖与 Bundle 层。"))return;
+    const quoted=JSON.stringify(target);
+    const instructions={
+      list:"请只调用 DeepSeek Harness 原生 plugin_manager 工具：先用 action=list_plugins，再用 action=list_bundles。完整列出当前 SDK profile 的插件条目、Bundle、启用状态、兼容性和可移除性。不要安装、启用、停用或删除任何内容。",
+      install:"请调用 DeepSeek Harness 原生 plugin_manager 工具，参数 action=install_bundle，target="+quoted+"。target 是用户提供的字面安装规格，不要改写、补全或替换。先执行 DSH 自带的包清单与版本兼容性检查。不要传 approvedBuilds，也不要批准任何安装脚本；若返回 pendingBuilds，请列出待批准脚本并停止，等待用户另行明确授权。",
+      enable:"请调用 DeepSeek Harness 原生 plugin_manager 工具，参数 action=set_bundle、target="+quoted+"、enabled=true。target 是用户提供的精确 Bundle 名称。不要更改其他 Bundle。",
+      disable:"请调用 DeepSeek Harness 原生 plugin_manager 工具，参数 action=set_bundle、target="+quoted+"、enabled=false。target 是用户提供的精确 Bundle 名称。不要更改其他 Bundle。",
+      remove:"请调用 DeepSeek Harness 原生 plugin_manager 工具，参数 action=remove_bundle、target="+quoted+"。target 是用户提供的精确 Bundle 名称。不要移除其他包。"
+    };
+    const buttons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove"].map(id=>pluginPanel.querySelector("#"+id));
+    buttons.forEach(button=>button.disabled=true);
+    dshPluginStatus.textContent="正在通过 DeepSeek Harness 原生 plugin_manager 执行 "+action+"… 如需授权，请在弹窗中确认。";
+    dshPluginOutput.textContent="";
+    try{
+      const result=await window.httprunnerAgent.prompt(instructions[action]);
+      dshPluginOutput.textContent=typeof result?.finalResponse==="string"?result.finalResponse:JSON.stringify(result,null,2);
+      dshPluginStatus.textContent=result?.finishReason==="error"?"Agent 返回错误结果，请检查下方诊断。":"操作请求已返回。请核对 DSH 的实际 application 状态及 nextStep；需要重启的操作不会被标记为即时生效。";
+    }catch(error){
+      dshPluginStatus.textContent="原生插件操作失败："+error.message;
+      dshPluginOutput.textContent=error.stack||error.message;
+    }finally{buttons.forEach(button=>button.disabled=false);}
+  }
+  pluginPanel.querySelector("#dshPluginRefresh").addEventListener("click",()=>void runNativeDshPluginAction("list"));
+  pluginPanel.querySelector("#dshPluginInstall").addEventListener("click",()=>void runNativeDshPluginAction("install"));
+  pluginPanel.querySelector("#dshPluginEnable").addEventListener("click",()=>void runNativeDshPluginAction("enable"));
+  pluginPanel.querySelector("#dshPluginDisable").addEventListener("click",()=>void runNativeDshPluginAction("disable"));
+  pluginPanel.querySelector("#dshPluginRemove").addEventListener("click",()=>void runNativeDshPluginAction("remove"));
 
   // Browser is a first-class workbench tab. Its guest is isolated by the
   // desktop main process and shares a dedicated persistent browser session.
