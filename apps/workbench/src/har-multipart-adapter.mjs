@@ -71,7 +71,7 @@ export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, out
         if (Object.hasOwn(upload, param.name)) {
           fail(`HAR multipart 包含重复字段“${param.name}”，HttpRunner upload 映射无法无损表达；已停止转换以避免丢数据。`);
         }
-        if (typeof param.fileName === "string" && param.fileName.length) {
+        if (Object.hasOwn(param, "fileName") && param.fileName !== null) {
           assertSafeUploadToken(param.fileName, "filename");
           const mimeType = normalizeMimeType(param.contentType);
           if (!TEXTUAL_FILE_TYPES.test(mimeType)) {
