@@ -767,7 +767,7 @@ $("run").onclick=async()=>{
   const expectedSha256=testcasePath===testcase?testcaseRevision:undefined;
   $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;
   try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,expectedSha256,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,expectedSha256,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked,logRequestsOff:$("logRequestsOff").checked,logPlugin:$("logPlugin").checked,enableAutoPopupHandler:$("autoPopupHandler").checked,proxyUrl:$("proxyUrl").value.trim(),caseTimeout:$("caseTimeout").value.trim(),mcpConfig:$("mcpConfig").value.trim()})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;guideExecutionState="running";updateWorkflowGuide();$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");guideExecutionState="idle";updateWorkflowGuide();$("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false}
