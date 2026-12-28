@@ -8,7 +8,7 @@ import { readWorkbenchAsset } from "./web-assets.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
 import { listWorkspaceFiles, readWorkspaceFile, inspectHarRequests } from "./workspace-files.mjs";
-import { createSelectedHarTempFile } from "./har-conversion.mjs";
+import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
 import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
@@ -1193,6 +1193,12 @@ const handleRuntimeHttpRoute = createRuntimeHttpRouteHandler({
   getApplicationServiceLifecycle,
 });
 const handlePluginHttpRoute = createPluginHttpRouteHandler({ pluginManager });
+const handleHarHttpRoute = createHarHttpRouteHandler({
+  getWorkspace: () => WORKSPACE,
+  readJson,
+  json,
+  startCommand,
+});
 
 const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
@@ -1973,90 +1979,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, status, { error: error.message, code: error.code || "PROJECT_DEPENDENCY_INSTALL_FAILED" });
       }
     }
-    if (req.method === "POST" && url.pathname === "/api/har/preview") {
-      try {
-        const body = await readJson(req, 16 * 1024);
-        const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..") || path.extname(inputPath).toLowerCase() !== ".har") {
-          return json(res, 400, { error: "请选择工作区内有效的 .har 文件路径。" });
-        }
-        const workspaceReal = await realpath(WORKSPACE);
-        const inputReal = await realpath(path.resolve(WORKSPACE, inputPath));
-        if (!inputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "HAR 文件必须位于当前项目目录内。" });
-        const inputInfo = await stat(inputReal);
-        if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
-        const harBytes = await readFile(inputReal);
-        if (harBytes.length > 20 * 1024 * 1024) return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
-        const inventory = inspectHarRequests(harBytes.toString("utf8"));
-        const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
-        return json(res, 200, { inputPath, sourceSha256, ...inventory });
-      } catch (error) {
-        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: "HAR_PREVIEW_INVALID_INPUT" });
-      }
-    }
-    if (req.method === "POST" && url.pathname === "/api/convert") {
-      try {
-        const body = await readJson(req);
-        const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
-        const from = String(body.from || "");
-        const to = String(body.to || "");
-        const inputExtensions = { json: [".json"], yaml: [".yaml", ".yml"], har: [".har"], postman: [".json"], curl: [".txt", ".curl"] };
-        if (!inputPath || inputPath.length > 1024 || inputPath.includes("\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")) {
-          return json(res, 400, { error: "请选择工作区内的有效相对文件路径。" });
-        }
-        if (!Object.hasOwn(inputExtensions, from) || !["json", "yaml", "pytest"].includes(to)) {
-          return json(res, 400, { error: "不支持的输入或输出格式。" });
-        }
-        if (to === "pytest" && !["json", "yaml"].includes(from)) {
-          return json(res, 400, { error: "Pytest 输出目前只支持 HttpRunner JSON/YAML 用例。" });
-        }
-        const extension = path.extname(inputPath).toLowerCase();
-        if (!inputExtensions[from].includes(extension)) return json(res, 400, { error: "输入文件扩展名与所选输入格式不匹配。" });
-        const workspaceReal = await realpath(WORKSPACE);
-        const inputReal = await realpath(path.resolve(WORKSPACE, inputPath));
-        if (!inputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输入文件必须位于当前项目目录内。" });
-        const inputInfo = await stat(inputReal);
-        if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) return json(res, 400, { error: "输入必须是小于 20 MiB 的普通文件。" });
-        const outputRelative = "testcases/converted";
-        const outputAbsolute = path.resolve(WORKSPACE, outputRelative);
-        await mkdir(outputAbsolute, { recursive: true });
-        const outputReal = await realpath(outputAbsolute);
-        if (!outputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
-        let conversionInputPath = inputPath.split(path.sep).join("/");
-        let temporaryInputPath = null;
-        let selectedCount = null;
-        if (from === "har" && Array.isArray(body.selectedIndices)) {
-          const harBytes = await readFile(inputReal);
-          const prepared = await createSelectedHarTempFile({
-            workspaceDir: WORKSPACE,
-            sourceBytes: harBytes,
-            expectedSha256: body.sourceSha256,
-            selectedIndices: body.selectedIndices,
-          });
-          temporaryInputPath = prepared.path;
-          selectedCount = prepared.selectedCount;
-          conversionInputPath = path.basename(temporaryInputPath);
-        } else if (from === "har") {
-          return json(res, 400, { error: "HAR 转换前必须先预览并明确选择请求。", code: "HAR_SELECTION_REQUIRED" });
-        }
-        const args = [
-          "--from-" + from,
-          "--to-" + to,
-          "--output-dir", outputRelative,
-          conversionInputPath,
-        ];
-        const run = startCommand({ command: "convert", args, ...(temporaryInputPath ? { cleanupPaths: [temporaryInputPath] } : {}) });
-        temporaryInputPath = null;
-        return json(res, 202, { id: run.id, command: "convert", status: run.status, inputPath, ...(selectedCount !== null ? { selectedCount } : {}), outputDirectory: outputRelative, outputFormat: to });
-      } catch (error) {
-        if (temporaryInputPath) {
-          try { await unlink(temporaryInputPath); } catch (cleanupError) {
-            if (cleanupError.code !== "ENOENT") error.cleanupError = cleanupError.message;
-          }
-        }
-        return json(res, error.code === "ENOENT" ? 404 : error.code === "HAR_SOURCE_CHANGED" ? 409 : 400, { error: error.message, ...(error.cleanupError ? { cleanupError: error.cleanupError } : {}), code: error.code || "HRP_CONVERT_INVALID_INPUT" });
-      }
-    }
+    if (await handleHarHttpRoute(req, res, url.pathname)) return;
     if (req.method === "GET" && url.pathname === "/api/testcases") {
       try {
         const scan = await listTestcases();
