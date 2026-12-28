@@ -508,3 +508,5 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 
 - Added a HAR route-level lifecycle fixture proving that the selected archive is passed to native conversion, the post-conversion callback augments the generated YAML, and temporary asset paths are registered for cleanup.
 - The native `request.upload` field is a map and cannot guarantee original multipart part ordering. Repeated field names and unsafe field tokens are rejected; order-sensitive multipart APIs remain outside the current support boundary.
+
+- Follow-up parser audit against pinned `internal/builtin/function.go`: the native multipart encoder splits upload expressions on `;`, parses `=` as options, interprets a leading `@` as a local file path, and strips surrounding quotes. Harness now rejects text field values containing these ambiguous forms and has regression cases for `;`, `=`, leading `@`, and boundary quotes rather than silently corrupting the request.
