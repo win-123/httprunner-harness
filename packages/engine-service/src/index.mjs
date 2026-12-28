@@ -116,7 +116,7 @@ export class HttpRunnerEngineService {
     if (!Array.isArray(args) || args.length === 0 || args.some(value => typeof value !== "string" || value.includes("\0"))) throw new TypeError("HttpRunner command arguments must be a non-empty string array.");
     if (!Number.isFinite(timeoutMs) || timeoutMs < 1) throw new RangeError("timeoutMs must be a positive finite number.");
     if (signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
-    const child = await this.runtimeManager.spawnHrp(args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = await this.runtimeManager.spawnHrp(args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let settled = false, timedOut = false, processExited = false, abortListener, timer, terminationTimer, leaseReleased = false;
     const releaseLease = async () => {
       if (leaseReleased) return;
@@ -133,7 +133,11 @@ export class HttpRunnerEngineService {
       const fail = error => { if (settled) return; settled = true; cleanup(); Promise.resolve(releaseLease()).then(() => reject(error), releaseError => reject(new AggregateError([error, releaseError], "HttpRunner execution failed and its project Python lease could not be released."))); };
       const stop = () => {
         if (settled || processExited || child.exitCode !== null && child.exitCode !== undefined) return;
-        if (!child.killed) {
+        const isBoomerCommand = args[0] === "boom";
+        if (isBoomerCommand && child.stdin && !child.stdin.destroyed) {
+          try { child.stdin.end("HTTPRUNNER_HARNESS_STOP\\n"); }
+          catch { try { child.kill("SIGTERM"); } catch {} }
+        } else if (!child.killed) {
           try { child.kill("SIGTERM"); }
           catch { try { child.kill("SIGKILL"); } catch {} }
         }
@@ -141,7 +145,7 @@ export class HttpRunnerEngineService {
           terminationTimer = setTimeout(() => {
             if (settled || child.exitCode !== null && child.exitCode !== undefined) return;
             try { child.kill("SIGKILL"); } catch {}
-          }, this.terminationGraceMs);
+          }, isBoomerCommand ? Math.max(this.terminationGraceMs, 7000) : this.terminationGraceMs);
         }
       };
       onState({ status: "running", pid: child.pid ?? null });
