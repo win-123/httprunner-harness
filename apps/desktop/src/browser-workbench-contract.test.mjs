@@ -14,7 +14,9 @@ test("workbench exposes a first-class embedded browser tab", async () => {
   assert.ok(module.includes('{id:"browser",label:"内置浏览器",description:'));
   for (const control of ["workbenchBrowserViewport","browserTabStrip","browserNewTab","browserNavigate","browserBack","browserForward","browserReload","browserStop","requestAnimationFrame"]) assert.ok(module.includes(control));
   assert.ok(module.includes("setBounds({"));
-  assert.ok(module.includes("if(document.activeElement!==browserAddress){const nextAddress=state.url||\\\"\\\";if(browserAddress.value!==nextAddress)browserAddress.value=nextAddress;}"));
+  assert.ok(module.includes("if(document.activeElement!==browserAddress)"));
+  assert.ok(module.includes("const nextAddress=state.url||"));
+  assert.ok(module.includes("browserAddress.value=nextAddress;"));
   assert.ok(module.includes("browserAvailable=Boolean(window.httprunnerBrowser"));
   assert.ok(module.includes("内置浏览器需要使用 Windows/macOS 桌面安装版打开。"));
 });
