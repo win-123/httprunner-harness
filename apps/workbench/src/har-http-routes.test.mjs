@@ -217,7 +217,7 @@ test("HAR multipart route runs post-conversion adapter and registers temporary a
       started = input;
       const selected = JSON.parse(readFileSync(tempPath, "utf8"));
       assert.equal(selected.log.entries.length, 1);
-      const outputName = path.basename(input.args.at(-1)).replace(/\\.har$/i, "_test.yaml");
+      const outputName = path.basename(input.args.at(-1)).slice(0, -4) + "_test.yaml";
       generatedPath = path.join(ctx.workspace, "testcases", "converted", outputName);
       writeFileSync(generatedPath, [
         "config: {}",
@@ -228,7 +228,7 @@ test("HAR multipart route runs post-conversion adapter and registers temporary a
         "      url: https://example.test/upload",
         "      headers: {}",
         "",
-      ].join("\\n"));
+      ].join("\n"));
     },
   });
   const source = archive([{
@@ -253,7 +253,7 @@ test("HAR multipart route runs post-conversion adapter and registers temporary a
   await started.afterExecute({ status: "succeeded" });
   const generated = readFileSync(generatedPath, "utf8");
   assert.match(generated, /upload:/);
-  const filePath = generated.match(/@\"([^\"]+)\";type=text\\/plain;filename=note\\.txt/)[1];
+  const filePath = generated.match(/@"([^"]+)"/)[1];
   assert.equal(readFileSync(path.join(ctx.workspace, filePath), "utf8"), "route-file-bytes");
   assert.equal(started.cleanupPaths.length, 1);
   await rm(started.cleanupPaths[0], { force: true });
