@@ -7,11 +7,19 @@ function createHarness() {
   const events = new Map();
   const sent = [];
   const addedViews = [];
+  const sessionHandlers = new Map();
+  const session = {
+    setPermissionRequestHandler: handler => sessionHandlers.set("permission-request", handler),
+    setPermissionCheckHandler: handler => sessionHandlers.set("permission-check", handler),
+    on: (name, handler) => sessionHandlers.set(name, handler),
+  };
+  const dialogCalls = [];
+  const dialog = { showSaveDialog: async (...args) => { dialogCalls.push(args); return { canceled: false, filePath: "/tmp/approved-download.pdf" }; } };
   const guest = {
     isDestroyed: () => false,
     canGoBack: () => true,
     canGoForward: () => false,
-    getURL: () => "https://example.com/",
+    getURL: () => "https://example.com/",\n    session,
     setWindowOpenHandler: handler => { guest.windowOpenHandler = handler; },
     on: (name, listener) => events.set(name, listener),
     loadURL: async url => { guest.url = url; },
@@ -43,10 +51,10 @@ function createHarness() {
   const controller = createEmbeddedBrowserController({
     ipcMain,
     WebContentsView: FakeWebContentsView,
-    getWindow: () => window,
+    getWindow: () => window,\n    dialog,
   });
   const invoke = (name, ...args) => handlers.get("httprunner-browser:" + name)({ sender: window.webContents }, ...args);
-  return { controller, handlers, invoke, guest, window, sent, addedViews };
+  return { controller, handlers, invoke, guest, window, sent, addedViews, sessionHandlers, dialogCalls };
 }
 
 test("embedded browser creates its Chromium guest only when its tab becomes visible", async () => {
@@ -162,5 +170,43 @@ test("web popups open as isolated workbench tabs and unsafe popup protocols stay
   assert.deepEqual(unsafe, { action: "deny" });
   const finalState = await h.invoke("state");
   assert.equal(finalState.tabs.length, after.tabs.length);
+  h.controller.detach(h.window);
+});
+
+test("embedded browser denies device permissions and asks before saving downloads", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "https://example.com");
+  const requestPermission = h.sessionHandlers.get("permission-request");
+  let permissionGranted;
+  requestPermission(h.guest, "media", value => { permissionGranted = value; });
+  assert.equal(permissionGranted, false);
+  assert.equal(h.sessionHandlers.get("permission-check")(h.guest, "geolocation"), false);
+
+  const downloadHandler = h.sessionHandlers.get("will-download");
+  let savedPath = "";
+  let cancelled = false;
+  const item = {
+    getFilename: () => "report.pdf",
+    setSavePath: value => { savedPath = value; },
+    cancel: () => { cancelled = true; },
+  };
+  await downloadHandler({}, item, h.guest);
+  assert.equal(h.dialogCalls.length, 1);
+  assert.equal(savedPath, "/tmp/approved-download.pdf");
+  assert.equal(cancelled, false);
+  h.controller.detach(h.window);
+});
+
+test("embedded browser cancels downloads when the user cancels the save dialog", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "https://example.com");
+  h.dialog.showSaveDialog = async () => ({ canceled: true });
+  let cancelled = false;
+  await h.sessionHandlers.get("will-download")({}, {
+    getFilename: () => "private.zip",
+    setSavePath: () => assert.fail("cancelled download must not be saved"),
+    cancel: () => { cancelled = true; },
+  }, h.guest);
+  assert.equal(cancelled, true);
   h.controller.detach(h.window);
 });
