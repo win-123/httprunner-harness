@@ -65,7 +65,7 @@ func newParametersIterator(parameters map[string]Parameters, config *TParamsConf
 type ParametersIterator struct {}
 `);
     await writeFile(path.join(root, "runner.go"),
-      "package hrp\r\nimport \"fmt\"\r\nimport \"testing\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
+      "package hrp\r\nimport \"fmt\"\r\nimport \"testing\"\r\nimport \"os/signal\"\r\nfunc NewRunner(t *testing.T) {\r\n\tif t == nil {\r\n\t\tt = &testing.T{}\r\n\t}\r\n}\r\n" +
       "func runParameters(caseRunner *CaseRunner) error {\r\n\t\tfor it := caseRunner.parametersIterator; it.HasNext(); {\r\n\t\t\tsessionRunner := caseRunner.NewSession()\r\n\t\t\t_, err := sessionRunner.Start(it.Next())\r\n\t\t\tif err != nil { return err }\r\n\t\t}\r\n\t\treturn nil\r\n}\r\n" +
       "type fixtureCase struct { Payload interface{} }\r\nfunc (c *fixtureCase) Dump2JSON(path string) error { return nil }\r\n// saveJSONCase saves the original JSON case content to the results directory\r\nfunc saveJSONCase(casePath string) error {\r\n\ttestCase := &fixtureCase{}\r\n\tjsonCasePath := casePath\r\n\tvar err error\r\n\terr = testCase.Dump2JSON(jsonCasePath)\r\n\treturn err\r\n}\r\n");
     await writeFile(path.join(root, "parser.go"), `package hrp
@@ -113,6 +113,8 @@ func (p *Parser) Parse(raw interface{}, variablesMapping map[string]interface{})
     assert.doesNotMatch(runner, /t = &testing\.T\{\}/);
     assert.match(runner, /HttpRunner Harness: isolate mutable testcase steps for each parameter iteration/);
     assert.match(runner, /"reflect"/, "the patch must add the reflect import required by concrete step cloning");
+    assert.match(runner, /StopSignalNotifications\(\)/);
+    assert.match(runner, /signal\.Stop\(r\.interruptSignal\)/);
     const uniquePatch = await readFile(path.join(root, "parameters.go"), "utf8");
     assert.match(uniquePatch, /rand\.Shuffle\(len\(iterator\.sequentialParameters\)/);
     assert.match(uniquePatch, /iterator\.Limit = len\(iterator\.sequentialParameters\)/);
