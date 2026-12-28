@@ -30,6 +30,7 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /DeepSeek Harness SDK Profile 原生 plugin_manager/);
   assert.doesNotMatch(source, /plugin_market/);
   assert.doesNotMatch(source, /dshPluginMarketSearch/);
+  assert.doesNotMatch(source, /市场/);
   assert.match(source, /dshPluginRegistry/);
   assert.match(source, /registry=/);
   assert.match(source, /不要自动批准构建脚本/);
