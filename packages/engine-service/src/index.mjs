@@ -3,6 +3,7 @@ import path from "node:path";
 export const HTTPRUNNER_COMMANDS = Object.freeze([
   { name: "adb", category: "mobile", execution: "oneshot", description: "Run HttpRunner Android device-management utilities." },
   { name: "build", category: "project", execution: "oneshot", description: "Build HttpRunner Python plugin assets." },
+  { name: "boom", category: "performance", execution: "oneshot", description: "Run YAML/JSON API testcases as Boomer load tests." },
   { name: "completion", category: "cli", execution: "oneshot", description: "Generate shell command completion scripts." },
   { name: "convert", category: "conversion", execution: "oneshot", description: "Convert supported testcase formats." },
   { name: "help", category: "cli", execution: "oneshot", description: "Display HttpRunner command help." },
@@ -16,7 +17,7 @@ export const HTTPRUNNER_COMMANDS = Object.freeze([
   { name: "startproject", category: "project", execution: "oneshot", description: "Generate HttpRunner project scaffolding." },
   { name: "wiki", category: "documentation", execution: "oneshot", description: "Use HttpRunner documentation commands." },
 ]);
-const ONE_SHOT_COMMANDS = new Set(["adb", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]);
+const ONE_SHOT_COMMANDS = new Set(["adb", "boom", "build", "completion", "convert", "help", "ios", "pytest", "report", "run", "startproject", "wiki"]);
 const HTTPRUNNER_COMMAND_ALIASES = Object.freeze({ scaffold: "startproject" });
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
