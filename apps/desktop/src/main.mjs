@@ -121,10 +121,13 @@ function getDshPluginBundleRemover() {
         ...(manifest.devDependencies || {}),
         ...(manifest.optionalDependencies || {}),
       };
-      const selected = Array.isArray(manifest.dsh?.profile?.bundles)
-        && manifest.dsh.profile.bundles.includes(target);
-      if (!Object.hasOwn(dependencies, target) && !selected) {
-        throw new Error("The exact target is not present in the SDK Profile's installed Bundle manifest.");
+      if (!Object.hasOwn(dependencies, target)) {
+        throw new Error("The exact target is not a direct dependency of the SDK Profile.");
+      }
+      const bundlePackagePath = path.join(config.dshHome, "profiles", "sdk", "node_modules", ...target.split("/"), "package.json");
+      const bundlePackage = JSON.parse(await readFile(bundlePackagePath, "utf8"));
+      if (typeof bundlePackage.dsh?.bundle?.patch !== "string" || !bundlePackage.dsh.bundle.patch) {
+        throw new Error("The exact target does not declare a DSH Bundle patch and cannot be removed through this control.");
       }
       const result = await runDshPluginRemove({
         nodeExecutable: managedNodeRuntime.executable,
