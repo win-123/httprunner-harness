@@ -135,7 +135,7 @@ export class HttpRunnerEngineService {
         if (settled || processExited || child.exitCode !== null && child.exitCode !== undefined) return;
         const isBoomerCommand = args[0] === "boom";
         if (isBoomerCommand && child.stdin && !child.stdin.destroyed) {
-          try { child.stdin.end("HTTPRUNNER_HARNESS_STOP\\n"); }
+          try { child.stdin.end("HTTPRUNNER_HARNESS_STOP\n"); }
           catch { try { child.kill("SIGTERM"); } catch {} }
         } else if (!child.killed) {
           try { child.kill("SIGTERM"); }
