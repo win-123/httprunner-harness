@@ -2948,6 +2948,51 @@ teststeps:
     "pytest output must retain the third-party plugin failure diagnostic: " +
       pytestPluginFailureOutput.slice(-10000));
 
+
+  // Missing third-party dependencies must fail during plugin initialization,
+  // rather than being silently ignored by the managed pytest invocation.
+  const pytestMissingDependencyPluginPath = path.join(workspace, "harness_missing_dependency_plugin.py");
+  await writeFile(pytestMissingDependencyPluginPath, [
+    "import harness_acceptance_dependency_that_does_not_exist",
+    "",
+  ].join("\\n"), "utf8");
+  let pytestMissingDependencyOutput = "";
+  const pytestMissingDependency = await engine.executeCommand("pytest", [
+    "-p", "harness_missing_dependency_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+    onOutput: event => { pytestMissingDependencyOutput = (pytestMissingDependencyOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestMissingDependency.status, "failed",
+    "a missing third-party pytest plugin dependency must fail plugin initialization: " +
+      JSON.stringify(pytestMissingDependency) + "; output: " + pytestMissingDependencyOutput.slice(-10000));
+  assert.ok(Number.isInteger(pytestMissingDependency.exitCode) && pytestMissingDependency.exitCode !== 0,
+    "a missing third-party pytest plugin dependency must preserve a non-zero exit code");
+  assert.ok(/ModuleNotFoundError|ImportError|harness_acceptance_dependency_that_does_not_exist/.test(pytestMissingDependencyOutput),
+    "pytest must retain the missing plugin dependency diagnostic: " + pytestMissingDependencyOutput.slice(-10000));
+
+  // A plugin that blocks the pytest session hook must be bounded by the
+  // managed command timeout and reported as timed_out, not as a passing test.
+  const pytestTimeoutPluginPath = path.join(workspace, "harness_timeout_plugin.py");
+  await writeFile(pytestTimeoutPluginPath, [
+    "import time",
+    "def pytest_sessionstart(session):",
+    "    time.sleep(15)",
+    "",
+  ].join("\\n"), "utf8");
+  let pytestPluginTimeoutOutput = "";
+  const pytestPluginTimeout = await engine.executeCommand("pytest", [
+    "-p", "harness_timeout_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: workspace, timeoutMs: 2500,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+    onOutput: event => { pytestPluginTimeoutOutput = (pytestPluginTimeoutOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestPluginTimeout.status, "timed_out",
+    "a blocking third-party pytest plugin must be terminated by the managed command timeout: " +
+      JSON.stringify(pytestPluginTimeout) + "; output: " + pytestPluginTimeoutOutput.slice(-10000));
+
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
