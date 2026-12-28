@@ -66,13 +66,23 @@ async function resolvePnpmExecutable(packageRoot) {
   const manifestPath = path.join(packageRoot, "package.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   if (manifest.version !== MANAGED_PNPM_VERSION) {
-    throw new Error("Managed pnpm version mismatch: expected " + MANAGED_PNPM_VERSION + ", received " + String(manifest.version));
+    const error = new Error("Managed pnpm version mismatch: expected " + MANAGED_PNPM_VERSION + ", received " + String(manifest.version));
+    error.code = "PNPM_VERSION_MISMATCH";
+    throw error;
   }
   const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.pnpm;
-  if (typeof bin !== "string" || !bin.trim()) throw new Error("Managed pnpm package does not declare its pnpm executable.");
+  if (typeof bin !== "string" || !bin.trim()) {
+    const error = new Error("Managed pnpm package does not declare its pnpm executable.");
+    error.code = "PNPM_INVALID_MANIFEST";
+    throw error;
+  }
   const executable = path.resolve(packageRoot, bin);
   const relative = path.relative(packageRoot, executable);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Managed pnpm executable resolves outside its package directory.");
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    const error = new Error("Managed pnpm executable resolves outside its package directory.");
+    error.code = "PNPM_INVALID_MANIFEST";
+    throw error;
+  }
   await access(executable);
   return executable;
 }
@@ -98,7 +108,8 @@ export async function prepareManagedPnpm({
     executable = await resolvePnpmExecutable(packageRoot);
     const version = await runNodeScript({ spawnImpl, nodeExecutable, scriptPath: executable, args: ["--version"], cwd: installRoot, env: process.env, timeoutMs });
     if (version !== MANAGED_PNPM_VERSION) throw new Error("Managed pnpm executable reported an unexpected version: " + version);
-  } catch {
+  } catch (error) {
+    if (error.code && !["ENOENT", "PNPM_VERSION_MISMATCH"].includes(error.code)) throw error;
     const npmCli = await resolveNpmCli(nodeExecutable, platform);
     await runNodeScript({
       spawnImpl, nodeExecutable, scriptPath: npmCli,
