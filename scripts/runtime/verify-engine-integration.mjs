@@ -377,6 +377,8 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       });
       assert.equal(reportResult.status, "succeeded",
         "HttpRunner report command must generate HTML from the real execution summary; output: " + output.slice(-8000));
+      assert.equal(reportResult.exitCode, 0,
+        "HttpRunner report command must return exit code 0 when HTML generation succeeds");
       const reportInfo = await stat(reportPath);
       assert.ok(reportInfo.isFile() && reportInfo.size > 0,
         "HttpRunner report command must create a non-empty report.html beside hrp_summary.json");
@@ -389,6 +391,8 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
       });
       assert.equal(missingSummaryResult.status, "failed",
         "HttpRunner report must fail when the result folder has no summary file");
+      assert.ok(Number.isInteger(missingSummaryResult.exitCode) && missingSummaryResult.exitCode !== 0,
+        "HttpRunner report must return a non-zero exit code when the result summary is missing");
       await assert.rejects(access(path.join(emptyResultFolder, "report.html")), { code: "ENOENT" },
         "a failed report generation must not leave a misleading HTML artifact");
       await rm(reportPath, { force: true });
