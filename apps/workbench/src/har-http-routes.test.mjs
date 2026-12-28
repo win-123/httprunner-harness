@@ -191,3 +191,20 @@ test("HAR preview rejects missing files and files larger than the configured lim
   const oversized = await ctx.post("/api/har/preview", { inputPath: "captures/oversized.har" });
   assert.equal(oversized.status, 400);
 });
+
+test("HAR conversion rejects a source file modified after preview", async t => {
+  const ctx = await withRoute(t);
+  const original = archive([entry("https://example.test/original")]);
+  await writeFile(path.join(ctx.workspace, "captures", "sample.har"), original);
+  const preview = await ctx.post("/api/har/preview", { inputPath: "captures/sample.har" });
+  assert.equal(preview.status, 200);
+
+  const changed = archive([entry("https://example.test/changed")]);
+  await writeFile(path.join(ctx.workspace, "captures", "sample.har"), changed);
+  const response = await ctx.post("/api/convert", {
+    inputPath: "captures/sample.har", from: "har", to: "yaml",
+    sourceSha256: preview.body.sourceSha256, selectedIndices: [0],
+  });
+  assert.equal(response.status, 409);
+  assert.equal(response.body.code, "HAR_SOURCE_CHANGED");
+});
