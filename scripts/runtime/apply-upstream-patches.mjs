@@ -290,8 +290,7 @@ export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
     throw new Error("Pinned HttpRunner cmd/boom.go already exists without the Harness marker; refusing to overwrite it.");
   }
   if (!commandSource.includes(commandMarker)) {
-    await writeFile(commandPath, commandMarker + "
-" + template, "utf8");
+    await writeFile(commandPath, commandMarker + "\n" + template, "utf8");
   }
 
   const mainPath = path.join(root, "cmd", "cli", "main.go");
