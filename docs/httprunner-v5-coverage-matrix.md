@@ -369,3 +369,10 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Expanded the HTTP route tests with a non-HAR JSON-to-YAML argument regression case and a scheduler-failure case that verifies a prepared temporary HAR is removed when the run cannot be queued.
 - Updated the browser/workbench source-contract test to follow the extracted handler rather than asserting that the removed route implementation remains inline in `server.mjs`. It now checks server delegation, the preview endpoint, explicit-selection enforcement, and preview digest/selected-index forwarding.
 - These changes address source-level integration regressions found during review. They have **not been executed** in this environment. The previous route test suite therefore remains unverified; do not interpret source inspection or GitHub commits as a passing test run.
+
+
+### HAR route boundary hardening — 2026-12-28
+
+- HAR preview now checks the byte count again after reading the file, in addition to the earlier file-stat check, so a file that grows between stat and read cannot bypass the 20 MiB cap.
+- Extended the HTTP route fixture with negative cases for duplicate, non-integer, negative, and out-of-range selected request indices; missing HAR files; and an oversized HAR file created as a sparse fixture.
+- The route tests now contain seven HTTP-level cases in total. They remain test source only: this environment did not execute Node, so no runtime pass is claimed. The complete Workbench server listener and the native HttpRunner engine are still not process-level accepted.
