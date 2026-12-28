@@ -1813,7 +1813,8 @@ if (agentPanel && window.httprunnerAgent) {
     {id:"services",label:"HttpRunner 服务",description:"管理应用托管的 HttpRunner server、mcphost 等服务进程。"},
     {id:"uixt",label:"UI 自动化",description:"管理设备、调用 UIXT 工具、编排操作，并查看截图、审计和恢复诊断。"},
     {id:"python",label:"Python 环境",description:"检查项目依赖，并管理隔离的 Python 执行环境。"},
-    {id:"workspace",label:"文件与报告",description:"浏览项目文件，查看执行历史、关联报告与质量数据。"}
+    {id:"workspace",label:"文件与报告",description:"浏览项目文件，查看执行历史、关联报告与质量数据。"},
+    {id:"plugins",label:"插件管理",description:"查看内置集成插件的兼容性、能力范围和启停状态。"}
   ];
   const tabs=document.createElement("nav");
   tabs.className="workspace-tabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","工作台功能区");
@@ -1837,6 +1838,59 @@ if (agentPanel && window.httprunnerAgent) {
     button.addEventListener("click",()=>activate(item.id));
     tabs.append(button);item.button=button;
   }
+  const pluginPanel=panels.get("plugins");
+  pluginPanel.innerHTML=`
+    <section class="card" aria-label="插件管理中心">
+      <h2>插件管理中心</h2>
+      <p class="muted">管理应用内置的 HttpRunner 与录制转换适配器。插件状态保存在本机应用数据目录中；此处不会执行未知来源代码。</p>
+      <div id="pluginManagerStatus" class="status" role="status">正在读取插件状态…</div>
+      <div id="pluginManagerList" class="run-list" aria-live="polite"></div>
+    </section>`;
+  const pluginStatus=document.getElementById("pluginManagerStatus");
+  const pluginList=document.getElementById("pluginManagerList");
+  async function refreshPluginManager(){
+    try{
+      const response=await fetch("/api/plugins",{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"读取插件状态失败");
+      pluginList.replaceChildren();
+      for(const plugin of data.plugins||[]){
+        const item=document.createElement("article");item.className="run-item";
+        const head=document.createElement("div");head.className="run-head";
+        const name=document.createElement("strong");name.textContent=plugin.name+" · "+plugin.version;
+        const state=document.createElement("span");state.className="pill";
+        state.textContent=plugin.required?"核心内置":plugin.enabled?"已启用":"已禁用";
+        head.append(name,state);
+        const id=document.createElement("div");id.className="run-meta";id.textContent=plugin.id+" · "+plugin.installation;
+        const description=document.createElement("div");description.className="status";
+        description.textContent=plugin.compatible?"兼容当前插件 API 与运行时。":"暂不可用："+plugin.reason;
+        const capabilities=document.createElement("div");capabilities.className="run-meta";
+        capabilities.textContent="能力："+(plugin.capabilities||[]).join("、");
+        item.append(head,id,description,capabilities);
+        if(!plugin.required){
+          const actions=document.createElement("div");actions.className="actions";
+          const toggle=document.createElement("button");toggle.type="button";toggle.className=plugin.enabled?"secondary":"primary";
+          toggle.textContent=plugin.enabled?"禁用插件":"启用插件";
+          toggle.disabled=!plugin.compatible;
+          toggle.addEventListener("click",async()=>{
+            toggle.disabled=true;pluginStatus.textContent="正在更新 "+plugin.name+" 状态…";
+            try{
+              const action=plugin.enabled?"disable":"enable";
+              const result=await fetch("/api/plugins/"+encodeURIComponent(plugin.id)+"/"+action,{method:"POST"});
+              const payload=await result.json();
+              if(!result.ok)throw new Error(payload.error||"插件状态更新失败");
+              await refreshPluginManager();
+            }catch(error){pluginStatus.textContent="更新失败："+error.message;toggle.disabled=false;}
+          });
+          actions.append(toggle);item.append(actions);
+        }
+        pluginList.append(item);
+      }
+      pluginStatus.textContent="已加载 "+(data.plugins||[]).length+" 个插件。启停状态已接入本机持久化存储。";
+    }catch(error){pluginStatus.textContent="插件状态读取失败："+error.message;}
+  }
+  void refreshPluginManager();
+
   // Browser is a first-class workbench tab. Its guest is isolated by the
   // desktop main process and shares a dedicated persistent browser session.
   const browserPanel=panels.get("browser");
