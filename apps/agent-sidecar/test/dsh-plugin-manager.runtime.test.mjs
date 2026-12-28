@@ -462,7 +462,6 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   const profilePatchPath = join(dshHome, "profiles", "sdk", "cordis.patch.yml");
   const savedPatch = await readFile(profilePatchPath, "utf8");
   assert.match(savedPatch, /disabled:\s*true/);
-  assert.match(savedPatch, /disabled:\\s*true/);
 
   await run("restart-list", "After restarting the SDK profile, list native plugins and verify tool-web remains disabled.");
   assert.equal(fixtureError, undefined);
