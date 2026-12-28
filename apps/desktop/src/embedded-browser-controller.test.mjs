@@ -56,7 +56,7 @@ function createHarness() {
     dialog,
   });
   const invoke = (name, ...args) => handlers.get("httprunner-browser:" + name)({ sender: window.webContents }, ...args);
-  return { controller, handlers, invoke, guest, window, sent, addedViews, sessionHandlers, dialogCalls };
+  return { controller, handlers, invoke, guest, window, sent, addedViews, sessionHandlers, dialog, dialogCalls };
 }
 
 test("embedded browser creates its Chromium guest only when its tab becomes visible", async () => {
