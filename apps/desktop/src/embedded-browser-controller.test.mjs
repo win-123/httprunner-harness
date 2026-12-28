@@ -145,3 +145,22 @@ test("closing the final browser tab leaves a usable blank tab", async () => {
   assert.notEqual(closed.activeTabId, state.activeTabId);
   assert.equal(closed.status, "idle");
 });
+
+test("web popups open as isolated workbench tabs and unsafe popup protocols stay blocked", async () => {
+  const h = createHarness();
+  await h.invoke("navigate", "https://example.com/start");
+  const before = await h.invoke("state");
+  const decision = h.guest.windowOpenHandler({ url: "https://example.org/popup", frameName: "_blank" });
+  assert.deepEqual(decision, { action: "deny" });
+  await Promise.resolve();
+  const after = await h.invoke("state");
+  assert.equal(after.tabs.length, before.tabs.length + 1);
+  assert.notEqual(after.activeTabId, before.activeTabId);
+  assert.equal(after.url, "https://example.org/popup");
+  assert.equal(h.guest.url, "https://example.org/popup");
+  const unsafe = h.guest.windowOpenHandler({ url: "file:///etc/passwd" });
+  assert.deepEqual(unsafe, { action: "deny" });
+  const finalState = await h.invoke("state");
+  assert.equal(finalState.tabs.length, after.tabs.length);
+  h.controller.detach(h.window);
+});
