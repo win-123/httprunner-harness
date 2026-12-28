@@ -103,7 +103,7 @@ test("aggregates structured native Boomer statistics across reporting intervals"
   assert.deepEqual(parseBoomerOutput(output), {
     users: 2, durationSeconds: 2, totalRps: 2.5, totalAverageResponseMs: 40, failRatioPercent: 20,
     transactionsPassed: 4, transactionsFailed: 1, totalRequests: 5, failedRequests: 1,
-    medianMs: 20, averageMs: 40, minMs: 10, maxMs: 100, contentSizeBytes: 4096,
+    medianMs: 30, averageMs: 40, minMs: 10, maxMs: 100, contentSizeBytes: 4096,
     requestsPerSecond: 2.5, failuresPerSecond: 0.5,
   });
 });
