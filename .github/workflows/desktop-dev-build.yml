@@ -101,7 +101,18 @@ jobs:
         run: go mod download github.com/httprunner/funplugin
       - name: Apply HttpRunner CLI compatibility patch
         run: node scripts/runtime/apply-upstream-patches.mjs
+      # Reuse only a binary built from the exact pinned HttpRunner source,
+      # compatibility patch, module graph, and target. Bump runtime-v1 if the
+      # build flags/toolchain contract changes. The binary is re-signed below
+      # for each workflow run; no signing key is cached.
+      - name: Restore verified HttpRunner runtime build cache
+        id: runtime-cache
+        uses: actions/cache@0c45773b623bea8c8e75f6c82b208c3cf94ea4f9 # v4.2.4
+        with:
+          path: dist/${{ matrix.target }}-${{ matrix.output }}
+          key: httprunner-runtime-v1-${{ matrix.target }}-47996ed22fb19dd911e382002cceb898a2897f06-${{ hashFiles('scripts/runtime/apply-upstream-patches.mjs', 'upstream/httprunner/go.mod', 'upstream/httprunner/go.sum') }}
       - name: Build full upstream HttpRunner CLI
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
         working-directory: upstream/httprunner
         env:
           GOOS: ${{ matrix.goos }}
@@ -111,7 +122,11 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
           go build -trimpath -ldflags="-s -w -X github.com/httprunner/httprunner/v5/internal/version.GitCommit=47996ed22fb19dd911e382002cceb898a2897f06 -X github.com/httprunner/httprunner/v5/internal/version.GitBranch=httprunner-harness-dev -X github.com/httprunner/httprunner/v5/internal/version.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}" ./cmd/cli
-          file "$GITHUB_WORKSPACE/dist/${{ matrix.target }}-${{ matrix.output }}"
+      - name: Verify cached or freshly built HttpRunner runtime binary
+        shell: bash
+        run: |
+          test -s "dist/${{ matrix.target }}-${{ matrix.output }}"
+          file "dist/${{ matrix.target }}-${{ matrix.output }}"
       - name: Upload runtime binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
