@@ -51,7 +51,7 @@ import { createUixtDeviceSessionStore } from "./uixt-device-session-store.mjs";
 import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "./uixt-shutdown.mjs";
 import { reconcileUixtSessionSelection, closeUixtSessionsForMcpReconnect } from "./uixt-device-session-lifecycle.mjs";
 export { summarizeDeviceConnection };
-import { summarizePerformance, buildBoomerArgs } from "@httprunner-harness/performance";
+import { summarizePerformance, buildBoomerArgs, parseBoomerOutput } from "@httprunner-harness/performance";
 import { parseHttpRunnerOutput, parseHttpRunnerSummary } from "@httprunner-harness/results";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1036,6 +1036,7 @@ async function finishRunUnlocked(run, code, signal) {
   if (run.finishedAt) return;
   run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
   run.resultSummary = summarizeExecutionResult(run.output);
+  if (run.command === "boom") run.performanceSummary = parseBoomerOutput(run.output);
   if (run.reportSnapshot) {
     try {
       run.reports = associateRunReports(run.reportSnapshot, await listWorkspaceReports()).map(report => ({
