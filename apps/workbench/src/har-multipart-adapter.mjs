@@ -10,7 +10,7 @@ function fail(message, code = "HAR_MULTIPART_UNSUPPORTED") {
 }
 
 function assertSafeUploadToken(value, label) {
-  if (typeof value !== "string" || !value || /[;\r\n"\\/]/.test(value)) {
+  if (typeof value !== "string" || !value || /[;\r\n"\\/\u0000-\u001f\u007f]/.test(value)) {
     fail(`HAR multipart ${label} 缺失或包含 HttpRunner upload 语法无法安全表达的字符。`);
   }
 }
@@ -64,6 +64,7 @@ export async function prepareHarMultipartAdapter({ workspaceDir, harArchive, out
         if (!param || typeof param.name !== "string" || !param.name) {
           fail("HAR multipart 表单字段缺少有效名称，无法安全转换。");
         }
+        assertSafeUploadToken(param.name, "field name");
         if (Object.hasOwn(upload, param.name)) {
           fail(`HAR multipart 包含重复字段“${param.name}”，HttpRunner upload 映射无法无损表达；已停止转换以避免丢数据。`);
         }
