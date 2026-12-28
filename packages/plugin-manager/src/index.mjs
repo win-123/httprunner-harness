@@ -26,12 +26,14 @@ export function validatePluginManifest(manifest) {
   const runtime = manifest.runtime ?? {};
   if (!runtime || typeof runtime !== "object" || Array.isArray(runtime)) throw new TypeError("Plugin runtime constraints must be an object");
   const min = runtime.min ?? null, max = runtime.max ?? null;
+  if (manifest.required !== undefined && typeof manifest.required !== "boolean") throw new TypeError("Plugin required flag must be a boolean");
   if (min !== null) parseVersion(min, "Minimum runtime version");
   if (max !== null) parseVersion(max, "Maximum runtime version");
   if (min && max && compareVersions(min, max) > 0) throw new TypeError("Minimum runtime version cannot exceed maximum runtime version");
   return Object.freeze({
     id: manifest.id, name: manifest.name.trim(), version: manifest.version, apiVersion: manifest.apiVersion,
     installation: manifest.installation,
+    required: manifest.required === true,
     capabilities: Object.freeze([...new Set(manifest.capabilities.map(x => x.trim()))]),
     runtime: Object.freeze({ min, max })
   });
@@ -55,7 +57,7 @@ export class PluginManager {
   #persist;
   #transitionQueues = new Map();
 
-  constructor({ manifests = [], hostApiVersion, runtimeVersion, persist = async () => {} } = {}) {
+  constructor({ manifests = [], enabledPluginIds = [], hostApiVersion, runtimeVersion, persist = async () => {} } = {}) {
     if (typeof hostApiVersion !== "string" || !hostApiVersion.trim()) throw new TypeError("hostApiVersion is required");
     this.#hostApiVersion = hostApiVersion;
     this.#runtimeVersion = runtimeVersion ?? "0.0.0";
@@ -63,6 +65,13 @@ export class PluginManager {
     if (typeof persist !== "function") throw new TypeError("persist must be a function");
     this.#persist = persist;
     for (const manifest of manifests) this.register(manifest);
+    if (!Array.isArray(enabledPluginIds)) throw new TypeError("enabledPluginIds must be an array");
+    for (const plugin of this.#plugins.values()) {
+      if (plugin.required || enabledPluginIds.includes(plugin.id)) {
+        const compatibility = assessPluginCompatibility(plugin, this.#hostApiVersion, this.#runtimeVersion);
+        if (compatibility.compatible) this.#enabled.add(plugin.id);
+      }
+    }
   }
 
   register(manifest) {
@@ -104,7 +113,13 @@ export class PluginManager {
 
   disable(id) {
     return this.#serializeTransition(id, async () => {
-      if (!this.#plugins.has(id)) throw new Error(`Unknown plugin: ${id}`);
+      const plugin = this.#plugins.get(id);
+      if (!plugin) throw new Error(`Unknown plugin: ${id}`);
+      if (plugin.required) {
+        const error = new Error("Required built-in plugins cannot be disabled.");
+        error.code = "plugin-required";
+        throw error;
+      }
       if (this.#enabled.has(id)) {
         await this.#persist({ id, enabled: false });
         this.#enabled.delete(id);
