@@ -95,6 +95,42 @@ test("failed CLI removal still restarts the SDK profile and reports failure", as
   assert.equal(result.command.exitCode, 1);
 });
 
+test("profile shutdown failure prevents CLI removal and preserves the active supervisor", async () => {
+  const current = {
+    getStatus: () => ({ state: "ready" }),
+    close: async () => { throw new Error("profile shutdown failed"); }
+  };
+  let cliCalls = 0;
+  let replacements = 0;
+  const remover = createDshPluginBundleRemover({
+    getSupervisor: () => current,
+    setSupervisor: () => { replacements++; },
+    getStartConfig: () => ({ workspace: "/workspace", dshHome: "/dsh-home" }),
+    createSupervisor: () => { throw new Error("must not restart after failed close"); },
+    runRemove: async () => { cliCalls++; return { exitCode: 0 }; }
+  });
+  await assert.rejects(remover.remove("plugin-name"), /profile shutdown failed/);
+  assert.equal(cliCalls, 0);
+  assert.equal(replacements, 0);
+});
+
+test("successful CLI removal is not reported as complete when SDK profile restart fails", async () => {
+  let current = { getStatus: () => ({ state: "ready" }), close: async () => {} };
+  const remover = createDshPluginBundleRemover({
+    getSupervisor: () => current,
+    setSupervisor: value => { current = value; },
+    getStartConfig: () => ({ workspace: "/workspace", dshHome: "/dsh-home" }),
+    createSupervisor: () => ({ start: async () => { throw new Error("profile restart failed"); } }),
+    runRemove: async () => ({ exitCode: 0, stdout: "removed", stderr: "" })
+  });
+  const result = await remover.remove("plugin-name");
+  assert.equal(result.application, "failed");
+  assert.equal(result.command.exitCode, 0);
+  assert.equal(result.restart.state, "error");
+  assert.match(result.restart.message, /profile restart failed/);
+  assert.equal(current, null);
+});
+
 test("invalid target and concurrent removals are rejected before running CLI", async () => {
   let running = false;
   let release;
