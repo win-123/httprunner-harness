@@ -1922,7 +1922,7 @@ if (agentPanel && window.httprunnerAgent) {
   const dshPluginTargetKind=pluginPanel.querySelector("#dshPluginTargetKind");
   const dshPluginRegistry=pluginPanel.querySelector("#dshPluginRegistry");
   async function runNativeDshPluginAction(action){
-    const target=dshPluginTarget.value.trim();
+    const target=dshPluginTarget.value;
     const kind=dshPluginTargetKind.value;
     const needsTarget=["install","enable","disable","remove"].includes(action);
     if(needsTarget&&!target){dshPluginStatus.textContent="请填写精确安装规格，或从已安装插件列表复制精确标识。";dshPluginTarget.focus();return;}
