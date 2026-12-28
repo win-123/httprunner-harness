@@ -17,11 +17,11 @@ import (
 	hrp "github.com/httprunner/httprunner/v5"
 )
 
-type harnessBoomerOutput struct{}
+type harnessBoomerOutput struct { started chan struct{} }
 
-func (harnessBoomerOutput) OnStart() {}
+func (o *harnessBoomerOutput) OnStart() { close(o.started) }
 
-func (harnessBoomerOutput) OnEvent(data map[string]interface{}) {
+func (o *harnessBoomerOutput) OnEvent(data map[string]interface{}) {
 	payload, err := json.Marshal(data)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to encode Boomer metrics: %v\n", err)
@@ -30,7 +30,7 @@ func (harnessBoomerOutput) OnEvent(data map[string]interface{}) {
 	fmt.Fprintf(os.Stdout, "HTTPRUNNER_BOOMER_METRICS %s\n", payload)
 }
 
-func (harnessBoomerOutput) OnStop() {}
+func (o *harnessBoomerOutput) OnStop() {}
 
 var (
 	boomSpawnCount int
@@ -89,7 +89,8 @@ var CmdBoom = &cobra.Command{
 		} else if boomMaxRPS > 0 {
 			loadGenerator.SetRateLimiter(boomer.NewStableRateLimiter(int64(boomMaxRPS), time.Second))
 		}
-		loadGenerator.AddOutput(harnessBoomerOutput{})
+		started := make(chan struct{})
+		loadGenerator.AddOutput(&harnessBoomerOutput{started: started})
 		if boomPrometheusGateway != "" {
 			loadGenerator.AddOutput(boomer.NewPrometheusPusherOutput(boomPrometheusGateway, "httprunner-harness"))
 		}
@@ -125,6 +126,18 @@ var CmdBoom = &cobra.Command{
 			loadGenerator.Run(task)
 			close(done)
 		}()
+		select {
+		case <-started:
+		case <-done:
+			return errors.New("Boomer stopped before startup")
+		case <-cmd.Context().Done():
+			loadGenerator.Quit()
+			<-done
+			return cmd.Context().Err()
+		case <-time.After(30 * time.Second):
+			loadGenerator.Quit()
+			return errors.New("Boomer did not initialize within 30 seconds")
+		}
 		timer := time.NewTimer(time.Duration(boomRunTime) * time.Second)
 		select {
 		case <-timer.C:
