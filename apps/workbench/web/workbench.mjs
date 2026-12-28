@@ -524,11 +524,11 @@ function renderHistory(runs,archiveUsage=null){
       const section=document.createElement("div");section.className="run-item";
       const heading=document.createElement("strong");heading.textContent="Boomer 压测统计";
       const detail=document.createElement("div");detail.className="run-meta";
-      detail.textContent="并发用户 "+metric(p.users)+" · 时长 "+metric(p.durationSeconds)+" s · 请求 "+metric(p.totalRequests)+" · 失败 "+metric(p.failedRequests)+" · RPS "+metric(p.requestsPerSecond)+" · 失败/秒 "+metric(p.failuresPerSecond);
+      detail.textContent="并发用户 "+metric(p.users)+" · 时长 "+metric(p.durationSeconds)+" s · 用例事务 "+metric(p.totalRequests)+" · 失败 "+metric(p.failedRequests)+" · TPS "+metric(p.requestsPerSecond)+" · 失败/秒 "+metric(p.failuresPerSecond);
       const latency=document.createElement("div");latency.className="run-meta";
-      latency.textContent="响应时间：中位数 "+metric(p.medianMs)+" ms · 平均 "+metric(p.averageMs)+" ms · 最小 "+metric(p.minMs)+" ms · 最大 "+metric(p.maxMs)+" ms · 内容 "+metric(p.contentSizeBytes)+" bytes";
+      latency.textContent="事务耗时：中位数 "+metric(p.medianMs)+" ms · 平均 "+metric(p.averageMs)+" ms · 最小 "+metric(p.minMs)+" ms · 最大 "+metric(p.maxMs)+" ms";
       const transactions=document.createElement("div");transactions.className="run-meta";
-      transactions.textContent="事务：成功 "+metric(p.transactionsPassed)+" · 失败 "+metric(p.transactionsFailed)+(p.totalRps!==null&&p.totalRps!==undefined?" · 实时 RPS "+metric(p.totalRps):"")+(p.failRatioPercent!==null&&p.failRatioPercent!==undefined?" · 实时失败率 "+metric(p.failRatioPercent)+"%":"");
+      transactions.textContent="事务结果：成功 "+metric(p.transactionsPassed)+" · 失败 "+metric(p.transactionsFailed)+(p.totalRps!==null&&p.totalRps!==undefined?" · 实时 TPS "+metric(p.totalRps):"")+(p.failRatioPercent!==null&&p.failRatioPercent!==undefined?" · 实时失败率 "+metric(p.failRatioPercent)+"%":"");
       section.append(heading,detail,latency,transactions);item.append(section);
     }
     if(run.kind==="uixt"&&run.uixt){
