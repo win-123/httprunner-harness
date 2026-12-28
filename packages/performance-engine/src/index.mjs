@@ -65,7 +65,7 @@ function parseBoomerStructuredMetrics(output) {
   const reportLines = finalLines.length ? [finalLines[finalLines.length - 1]] : lines;
   const aggregate = {
     requests: 0, failures: 0, totalResponseTime: 0, contentLength: 0,
-    minResponseTime: null, maxResponseTime: null, users: null, durationSeconds: null,
+    minResponseTime: null, maxResponseTime: null, users: null, durationSeconds: null, contentLength: null,
     responseTimes: {}, requestSeconds: {}, failureSeconds: {},
   };
   let parsed = false;
@@ -80,7 +80,8 @@ function parseBoomerStructuredMetrics(output) {
     aggregate.requests += number(total.num_requests) ?? 0;
     aggregate.failures += number(total.num_failures) ?? 0;
     aggregate.totalResponseTime += number(total.total_response_time) ?? 0;
-    aggregate.contentLength += number(total.total_content_length) ?? 0;
+    const contentLength = number(total.total_content_length);
+    if (contentLength !== null) aggregate.contentLength = (aggregate.contentLength ?? 0) + contentLength;
     const min = number(total.min_response_time);
     const max = number(total.max_response_time);
     if (min !== null && min > 0) aggregate.minResponseTime = aggregate.minResponseTime === null ? min : Math.min(aggregate.minResponseTime, min);
