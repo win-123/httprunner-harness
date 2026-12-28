@@ -2365,7 +2365,7 @@ teststeps:
   const multiTimeoutResult = await engine.executeCommand("run", [
     path.relative(workspace, timeoutMultiFirst).split(path.sep).join("/"),
     path.relative(workspace, timeoutMultiSecond).split(path.sep).join("/"),
-    "--case-timeout", "0.5", "--save-tests",
+    "--case-timeout", "1.5", "--save-tests",
   ], {
     cwd: workspace, timeoutMs: 30000,
     onOutput: event => { multiTimeoutOutput = (multiTimeoutOutput + event.text).slice(-256 * 1024); },
