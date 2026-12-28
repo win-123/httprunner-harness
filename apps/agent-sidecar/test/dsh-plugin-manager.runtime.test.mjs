@@ -7,6 +7,17 @@ import { join } from "node:path";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
 
+function toolResultPayload(request) {
+  const blocks = (request.messages ?? []).flatMap(message => message.content ?? []);
+  const result = blocks.findLast(block => block.type === "tool_result");
+  assert.ok(result, "model request must contain the native tool result");
+  const text = Array.isArray(result.content)
+    ? result.content.map(item => item.text ?? "").join("")
+    : result.content;
+  assert.equal(typeof text, "string");
+  return JSON.parse(text);
+}
+
 function messagesResponse(content, stopReason) {
   return [
     { type: "message_start", message: { id: "plugin-manager-runtime-test", model: "deepseek-v4-pro", usage: { input_tokens: 3, output_tokens: 0 } } },
@@ -97,10 +108,15 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
       assert.equal(approval.toolName, "plugin_manager");
       assert.equal(approval.risk, "control");
     }
-    const firstToolResult = JSON.stringify(requests[1].messages);
-    const secondToolResult = JSON.stringify(requests[2].messages);
-    assert.match(firstToolResult, /list_plugins|entries|nextOffset/);
-    assert.match(secondToolResult, /list_bundles|entries|nextOffset/);
+    const plugins = toolResultPayload(requests[1]);
+    const bundles = toolResultPayload(requests[2]);
+    for (const inventory of [plugins, bundles]) {
+      assert.ok(Array.isArray(inventory.entries));
+      assert.equal(typeof inventory.total, "number");
+      assert.ok(Object.hasOwn(inventory, "nextOffset"));
+      assert.equal(inventory.nextOffset,
+        inventory.total > inventory.entries.length ? inventory.entries.length : null);
+    }
   } finally {
     await harness.close();
   }
