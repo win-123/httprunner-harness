@@ -77,28 +77,37 @@ test("parses live and final Boomer performance statistics", () => {
   assert.equal(parseBoomerOutput("ordinary HttpRunner output"), null);
 });
 
-test("parses structured native Boomer statistics", () => {
-  const output = "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify({
+test("aggregates structured native Boomer statistics across reporting intervals", () => {
+  const first = {
     user_count: 2,
     stats_total: {
-      num_requests: 8,
-      num_failures: 1,
-      total_response_time: 200,
-      min_response_time: 10,
-      max_response_time: 80,
-      total_content_length: 4096,
-      num_reqs_per_sec: { "1": 3, "2": 5 },
-      num_fail_per_sec: { "2": 1 },
-      response_times: { "10": 2, "20": 3, "80": 3 }
+      num_requests: 3, num_failures: 0, total_response_time: 60,
+      min_response_time: 10, max_response_time: 30, total_content_length: 1024,
+      num_reqs_per_sec: { "1": 3 }, num_fail_per_sec: {},
+      response_times: { "10": 1, "20": 1, "30": 1 }
     }
-  });
+  };
+  const second = {
+    user_count: 2,
+    stats_total: {
+      num_requests: 2, num_failures: 1, total_response_time: 140,
+      min_response_time: 40, max_response_time: 100, total_content_length: 3072,
+      num_reqs_per_sec: { "2": 2 }, num_fail_per_sec: { "2": 1 },
+      response_times: { "40": 1, "100": 1 }
+    }
+  };
+  const output = [
+    "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify(first),
+    "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify(second),
+  ].join("\n");
   assert.deepEqual(parseBoomerOutput(output), {
-    users: 2, durationSeconds: null, totalRps: 4, totalAverageResponseMs: 25, failRatioPercent: 12.5,
-    transactionsPassed: 7, transactionsFailed: 1, totalRequests: 8, failedRequests: 1,
-    medianMs: 20, averageMs: 25, minMs: 10, maxMs: 80, contentSizeBytes: 4096,
-    requestsPerSecond: 4, failuresPerSecond: 1,
+    users: 2, durationSeconds: 2, totalRps: 2.5, totalAverageResponseMs: 40, failRatioPercent: 20,
+    transactionsPassed: 4, transactionsFailed: 1, totalRequests: 5, failedRequests: 1,
+    medianMs: 20, averageMs: 40, minMs: 10, maxMs: 100, contentSizeBytes: 4096,
+    requestsPerSecond: 2.5, failuresPerSecond: 0.5,
   });
 });
+
 
 test("enforces performance task lifecycle transitions", () => {
   const task = createPerformanceTask({ id: "perf-1", name: "smoke", startedAt: "2026-12-07T00:00:00.000Z" });
