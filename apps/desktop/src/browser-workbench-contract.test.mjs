@@ -71,6 +71,7 @@ test("embedded browser defaults web permissions to denied and routes downloads t
 test("HAR import requires a fresh request preview and submits only explicitly selected entries", async () => {
   const module = await read("apps/workbench/web/workbench.mjs");
   const server = await read("apps/workbench/src/server.mjs");
+  const harRoutes = await read("apps/workbench/src/har-http-routes.mjs");
   const workspaceFiles = await read("apps/workbench/src/workspace-files.mjs");
   const harConversion = await read("apps/workbench/src/har-conversion.mjs");
   for (const item of [
