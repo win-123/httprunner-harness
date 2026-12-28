@@ -110,7 +110,7 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
     harness.client.onRequest(createHarnessApprovalRequestHandler({
       requestApproval: async approval => {
         approvals.push(approval);
-        return { outcome: "allowed-once" };
+        return true;
       }
     }));
     await harness.start();
