@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { DeepSeekHarness } from "@deepseek-ai/dsh-sdk-client";
 import { createHarnessApprovalRequestHandler } from "../../../packages/engine-service/src/harness-approval-broker.mjs";
 import { createManagedToolPathEnvironment, prepareManagedPnpm } from "../../desktop/src/managed-pnpm.mjs";
@@ -183,13 +183,11 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
 
   const actions = [
     { action: "list_bundles", offset: 0, limit: 100 },
-    { action: "install_bundle", target: "file:" + bundleDirectory },
+    { action: "install_bundle", target: bundleDirectory },
     { action: "list_bundles", offset: 0, limit: 100 },
     { action: "set_bundle", target: bundleName, enabled: true },
     { action: "list_bundles", offset: 0, limit: 100 },
     { action: "set_bundle", target: bundleName, enabled: false },
-    { action: "list_bundles", offset: 0, limit: 100 },
-    { action: "remove_bundle", target: bundleName },
     { action: "list_bundles", offset: 0, limit: 100 }
   ];
 
@@ -201,7 +199,7 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
       try {
         const current = JSON.parse(body);
         requests.push(current);
-        if (requests.length > 1) toolResults.push(toolResultPayload(current));
+        if ((current.messages ?? []).some(message => (message.content ?? []).some(block => block.type === "tool_result"))) toolResults.push(toolResultPayload(current));
         const action = actions[requests.length - 1];
         const call = action
           ? {
@@ -255,9 +253,9 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
     const result = await harness.run("Install the isolated local test bundle, enable it, disable it, remove it, and verify each resulting inventory. Do not install any other package.");
     assert.ok(result && typeof result === "object");
     assert.equal(fixtureError, undefined);
-    assert.equal(requests.length, actions.length + 1);
+    assert.equal(requests.length, 8, "the first SDK process must complete install and disable operations");
     assert.ok(requests[0].tools.some(tool => tool.name === "plugin_manager"));
-    assert.equal(approvals.length, actions.length, "every lifecycle operation must receive its own native approval");
+    assert.equal(approvals.length, 7, "every first-process lifecycle operation must receive its own native approval");
     for (const approval of approvals) {
       assert.equal(approval.toolName, "plugin_manager");
       assert.equal(approval.risk, "control");
@@ -273,14 +271,52 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
     assert.equal(findBundle(toolResults[2])?.enabled, true, "newly installed bundles are enabled by default");
     assert.equal(findBundle(toolResults[4])?.enabled, true, "set_bundle enabled state must be visible in a fresh inventory");
     assert.equal(findBundle(toolResults[6])?.enabled, false, "set_bundle disabled state must be visible in a fresh inventory");
-    assert.equal(findBundle(toolResults[8]), undefined, "removed bundle must disappear from a fresh inventory");
 
-    for (const index of [1, 3, 5, 7]) {
+    for (const index of [1, 3, 5]) {
       const operation = toolResults[index];
       assert.ok(operation && typeof operation === "object");
       assert.ok(["applied", "restart-required"].includes(operation.application),
         "native operation must report an authoritative application state: " + JSON.stringify(operation));
     }
+  } finally {
+    await harness.close();
+    harness = undefined;
+  }
+
+  // Restart the real SDK profile before checking persisted disabled state and removing the bundle.
+  actions.push(
+    { action: "list_bundles", offset: 0, limit: 100 },
+    { action: "remove_bundle", target: bundleName },
+    { action: "list_bundles", offset: 0, limit: 100 }
+  );
+  harness = new DeepSeekHarness({
+    profile: "sdk",
+    cwd: root,
+    processCwd: root,
+    dshHome,
+    provider: "deepseek-official",
+    model: "deepseek-v4-pro",
+    env,
+    approvalRequests: true
+  });
+  try {
+    harness.client.start();
+    harness.client.onRequest(createHarnessApprovalRequestHandler({
+      requestApproval: async approval => {
+        approvals.push(approval);
+        return true;
+      }
+    }));
+    await harness.start();
+    const restartedResult = await harness.run("After restarting the SDK profile, verify the disabled bundle is still disabled, remove it, and verify it is absent. Do not install any other package.");
+    assert.ok(restartedResult && typeof restartedResult === "object");
+    assert.equal(fixtureError, undefined);
+    assert.equal(requests.length, actions.length + 2, "both SDK processes must complete their tool calls and final responses");
+    assert.equal(approvals.length, actions.length, "every native plugin_manager call across both processes must receive its own approval");
+    assert.equal(findBundle(toolResults[7])?.enabled, false, "disabled bundle state must survive an SDK profile restart");
+    assert.equal(findBundle(toolResults[9]), undefined, "removed bundle must disappear from the post-removal inventory");
+    assert.ok(["applied", "restart-required"].includes(toolResults[8]?.application),
+      "remove_bundle must report an authoritative application state: " + JSON.stringify(toolResults[8]));
   } finally {
     await harness.close();
     harness = undefined;
