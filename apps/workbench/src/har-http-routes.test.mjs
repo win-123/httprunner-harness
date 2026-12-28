@@ -113,3 +113,52 @@ test("HAR preview rejects traversal, non-HAR paths and malformed archives", asyn
   assert.equal(malformed.status, 400);
   assert.equal(malformed.body.code, "HAR_PREVIEW_INVALID_INPUT");
 });
+
+test("non-HAR conversion keeps the workspace-relative source path", async t => {
+  let started;
+  const ctx = await withRoute(t, { onStart: input => { started = input; } });
+  await writeFile(path.join(ctx.workspace, "captures", "case.json"), JSON.stringify({ config: {}, teststeps: [] }));
+  const response = await ctx.post("/api/convert", {
+    inputPath: "captures/case.json", from: "json", to: "yaml",
+  });
+  assert.equal(response.status, 202);
+  assert.deepEqual(started.args, [
+    "--from-json", "--to-yaml", "--output-dir", "testcases/converted", "captures/case.json",
+  ]);
+  assert.equal(response.body.selectedCount, undefined);
+});
+
+test("failed HAR command scheduling removes the prepared temporary archive", async t => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-har-cleanup-"));
+  await mkdir(path.join(workspace, "captures"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const source = archive([entry("https://example.test/selected")]);
+  await writeFile(path.join(workspace, "captures", "sample.har"), source);
+  let temporaryPath;
+  const handler = createHarHttpRouteHandler({
+    getWorkspace: () => workspace,
+    readJson: async req => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    },
+    json: (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); return true; },
+    startCommand: input => {
+      temporaryPath = input.cleanupPaths[0];
+      throw new Error("scheduler unavailable");
+    },
+  });
+  const server = http.createServer(async (req, res) => { await handler(req, res, new URL(req.url, "http://localhost").pathname); });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/convert`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      inputPath: "captures/sample.har", from: "har", to: "yaml",
+      sourceSha256: createHash("sha256").update(source).digest("hex"), selectedIndices: [0],
+    }),
+  });
+  assert.equal(response.status, 400);
+  assert.ok(temporaryPath);
+  await assert.rejects(() => readFileSync(temporaryPath), { code: "ENOENT" });
+});
