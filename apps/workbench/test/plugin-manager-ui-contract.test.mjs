@@ -36,7 +36,7 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /registry=/);
   assert.match(source, /不要自动批准构建脚本/);
   assert.match(source, /精确 npm 包规格或 Git 安装规格/);
-  assert.match(source, /application 和 nextStep/);
+  assert.match(source, /application[、和]nextStep/);
   assert.match(source, /再次调用 list_plugins 和 list_bundles/);
   assert.match(source, /确认目标 Bundle 已从 Profile 清单消失/);
   assert.match(source, /操作后再次调用对应的 list_plugins 或 list_bundles/);
