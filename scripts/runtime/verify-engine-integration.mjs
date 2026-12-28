@@ -2898,6 +2898,54 @@ teststeps:
   assert.ok(pytestOptionsFirstOutput.includes(path.basename(pytestGeneratedPath)),
     "options-first pytest collection must identify the generated testcase: " +
       pytestOptionsFirstOutput.slice(-8000));
+
+  // Verify third-party pytest plugin loading through the embedded HttpRunner
+  // command. The plugin is intentionally local to this isolated workspace and
+  // is loaded using pytest's public -p mechanism, without a separate CLI.
+  const pytestPluginPath = path.join(workspace, "harness_acceptance_plugin.py");
+  const pytestPluginMarkerPath = path.join(workspace, "pytest-plugin-loaded.txt");
+  await writeFile(pytestPluginPath, [
+    "from pathlib import Path",
+    "def pytest_sessionstart(session):",
+    "    Path('pytest-plugin-loaded.txt').write_text('plugin-hook-ran', encoding='utf-8')",
+    "",
+  ].join("\n"), "utf8");
+  const pytestPluginExecution = await engine.executeCommand("pytest", [
+    "-p", "harness_acceptance_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestOutput = (pytestOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestPluginExecution.status, "succeeded",
+    "hrp pytest must load an explicitly selected third-party plugin: " +
+      JSON.stringify(pytestPluginExecution) + "; output: " + pytestOutput.slice(-10000));
+  assert.equal(await readFile(pytestPluginMarkerPath, "utf8"), "plugin-hook-ran",
+    "the third-party pytest session hook must execute inside the embedded Python environment");
+
+  // A plugin that raises during collection must remain a visible pytest
+  // failure; the wrapper must not convert plugin errors into success.
+  const pytestFailingPluginPath = path.join(workspace, "harness_failing_plugin.py");
+  await writeFile(pytestFailingPluginPath, [
+    "def pytest_collection_modifyitems(session, config, items):",
+    "    raise RuntimeError('harness-third-party-plugin-failure-marker')",
+    "",
+  ].join("\n"), "utf8");
+  let pytestPluginFailureOutput = "";
+  const pytestPluginFailure = await engine.executeCommand("pytest", [
+    "-p", "harness_failing_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { pytestPluginFailureOutput = (pytestPluginFailureOutput + event.text).slice(-65536); },
+  });
+  assert.equal(pytestPluginFailure.status, "failed",
+    "hrp pytest must report a third-party plugin exception as a failed command: " +
+      JSON.stringify(pytestPluginFailure) + "; output: " + pytestPluginFailureOutput.slice(-10000));
+  assert.ok(Number.isInteger(pytestPluginFailure.exitCode) && pytestPluginFailure.exitCode !== 0,
+    "a third-party pytest plugin exception must preserve a non-zero process exit code");
+  assert.ok(pytestPluginFailureOutput.includes("harness-third-party-plugin-failure-marker"),
+    "pytest output must retain the third-party plugin failure diagnostic: " +
+      pytestPluginFailureOutput.slice(-10000));
+
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
