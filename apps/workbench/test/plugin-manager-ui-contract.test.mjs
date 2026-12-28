@@ -49,6 +49,8 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /不得声称安装成功/);
   assert.match(source, /不得声称成功/);
   assert.match(source, /Agent 已返回文本结果；这不代表插件操作成功/);
+  assert.match(source, /error\.code=stop-profile[\s\S]*先停止 DSH Profile[\s\S]*不得重复调用 remove_bundle/);
+  assert.match(source, /stop-profile 表示当前 Profile 必须先停止/);
   assert.match(source, /先调用 DSH 原生 plugin_manager action=list_plugins 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_plugin/);
   assert.match(source, /先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_bundle/);
   assert.match(source, /先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset\/limit 完整分页[\s\S]*才调用 action=remove_bundle/);
