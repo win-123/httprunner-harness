@@ -52,7 +52,7 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /error\.code=stop-profile[\s\S]*先停止 DSH Profile[\s\S]*不得重复调用 remove_bundle/);
   assert.match(source, /stop-profile 表示当前 Profile 必须先停止/);
   assert.match(source, /id="dshPluginRemoveStopped"/);
-  assert.match(source, /window\\.httprunnerAgent\\.removeBundle\\(target\\)/);
+  assert.match(source, /window\.httprunnerAgent\.removeBundle\(target\)/);
   assert.match(source, /当前 Agent 会话将中断/);
   assert.match(source, /DSH CLI 返回成功，Profile 清单核验通过且 Agent 已重启/);
   assert.match(source, /只调用 DeepSeek Harness 原生 plugin_manager action=list_bundles/);
