@@ -17,6 +17,8 @@ test("validates and normalizes plugin manifests", () => {
   assert.throws(() => validatePluginManifest(manifest({ runtime: { min: "5.2", max: "6.0.0" } })), /major.minor.patch/);
   assert.throws(() => validatePluginManifest(manifest({ runtime: { min: "6.0.0", max: "5.9.9" } })), /cannot exceed/);
   assert.equal(validatePluginManifest(manifest({ installation: "managed" })).installation, "managed");
+  assert.equal(validatePluginManifest(manifest({ required: true })).required, true);
+  assert.throws(() => validatePluginManifest(manifest({ required: "yes" })), /boolean/);
 });
 
 test("assesses host API and runtime compatibility", () => {
@@ -72,6 +74,16 @@ test("rejects incompatible enablement and duplicate registration", async () => {
   await assert.rejects(manager.enable("example.adapter"), error => error.code === "api-version-mismatch");
   assert.throws(() => manager.register(manifest()), /already registered/);
   assert.equal(manager.register(manifest({ id: "another.adapter" })).id, "another.adapter");
+});
+
+test("restores persisted enablement and keeps required host plugins enabled", async () => {
+  const manager = new PluginManager({
+    manifests: [manifest({ id: "httprunner.core", required: true }), manifest({ id: "keploy.converter" })],
+    enabledPluginIds: ["keploy.converter"], hostApiVersion: "1", runtimeVersion: "5.2.0"
+  });
+  assert.equal(manager.get("httprunner.core").enabled, true);
+  assert.equal(manager.get("keploy.converter").enabled, true);
+  await assert.rejects(manager.disable("httprunner.core"), error => error.code === "plugin-required");
 });
 
 test("does not load or execute plugin code during registration", () => {
