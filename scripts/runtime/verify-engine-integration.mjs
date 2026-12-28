@@ -4098,7 +4098,7 @@ teststeps:
     onOutput: event => { boomerHelpOutput = (boomerHelpOutput + event.text).slice(-128 * 1024); },
   });
   assert.equal(boomerHelp.status, "succeeded", "hrp boom --help must succeed: " + boomerHelpOutput.slice(-8000));
-  for (const marker of ["run load test with boomer", "--spawn-count", "--spawn-rate", "--auto-start", "--run-time"]) {
+  for (const marker of ["Load Testing: run API testcase concurrently with boomer", "--spawn-count", "--spawn-rate", "--auto-start", "--run-time"]) {
     assert.ok(boomerHelpOutput.includes(marker), "hrp boom help must include " + marker + ": " + boomerHelpOutput.slice(-8000));
   }
   const boomerCase = path.join(workspace, "boomer-smoke.yaml");
