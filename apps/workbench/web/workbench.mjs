@@ -729,7 +729,7 @@ async function refreshHistory(){
     updateWorkflowGuide();refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
-function watch(id){
+function watch(id, mode="api"){
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
   source.onmessage=event=>{
     const item=JSON.parse(event.data);
@@ -739,7 +739,12 @@ function watch(id){
     else if(item.type==="testcase-snapshot") line(`[用例版本] ${item.path} · SHA-256 ${item.sha256} · ${item.size} 字节`,"info");
     else if(item.type==="status") { line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info"); if(item.python) line(`[Python 环境] ${item.python.source==="project"?"项目独立环境":"应用内置环境"} · ${item.python.executable}`,"info"); }
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");guideExecutionState="done";guideExecutionMessage=item.status;source.close();source=null;active=null;updateWorkflowGuide();$("run").disabled=false;$("workflowRun").disabled=false;$("stop").disabled=true;refreshHistory();}
+    else if(item.type==="complete"){
+      line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");
+      if(mode==="boom") $("boomStatus").textContent="Boomer 压测"+(item.status==="succeeded"?"已完成":"结束："+item.status)+" · exit "+item.exitCode;
+      guideExecutionState="done";guideExecutionMessage=item.status;source.close();source=null;active=null;updateWorkflowGuide();
+      $("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;refreshHistory();
+    }
   };
   source.onerror=()=>{};
 }
@@ -753,6 +758,37 @@ $("run").onclick=async()=>{
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;guideExecutionState="running";updateWorkflowGuide();$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");guideExecutionState="idle";updateWorkflowGuide();$("run").disabled=false}
+};
+$("boomStart").onclick=async()=>{
+  const testcase=$("case").value;
+  if(!testcase){$("boomStatus").textContent="请先选择一个 YAML / JSON 用例。";return;}
+  if(testcaseIsDirty()){$("boomStatus").textContent="当前用例有未保存修改，请先保存或放弃修改。";return;}
+  const payload={
+    testcase,
+    spawnCount:Number($("boomSpawnCount").value),
+    spawnRate:Number($("boomSpawnRate").value),
+    runTime:Number($("boomRunTime").value)
+  };
+  for(const [key,id] of [["maxRps","boomMaxRps"],["loopCount","boomLoopCount"]]){
+    const value=$(id).value.trim();if(value)payload[key]=Number(value);
+  }
+  for(const [key,id] of [["requestIncreaseRate","boomRequestIncreaseRate"],["prometheusGateway","boomPrometheusGateway"]]){
+    const value=$(id).value.trim();if(value)payload[key]=value;
+  }
+  if(!window.confirm("即将对所选用例发起真实性能测试。请确认目标系统属于你有权测试的环境，并确认并发数和时长合适。继续启动？"))return;
+  const button=$("boomStart");button.disabled=true;$("run").disabled=true;$("workflowRun").disabled=true;
+  $("logs").replaceChildren();line("准备启动 HttpRunner Boomer："+testcase,"info");
+  $("boomStatus").textContent="正在提交压测任务…";
+  try{
+    const response=await fetch("/api/performance/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"启动 Boomer 压测失败");
+    active=result.id;guideExecutionState="running";updateWorkflowGuide();
+    $("stop").disabled=false;$("boomStatus").textContent="压测已启动 · "+result.testcase+" · "+result.args.slice(1).join(" ");
+    line("已启动 Boomer 任务："+result.id,"info");watch(active,"boom");
+  }catch(error){
+    line(error.message,"err");$("boomStatus").textContent="启动失败："+error.message;
+    button.disabled=false;$("run").disabled=false;$("workflowRun").disabled=false;updateWorkflowGuide();
+  }
 };
 $("stop").onclick=async()=>{
   if(!active)return;
