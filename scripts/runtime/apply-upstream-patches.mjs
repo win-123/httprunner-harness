@@ -512,6 +512,11 @@ export async function applyUpstreamCompatibilityPatches(sourceRoot) {
   if (response.includes("v.t.Fail()")) {
     response = response.replace("v.t.Fail()", "if v.t != nil { v.t.Fail() }");
   }
+  const signalCleanupMarker = "// HttpRunner Harness: release signal notifications after each Boomer testcase."; 
+  if (!runner.includes(signalCleanupMarker)) {
+    runner += "\n" + signalCleanupMarker + "\nfunc (r *HRPRunner) StopSignalNotifications() {\n\tsignal.Stop(r.interruptSignal)\n}\n";
+  }
+  await writeFile(runnerPath, runner, "utf8");
   await writeFile(responsePath, response, "utf8");
   await applyHttpRunnerBoomerCommandPatch(root);
   return { runnerPatched: true, responsePatched: true, boomerCommandPatched: true };
