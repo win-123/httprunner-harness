@@ -832,14 +832,51 @@ export function validateCommandRequest(command, args) {
   return [command, ...args];
 }
 
+function validateMcpConfigPath(input) {
+  if (typeof input !== "string" || !input.trim()) return null;
+  if (input.includes("\\0") || path.isAbsolute(input)) throw new Error("MCP 配置必须使用项目内相对路径。");
+  const normalized = path.normalize(input.trim());
+  if (normalized === ".." || normalized.startsWith(".." + path.sep) || path.extname(normalized).toLowerCase() !== ".json") {
+    throw new Error("MCP 配置必须是项目目录内的 JSON 文件。");
+  }
+  return normalized;
+}
+
+function validateProxyUrl(input) {
+  if (typeof input !== "string" || !input.trim()) return null;
+  let parsed;
+  try { parsed = new URL(input.trim()); } catch { throw new Error("代理地址必须是有效的 HTTP/HTTPS URL。"); }
+  if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) throw new Error("代理地址仅支持 HTTP/HTTPS URL。");
+  return input.trim();
+}
+
+function validateCaseTimeout(input) {
+  if (input === undefined || input === null || input === "") return null;
+  const value = Number(input);
+  if (!Number.isFinite(value) || value <= 0 || value > 86400) throw new Error("用例超时必须大于 0 且不超过 86400 秒。");
+  return value;
+}
+
 export function buildRetryRunInput(run) {
   if (!run || !run.finishedAt || !["failed", "error"].includes(run.status)) throw new Error("Only completed failed runs can be retried.");
   if ((run.retryAttempt ?? 0) >= 3) throw new Error("Retry limit reached (3 attempts per original run).");
   const args = Array.isArray(run.args) ? run.args : [];
   if (args[0] !== "run" || typeof args[1] !== "string") throw new Error("This history entry has no retryable testcase.");
   const flags = new Set(args.slice(2));
-  return { testcase: validateTestcasePath(args[1]), genHtmlReport: flags.has("--gen-html-report"),
-    saveTests: flags.has("--save-tests"), continueOnFailure: flags.has("--continue-on-failure"), httpStat: flags.has("--http-stat") };
+  const valueAfter = flag => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
+  return {
+    testcase: validateTestcasePath(args[1]),
+    genHtmlReport: flags.has("--gen-html-report"),
+    saveTests: flags.has("--save-tests"),
+    continueOnFailure: flags.has("--continue-on-failure"),
+    httpStat: flags.has("--http-stat"),
+    logRequestsOff: flags.has("--log-requests-off"),
+    logPlugin: flags.has("--log-plugin"),
+    enableAutoPopupHandler: flags.has("--enable-auto-popup-handler"),
+    proxyUrl: valueAfter("--proxy-url") || "",
+    caseTimeout: valueAfter("--case-timeout") || "",
+    mcpConfig: valueAfter("--mcp-config") || "",
+  };
 }
 
 export function buildHrpArgs(input) {
@@ -849,6 +886,15 @@ export function buildHrpArgs(input) {
   if (input.saveTests === true) args.push("--save-tests");
   if (input.continueOnFailure === true) args.push("--continue-on-failure");
   if (input.httpStat === true) args.push("--http-stat");
+  if (input.logRequestsOff === true) args.push("--log-requests-off");
+  if (input.logPlugin === true) args.push("--log-plugin");
+  if (input.enableAutoPopupHandler === true) args.push("--enable-auto-popup-handler");
+  const proxyUrl = validateProxyUrl(input.proxyUrl);
+  if (proxyUrl) args.push("--proxy-url", proxyUrl);
+  const caseTimeout = validateCaseTimeout(input.caseTimeout);
+  if (caseTimeout !== null) args.push("--case-timeout", String(caseTimeout));
+  const mcpConfig = validateMcpConfigPath(input.mcpConfig);
+  if (mcpConfig) args.push("--mcp-config", mcpConfig);
   return args;
 }
 
