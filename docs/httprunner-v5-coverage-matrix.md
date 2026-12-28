@@ -20,6 +20,8 @@ This matrix separates upstream capability, Harness wiring, and evidence from a r
 
 ## Capability matrix
 
+| HAR conversion — pre-conversion request selection | HAR 1.2 stores the captured requests in `log.entries` | Workbench workspace helpers now produce a safe request inventory (method, URL, host, response status, MIME/resource type, timing), flag obvious OPTIONS/static/known analytics noise as suggestions without silently excluding it, and build a filtered HAR from explicit original entry indices while preserving archive metadata and request order. The preview/selection UI and server conversion handoff are not yet wired. | Helper implementation and regression fixtures committed on `audit/cli-compatibility`; execution evidence pending; end-to-end UI acceptance not yet implemented |
+
 | HttpRunner capability | Upstream evidence | Harness integration / current evidence | Status |
 |---|---|---|---|
 | CLI runtime and version health | `cmd/cli`, `hrp -v` | Signed manifest install and real `hrp -v` check in native integration | Real-engine passed |
