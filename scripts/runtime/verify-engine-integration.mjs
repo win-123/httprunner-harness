@@ -2933,7 +2933,7 @@ teststeps:
     uploadCaptures.length = 0;
     await executeOverlay(harMultipartJsonPath, {}, true, 1, { expectedTeststeps: 1 });
     assert.equal(uploadCaptures.length, 1, "adapted HAR JSON testcase must issue exactly one multipart upload");
-    assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i);
+    assert.match(uploadCaptures[0].contentType, /^multipart\/form-data;\s*boundary=/i);
     assert.equal(uploadCaptures[0].boundaryPresent, true);
     assert.equal(uploadCaptures[0].fieldName, "attachment");
     assert.equal(uploadCaptures[0].fileName, "har-upload.txt");
