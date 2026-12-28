@@ -1842,7 +1842,7 @@ if (agentPanel && window.httprunnerAgent) {
   pluginPanel.innerHTML=`
     <section class="card" aria-label="平台内置集成管理">
       <h2>平台内置集成</h2>
-      <p class="muted">此区域只展示平台自带的 HttpRunner 与录制转换适配器状态，不管理 DSH 扩展。第三方扩展请使用下方 DeepSeek Harness 原生插件管理与市场。</p>
+      <p class="muted">此区域只展示平台自带的 HttpRunner 与录制转换适配器状态，不管理 DSH 扩展。第三方扩展请使用下方 DeepSeek Harness 原生插件管理入口。</p>
       <div id="pluginManagerStatus" class="status" role="status">正在读取插件状态…</div>
       <div id="pluginManagerList" class="run-list" aria-live="polite"></div>
     </section>
@@ -1941,7 +1941,7 @@ if (agentPanel && window.httprunnerAgent) {
     }
     const instructions={
       list:"只调用 DeepSeek Harness 原生 plugin_manager：依次执行 action=list_plugins 和 action=list_bundles，每次 limit=100，并按 nextOffset 分页直到取完。完整列出当前 Profile 的插件条目、Bundle、精确 ID/包名、启用状态、兼容性和错误信息。不要修改任何状态。",
-      install:"只调用 DeepSeek Harness 原生 plugin_manager action=install_bundle，target="+quoted+(registry?", registry="+JSON.stringify(registry):"")+"。target 必须逐字使用用户输入的精确 npm 包规格或 Git 安装规格；如果用户提供的是外部市场页面复制的安装规格，必须保持原样，不得改写或猜测。"+(registry?"registry 必须使用用户填写的精确 Registry URL。":"未指定 registry 时使用 DSH 当前配置的 registry。")+"让 DSH 执行版本和兼容性检查。不要绕过任何权限检查，不要自动批准构建脚本；如果 DSH 请求授权，应显示原生授权请求并等待用户明确批准。返回完整 application、nextStep 和错误诊断。",
+      install:"只调用 DeepSeek Harness 原生 plugin_manager action=install_bundle，target="+quoted+(registry?", registry="+JSON.stringify(registry):"")+"。target 必须逐字使用用户输入的精确 npm 包规格或 Git 安装规格；如果用户提供的是外部来源给出的安装规格，必须保持原样，不得改写或猜测。"+(registry?"registry 必须使用用户填写的精确 Registry URL。":"未指定 registry 时使用 DSH 当前配置的 registry。")+"让 DSH 执行版本和兼容性检查。不要绕过任何权限检查，不要自动批准构建脚本；如果 DSH 请求授权，应显示原生授权请求并等待用户明确批准。返回完整 application、nextStep 和错误诊断。",
       enable:kind==="plugin"
         ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=true。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他条目。返回 application 和 nextStep。"
         :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=true。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他 Bundle。返回 application 和 nextStep。",
