@@ -3032,6 +3032,42 @@ teststeps:
   assert.equal(await readFile(pytestProjectPluginMarkerPath, "utf8"), "1.16.0",
     "the third-party pytest plugin must import the project's pinned six dependency");
 
+  // Install a conflicting version in a second project and alternate executions.
+  // Each plugin must import the dependency version belonging to its own project.
+  const pytestPluginProjectB = path.join(workspace, "pytest-plugin-project-b");
+  await mkdir(pytestPluginProjectB, { recursive: true });
+  await writeFile(path.join(pytestPluginProjectB, "requirements.txt"), "six==1.15.0\npytest==8.3.5\n");
+  const pytestPluginProjectBRequirements = await projectPythonEnvironmentManager.inspect(pytestPluginProjectB);
+  const pytestPluginProjectBEnvironment = await projectPythonEnvironmentManager.install(pytestPluginProjectB, {
+    expectedSha256: pytestPluginProjectBRequirements.sha256,
+  });
+  const pytestProjectPluginBMarkerPath = path.join(pytestPluginProjectB, "pytest-project-plugin-loaded.txt");
+  const pytestProjectPluginBExecution = await engine.executeCommand("pytest", [
+    "-p", "harness_project_env_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: pytestPluginProjectB, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+  });
+  assert.equal(pytestProjectPluginBExecution.status, "succeeded",
+    "the second project pytest plugin must execute: " + JSON.stringify(pytestProjectPluginBExecution));
+  assert.equal(await readFile(pytestProjectPluginBMarkerPath, "utf8"), "1.15.0",
+    "the second project plugin must import its own pinned six version");
+  assert.notEqual(pytestPluginProjectBEnvironment.venvPython, pytestPluginProjectEnvironment.venvPython,
+    "different project roots and requirements must resolve to separate Python environments");
+
+  const pytestProjectPluginAAgain = await engine.executeCommand("pytest", [
+    "-p", "harness_project_env_plugin", pytestGeneratedPath, "-q",
+  ], {
+    cwd: pytestPluginProject, timeoutMs: 120000,
+    env: { PYTHONPATH: [workspace, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) },
+  });
+  assert.equal(pytestProjectPluginAAgain.status, "succeeded",
+    "switching to another project's environment must not break the first project: " +
+      JSON.stringify(pytestProjectPluginAAgain));
+  assert.equal(await readFile(pytestProjectPluginMarkerPath, "utf8"), "1.16.0",
+    "returning to project A must restore its own six version after project B ran");
+
+
   console.log(JSON.stringify({ integrationStage: "pytest-passed", testcase: path.basename(pytestGeneratedPath) }));
 
   // Verify JSON -> pytest as a separate upstream conversion path. HttpRunner
