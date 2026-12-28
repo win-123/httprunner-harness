@@ -759,18 +759,36 @@ try {
     mkdir(nativeRoundTripYamlToJsonResultDir, { recursive: true }),
   ]);
   const jsonNativePath = path.join(jsonNativeDir, "native-json-input.json");
+  const nativeRoundTripQuery = {
+    source: "native-json",
+    label: "中文",
+    enabled: "true",
+    count: "7",
+  };
+  const nativeRoundTripBody = {
+    format: "json",
+    enabled: true,
+    count: 7,
+    nullable: null,
+    unicode: "中文🙂",
+    multiline: "first line\\nsecond line",
+    nested: { ratio: 1.25, active: false, values: [0, 2, null, "尾"] },
+    items: [{ id: 1, tags: ["a", "b"] }, { id: 2, tags: [] }],
+  };
+  const nativeRoundTripUrl = "/request-shapes?source=native-json&label=%E4%B8%AD%E6%96%87&enabled=true&count=7";
+  const nativeRoundTripHeader = "native-json-直接";
   await writeFile(jsonNativePath, JSON.stringify({
     config: {
-      name: "native JSON testcase direct execution and round trip",
+      name: "native JSON testcase direct execution and round trip with typed values",
       base_url: baseUrl,
     },
     teststeps: [{
-      name: "send request from native JSON testcase",
+      name: "send request with nested typed JSON values",
       request: {
         method: "POST",
-        url: "/request-shapes?source=native-json",
-        headers: { "X-Harness-Test": "native-json-direct" },
-        json: { format: "json", enabled: true },
+        url: nativeRoundTripUrl,
+        headers: { "X-Harness-Test": nativeRoundTripHeader },
+        json: nativeRoundTripBody,
       },
       validate: [
         { check: "status_code", assert: "equals", expect: 200 },
@@ -784,12 +802,12 @@ try {
     "a hand-authored JSON testcase must execute through the pinned HttpRunner CLI");
   assert.deepEqual(requestShapeCaptures[0], {
     method: "POST",
-    query: { source: "native-json" },
-    header: "native-json-direct",
+    query: nativeRoundTripQuery,
+    header: nativeRoundTripHeader,
     cookie: null,
     contentType: requestShapeCaptures[0].contentType,
-    body: { format: "json", enabled: true },
-  }, "native JSON execution must preserve method, query, headers and JSON request body");
+    body: nativeRoundTripBody,
+  }, "native JSON execution must preserve Unicode, query values, nested arrays/objects, booleans, null, numbers and multiline strings");
   assert.match(requestShapeCaptures[0].contentType, /^application\/json(?:;\s*charset=utf-8)?$/i,
     "native JSON execution must send an application/json content type");
 
@@ -805,8 +823,14 @@ try {
   await access(nativeRoundTripYamlPath);
   requestShapeCaptures.length = 0;
   await executeOverlay(nativeRoundTripYamlPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
-  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
-    "the YAML converted from JSON must execute the same request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: nativeRoundTripQuery,
+    header: nativeRoundTripHeader,
+    cookie: null,
+    contentType: requestShapeCaptures[0].contentType,
+    body: nativeRoundTripBody,
+  }, "JSON-to-YAML conversion must preserve the complete request shape and typed JSON values");
 
   const nativeRoundTripConvertOutput = [];
   const nativeRoundTripYamlToJsonResult = await engine.executeCommand("convert", [
@@ -823,8 +847,14 @@ try {
     "YAML-to-JSON output must retain the canonical HttpRunner testcase structure");
   requestShapeCaptures.length = 0;
   await executeOverlay(nativeRoundTripJsonPath, {}, true, 1, { cwd: workspace, expectedTeststeps: 1 });
-  assert.deepEqual(requestShapeCaptures.map(item => item.query.source), ["native-json"],
-    "the JSON converted back from YAML must execute the same request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: nativeRoundTripQuery,
+    header: nativeRoundTripHeader,
+    cookie: null,
+    contentType: requestShapeCaptures[0].contentType,
+    body: nativeRoundTripBody,
+  }, "JSON-to-YAML-to-JSON round trip must preserve the complete request shape and typed JSON values");
 
   // Verify the upstream convert --profile contract against real HTTP requests.
   // A normal profile merges headers/cookies; override:true replaces both maps.
