@@ -220,6 +220,25 @@ teststeps:
 </div>
 <div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="secondary" id="validateTestcase" disabled>校验格式</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><div id="testcaseDiagnostics" class="status" hidden></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">正在检查应用内置的 HttpRunner 运行环境。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
+  <details id="boomerPanel" style="margin-top:16px;border-top:1px solid #263651;padding-top:12px">
+    <summary style="cursor:pointer;color:#b9c9df;font-size:13px;font-weight:650">Boomer 性能测试（HttpRunner 原生压测）</summary>
+    <p class="muted" style="line-height:1.6">复用当前选中的 YAML / JSON 用例，通过应用内置 HttpRunner 的 <code>hrp boom</code> 启动负载测试；无需安装本机命令。默认 10 并发、60 秒，运行中可停止。</p>
+    <div class="mcp-tools" style="margin-top:10px">
+      <div><label for="boomSpawnCount">并发用户数</label><input id="boomSpawnCount" type="number" min="1" max="100000" step="1" value="10"></div>
+      <div><label for="boomSpawnRate">每秒新增用户数</label><input id="boomSpawnRate" type="number" min="0.01" max="100000" step="0.5" value="1"></div>
+      <div><label for="boomRunTime">压测时长（秒）</label><input id="boomRunTime" type="number" min="1" max="86400" step="1" value="60"></div>
+      <div><label for="boomMaxRps">最大 RPS（可选）</label><input id="boomMaxRps" type="number" min="1" max="1000000" step="1" placeholder="不限制"></div>
+    </div>
+    <details style="margin-top:8px">
+      <summary style="cursor:pointer;color:#9fb0c8;font-size:12px">高级参数</summary>
+      <div class="mcp-tools">
+        <div><label for="boomLoopCount">每个虚拟用户循环次数（可选）</label><input id="boomLoopCount" type="number" min="1" max="1000000000" step="1" placeholder="按时长结束"></div>
+        <div><label for="boomRequestIncreaseRate">请求增加速率（可选）</label><input id="boomRequestIncreaseRate" maxlength="32" placeholder="例如 100 或 100/1s"></div>
+        <div style="grid-column:1/-1"><label for="boomPrometheusGateway">Prometheus Pushgateway（可选）</label><input id="boomPrometheusGateway" maxlength="2048" placeholder="http://127.0.0.1:9091"></div>
+      </div>
+    </details>
+    <div class="actions"><button type="button" class="primary" id="boomStart">启动 Boomer 压测</button><span class="status" id="boomStatus" role="status">请先选择 YAML / JSON 用例。性能测试会向目标服务发送真实请求，请确认拥有测试授权。</span></div>
+  </details>
 </section>
 <section class="card">
 <h2>实时执行日志</h2>
