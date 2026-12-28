@@ -4126,6 +4126,7 @@ teststeps:
   assert.equal(boomerResult.exitCode, 0, "bounded Boomer load test must return exit code 0: " + boomerOutput.slice(-12000));
   assert.ok(boomerRequests.length > 0, "Boomer must send at least one request to the local mock API");
   assert.ok(boomerOutput.includes("HTTPRUNNER_BOOMER_METRICS "), "Boomer must emit structured performance metrics");
+  assert.ok(boomerOutput.includes('"final":true'), "Boomer must emit complete final-run metrics after shutdown");
   console.log(JSON.stringify({ integrationStage: "boomer-cli-smoke-passed", requests: boomerRequests.length }));
 
   // Mobile CLI help is device-independent. Exercise the real pinned CLI parser
