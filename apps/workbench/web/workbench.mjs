@@ -1848,7 +1848,7 @@ if (agentPanel && window.httprunnerAgent) {
     </section>
     <section class="card" aria-label="DeepSeek Harness 原生插件管理" style="margin-top:18px">
       <h2>DeepSeek Harness Profile 插件</h2>
-      <p class="muted">通过 SDK profile 的原生 plugin_manager 工具管理 Bundle。安装、启停和移除由 DSH 执行兼容性检查；需要授权时会弹出确认。安装脚本授权是独立步骤，本页面不会自动批准。</p>
+      <p class="muted">直接使用 SDK Profile 内置的 DSH plugin_manager 与 plugin_market。安装、启停、移除和兼容性检查均由 DSH 执行；操作影响当前 Profile 的所有会话，并沿用 DSH 原生逐次授权。安装脚本不会被平台自动批准。市场索引由 DSH 配置，本入口只负责浏览和搜索。</p>
       <div class="actions">
         <button type="button" id="dshPluginRefresh" class="secondary">刷新已安装插件</button>
         <button type="button" id="dshPluginMarketIndexes" class="secondary">读取插件市场</button>
