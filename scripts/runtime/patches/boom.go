@@ -31,7 +31,6 @@ type harnessBoomerStats struct {
 	totalResponseTime int64
 	minResponseTime int64
 	maxResponseTime int64
-	totalContentLength int64
 	responseTimes map[string]int64
 	requestsPerSecond map[string]int64
 	failuresPerSecond map[string]int64
@@ -104,7 +103,6 @@ func (s *harnessBoomerStats) snapshot() map[string]interface{} {
 		"total_response_time": s.totalResponseTime,
 		"min_response_time": s.minResponseTime,
 		"max_response_time": s.maxResponseTime,
-		"total_content_length": s.totalContentLength,
 		"response_times": s.responseTimes,
 		"num_reqs_per_sec": s.requestsPerSecond,
 		"num_fail_per_sec": s.failuresPerSecond,
