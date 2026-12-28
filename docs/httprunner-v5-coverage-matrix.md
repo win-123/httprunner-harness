@@ -474,3 +474,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Extended `scripts/runtime/verify-engine-integration.mjs` with a second HAR fixture that runs through the pinned native `hrp convert --from-har --to-yaml` path and executes the generated testcase against the local HTTP capture server.
 - The fixture checks the actual wire request for Authorization, Cookie, duplicate same-name headers and their order, repeated query parameters (including an encoded slash), HTTP method, and exact JSON body bytes-as-text.
 - This is an executable acceptance test definition, not a passing result: the native integration script has not been run in a complete checkout for this change. Native converter behavior for these fields remains unverified until that run succeeds.
+
+
+### Native HAR multipart upload wire-fidelity fixture added — 2026-12-28
+
+- Added a HAR 1.2 fixture with `postData.mimeType=multipart/form-data` and a file parameter carrying field name, filename, MIME type, and content.
+- The integration script sends it through pinned native `hrp convert --from-har --to-yaml`, executes the generated testcase, and checks the local HTTP capture for multipart boundary, field name, filename, and exact file content.
+- This extends the executable test definition only. The pinned converter's actual support for HAR multipart file parameters remains unverified until the full native integration script is run; no pass is claimed.
+- Commits: `aa65371d12bc9b1942528ca13fa74fc6019e9cf9`, `845a5738188357aefe81773f11a0c7dcc13953f6`.
