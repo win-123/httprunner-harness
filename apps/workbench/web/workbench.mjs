@@ -338,7 +338,7 @@ async function startWorkflowRerun(run,mode,startNodeId=null){
   const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流重跑失败");
   $("logs").replaceChildren();
   line(mode==="full"?"从历史记录重新执行已保存工作流":"从失败节点重跑（前序步骤用于恢复上下文）："+startNodeId,"info");
-  active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("stop").disabled=false;watch(active);
+  active=data.id;$("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;$("stop").disabled=false;watch(active);
 }
 function renderHistory(runs,archiveUsage=null){
   if(failedOnly) runs=runs.filter(run=>run.status==="failed"||run.status==="error"||(run.resultDetails?.cases||[]).some(item=>item.status==="failed"));
@@ -765,12 +765,12 @@ $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
   if(testcaseIsDirty()){$("hint").textContent="当前用例有未保存修改，请先保存或放弃修改，再执行。";return}
   const expectedSha256=testcasePath===testcase?testcaseRevision:undefined;
-  $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
+  $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;$("boomStart").disabled=true;
   try{
     const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,expectedSha256,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;guideExecutionState="running";updateWorkflowGuide();$("stop").disabled=false;watch(active);
-  }catch(e){line(e.message,"err");guideExecutionState="idle";updateWorkflowGuide();$("run").disabled=false}
+  }catch(e){line(e.message,"err");guideExecutionState="idle";updateWorkflowGuide();$("run").disabled=false;$("boomStart").disabled=false}
 };
 $("boomStart").onclick=async()=>{
   const testcase=$("case").value;
@@ -958,12 +958,12 @@ $("workflowRun").onclick=async()=>{
  try{
   const workflow=workflowReadEditor();workflow.id=$("workflowId").value;workflow.name=$("workflowName").value;
   $("logs").replaceChildren();line("正在进行服务端执行能力复核…","info");
-  $("run").disabled=true;$("workflowRun").disabled=true;
+  $("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;
   const response=await fetch("/api/workflows/run",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({workflow})});
   const data=await response.json();if(!response.ok)throw new Error(data.error||"工作流启动失败");
   active=data.id;line("工作流已启动："+data.workflow.name+" · "+data.totalSteps+" 个请求节点","info");
   $("stop").disabled=false;watch(active);
- }catch(error){line(error.message,"err");$("run").disabled=false;$("workflowRun").disabled=false}
+ }catch(error){line(error.message,"err");$("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false}
 };
 $("workflowSave").onclick=async()=>{
  try{
