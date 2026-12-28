@@ -297,9 +297,9 @@ export async function applyHttpRunnerBoomerCommandPatch(sourceRoot) {
   let mainSource = (await readFile(mainPath, "utf8")).replace(/\r\n/g, "\n");
   const registration = "cmd.RootCmd.AddCommand(cmd.CmdBoom)";
   if (!mainSource.includes(registration)) {
-    const anchor = "	cmd.RootCmd.AddCommand(cmd.CmdRun)";
-    if (!mainSource.includes(anchor)) throw new Error("Pinned HttpRunner CLI command registration changed; cannot register Boomer safely.");
-    mainSource = mainSource.replace(anchor, anchor + "\n\t" + registration);
+    const runRegistration = mainSource.match(/^([ \\t]*)cmd\\.RootCmd\\.AddCommand\\(cmd\\.CmdRun\\)[ \\t]*$/m);
+    if (!runRegistration) throw new Error("Pinned HttpRunner CLI command registration changed; cannot register Boomer safely.");
+    mainSource = mainSource.replace(runRegistration[0], runRegistration[0] + "\\n" + runRegistration[1] + registration);
     await writeFile(mainPath, mainSource, "utf8");
   }
 
