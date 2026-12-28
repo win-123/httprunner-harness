@@ -89,3 +89,88 @@ export const WORKSPACE_FILE_LIMITS = Object.freeze({
   maxHashBytes: MAX_HASH_BYTES,
   maxPreviewBytes: MAX_PREVIEW_BYTES,
 });
+
+
+const HAR_STATIC_RESOURCE = /\\.(?:avif|bmp|css|eot|gif|ico|jpe?g|js|map|mp[34]|otf|png|svg|ttf|webm|webp|woff2?)(?:$|[?#])/i;
+const HAR_ANALYTICS_HOST = /(?:^|\\.)(?:google-analytics\\.com|googletagmanager\\.com|doubleclick\\.net|segment\\.io|amplitude\\.com|mixpanel\\.com)$/i;
+
+/**
+ * Parse a HAR archive into a safe, display-oriented request inventory.
+ * Every valid entry remains selectable; suggestions never silently remove requests.
+ */
+export function inspectHarRequests(raw) {
+  let archive;
+  try { archive = typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch (error) { throw new Error("HAR 文件不是合法 JSON：" + error.message); }
+  const entries = archive?.log?.entries;
+  if (!Array.isArray(entries)) throw new Error("HAR 文件缺少 log.entries 请求列表。");
+  if (entries.length > 100_000) throw new Error("HAR 请求数量超过 100000 条安全上限。");
+  const seen = new Map();
+  const requests = entries.map((entry, index) => {
+    const request = entry?.request;
+    if (!request || typeof request !== "object" || typeof request.method !== "string" || typeof request.url !== "string") {
+      return { index, valid: false, method: "?", url: "", host: "", pathname: "", status: null, mimeType: "", resourceType: "", time: null, duplicateCount: 1, suggested: false, suggestion: "请求结构不完整，无法转换" };
+    }
+    let parsed;
+    try { parsed = new URL(request.url); }
+    catch { return { index, valid: false, method: request.method.toUpperCase().slice(0, 20), url: request.url.slice(0, 4096), host: "", pathname: "", status: entry.response?.status ?? null, mimeType: "", resourceType: "", time: Number.isFinite(entry.time) ? entry.time : null, duplicateCount: 1, suggested: false, suggestion: "URL 无效，无法转换" }; }
+    const method = request.method.toUpperCase().slice(0, 20);
+    const url = parsed.toString().slice(0, 4096);
+    const resourceType = String(entry._resourceType || entry.resourceType || "").slice(0, 40);
+    const mimeType = String(entry.response?.content?.mimeType || "").slice(0, 160);
+    const key = method + " " + url;
+    const duplicateCount = (seen.get(key) || 0) + 1;
+    seen.set(key, duplicateCount);
+    const isStatic = HAR_STATIC_RESOURCE.test(parsed.pathname);
+    const isAnalytics = HAR_ANALYTICS_HOST.test(parsed.hostname);
+    const isOptions = method === "OPTIONS";
+    const suggested = !(isStatic || isAnalytics || isOptions);
+    const reasons = [isOptions ? "OPTIONS 预检请求" : "", isStatic ? "静态资源请求" : "", isAnalytics ? "常见统计/埋点域名" : ""].filter(Boolean);
+    return {
+      index, valid: true, method, url, host: parsed.host, pathname: parsed.pathname,
+      status: Number.isInteger(entry.response?.status) ? entry.response.status : null,
+      mimeType, resourceType,
+      time: Number.isFinite(entry.time) ? entry.time : null,
+      startedDateTime: typeof entry.startedDateTime === "string" ? entry.startedDateTime : "",
+      duplicateCount, suggested, suggestion: reasons.join("；"),
+    };
+  });
+  const hosts = [...new Set(requests.filter(item => item.valid).map(item => item.host))].sort();
+  return {
+    version: String(archive.log.version || "1.2"),
+    total: entries.length,
+    validCount: requests.filter(item => item.valid).length,
+    suggestedCount: requests.filter(item => item.valid && item.suggested).length,
+    hosts,
+    requests,
+  };
+}
+
+/** Return a HAR archive containing only the explicitly selected original entry indices. */
+export function selectHarEntries(raw, selectedIndices) {
+  let archive;
+  try { archive = typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch (error) { throw new Error("HAR 文件不是合法 JSON：" + error.message); }
+  if (!archive?.log || !Array.isArray(archive.log.entries)) throw new Error("HAR 文件缺少 log.entries 请求列表。");
+  if (!Array.isArray(selectedIndices) || selectedIndices.length === 0 || selectedIndices.length > archive.log.entries.length) {
+    throw new Error("至少选择一个有效请求，且选择数量不能超过 HAR 请求总数。");
+  }
+  const unique = new Set();
+  for (const index of selectedIndices) {
+    if (!Number.isInteger(index) || index < 0 || index >= archive.log.entries.length || unique.has(index)) {
+      throw new Error("请求选择列表包含重复或越界的请求索引。");
+    }
+    unique.add(index);
+    const entry = archive.log.entries[index];
+    if (!entry?.request || typeof entry.request.method !== "string" || typeof entry.request.url !== "string") {
+      throw new Error("所选请求中包含无法转换的 HAR 条目（索引 " + index + "）。");
+    }
+  }
+  return {
+    ...archive,
+    log: {
+      ...archive.log,
+      entries: selectedIndices.slice().sort((a, b) => a - b).map(index => archive.log.entries[index]),
+    },
+  };
+}
