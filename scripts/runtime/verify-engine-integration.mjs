@@ -12,6 +12,7 @@ import { HttpRunnerEngineService, HttpRunnerMcpService, HttpRunnerServerService 
 import { createWorkflowTestcaseOverlay } from "../../apps/workbench/src/workflow-testcase-overlay.mjs";
 import { executeWorkflowSequence } from "../../apps/workbench/src/workflow-runner.mjs";
 import { selectHarEntries } from "../../apps/workbench/src/workspace-files.mjs";
+import { prepareHarMultipartAdapter } from "../../apps/workbench/src/har-multipart-adapter.mjs";
 import { parseHttpRunnerSummary } from "@httprunner-harness/results";
 import { convertKeployTestSuiteYaml, serializeHttpRunnerTestcase } from "../../plugins/keploy/src/index.mjs";
 
@@ -2890,6 +2891,29 @@ teststeps:
     fileName: null,
     fileContent: "",
   }, "pinned upstream converter currently drops HAR multipart file parameters");
+
+  // Apply the Harness compatibility layer after native conversion, then verify
+  // the pinned HttpRunner runtime emits a real multipart upload on the wire.
+  const multipartAdapter = await prepareHarMultipartAdapter({
+    workspaceDir: workspace,
+    harArchive: JSON.parse(await readFile(harMultipartPath, "utf8")),
+    outputPath: harMultipartYamlPath,
+    outputFormat: "yaml",
+  });
+  const multipartAdaptation = await multipartAdapter.apply();
+  assert.deepEqual(multipartAdaptation, { adaptedRequests: 1, files: 1 },
+    "Harness adapter must augment the native testcase without replacing hrp convert");
+  uploadCaptures.length = 0;
+  await executeOverlay(harMultipartYamlPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(uploadCaptures.length, 1, "adapted HAR testcase must issue exactly one multipart upload");
+  assert.match(uploadCaptures[0].contentType, /^multipart\\/form-data;\\s*boundary=/i,
+    "HttpRunner must generate the multipart content type and boundary");
+  assert.equal(uploadCaptures[0].boundaryPresent, true);
+  assert.equal(uploadCaptures[0].fieldName, "attachment");
+  assert.equal(uploadCaptures[0].fileName, "har-upload.txt");
+  assert.equal(uploadCaptures[0].fileContent, harMultipartContent,
+    "adapted HAR upload must preserve the captured UTF-8 file bytes");
+  await rm(multipartAdapter.cleanupDirectory, { recursive: true, force: true });
 
   const harJsonConversion = await engine.executeCommand("convert", [
     "--from-har", "--to-json", "--output-dir", workspace, harSourcePath,
