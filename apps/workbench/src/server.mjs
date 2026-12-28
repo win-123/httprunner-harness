@@ -1,5 +1,5 @@
 import http from "node:http";
-import { access, mkdir, opendir, readdir, realpath, readFile, stat, unlink } from "node:fs/promises";
+import { access, mkdir, opendir, readdir, realpath, readFile, stat, unlink, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -997,6 +997,9 @@ function startRun(input) {
         },
         onOutput: event => publish(run, "log", event),
       });
+      if (result.status === "succeeded" && typeof input.afterExecute === "function") {
+        await input.afterExecute(result);
+      }
       run.status = result.status;
       publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
       await finishRun(run, result.exitCode, result.signal);
@@ -1068,7 +1071,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
 function startCommand(input) {
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
-  const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), ...(Array.isArray(input.cleanupDirectories) ? { cleanupDirectories: input.cleanupDirectories } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
     trackActiveRunCompletion(run);
@@ -1106,6 +1109,7 @@ async function finishRun(run, code, signal) {
 async function finishRunUnlocked(run, code, signal) {
   if (run.finishedAt) return;
   for (const temporaryPath of run.cleanupPaths || []) { try { await unlink(temporaryPath); } catch (error) { if (error.code !== "ENOENT") publish(run, "error", { message: "临时 HAR 清理失败：" + error.message, code: "HAR_TEMP_CLEANUP_FAILED" }); } }
+  for (const temporaryDirectory of run.cleanupDirectories || []) { try { await rm(temporaryDirectory, { recursive: true, force: true }); } catch (error) { publish(run, "error", { message: "HAR multipart 临时文件清理失败：" + error.message, code: "HAR_MULTIPART_TEMP_CLEANUP_FAILED" }); } }
   run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
   run.resultSummary = summarizeExecutionResult(run.output);
   if (run.command === "boom") run.performanceSummary = parseBoomerOutput(run.output);
