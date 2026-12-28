@@ -17,7 +17,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
         const body = await readJson(req, 16 * 1024);
         const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
         if (!inputPath || inputPath.length > 1024 || inputPath.includes(String.fromCharCode(0))
-          || path.isAbsolute(inputPath) || inputPath.split(/[\\\\/]/).includes("..")
+          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
           || path.extname(inputPath).toLowerCase() !== ".har") {
           return json(res, 400, { error: "请选择工作区内有效的 .har 文件路径。" });
         }
@@ -57,7 +57,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           postman: [".json"], curl: [".txt", ".curl"],
         };
         if (!inputPath || inputPath.length > 1024 || inputPath.includes(String.fromCharCode(0))
-          || path.isAbsolute(inputPath) || inputPath.split(/[\\\\/]/).includes("..")) {
+          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
           return json(res, 400, { error: "请选择工作区内的有效相对文件路径。" });
         }
         if (!Object.hasOwn(inputExtensions, from) || !["json", "yaml", "pytest"].includes(to)) {
@@ -87,7 +87,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
         }
 
-        let conversionInputPath = inputPath.split(path.sep).join("/");
+          || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..")
         let selectedCount = null;
         if (from === "har") {
           if (!Array.isArray(body.selectedIndices) || body.selectedIndices.length === 0) {
