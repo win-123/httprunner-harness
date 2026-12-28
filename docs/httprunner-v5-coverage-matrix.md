@@ -384,3 +384,9 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The HAR route now preserves an integer `error.statusCode` from the scheduler, so `RUN_SCHEDULER_CLOSED` is returned as HTTP 503 instead of being flattened to HTTP 400.
 - Updated the HTTP-level failure fixture to assert HTTP 503, the scheduler error code, and temporary HAR cleanup.
 - These changes are committed but not executed here. They are not a runtime pass; full Workbench process and native `hrp convert` acceptance remain pending.
+
+### Run scheduler shutdown and cancellation lifecycle — 2026-12-28
+
+- Reviewed the Workbench shutdown path: queued runs returned by `runScheduler.close()` are marked cancelled and passed through `finishRun()`; active runs receive an abort signal and shutdown waits for their completion. User-initiated queued cancellation also passes through `finishRun()`.
+- Added `apps/workbench/src/run-scheduler.test.mjs` for closed-scheduler rejection (including HTTP 503 metadata), shutdown of active + queued runs, and queued cancellation before execution.
+- Executed the three scheduler lifecycle cases with Node.js 22.16.0 against a local copy of the exact scheduler module source retrieved from this branch: **3 passed, 0 failed**. The test file itself is committed, but the full repository test command and Workbench process-level HAR route test have not been run; do not interpret this isolated scheduler test as full HAR acceptance.
