@@ -160,5 +160,5 @@ test("failed HAR command scheduling removes the prepared temporary archive", asy
   });
   assert.equal(response.status, 400);
   assert.ok(temporaryPath);
-  await assert.rejects(() => readFileSync(temporaryPath), { code: "ENOENT" });
+  assert.throws(() => readFileSync(temporaryPath), { code: "ENOENT" });
 });
