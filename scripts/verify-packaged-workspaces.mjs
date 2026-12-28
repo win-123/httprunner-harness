@@ -9,6 +9,7 @@ const REQUIRED_PACKAGES = Object.freeze([
   "@httprunner-harness/engine",
   "@httprunner-harness/performance",
   "@httprunner-harness/results",
+  "@httprunner-harness/plugin-manager",
   "yaml",
   "proper-lockfile",
   "graceful-fs",

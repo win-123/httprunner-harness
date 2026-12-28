@@ -60,6 +60,10 @@ files:
     to: node_modules/@httprunner-harness/results
     filter:
       - "**/*"
+  - from: packages/plugin-manager
+    to: node_modules/@httprunner-harness/plugin-manager
+    filter:
+      - "**/*"
   # Workbench dependencies live in a workspace package rather than the root
   # package.json. Explicitly materialize them so electron-builder's production
   # dependency pruning cannot omit packages imported by workbench source files.
