@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRunScheduler } from "./run-scheduler.mjs";
+
+test("closed scheduler rejects a run without accepting it and preserves HTTP 503 metadata", () => {
+  const scheduler = createRunScheduler();
+  scheduler.close();
+  assert.throws(
+    () => scheduler.enqueue({ id: "rejected" }, async () => {}),
+    error => error.code === "RUN_SCHEDULER_CLOSED" && error.statusCode === 503,
+  );
+  assert.equal(scheduler.size, 0);
+});
+
+test("shutdown returns queued runs and aborts their controllers for caller cleanup", async () => {
+  const scheduler = createRunScheduler();
+  let release;
+  const blocker = new Promise(resolve => { release = resolve; });
+  const active = { id: "active", controller: new AbortController() };
+  const queued = { id: "queued", controller: new AbortController() };
+
+  scheduler.enqueue(active, async () => { await blocker; });
+  await new Promise(resolve => setImmediate(resolve));
+  scheduler.enqueue(queued, async () => {});
+  const closed = scheduler.close();
+
+  assert.equal(closed.activeRun, active);
+  assert.deepEqual(closed.cancelled, [queued]);
+  assert.equal(queued.controller.signal.aborted, true);
+  assert.equal(active.controller.signal.aborted, true);
+
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scheduler.size, 0);
+});
+
+test("a queued run cancelled before execution is returned for finishRun cleanup", async () => {
+  const scheduler = createRunScheduler();
+  let release;
+  const blocker = new Promise(resolve => { release = resolve; });
+  const active = { id: "active" };
+  const queued = { id: "queued", controller: new AbortController() };
+
+  scheduler.enqueue(active, async () => { await blocker; });
+  await new Promise(resolve => setImmediate(resolve));
+  scheduler.enqueue(queued, async () => assert.fail("cancelled task must not execute"));
+
+  const result = scheduler.cancel("queued");
+  assert.equal(result.status, "queued");
+  assert.equal(result.run, queued);
+  assert.equal(queued.controller.signal.aborted, true);
+
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+});
