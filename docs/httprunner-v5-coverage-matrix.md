@@ -286,3 +286,32 @@ Do not mark the full HttpRunner 5.0 compatibility goal complete until each upstr
 - Native Windows job in [#51286105516](https://github.com/win-123/httprunner-harness/actions/runs/51286105516) passed and its job log records `mobile-cli-help-passed` with `cases: 14`.
 - Native macOS job in [#51286105516](https://github.com/win-123/httprunner-harness/actions/runs/51286105516) remains queued; macOS acceptance is pending and must not be marked passed until its log records `cases: 14`.
 - These are parser/help-surface checks only; no device commands are invoked. They do not verify physical Android/iOS device operations, all mobile CLI behavior, or complete HttpRunner 5.0 compatibility.
+
+
+## CLI `hrp run` option-level acceptance matrix — 2026-12-28 audit
+
+Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/httpstat/main.go` at `47996ed22fb19dd911e382002cceb898a2897f06`. This table distinguishes upstream flag registration from the behavior exercised by the Harness real-engine suite. Historical successful workflow evidence applies only to the fixtures included in those runs; the latest audit-branch additions remain pending CI.
+
+| Upstream option | Upstream behavior / wiring | Harness real-engine fixture | Current assessment |
+|---|---|---|---|
+| Positional testcase paths | One or more files/directories passed to `HRPRunner.Run` | Recursive directory + nested YAML/JSON + explicit extra path; deterministic request order, hidden directory and non-testcase filtering, aggregate summary | Real-engine fixture exists; earlier Linux evidence recorded above; current audit-branch revision not rerun |
+| `--continue-on-failure` / `-c` | Sets failfast to false | First step fails validation, second request still executes, final process exit is non-zero | Behavioral fixture exists; historical real-engine evidence; latest audit revision pending CI |
+| Default fail-fast | Default `continue-on-failure=false` | First failed validation prevents the following request; non-zero exit | Behavioral fixture exists; historical real-engine evidence |
+| `--log-requests-off` | Does not call `SetRequestsLogOn`; suppresses request/response detail logs | Unique URL and payload/header markers are absent from process output while fixture server confirms the full requests arrive | Behavioral fixture exists; latest additional header-preservation assertion is in audit commit `bc7deee`; no CI for that audit commit |
+| `--http-stat` | Calls `SetHTTPStatOn`; upstream `StepResult.HttpStat` serializes as `httpstat` in each step record; duration map has ten named millisecond fields | Requires human-readable latency output and checks the first saved step record contains all ten non-negative integer fields with positive `Total` | Strengthened fixture in audit commit `fe6f16a`; CI evidence pending |
+| `--log-plugin` | Enables plugin debug logging | Executes a real Python plugin function and asserts debug-level plugin log output | Behavioral fixture exists; historical real-engine evidence; latest audit revision pending CI |
+| `--proxy-url` / `-p` | Configures the runner's HTTP proxy | Local forward proxy observes the absolute target URL and forwards the uniquely marked request to the HTTP fixture; long and short forms checked | Behavioral fixture exists; historical real-engine evidence |
+| `--save-tests` / `-s` | Controls persistence of `hrp_summary.json` | Without flag, request succeeds and no summary is written; with `-s`, request succeeds and summary is written | Behavioral fixture exists; historical real-engine evidence |
+| `--gen-html-report` / `-g` | Calls `GenHTMLReport`, which also enables summary persistence | Both long and short forms execute the request and create a non-empty HTML report during `hrp run` | Behavioral fixture exists; historical real-engine evidence |
+| `--case-timeout` | Float seconds; default is 3600; runner owns a testcase timeout timer | 0.5-second timeout fixture checks the native timeout result, non-zero exit, and that later steps do not execute | Behavioral fixture exists; historical real-engine evidence |
+| `--mcp-config` | Sets the configured MCP host path on the runner | Real stdio fixture receives MCP `initialize`; HttpRunner logs the connection and executes the API testcase afterward | Startup/handshake only for this `hrp run` option; tool-call behavior is covered separately by MCP host/parser integration, not proven by this option fixture |
+| `--enable-auto-popup-handler` | Enables the global auto-popup handler on the runner | API testcase with testcase-level setting false checks global setting propagation/precedence and successful API execution | Configuration propagation only; popup detection/closure on a physical UI device is not accepted |
+| `--failfast` | Not registered by pinned upstream `cmd/run.go` | No valid CLI option fixture | Not a supported `hrp run` flag; use default fail-fast or `--continue-on-failure` |
+
+### Audit conclusions
+
+- All ten flags registered by pinned upstream `cmd/run.go` are now mapped to a concrete Harness fixture or an explicit partial-acceptance boundary.
+- The table does **not** claim every behavior has passed in the latest branch. The latest `--http-stat` summary assertions and the latest request-log marker assertion have no associated CI run on `audit/cli-compatibility`.
+- The upstream `httpstat` structure is not inferred from console text: `step.go` defines `StepResult.HttpStat map[string]int64` with JSON key `httpstat`, and `internal/httpstat/main.go` defines the duration keys. This is the contract asserted by audit commit `fe6f16a92442783d01ef57e6c1cce12df162c94d`.
+- The app-managed engine's Python `--venv` prefix is Harness runtime plumbing, not an upstream `hrp run` option. The forwarding unit test validates that app-managed prefix plus user arguments are preserved; it is not counted as an upstream CLI flag.
+- Next real-engine gaps should focus on negative/edge semantics and cross-platform evidence, not re-testing flag registration or repeatedly rebuilding desktop installers.
