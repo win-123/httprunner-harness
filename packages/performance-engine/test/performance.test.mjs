@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizePerformance, normalizePerformanceSample, createPerformanceTask, transitionPerformanceTask } from "../src/index.mjs";
+import { summarizePerformance, normalizePerformanceSample, createPerformanceTask, transitionPerformanceTask, buildBoomerArgs } from "../src/index.mjs";
 
 test("summarizes request counts, latency percentiles, throughput, and bytes", () => {
   const result = summarizePerformance([
@@ -35,6 +35,28 @@ test("rejects malformed metrics and excessive sample counts", () => {
   assert.throws(() => summarizePerformance("not-an-array"), /array/);
   assert.throws(() => summarizePerformance([{ durationMs: 1, success: true }], { elapsedMs: 0 }), /greater than zero/);
 });
+test("builds safe HttpRunner Boomer CLI arguments with bounded load settings", () => {
+  assert.deepEqual(buildBoomerArgs({ testcase: "testcases/load.yaml", spawnCount: 50, spawnRate: 5, runTime: 120, maxRps: 500, requestIncreaseRate: "100/1s", prometheusGateway: "http://127.0.0.1:9091" }), [
+    "testcases/load.yaml", "--auto-start", "--spawn-count", "50", "--spawn-rate", "5", "--run-time", "120",
+    "--max-rps", "500", "--request-increase-rate", "100/1s", "--prometheus-gateway", "http://127.0.0.1:9091",
+  ]);
+  assert.deepEqual(buildBoomerArgs({ testcase: "case.json", loopCount: 20 }), [
+    "case.json", "--auto-start", "--spawn-count", "10", "--spawn-rate", "1", "--run-time", "60", "--loop-count", "20",
+  ]);
+});
+test("rejects unsafe Boomer testcase paths, invalid load limits, and untrusted Prometheus URLs", () => {
+  for (const testcase of ["", "../outside.yaml", "/etc/passwd.json", "https://example.com/test.yaml"]) {
+    assert.throws(() => buildBoomerArgs({ testcase }), /workspace-relative/);
+  }
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", spawnCount: 0 }), /spawnCount/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", spawnRate: 0 }), /spawnRate/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", runTime: 86401 }), /runTime/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", maxRps: -1 }), /maxRps/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", requestIncreaseRate: "fast" }), /requestIncreaseRate/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", prometheusGateway: "file:///tmp/push" }), /HTTP\(S\)/);
+  assert.throws(() => buildBoomerArgs({ testcase: "case.yaml", prometheusGateway: "https://user:pass@example.com" }), /without embedded credentials/);
+});
+
 test("enforces performance task lifecycle transitions", () => {
   const task = createPerformanceTask({ id: "perf-1", name: "smoke", startedAt: "2026-12-07T00:00:00.000Z" });
   const running = transitionPerformanceTask(task, "running");
