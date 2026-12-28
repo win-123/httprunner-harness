@@ -106,7 +106,9 @@ test("real HttpRunner child keeps its project Python environment until process e
           };
         },
       },
-      resolveProjectPythonEnvironment: async cwd => (await manager.resolve(cwd))?.venvDir ?? null,
+      resolveProjectPythonEnvironment: async () => {
+        throw new Error("the engine must use the environment returned by the acquired lease");
+      },
       acquireProjectPythonEnvironmentLease: cwd => manager.acquireUsageLease(cwd),
     });
 
