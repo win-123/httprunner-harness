@@ -1952,6 +1952,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
+      if (body.command === "boom") return json(res, 400, { error: "Use /api/performance/runs so the testcase is verified inside the active workspace." });
       const run = startCommand(body);
       return json(res, 202, { id: run.id, command: run.command, status: run.status });
     }
