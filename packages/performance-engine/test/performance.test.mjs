@@ -77,6 +77,29 @@ test("parses live and final Boomer performance statistics", () => {
   assert.equal(parseBoomerOutput("ordinary HttpRunner output"), null);
 });
 
+test("parses structured native Boomer statistics", () => {
+  const output = "HTTPRUNNER_BOOMER_METRICS " + JSON.stringify({
+    user_count: 2,
+    stats_total: {
+      num_requests: 8,
+      num_failures: 1,
+      total_response_time: 200,
+      min_response_time: 10,
+      max_response_time: 80,
+      total_content_length: 4096,
+      num_reqs_per_sec: { "1": 3, "2": 5 },
+      num_fail_per_sec: { "2": 1 },
+      response_times: { "10": 2, "20": 3, "80": 3 }
+    }
+  });
+  assert.deepEqual(parseBoomerOutput(output), {
+    users: 2, durationSeconds: null, totalRps: 4, totalAverageResponseMs: 25, failRatioPercent: 12.5,
+    transactionsPassed: 7, transactionsFailed: 1, totalRequests: 8, failedRequests: 1,
+    medianMs: 20, averageMs: 25, minMs: 10, maxMs: 80, contentSizeBytes: 4096,
+    requestsPerSecond: 4, failuresPerSecond: 1,
+  });
+});
+
 test("enforces performance task lifecycle transitions", () => {
   const task = createPerformanceTask({ id: "perf-1", name: "smoke", startedAt: "2026-12-07T00:00:00.000Z" });
   const running = transitionPerformanceTask(task, "running");
