@@ -467,3 +467,10 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - The fixture asserts the selected entry's nested request/response structures are retained unchanged and that duplicate header entries are not collapsed during selection.
 - This validates the HAR inventory-selection/filtering boundary only. It does not prove that pinned native `hrp convert` preserves every authentication or multipart detail in its generated testcase or on the wire; that requires the real-engine fixture to be extended and executed.
 - The new test is committed but has not been run in a complete checkout or CI on this branch.
+
+
+### Native HAR conversion wire-fidelity fixture expanded — 2026-12-28
+
+- Extended `scripts/runtime/verify-engine-integration.mjs` with a second HAR fixture that runs through the pinned native `hrp convert --from-har --to-yaml` path and executes the generated testcase against the local HTTP capture server.
+- The fixture checks the actual wire request for Authorization, Cookie, duplicate same-name headers and their order, repeated query parameters (including an encoded slash), HTTP method, and exact JSON body bytes-as-text.
+- This is an executable acceptance test definition, not a passing result: the native integration script has not been run in a complete checkout for this change. Native converter behavior for these fields remains unverified until that run succeeds.
