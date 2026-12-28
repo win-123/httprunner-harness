@@ -2670,6 +2670,52 @@ teststeps:
   await access(postmanJsonPath);
   await executeOverlay(postmanJsonPath, {}, true, 1, { expectedTeststeps: 1 });
 
+  // Postman Collection v2.0 is a separately published schema supported by
+  // the pinned converter. Keep a distinct real-engine fixture so v2.1 coverage
+  // cannot accidentally mask a v2.0 compatibility regression.
+  const postmanV20SourcePath = path.join(workspace, "postman-collection-v20.json");
+  const postmanV20GeneratedPath = path.join(workspace, "postman-collection-v20_test.json");
+  await writeFile(postmanV20SourcePath, JSON.stringify({
+    info: {
+      name: "httprunner-harness Postman v2.0 conversion fixture",
+      schema: "https://schema.getpostman.com/json/collection/v2.0.0/collection.json",
+    },
+    item: [{
+      name: "POST request shapes v2.0",
+      request: {
+        method: "POST",
+        header: [
+          { key: "X-Harness-Test", value: "postman-v20-converted" },
+          { key: "Content-Type", value: "application/json" },
+        ],
+        body: { mode: "raw", raw: JSON.stringify({ from: "postman-v20", enabled: true }) },
+        url: {
+          raw: baseUrl + "/request-shapes?source=postman-v20",
+          query: [{ key: "source", value: "postman-v20" }],
+        },
+      },
+    }],
+  }, null, 2));
+  const postmanV20Conversion = await engine.executeCommand("convert", [
+    "--from-postman", "--to-json", "--output-dir", workspace, postmanV20SourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(postmanV20Conversion.status, "succeeded",
+    "pinned hrp convert must accept the separately versioned Postman Collection v2.0 schema");
+  await access(postmanV20GeneratedPath);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(postmanV20GeneratedPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1,
+    "converted Postman v2.0 testcase must make exactly one real request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "postman-v20" },
+    header: "postman-v20-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "postman-v20", enabled: true },
+  }, "Postman v2.0 conversion must preserve method, query, custom header and JSON body through real execution");
+  console.log(JSON.stringify({ integrationStage: "convert-postman-v20-passed", outputType: "json" }));
+
   // The pinned upstream CLI compatibility patch must propagate conversion
   // failures to a non-zero process result and must not leave partial output.
   const invalidHarPath = path.join(workspace, "invalid-recording.har");
