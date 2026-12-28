@@ -25,6 +25,7 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /window\.httprunnerAgent\.prompt\(instructions\[action\]\)/);
   assert.match(source, /const target=dshPluginTarget\.value;/);
   assert.doesNotMatch(source, /const target=dshPluginTarget\.value\.trim\(\)/);
+  assert.match(source, /if\(needsTarget&&!target\.trim\(\)\)/);
   assert.match(source, /action=install_bundle/);
   assert.match(source, /action=set_bundle/);
   assert.match(source, /action=remove_bundle/);
