@@ -771,7 +771,7 @@ try {
     count: 7,
     nullable: null,
     unicode: "中文🙂",
-    multiline: "first line\\nsecond line",
+    multiline: "first line\nsecond line",
     nested: { ratio: 1.25, active: false, values: [0, 2, null, "尾"] },
     items: [{ id: 1, tags: ["a", "b"] }, { id: 2, tags: [] }],
   };
