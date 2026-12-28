@@ -1,11 +1,18 @@
 const PLUGIN_ID = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+function parseVersion(value, label = "Version") {
+  if (typeof value !== "string" || !SEMVER.test(value)) {
+    throw new TypeError(`${label} must use major.minor.patch`);
+  }
+  return value.split(".").map(Number);
+}
 
 function compareVersions(left, right) {
-  const a = String(left).replace(/^v/, "").split(".").map(Number);
-  const b = String(right).replace(/^v/, "").split(".").map(Number);
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const delta = (a[i] ?? 0) - (b[i] ?? 0);
-    if (delta) return Math.sign(delta);
+  const a = parseVersion(left, "Runtime version");
+  const b = parseVersion(right, "Runtime constraint");
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return Math.sign(a[i] - b[i]);
   }
   return 0;
 }
@@ -20,9 +27,7 @@ export function validatePluginManifest(manifest) {
   if (typeof manifest.name !== "string" || !manifest.name.trim()) {
     throw new TypeError("Plugin name is required");
   }
-  if (typeof manifest.version !== "string" || !/^\d+\.\d+\.\d+$/.test(manifest.version)) {
-    throw new TypeError("Plugin version must use major.minor.patch");
-  }
+  parseVersion(manifest.version, "Plugin version");
   if (typeof manifest.apiVersion !== "string" || !manifest.apiVersion.trim()) {
     throw new TypeError("Plugin apiVersion is required");
   }
@@ -32,21 +37,31 @@ export function validatePluginManifest(manifest) {
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.some(x => typeof x !== "string" || !x.trim())) {
     throw new TypeError("Plugin capabilities must be an array of non-empty strings");
   }
+  const runtime = manifest.runtime ?? {};
+  if (!runtime || typeof runtime !== "object" || Array.isArray(runtime)) {
+    throw new TypeError("Plugin runtime constraints must be an object");
+  }
+  const min = runtime.min ?? null;
+  const max = runtime.max ?? null;
+  if (min !== null) parseVersion(min, "Minimum runtime version");
+  if (max !== null) parseVersion(max, "Maximum runtime version");
+  if (min && max && compareVersions(min, max) > 0) {
+    throw new TypeError("Minimum runtime version cannot exceed maximum runtime version");
+  }
   return Object.freeze({
     id: manifest.id,
     name: manifest.name.trim(),
     version: manifest.version,
     apiVersion: manifest.apiVersion,
     installation: manifest.installation,
-    capabilities: Object.freeze([...new Set(manifest.capabilities)]),
-    runtime: manifest.runtime && typeof manifest.runtime === "object"
-      ? Object.freeze({ min: manifest.runtime.min ?? null, max: manifest.runtime.max ?? null })
-      : Object.freeze({ min: null, max: null })
+    capabilities: Object.freeze([...new Set(manifest.capabilities.map(x => x.trim()))]),
+    runtime: Object.freeze({ min, max })
   });
 }
 
 export function assessPluginCompatibility(manifest, hostApiVersion, runtimeVersion) {
   const plugin = validatePluginManifest(manifest);
+  parseVersion(runtimeVersion, "Runtime version");
   if (plugin.apiVersion !== hostApiVersion) {
     return { compatible: false, reason: "api-version-mismatch" };
   }
@@ -59,10 +74,7 @@ export function assessPluginCompatibility(manifest, hostApiVersion, runtimeVersi
   return { compatible: true, reason: null };
 }
 
-/**
- * Registry for trusted, application-known plugins.
- * This layer manages metadata and enablement only; it never evaluates plugin code.
- */
+/** Registry for trusted, application-known plugin metadata; it never evaluates plugin code. */
 export class PluginManager {
   #plugins = new Map();
   #enabled = new Set();
@@ -71,9 +83,11 @@ export class PluginManager {
   #persist;
 
   constructor({ manifests = [], hostApiVersion, runtimeVersion, persist = async () => {} } = {}) {
-    if (!hostApiVersion) throw new TypeError("hostApiVersion is required");
+    if (typeof hostApiVersion !== "string" || !hostApiVersion.trim()) throw new TypeError("hostApiVersion is required");
     this.#hostApiVersion = hostApiVersion;
     this.#runtimeVersion = runtimeVersion ?? "0.0.0";
+    parseVersion(this.#runtimeVersion, "Runtime version");
+    if (typeof persist !== "function") throw new TypeError("persist must be a function");
     this.#persist = persist;
     for (const manifest of manifests) this.register(manifest);
   }
@@ -85,9 +99,7 @@ export class PluginManager {
     return this.get(plugin.id);
   }
 
-  list() {
-    return [...this.#plugins.values()].map(plugin => this.#snapshot(plugin));
-  }
+  list() { return [...this.#plugins.values()].map(plugin => this.#snapshot(plugin)); }
 
   get(id) {
     const plugin = this.#plugins.get(id);
@@ -103,15 +115,19 @@ export class PluginManager {
       error.code = compatibility.reason;
       throw error;
     }
-    this.#enabled.add(id);
-    await this.#persist({ id, enabled: true });
+    if (!this.#enabled.has(id)) {
+      await this.#persist({ id, enabled: true });
+      this.#enabled.add(id);
+    }
     return this.get(id);
   }
 
   async disable(id) {
     if (!this.#plugins.has(id)) throw new Error(`Unknown plugin: ${id}`);
-    this.#enabled.delete(id);
-    await this.#persist({ id, enabled: false });
+    if (this.#enabled.has(id)) {
+      await this.#persist({ id, enabled: false });
+      this.#enabled.delete(id);
+    }
     return this.get(id);
   }
 
