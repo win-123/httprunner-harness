@@ -123,7 +123,7 @@ test("prefers final Boomer totals over partial interval snapshots", () => {
     final: true, user_count: 2, duration_seconds: 4,
     stats_total: {
       num_requests: 5, num_failures: 1, total_response_time: 200,
-      min_response_time: 10, max_response_time: 100, total_content_length: 4096,
+      min_response_time: 10, max_response_time: 100,
       num_reqs_per_sec: { "1": 3, "2": 2 }, num_fail_per_sec: { "2": 1 },
       response_times: { "10": 1, "20": 1, "30": 1, "40": 1, "100": 1 }
     }
@@ -137,6 +137,7 @@ test("prefers final Boomer totals over partial interval snapshots", () => {
   assert.equal(result.failedRequests, 1);
   assert.equal(result.durationSeconds, 4);
   assert.equal(result.requestsPerSecond, 1.25);
+  assert.equal(result.contentSizeBytes, null, "final metrics must not report unmeasured response bytes as zero");
   assert.equal(result.averageMs, 40);
 });
 
