@@ -93,6 +93,9 @@ test("HAR multipart adapter fails closed for duplicate fields and upload-express
   for (const params of [
     [{ name: "tag", value: "a" }, { name: "tag", value: "b" }],
     [{ name: "tag", value: "a;b" }],
+    [{ name: "tag", value: "a=b" }],
+    [{ name: "tag", value: "@local-file" }],
+    [{ name: "tag", value: '"quoted"' }],
     [{ name: "file", fileName: "bad;name.txt", contentType: "text/plain", value: "x" }],
     [{ name: "file", fileName: "", contentType: "text/plain", value: "x" }],
     [{ name: "bad\\nfield", value: "x" }],
