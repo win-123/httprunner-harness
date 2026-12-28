@@ -109,6 +109,7 @@ var CmdBoom = &cobra.Command{
 				}
 				started := time.Now()
 				runner := hrp.NewRunner(nil).SetClientTransport(boomSpawnCount*2, false, false)
+				defer runner.StopSignalNotifications()
 				err := runner.Run(&testcasePath)
 				elapsed := time.Since(started).Milliseconds()
 				if err != nil {
