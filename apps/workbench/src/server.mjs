@@ -1979,7 +1979,8 @@ const server = http.createServer(async (req, res) => {
         return json(res, status, { error: error.message, code: error.code || "PROJECT_DEPENDENCY_INSTALL_FAILED" });
       }
     }
-    if (await handleHarHttpRoute(req, res, url.pathname)) return;
+    await handleHarHttpRoute(req, res, url.pathname);
+    if (res.writableEnded) return;
     if (req.method === "GET" && url.pathname === "/api/testcases") {
       try {
         const scan = await listTestcases();
