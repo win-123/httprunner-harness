@@ -2769,7 +2769,27 @@ teststeps:
     contentType: "application/json",
     body: { from: "postman-v20", enabled: true },
   }, "Postman v2.0 conversion must preserve method, query, custom header and JSON body through real execution");
-  console.log(JSON.stringify({ integrationStage: "convert-postman-v20-passed", outputType: "json" }));
+
+  const postmanV20YamlConversion = await engine.executeCommand("convert", [
+    "--from-postman", "--to-yaml", "--output-dir", workspace, postmanV20SourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(postmanV20YamlConversion.status, "succeeded",
+    "Postman Collection v2.0 must also convert to YAML");
+  const postmanV20YamlPath = path.join(workspace, "postman-collection-v20_test.yaml");
+  await access(postmanV20YamlPath);
+  requestShapeCaptures.length = 0;
+  await executeOverlay(postmanV20YamlPath, {}, true, 1, { expectedTeststeps: 1 });
+  assert.equal(requestShapeCaptures.length, 1,
+    "Postman v2.0 YAML testcase must make exactly one real request");
+  assert.deepEqual(requestShapeCaptures[0], {
+    method: "POST",
+    query: { source: "postman-v20" },
+    header: "postman-v20-converted",
+    cookie: null,
+    contentType: "application/json",
+    body: { from: "postman-v20", enabled: true },
+  }, "Postman v2.0 YAML conversion must preserve method, query, custom header and JSON body");
+  console.log(JSON.stringify({ integrationStage: "convert-postman-v20-passed", outputTypes: ["json", "yaml"] }));
 
   // The pinned upstream CLI compatibility patch must propagate conversion
   // failures to a non-zero process result and must not leave partial output.
