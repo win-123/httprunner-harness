@@ -59,19 +59,24 @@ function parseBoomerStructuredMetrics(output) {
   const lines = String(output || "").split(/\r?\n/).filter(line => line.includes(prefix));
   if (!lines.length) return null;
   const number = value => Number.isFinite(Number(value)) ? Number(value) : null;
+  const finalLines = lines.filter(line => {
+    try { return JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)).final === true; } catch { return false; }
+  });
+  const reportLines = finalLines.length ? [finalLines[finalLines.length - 1]] : lines;
   const aggregate = {
     requests: 0, failures: 0, totalResponseTime: 0, contentLength: 0,
-    minResponseTime: null, maxResponseTime: null, users: null,
+    minResponseTime: null, maxResponseTime: null, users: null, durationSeconds: null,
     responseTimes: {}, requestSeconds: {}, failureSeconds: {},
   };
   let parsed = false;
-  for (const line of lines) {
+  for (const line of reportLines) {
     let payload;
     try { payload = JSON.parse(line.slice(line.indexOf(prefix) + prefix.length)); } catch { continue; }
     const total = payload?.stats_total;
     if (!total || typeof total !== "object") continue;
     parsed = true;
     aggregate.users = number(payload.user_count) ?? aggregate.users;
+    aggregate.durationSeconds = number(payload.duration_seconds) ?? aggregate.durationSeconds;
     aggregate.requests += number(total.num_requests) ?? 0;
     aggregate.failures += number(total.num_failures) ?? 0;
     aggregate.totalResponseTime += number(total.total_response_time) ?? 0;
@@ -101,7 +106,7 @@ function parseBoomerStructuredMetrics(output) {
       position -= count;
     }
   }
-  const durationSeconds = Object.keys(aggregate.requestSeconds).length;
+  const durationSeconds = aggregate.durationSeconds ?? Object.keys(aggregate.requestSeconds).length;
   const averageMs = aggregate.requests > 0 ? aggregate.totalResponseTime / aggregate.requests : 0;
   const rps = durationSeconds > 0 ? aggregate.requests / durationSeconds : 0;
   const failRatio = aggregate.requests > 0 ? aggregate.failures / aggregate.requests : 0;
