@@ -94,6 +94,7 @@ jobs:
         run: >-
           node --test
           apps/workbench/src/har-http-routes.test.mjs
+          apps/workbench/src/har-multipart-adapter.test.mjs
           apps/workbench/test/workspace-files.test.mjs
           apps/workbench/test/har-workbench-contract.test.mjs
       - name: Build native HttpRunner CLI
