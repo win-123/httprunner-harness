@@ -451,3 +451,11 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Added inventory fixtures for FTP and file URLs in `apps/workbench/test/workspace-files.test.mjs`.
 - Commits: `738891ef8b846f74ddd441ed4c68c1c15eab1e53`, `f69f9795fea9d27a9617bc09e94eb5e4e07ddb94`.
 - Static source review only; the tests have not yet been executed in a full checkout.
+
+
+### HAR selection enforces HTTP(S) at the server boundary — 2026-12-28
+
+- The request inventory already marked FTP and file URLs invalid, but source review found that the server-side `selectHarEntries()` helper only checked the request object shape. A direct API caller could still submit those indices and bypass the UI's protocol restriction.
+- Selection now parses each chosen URL and independently enforces `http:` or `https:`; malformed URLs and unsupported schemes are rejected before a filtered HAR is written or passed to native `hrp convert`.
+- Added regression coverage for valid HTTPS, FTP, file, and malformed URL selections.
+- Source changes and tests are committed, but the full HAR/workspace test suite has not been executed on this audit branch. This is not runtime acceptance evidence.
