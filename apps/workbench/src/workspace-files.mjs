@@ -115,6 +115,9 @@ export function inspectHarRequests(raw) {
     try { parsed = new URL(request.url); }
     catch { return { index, valid: false, method: request.method.toUpperCase().slice(0, 20), url: request.url.slice(0, 4096), host: "", pathname: "", status: entry.response?.status ?? null, mimeType: "", resourceType: "", time: Number.isFinite(entry.time) ? entry.time : null, duplicateCount: 1, suggested: false, suggestion: "URL 无效，无法转换" }; }
     const method = request.method.toUpperCase().slice(0, 20);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { index, valid: false, method, url: request.url.slice(0, 4096), host: parsed.host, pathname: parsed.pathname, status: Number.isInteger(entry.response?.status) ? entry.response.status : null, mimeType: "", resourceType: String(entry._resourceType || entry.resourceType || "").slice(0, 40), time: Number.isFinite(entry.time) ? entry.time : null, duplicateCount: 1, suggested: false, suggestion: "仅支持 HTTP/HTTPS 请求，无法转换" };
+    }
     const url = parsed.toString().slice(0, 4096);
     const resourceType = String(entry._resourceType || entry.resourceType || "").slice(0, 40);
     const mimeType = String(entry.response?.content?.mimeType || "").slice(0, 160);
