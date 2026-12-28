@@ -1437,6 +1437,8 @@ teststeps:
   ], { cwd: workspace, timeoutMs: 120000 });
   assert.equal(saveTestsDisabledResult.status, "succeeded",
     "HttpRunner run without --save-tests must still execute successfully");
+  assert.equal(saveTestsDisabledResult.exitCode, 0,
+    "HttpRunner run without --save-tests must return exit code 0");
   assert.deepEqual(requestShapeCaptures.slice(saveTestsCaptureStart).map(item => item.query.source),
     ["save-tests-disabled"], "HttpRunner must execute the testcase when summary persistence is disabled");
   assert.deepEqual(await findSummaryFiles(workspace), [],
@@ -1450,6 +1452,8 @@ teststeps:
   ], { cwd: workspace, timeoutMs: 120000 });
   assert.equal(saveTestsShortResult.status, "succeeded",
     "HttpRunner run with -s must execute successfully");
+  assert.equal(saveTestsShortResult.exitCode, 0,
+    "HttpRunner run with -s must return exit code 0");
   assert.deepEqual(requestShapeCaptures.slice(saveTestsShortCaptureStart).map(item => item.query.source),
     ["save-tests-disabled"], "HttpRunner -s must execute the testcase");
   assert.ok((await findSummaryFiles(workspace)).length > 0,
@@ -1589,6 +1593,7 @@ teststeps:
   await executeOverlay(genHtmlReportPath, {}, true, 1, {
     expectedTeststeps: 1,
     runArgs: ["--gen-html-report"],
+    expectedExitCode: 0,
   });
   assert.deepEqual(requestShapeCaptures.slice(htmlReportCaptureStart).map(item => item.query.source),
     ["gen-html-report"], "HttpRunner --gen-html-report must execute the testcase");
@@ -1608,6 +1613,7 @@ teststeps:
   await executeOverlay(genHtmlReportPath, {}, true, 1, {
     expectedTeststeps: 1,
     runArgs: ["-g"],
+    expectedExitCode: 0,
   });
   assert.deepEqual(requestShapeCaptures.slice(shortReportCaptureStart).map(item => item.query.source),
     ["gen-html-report"], "HttpRunner -g must execute the testcase");
