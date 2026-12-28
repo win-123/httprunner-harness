@@ -1849,11 +1849,12 @@ if (agentPanel && window.httprunnerAgent) {
     <section class="card" aria-label="DeepSeek Harness 原生插件管理" style="margin-top:18px">
       <h2>DeepSeek Harness Profile 插件</h2>
       <p class="muted">使用 DeepSeek Harness SDK Profile 原生 plugin_manager。可查看 Profile 中的插件与 Bundle，并直接安装 npm 包或 Git Bundle，执行启用、停用和移除。操作影响当前 Profile 的所有会话，沿用 DSH 原生逐次授权与兼容性检查；平台不会自动批准安装脚本。</p>
+      <p class="status" role="note">安全提示：第三方 Bundle 的 Host 代码会在 DSH 宿主进程内运行，可能访问该进程可用的资源，并影响当前 Profile 的所有会话。只安装你信任来源的插件；安装脚本授权与插件本身的信任判断是两回事。</p>
       <div class="actions">
         <button type="button" id="dshPluginRefresh" class="secondary">刷新已安装插件</button>
       </div>
       <label for="dshPluginTarget">插件 / Bundle 精确安装规格</label>
-      <input id="dshPluginTarget" type="text" maxlength="512" placeholder="例如 @scope/dsh-plugin@1.2.3，或复制市场返回的 install.target">
+      <input id="dshPluginTarget" type="text" maxlength="512" placeholder="例如 @scope/dsh-plugin@1.2.3，或 Git 仓库安装规格">
       <label for="dshPluginRegistry">npm Registry（可选，留空使用 DSH 配置）</label>
       <input id="dshPluginRegistry" type="url" maxlength="512" placeholder="https://registry.npmjs.org">
       <label for="dshPluginTargetKind">管理对象</label>
@@ -1924,11 +1925,12 @@ if (agentPanel && window.httprunnerAgent) {
     const target=dshPluginTarget.value.trim();
     const kind=dshPluginTargetKind.value;
     const needsTarget=["install","enable","disable","remove"].includes(action);
-    if(needsTarget&&!target){dshPluginStatus.textContent="请先从插件市场结果或已安装列表中复制精确标识。";dshPluginTarget.focus();return;}
+    if(needsTarget&&!target){dshPluginStatus.textContent="请填写精确安装规格，或从已安装插件列表复制精确标识。";dshPluginTarget.focus();return;}
     if(!window.httprunnerAgent||typeof window.httprunnerAgent.prompt!=="function"){
       dshPluginStatus.textContent="原生 DSH 插件管理需要桌面安装版中的 AI Test Agent 已配置并启动。";
       return;
     }
+    if(action==="install"&&!window.confirm("安装第三方 DSH Bundle 有安全风险：其 Host 代码可能在 DSH 宿主进程内运行，并影响当前 Profile 的所有会话。请确认你信任此插件的发布者和来源。是否继续安装 "+target+"？"))return;
     if(action==="remove"&&!window.confirm("确定从当前 DeepSeek Harness Profile 移除 "+target+"？这会影响此 Profile 下的所有会话。"))return;
     const quoted=JSON.stringify(target);
     const registry=dshPluginRegistry.value.trim();
