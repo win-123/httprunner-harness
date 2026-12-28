@@ -27,5 +27,5 @@ test("a rejected HAR preview clears selection and leaves conversion disabled", a
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handler = source.slice(handlerStart, handlerEnd);
   assert.match(handler, /catch\(error\)\{/);
-  assert.match(handler, /harInventory=null;harSelected.clear\(\);harSelection.hidden=true;convertStart.disabled=true/);
+  assert.match(handler, /harInventory=null;harSelected.clear\(\);harSelection.hidden=true;convertStart.disabled=document.getElementById\("convertFrom"\).value==="har"/);
 });
