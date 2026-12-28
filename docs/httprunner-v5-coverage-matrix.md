@@ -505,3 +505,6 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 - Added unit tests at `apps/workbench/src/har-multipart-adapter.test.mjs`; added a real-engine integration fixture that first proves the native upstream limitation, then applies the adapter and asserts multipart boundary, field name, filename, and captured file content on the local HTTP wire.
 - Added the unit test to the existing manual native integration workflow. No workflow triggers, desktop packaging, or build workflows were changed.
 - Status: implementation and test definitions committed; **tests not yet executed** on this branch. Real-engine multipart wire acceptance remains pending. Binary upload and missing HAR file bytes remain unsupported.
+
+- Added a HAR route-level lifecycle fixture proving that the selected archive is passed to native conversion, the post-conversion callback augments the generated YAML, and temporary asset paths are registered for cleanup.
+- The native `request.upload` field is a map and cannot guarantee original multipart part ordering. Repeated field names and unsafe field tokens are rejected; order-sensitive multipart APIs remain outside the current support boundary.
