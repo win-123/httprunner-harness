@@ -1867,7 +1867,9 @@ if (agentPanel && window.httprunnerAgent) {
         <button type="button" id="dshPluginEnable" class="secondary">启用</button>
         <button type="button" id="dshPluginDisable" class="secondary">停用</button>
         <button type="button" id="dshPluginRemove" class="danger">移除 Bundle</button>
+        <button type="button" id="dshPluginRemoveStopped" class="danger">停止 Profile 并安全移除</button>
       </div>
+      <p class="muted">若原生移除返回 stop-profile，可使用“停止 Profile 并安全移除”：桌面主进程会请求确认、停止当前 Agent、调用应用托管的 DSH CLI/pnpm 移除 Bundle，再重启 Profile 并复核清单。</p>
       <div id="dshPluginStatus" class="status" role="status">等待操作。此功能需要 AI Test Agent 已启动。</div>
       <pre id="dshPluginOutput" class="mcp-output" style="white-space:pre-wrap;max-height:320px;overflow:auto">原生插件管理结果会显示在这里。</pre>
     </section>`;
@@ -1951,7 +1953,7 @@ if (agentPanel && window.httprunnerAgent) {
         :"先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset/limit 完整分页；只有当 target 与清单中的 Bundle 包名完全一致且唯一匹配时，才调用 action=set_bundle，target="+quoted+"，enabled=false。若不存在或匹配不唯一，停止操作并报告，不得猜测或修改其他 Bundle。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。",
       remove:"先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset/limit 完整分页；只有当 target 与清单中的 Bundle 包名完全一致且唯一匹配时，才调用 action=remove_bundle，target="+quoted+"。若不存在或匹配不唯一，停止操作并报告，不得猜测或移除其他包。若工具返回 application=failed 且 error.code=stop-profile，必须如实说明当前 SDK Profile 仍在运行、原生工具拒绝移除；严格遵循 nextStep，先停止 DSH Profile，再通过 DSH 指定的原生移除流程完成操作。当前 Agent 会话不得谎称已停止自身、不得重复调用 remove_bundle，也不得声称移除成功。只有在 Profile 已停止后完成移除，并在重新启动 Profile 后再次调用 list_bundles 并按 offset/limit 完整分页，确认目标 Bundle 已从 Profile 清单消失，才可报告完成。返回工具结果的 application、error、nextStep 和复查结果；若未实际调用工具或复查仍存在，明确报告未移除，不得声称成功。"
     };
-    const buttons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove"].map(id=>pluginPanel.querySelector("#"+id));
+    const buttons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove","dshPluginRemoveStopped"].map(id=>pluginPanel.querySelector("#"+id));
     buttons.forEach(button=>button.disabled=true);
     dshPluginStatus.textContent="正在调用 DeepSeek Harness 原生 plugin_manager… 需要权限时请在 DSH 授权提示中确认。";
     dshPluginOutput.textContent="";
@@ -1969,6 +1971,50 @@ if (agentPanel && window.httprunnerAgent) {
   pluginPanel.querySelector("#dshPluginEnable").addEventListener("click",()=>void runNativeDshPluginAction("enable"));
   pluginPanel.querySelector("#dshPluginDisable").addEventListener("click",()=>void runNativeDshPluginAction("disable"));
   pluginPanel.querySelector("#dshPluginRemove").addEventListener("click",()=>void runNativeDshPluginAction("remove"));
+  async function removeDshBundleAfterStoppingProfile(){
+    const target=dshPluginTarget.value;
+    if(dshPluginTargetKind.value!=="bundle"){dshPluginStatus.textContent="受控移除只支持 DSH Bundle；单个 Plugin 条目请先停用。";return;}
+    if(!/^(?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$/i.test(target)||target.length>214){
+      dshPluginStatus.textContent="请输入精确的 npm Bundle 包名（例如 @scope/dsh-bundle），不要填写版本号或 Git URL。";
+      dshPluginTarget.focus();return;
+    }
+    if(!window.httprunnerAgent||typeof window.httprunnerAgent.removeBundle!=="function"){
+      dshPluginStatus.textContent="当前桌面版本尚未提供受控 Profile 停止与 Bundle 移除能力，请更新桌面运行版本。";return;
+    }
+    buttons.forEach(button=>button.disabled=true);
+    dshPluginStatus.textContent="等待桌面主进程确认。确认后当前 Agent 会话将中断，Profile 会停止、移除 Bundle 并重新启动。";
+    dshPluginOutput.textContent="";
+    try{
+      const result=await window.httprunnerAgent.removeBundle(target);
+      dshPluginOutput.textContent=JSON.stringify(result,null,2);
+      if(result?.application==="cancelled"){
+        dshPluginStatus.textContent="已取消，没有停止 Profile 或移除 Bundle。";
+        return;
+      }
+      if(result?.application!=="removed-awaiting-verification"||result?.command?.exitCode!==0||result?.restart?.state!=="ready"){
+        dshPluginStatus.textContent="Bundle 移除未通过验收。请查看 CLI 错误和 Profile 重启状态；不能视为已移除。";
+        return;
+      }
+      dshPluginStatus.textContent="DSH CLI 返回成功，Profile 清单核验通过且 Agent 已重启。正在请求 DSH 原生 plugin_manager 重新查询 Bundle 清单…";
+      try{
+        const verification=await window.httprunnerAgent.prompt(
+          "只调用 DeepSeek Harness 原生 plugin_manager action=list_bundles，使用 offset=0、limit=100，并严格按每页响应的 nextOffset 完整分页，直到 nextOffset=null。不要执行任何修改操作。核对 Bundle "+JSON.stringify(target)+" 是否仍出现在当前 SDK Profile 的 Bundle 清单中。明确列出完整分页结果，并明确回答目标是否缺席；若工具未实际调用、授权未通过或分页不完整，必须报告未完成复核，不得猜测。"
+        );
+        const detail=typeof verification?.finalResponse==="string"?verification.finalResponse:JSON.stringify(verification,null,2);
+        dshPluginOutput.textContent+="\\n\\nDSH 原生清单复核：\\n"+detail;
+        dshPluginStatus.textContent=verification?.finishReason==="error"
+          ?"CLI 和 Profile 清单核验已通过，但 DSH 原生清单复核返回错误；不能宣称最终验收完成。"
+          :"CLI 和 Profile 清单核验已通过。请检查下方 DSH 原生清单复核，确认目标 Bundle 已缺席；未完整分页或目标仍存在都不算最终完成。";
+      }catch(error){
+        dshPluginStatus.textContent="CLI 和 Profile 清单核验已通过，但 DSH 原生清单复核未完成："+error.message;
+        dshPluginOutput.textContent+="\\n\\n原生清单复核失败："+(error.stack||error.message);
+      }
+    }catch(error){
+      dshPluginStatus.textContent="受控 Bundle 移除失败："+error.message;
+      dshPluginOutput.textContent=error.stack||error.message;
+    }finally{buttons.forEach(button=>button.disabled=false);}
+  }
+  pluginPanel.querySelector("#dshPluginRemoveStopped").addEventListener("click",()=>void removeDshBundleAfterStoppingProfile());
 
   // Browser is a first-class workbench tab. Its guest is isolated by the
   // desktop main process and shares a dedicated persistent browser session.
