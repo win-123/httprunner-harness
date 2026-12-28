@@ -495,7 +495,7 @@ test("real DSH SDK profile toggles a native plugin entry and persists the change
   await run("restart-list", "After restarting the SDK profile, list native plugins and verify tool-web remains disabled.");
   assert.equal(fixtureError, undefined);
   assert.equal(stage, "restart-done");
-  assert.equal(requests.length, initialPages + 1 + restartedPages + 1, "all initial and restarted inventory pages, toggle, and final responses must complete");
+  assert.equal(requests.length, initialPages + 1 + restartedPages + 2, "all initial and restarted inventory pages, toggle, final response, and SDK completion request must complete");
   assert.equal(approvals.length, initialPages + 1 + restartedPages, "every restarted inventory page requires its own native approval");
   const persisted = restartedInventory.entries.find(entry => entry.moduleName === "@deepseek-ai/dsh-tool-web");
   assert.ok(persisted, "disabled plugin remains present in the native inventory");
