@@ -83,6 +83,27 @@ test("real HttpRunner executes mock API assertions, extracts a token into the ne
     const installedRuntime = await runtimeManager.initialize();
     assert.ok(installedRuntime.executable, "managed runtime must return the installed hrp executable");
     const engine = new HttpRunnerEngineService({ runtimeManager, pythonRuntimeManager });
+    const boomCase = await writeCase(workspace, "api-boom-smoke", {
+      config: { name: "Boomer local load smoke", base_url: baseUrl },
+      teststeps: [{
+        name: "load smoke request",
+        request: { method: "POST", url: "/login", json: {} },
+        validate: [{ check: "status_code", assert: "eq", expect: 200 }],
+      }],
+    });
+    const loginCountBeforeBoom = seen.login;
+    let boomOutput = "", boomError = "";
+    const boom = await engine.executeCommand("boom", [
+      boomCase, "--auto-start", "--spawn-count", "2", "--spawn-rate", "2", "--run-time", "2",
+    ], {
+      cwd: workspace,
+      timeoutMs: 30_000,
+      onOutput: event => { if (event.stream === "stdout") boomOutput += event.text; else boomError += event.text; },
+    });
+    assert.equal(boom.status, "succeeded", "Boomer local load smoke failed:\\n" + boomOutput + "\\n" + boomError);
+    assert.equal(boom.exitCode, 0, "Boomer local load smoke returned a nonzero exit code");
+    assert.ok(seen.login > loginCountBeforeBoom, "Boomer did not send any requests to the local mock API");
+
     const positiveCase = await writeCase(workspace, "api-positive", {
       config: { name: "API positive assertion and extraction", base_url: baseUrl },
       teststeps: [
