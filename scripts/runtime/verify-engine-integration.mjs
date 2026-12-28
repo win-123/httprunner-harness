@@ -1003,7 +1003,42 @@ try {
     "the YAML converted from cURL must execute the original request");
   assert.deepEqual(requestShapeCaptures[0].body, { from: "curl", enabled: true },
     "cURL -> YAML must preserve the JSON request body");
-  console.log(JSON.stringify({ integrationStage: "convert-curl-import-passed", outputTypes: ["json", "yaml"] }));
+
+  // The upstream conversion matrix also advertises cURL -> pytest. Exercise
+  // the generated Python testcase through the managed pytest command and
+  // verify that it reaches the same local HTTP fixture.
+  const curlPytestOutputDir = path.join(workspace, "curl-import-pytest-output");
+  await mkdir(curlPytestOutputDir, { recursive: true });
+  const curlPytestConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-pytest", "--output-dir", curlPytestOutputDir, curlImportPath,
+  ], { cwd: workspace, timeoutMs: 120000 });
+  assert.equal(curlPytestConversion.status, "succeeded",
+    "pinned hrp convert must convert cURL input to pytest: " + JSON.stringify(curlPytestConversion));
+  const curlPytestCandidates = (await readdir(curlPytestOutputDir)).filter(name => name.endsWith(".py"));
+  assert.equal(curlPytestCandidates.length, 1,
+    "cURL -> pytest must create exactly one Python testcase");
+  const curlPytestPath = path.join(curlPytestOutputDir, curlPytestCandidates[0]);
+  const curlPytestXmlPath = path.join(curlPytestOutputDir, "curl-pytest-results.xml");
+  const curlPytestCaptureStart = requestShapeCaptures.length;
+  let curlPytestOutput = "";
+  const curlPytestExecution = await engine.executeCommand("pytest", [
+    curlPytestPath, "-q", "--junitxml=" + curlPytestXmlPath,
+  ], {
+    cwd: workspace, timeoutMs: 120000,
+    onOutput: event => { curlPytestOutput = (curlPytestOutput + event.text).slice(-24000); },
+  });
+  assert.equal(curlPytestExecution.status, "succeeded",
+    "managed pytest must execute cURL-converted testcase: " +
+      JSON.stringify(curlPytestExecution) + "; output: " + curlPytestOutput.slice(-12000));
+  const curlPytestXml = await readFile(curlPytestXmlPath, "utf8");
+  assert.match(curlPytestXml, /<testsuite[^>]*tests="1"/,
+    "cURL -> pytest JUnit output must record exactly one testcase");
+  assert.match(curlPytestXml, /failures="0"/,
+    "cURL -> pytest JUnit output must record zero failures");
+  assert.deepEqual(requestShapeCaptures.slice(curlPytestCaptureStart).map(item => item.query.source),
+    ["curl-import"], "cURL -> pytest must preserve and execute the original HTTP request");
+
+  console.log(JSON.stringify({ integrationStage: "convert-curl-import-passed", outputTypes: ["json", "yaml", "pytest"] }));
 
   }
 
