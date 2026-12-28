@@ -1011,7 +1011,7 @@ function startCommand(input) {
       const result = await getEngineService().executeCommand(run.command, input.args ?? [], {
         cwd: WORKSPACE,
         signal: run.controller.signal,
-        ...(Number.isFinite(input.timeoutMs) ? { timeoutMs: input.timeoutMs } : {}),
+        ...(Number.isFinite(input.timeoutMs) ? { timeoutMs: Math.max(1, Math.min(input.timeoutMs, 24 * 60 * 60 * 1000 + 60_000)) } : {}),
         onState: state => { run.status = state.status; publish(run, "status", { ...state, command: run.command, args }); },
         onOutput: event => publish(run, "log", event),
       });
