@@ -68,7 +68,7 @@ test("runs a workflow through the real engine service boundary and carries HttpR
   assert.deepEqual(result.contextNames, ["status_code", "access_token", "http_status"]);
   assert.equal(JSON.stringify(result).includes("do-not-persist"), false);
   assert.deepEqual(runtime.calls[0].args, ["run", "health.yaml", "--log-json", "--save-tests"]);
-  assert.equal(runtime.calls[0].options.stdio[0], "ignore");
+  assert.equal(runtime.calls[0].options.stdio[0], "pipe", "managed HttpRunner commands keep stdin available for graceful Boomer cancellation");
 });
 
 test("propagates a non-zero HttpRunner process exit through workflow failure and skips dependent nodes", async () => {
