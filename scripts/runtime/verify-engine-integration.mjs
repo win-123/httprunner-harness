@@ -2323,6 +2323,114 @@ teststeps:
   assert.equal(requestShapeCaptures.filter(item => item.query.source === "case-timeout-followup").length, 0,
     "HttpRunner --case-timeout must stop execution before the next testcase step");
 
+  // Verify that the one-shot CLI case timer is shared across testcase
+  // runners. The first testcase has only one slow step: the 0.5s timer expires
+  // while that request is in flight, but there is no second step to consume it.
+  // The second testcase then observes the already-expired timer before its
+  // first step. This distinguishes cross-testcase leakage from the documented
+  // between-step timeout behavior above.
+  const timeoutMultiRoot = path.join(workspace, "case-timeout-multi");
+  await mkdir(timeoutMultiRoot, { recursive: true });
+  const timeoutMultiFirst = path.join(timeoutMultiRoot, "first.yaml");
+  const timeoutMultiSecond = path.join(timeoutMultiRoot, "second.yaml");
+  await writeFile(timeoutMultiFirst, `config:
+  name: first testcase consumes no timeout check after its final in-flight step
+  base_url: ${baseUrl}
+teststeps:
+  - name: slow final step lets the shared timer expire
+    request:
+      method: GET
+      url: /slow
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`, "utf8");
+  await writeFile(timeoutMultiSecond, `config:
+  name: second testcase must not inherit the expired first timer
+  base_url: ${baseUrl}
+teststeps:
+  - name: must be blocked by the expired shared timer
+    request:
+      method: GET
+      url: /request-shapes?source=case-timeout-multi-second
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`, "utf8");
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const multiSlowStart = slowRequestCaptures.length;
+  let multiTimeoutOutput = "";
+  const multiTimeoutResult = await engine.executeCommand("run", [
+    path.relative(workspace, timeoutMultiFirst).split(path.sep).join("/"),
+    path.relative(workspace, timeoutMultiSecond).split(path.sep).join("/"),
+    "--case-timeout", "0.5", "--save-tests",
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { multiTimeoutOutput = (multiTimeoutOutput + event.text).slice(-256 * 1024); },
+  });
+  assert.equal(multiTimeoutResult.status, "failed",
+    "the second testcase must fail when it inherits the expired shared CLI timer: " + multiTimeoutOutput.slice(-10000));
+  assert.equal(multiTimeoutResult.exitCode, 39,
+    "the inherited testcase timeout must preserve the upstream timeout exit code: " + multiTimeoutOutput.slice(-10000));
+  const multiSlow = slowRequestCaptures.slice(multiSlowStart);
+  assert.equal(multiSlow.length, 1, "the first testcase must issue exactly one slow request");
+  assert.ok(multiSlow[0].closedAfterMs >= 2000,
+    "the first testcase's in-flight request must finish even though the shared timer expires");
+  assert.equal(requestShapeCaptures.filter(item => item.query.source === "case-timeout-multi-second").length, 0,
+    "the second testcase's first step must not execute after inheriting the expired timer");
+  const multiSummaries = await findSummaryFiles(workspace);
+  assert.ok(multiSummaries.length, "the multi-testcase timeout run must save its aggregate summary");
+  const multiSummaryInfo = await Promise.all(multiSummaries.map(async file => ({ file, modified: (await stat(file)).mtimeMs })));
+  const multiSummaryPath = multiSummaryInfo.sort((left, right) => right.modified - left.modified)[0].file;
+  const multiSummary = parseHttpRunnerSummary(await readFile(multiSummaryPath, "utf8"));
+  assert.equal(multiSummary.totals.testcases.total, 2,
+    "the aggregate summary must include both testcase runners even when the second times out");
+  assert.equal(multiSummary.totals.teststeps.total, 1,
+    "only the first testcase's in-flight step should be recorded");
+  console.log(JSON.stringify({ integrationStage: "case-timeout-multi-testcase-shared-timer-passed", testcases: 2, executedSteps: 1 }));
+
+  // Verify precedence: testcase config case_timeout=5 replaces the CLI
+  // --case-timeout=0.5 timer during NewCaseRunner initialization. The first
+  // request takes about 2.5s, so only the testcase-level value allows its
+  // second step to execute.
+  const timeoutPrecedencePath = path.join(workspace, "case-timeout-precedence.yaml");
+  await writeFile(timeoutPrecedencePath, `config:
+  name: testcase timeout overrides CLI timeout
+  base_url: ${baseUrl}
+  case_timeout: 5
+teststeps:
+  - name: request outlives the CLI timeout
+    request:
+      method: GET
+      url: /slow
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+  - name: request proves testcase timeout replaced CLI timer
+    request:
+      method: GET
+      url: /request-shapes?source=case-timeout-config-overrides-cli
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`, "utf8");
+  for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
+  const precedenceSlowStart = slowRequestCaptures.length;
+  await executeOverlay(timeoutPrecedencePath, {}, true, 1, {
+    expectedTeststeps: 2,
+    expectedExitCode: 0,
+    runArgs: ["--case-timeout", "0.5"],
+  });
+  assert.equal(slowRequestCaptures.length - precedenceSlowStart, 1,
+    "the precedence fixture must execute its slow first request");
+  assert.equal(requestShapeCaptures.filter(item => item.query.source === "case-timeout-config-overrides-cli").length, 1,
+    "testcase case_timeout=5 must override CLI case-timeout=0.5 and allow the second step");
+  console.log(JSON.stringify({ integrationStage: "case-timeout-testcase-config-precedence-passed", cliSeconds: 0.5, testcaseSeconds: 5 }));
+
   // Exercise help for every public root command. This catches accidentally
   // omitted command registrations in the embedded binary, beyond root help.
   for (const command of [
