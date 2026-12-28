@@ -143,7 +143,7 @@ test("real DSH SDK profile exposes plugin_manager and executes separately approv
 });
 
 
-test("real DSH SDK profile installs, toggles, and removes an isolated local bundle with app-managed pnpm", async t => {
+test("real DSH SDK profile installs and toggles a local bundle, then requires profile stop before removal", async t => {
   const root = await mkdtemp(join(tmpdir(), "httprunner-dsh-plugin-lifecycle-"));
   const bundleName = "httprunner-harness-fixture-bundle";
   const bundleDirectory = join(root, "fixture-bundle");
@@ -360,9 +360,16 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
     assert.equal(requests.length, actions.length + 3, "all three SDK processes must complete their tool calls and final responses");
     assert.equal(approvals.length, actions.length, "every native plugin_manager call across all three processes must receive its own approval");
     assert.equal(findBundle(toolResults[10])?.enabled, true, "re-enabled bundle state must survive a second SDK profile restart");
-    assert.ok(["applied", "restart-required"].includes(toolResults[11]?.application),
-      "remove_bundle must report an authoritative application state: " + JSON.stringify(toolResults[11]));
-    assert.equal(findBundle(toolResults[12]), undefined, "removed bundle must disappear from the post-removal inventory");
+    assert.equal(toolResults[11]?.application, "failed",
+      "a live SDK profile without HMR must refuse bundle removal: " + JSON.stringify(toolResults[11]));
+    assert.equal(toolResults[11]?.error?.code, "stop-profile",
+      "the native manager must explain that the profile must stop before bundle removal");
+    assert.match(toolResults[11]?.nextStep ?? "", /stop DSH/i,
+      "the native manager must provide the required stop-and-remove next step");
+    assert.equal(findBundle(toolResults[12])?.installed, true,
+      "a refused removal must leave the bundle installed");
+    assert.ok(JSON.parse(await readFile(profileManifestPath, "utf8")).dependencies?.[bundleName],
+      "a refused removal must preserve the installed bundle dependency");
   } finally {
     await harness.close();
     harness = undefined;
@@ -370,8 +377,8 @@ test("real DSH SDK profile installs, toggles, and removes an isolated local bund
 
   const profileManifestPath = join(dshHome, "profiles", "sdk", "package.json");
   const profileManifest = JSON.parse(await readFile(profileManifestPath, "utf8"));
-  assert.equal(profileManifest.dependencies?.[bundleName], undefined, "bundle dependency must be removed from the persisted profile manifest");
-  assert.ok(!profileManifest.dsh?.profile?.bundles?.includes(bundleName), "removed bundle must not remain in the persisted profile selection");
+  assert.ok(profileManifest.dependencies?.[bundleName], "bundle dependency must remain until the required stopped-profile removal is performed");
+  assert.ok(profileManifest.dsh?.profile?.bundles?.includes(bundleName), "bundle selection must remain unchanged after a refused live-profile removal");
 });
 
 
