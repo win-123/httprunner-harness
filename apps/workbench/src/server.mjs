@@ -1092,6 +1092,7 @@ function startCommand(input) {
     } catch (error) {
       run.status = run.controller.signal.aborted ? "cancelled" : "failed";
       run.error = error.message;
+      publish(run, "status", { status: run.status, command: run.command, args });
       publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
       await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
