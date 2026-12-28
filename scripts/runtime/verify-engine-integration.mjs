@@ -399,8 +399,32 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
         "HttpRunner report must return a non-zero exit code when the result summary is missing");
       await assert.rejects(access(path.join(emptyResultFolder, "report.html")), { code: "ENOENT" },
         "a failed report generation must not leave a misleading HTML artifact");
+
+      // A present but malformed summary is different from a missing file:
+      // the upstream report loader must reject invalid JSON before creating HTML.
+      const malformedSummaryFolder = path.join(workspace, "malformed-report-summary");
+      await mkdir(malformedSummaryFolder, { recursive: true });
+      await writeFile(path.join(malformedSummaryFolder, "hrp_summary.json"),
+        "{ malformed summary json", "utf8");
+      let malformedReportOutput = "";
+      const malformedSummaryResult = await engine.executeCommand("report", [malformedSummaryFolder], {
+        cwd: executionCwd,
+        timeoutMs: 30000,
+        onOutput: event => {
+          malformedReportOutput = (malformedReportOutput + event.text).slice(-32768);
+        },
+      });
+      assert.equal(malformedSummaryResult.status, "failed",
+        "HttpRunner report must fail when hrp_summary.json contains malformed JSON: " +
+          JSON.stringify(malformedSummaryResult) + "; output: " + malformedReportOutput.slice(-8000));
+      assert.ok(Number.isInteger(malformedSummaryResult.exitCode) && malformedSummaryResult.exitCode !== 0,
+        "HttpRunner report with malformed summary JSON must return a non-zero exit code");
+      await assert.rejects(access(path.join(malformedSummaryFolder, "report.html")), { code: "ENOENT" },
+        "malformed summary JSON must not leave a misleading report.html artifact");
+
       await rm(reportPath, { force: true });
       await rm(emptyResultFolder, { recursive: true, force: true });
+      await rm(malformedSummaryFolder, { recursive: true, force: true });
     }
     await rm(summaryPath, { force: true });
   } finally {
