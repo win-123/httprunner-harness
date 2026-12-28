@@ -5,6 +5,7 @@ import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPrevie
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { loadBundledNodeRuntime } from "./bundled-node-runtime.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
+import { createManagedToolPathEnvironment, prepareManagedPnpm } from "./managed-pnpm.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
 import { registerAgentIpcHandlers } from "./agent-ipc.mjs";
 import { createAgentConfigStore } from "./agent-config-store.mjs";
@@ -411,6 +412,21 @@ app.whenReady().then(async () => {
       const sidecarEntrypoint = path.join(sidecarRoot, "apps", "agent-sidecar", "src", "main.mjs");
       try {
         await access(sidecarEntrypoint);
+        let managedPnpm = null;
+        try {
+          managedPnpm = await prepareManagedPnpm({
+            nodeExecutable: managedNodeRuntime.executable,
+            appDataDir: app.getPath("userData"),
+            timeoutMs: 60_000,
+          });
+          console.info("[desktop] Managed pnpm", managedPnpm.version, "is ready for DSH profile plugins.");
+        } catch (pnpmError) {
+          console.warn("[desktop] Managed pnpm bootstrap is unavailable; DSH plugin package installation may be unavailable:", pnpmError.message);
+        }
+        const managedToolPath = createManagedToolPathEnvironment(process.env, [
+          managedPnpm?.binDirectory,
+          path.dirname(managedNodeRuntime.executable),
+        ].filter(Boolean));
         agentSidecarFactoryOptions = {
           resolveNodeRuntime: async () => ({
             executable: managedNodeRuntime.executable,
@@ -428,7 +444,10 @@ app.whenReady().then(async () => {
           dshHome: path.join(app.getPath("userData"), "agent-home"),
           provider: agentProvider,
           model: agentModel,
-          env: savedAgentConfig?.apiKey ? { DEEPSEEK_API_KEY: savedAgentConfig.apiKey } : {},
+          env: {
+            ...managedToolPath,
+            ...(savedAgentConfig?.apiKey ? { DEEPSEEK_API_KEY: savedAgentConfig.apiKey } : {}),
+          },
         };
         agentSidecarSupervisor = createAgentSidecarSupervisor(agentSidecarFactoryOptions);
         await agentSidecarSupervisor.start(agentSidecarStartConfig);
