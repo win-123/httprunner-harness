@@ -62,6 +62,38 @@ test("HAR multipart adapter adds native upload map and materializes UTF-8 file b
   await rm(adapter.cleanupDirectory, { recursive: true, force: true });
 });
 
+test("HAR multipart adapter preserves JSON testcase output while adding upload fields", async t => {
+  const ctx = await fixture(t);
+  const outputPath = path.join(ctx.workspace, "generated_test.json");
+  await writeFile(outputPath, JSON.stringify({
+    config: { name: "native converted JSON testcase" },
+    teststeps: [{
+      name: "native HAR request",
+      request: {
+        method: "POST",
+        url: "https://example.test/upload",
+        headers: { "Content-Type": "multipart/form-data; boundary=stale", "X-Keep": "yes" },
+        params: { source: "har" },
+      },
+    }],
+  }, null, 2));
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive: makeHar(), outputPath, outputFormat: "json",
+  });
+  try {
+    assert.deepEqual(await adapter.apply(), { adaptedRequests: 1, files: 1 });
+    const document = JSON.parse(await readFile(outputPath, "utf8"));
+    assert.equal(document.teststeps[0].request.upload.note, "hello");
+    assert.equal(document.teststeps[0].request.headers["X-Keep"], "yes");
+    assert.equal(Object.keys(document.teststeps[0].request.headers).some(key => /^content-type$/i.test(key)), false);
+    const expression = document.teststeps[0].request.upload.attachment;
+    const relativePath = expression.match(/^@"([^"]+)"/)[1];
+    assert.equal(await readFile(path.join(ctx.workspace, relativePath), "utf8"), "fixture-file-content");
+  } finally {
+    await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+  }
+});
+
 test("HAR multipart adapter rejects missing file bytes instead of creating an empty upload", async t => {
   const ctx = await fixture(t);
   await assert.rejects(
