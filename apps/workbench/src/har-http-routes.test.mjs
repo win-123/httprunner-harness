@@ -73,7 +73,7 @@ test("HAR HTTP preview returns inventory and source digest; conversion forwards 
   await writeFile(path.join(ctx.workspace, "captures", "sample.har"), source);
   const preview = await ctx.post("/api/har/preview", { inputPath: "captures/sample.har" });
   assert.equal(preview.status, 200);
-  assert.equal(preview.body.entries.length, 2);
+  assert.equal(preview.body.requests.length, 2);
   assert.equal(preview.body.sourceSha256, createHash("sha256").update(source).digest("hex"));
 
   const converted = await ctx.post("/api/convert", {
