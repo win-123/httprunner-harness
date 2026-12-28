@@ -1848,7 +1848,7 @@ if (agentPanel && window.httprunnerAgent) {
     </section>
     <section class="card" aria-label="DeepSeek Harness 原生插件管理" style="margin-top:18px">
       <h2>DeepSeek Harness Profile 插件</h2>
-      <p class="muted">使用 DeepSeek Harness SDK Profile 原生 plugin_manager。可查看 Profile 中的插件与 Bundle，并直接安装 npm 包或 Git Bundle，执行启用、停用和移除。操作影响当前 Profile 的所有会话，沿用 DSH 原生逐次授权与兼容性检查；平台不会自动批准安装脚本。</p>
+      <p class="muted">使用 DeepSeek Harness SDK Profile 原生 plugin_manager。可查看 Profile 中的插件与 Bundle，并直接安装 npm 包或 Git Bundle，执行启用、停用和移除。所有操作（包括只读清单查询）均遵循 DSH 原生逐次授权；批准仅对本次调用有效，不会提升会话权限。变更影响当前 Profile 的所有会话；平台不会自动批准安装脚本。</p>
       <p class="status" role="note">安全提示：第三方 Bundle 的 Host 代码会在 DSH 宿主进程内运行，可能访问该进程可用的资源，并影响当前 Profile 的所有会话。只安装你信任来源的插件；安装脚本授权与插件本身的信任判断是两回事。</p>
       <div class="actions">
         <button type="button" id="dshPluginRefresh" class="secondary">刷新已安装插件</button>
