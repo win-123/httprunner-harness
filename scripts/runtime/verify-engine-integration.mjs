@@ -2828,7 +2828,7 @@ teststeps:
 
   // Pin the current upstream limitation: HAR multipart params are parsed,
   // but HttpRunner v5's native converter leaves unsupported MIME bodies empty.
-  // Keep this as an explicit compatibility guard until a harness adapter exists.
+  // Keep the native limitation guard separate from the Harness adapter wire-acceptance fixture.
   const harMultipartPath = path.join(workspace, "recording-multipart.har");
   const harMultipartYamlPath = path.join(workspace, "recording-multipart_test.yaml");
   const harMultipartContent = "har-multipart-file-fixture";
