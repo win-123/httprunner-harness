@@ -11,7 +11,7 @@ test("workbench exposes a plugin management tab backed by the local plugin API",
   assert.match(source, /id:"plugins",label:"插件管理"/);
   assert.match(source, /fetch\("\/api\/plugins"/);
   assert.match(source, /\/api\/plugins\/"\+encodeURIComponent\(plugin\.id\)\+"\/"\+action/);
-  assert.match(source, /插件状态已接入本机持久化存储/);
+  assert.match(source, /启停状态已接入本机持久化存储/);
 });
 
 test("required built-in capabilities are presented as non-toggleable", async () => {
