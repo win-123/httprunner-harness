@@ -17,22 +17,11 @@ function assertSafeUploadToken(value, label) {
 
 function normalizeMimeType(value) {
   const mediaType = typeof value === "string" ? value.split(";")[0].trim() : "";
-  if (!/^[\\w!#function normalizeMimeType(value) {
-  if (typeof value !== "string" || !/^[\w!#$&^_.+-]+\/[\w!#$&^_.+-]+$/.test(value)) {
-    fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
-  }
-  return mediaType;
-}^_.+-]+\\/[\\w!#function normalizeMimeType(value) {
-  if (typeof value !== "string" || !/^[\w!#$&^_.+-]+\/[\w!#$&^_.+-]+$/.test(value)) {
-    fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
-  }
-  return mediaType;
-}^_.+-]+$/.test(mediaType)) {
+  if (!/^[A-Za-z0-9!#^_.+-]+\/[A-Za-z0-9!#^_.+-]+$/.test(mediaType)) {
     fail("HAR multipart 文件缺少有效的 contentType，无法安全生成上传字段。");
   }
   return mediaType;
 }
-
 function readTestcaseDocument(source, format) {
   try {
     if (format === "json") return JSON.parse(source);
