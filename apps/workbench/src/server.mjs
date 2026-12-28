@@ -1938,8 +1938,10 @@ const server = http.createServer(async (req, res) => {
         if (!inputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "HAR 文件必须位于当前项目目录内。" });
         const inputInfo = await stat(inputReal);
         if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
-        const inventory = inspectHarRequests(await readFile(inputReal, "utf8"));
-        return json(res, 200, { inputPath, ...inventory });
+        const harBytes = await readFile(inputReal);
+        const inventory = inspectHarRequests(harBytes.toString("utf8"));
+        const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
+        return json(res, 200, { inputPath, sourceSha256, ...inventory });
       } catch (error) {
         return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: "HAR_PREVIEW_INVALID_INPUT" });
       }
@@ -1975,7 +1977,12 @@ const server = http.createServer(async (req, res) => {
         let conversionInputPath = inputPath.split(path.sep).join("/");
         let temporaryInputPath = null;
         if (from === "har" && Array.isArray(body.selectedIndices)) {
-          const archive = JSON.parse(await readFile(inputReal, "utf8"));
+          const harBytes = await readFile(inputReal);
+          const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
+          if (typeof body.sourceSha256 !== "string" || body.sourceSha256 !== sourceSha256) {
+            return json(res, 409, { error: "HAR 文件在预览后发生变化，请重新解析并筛选。", code: "HAR_SOURCE_CHANGED" });
+          }
+          const archive = JSON.parse(harBytes.toString("utf8"));
           const filtered = selectHarEntries(archive, body.selectedIndices);
           temporaryInputPath = path.join(WORKSPACE, ".httprunner-har-" + crypto.randomUUID() + ".har");
           await writeFile(temporaryInputPath, JSON.stringify(filtered), { flag: "wx", mode: 0o600 });
