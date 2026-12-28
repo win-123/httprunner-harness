@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { readFile, rm, writeFile } from "node:fs/promises";
-let child=null,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null;
+let child=null,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null,gracefulStdinStop=false;
 function send(message){try{if(process.connected)process.send(message);}catch{}}
 function waitForClose(target,timeoutMs){
  if(target.exitCode!==null&&target.exitCode!==undefined||target.signalCode!==null&&target.signalCode!==undefined)return Promise.resolve(true);
@@ -15,6 +15,14 @@ function waitForClose(target,timeoutMs){
 async function stopChild(force=false){
  if(!child||child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined)return true;
  if(force){try{child.kill("SIGKILL");}catch{}return waitForClose(child,2000);}
+ if(gracefulStdinStop){
+  try{
+   process.stdin.unpipe(child.stdin);
+   child.stdin.write("HTTPRUNNER_HARNESS_STOP\\n");
+   child.stdin.end();
+  }catch{}
+  if(await waitForClose(child,5000))return true;
+ }
  try{child.kill("SIGTERM");}catch{}
  if(await waitForClose(child,2000))return true;
  try{child.kill("SIGKILL");}catch{}
@@ -44,6 +52,7 @@ async function shutdown(reason,force=false,exitCode=0){
 process.on("message",async message=>{
  if(message?.type!=="start"||child||stopping)return;
  leasePath=message.leasePath;
+ gracefulStdinStop=Array.isArray(message.args)&&message.args[0]==="boom";
  try{
   child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
   child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error",false,1);});
