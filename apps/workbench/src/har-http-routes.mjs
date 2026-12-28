@@ -1,8 +1,9 @@
-import { realpath, readFile, stat, mkdir, unlink } from "node:fs/promises";
+import { realpath, readFile, stat, mkdir, unlink, rm } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { inspectHarRequests } from "./workspace-files.mjs";
 import { createSelectedHarTempFile } from "./har-conversion.mjs";
+import { prepareHarMultipartAdapter } from "./har-multipart-adapter.mjs";
 
 const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
@@ -61,6 +62,7 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
 
     if (req.method === "POST" && pathname === "/api/convert") {
       let temporaryInputPath = null;
+      let multipartAdapter = null;
       try {
         const workspace = getWorkspace();
         const body = await readJson(req);
@@ -113,6 +115,13 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           temporaryInputPath = prepared.path;
           selectedCount = prepared.selectedCount;
           conversionInputPath = path.basename(temporaryInputPath);
+          if (to === "yaml" || to === "json") {
+            const selectedArchive = JSON.parse(await readFile(temporaryInputPath, "utf8"));
+            const outputPath = path.join(outputAbsolute, path.basename(conversionInputPath).replace(/\\.har$/i, "_test." + to));
+            multipartAdapter = await prepareHarMultipartAdapter({
+              workspaceDir: workspace, harArchive: selectedArchive, outputPath, outputFormat: to,
+            });
+          }
         }
 
         const args = [
@@ -123,6 +132,10 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           command: "convert",
           args,
           ...(temporaryInputPath ? { cleanupPaths: [temporaryInputPath] } : {}),
+          ...(multipartAdapter?.cleanupDirectory ? { cleanupDirectories: [multipartAdapter.cleanupDirectory] } : {}),
+          ...(multipartAdapter ? { afterExecute: async result => {
+            if (result.status === "succeeded") await multipartAdapter.apply();
+          } } : {}),
         });
         temporaryInputPath = null;
         return json(res, 202, {
@@ -131,6 +144,10 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
           outputDirectory: outputRelative, outputFormat: to,
         });
       } catch (error) {
+        if (multipartAdapter?.cleanupDirectory) {
+          try { await rm(multipartAdapter.cleanupDirectory, { recursive: true, force: true }); }
+          catch (cleanupError) { error.cleanupError = cleanupError.message; }
+        }
         if (temporaryInputPath) {
           try { await unlink(temporaryInputPath); }
           catch (cleanupError) {
