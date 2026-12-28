@@ -71,7 +71,7 @@ var CmdBoom = &cobra.Command{
 		}
 
 		testcasePath := hrp.TestCasePath(filepath.Clean(args[0]))
-		if _, err := os.Stat(testcasePath.Path); err != nil {
+		if _, err := os.Stat(string(testcasePath)); err != nil {
 			return fmt.Errorf("load testcase %q: %w", args[0], err)
 		}
 
@@ -79,7 +79,7 @@ var CmdBoom = &cobra.Command{
 		if boomRequestIncreaseRate != "" {
 			maxThreshold := int64(boomMaxRPS)
 			if maxThreshold == 0 {
-				maxThreshold = math.MaxInt64
+				maxThreshold = int64(^uint64(0) >> 1)
 			}
 			limiter, err := boomer.NewRampUpRateLimiter(maxThreshold, boomRequestIncreaseRate, time.Second)
 			if err != nil {
