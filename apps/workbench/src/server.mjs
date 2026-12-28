@@ -1,5 +1,5 @@
 import http from "node:http";
-import { access, mkdir, opendir, readdir, realpath, readFile, stat, writeFile, unlink } from "node:fs/promises";
+import { access, mkdir, opendir, readdir, realpath, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -7,7 +7,8 @@ import { createWorkbenchSecurityHeaders, createReportPreviewSecurityHeaders } fr
 import { readWorkbenchAsset } from "./web-assets.mjs";
 import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory.mjs";
 import { readWorkspaceReportContent } from "./report-content.mjs";
-import { listWorkspaceFiles, readWorkspaceFile, inspectHarRequests, selectHarEntries } from "./workspace-files.mjs";
+import { listWorkspaceFiles, readWorkspaceFile, inspectHarRequests } from "./workspace-files.mjs";
+import { createSelectedHarTempFile } from "./har-conversion.mjs";
 import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
@@ -1021,7 +1022,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
 function startCommand(input) {
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
-  const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
   publish(run, "status", { status: "queued", command: run.command, args });
   void persistRuns();
@@ -1928,7 +1929,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/har/preview") {
       try {
-        const body = await readJson(req, 24 * 1024 * 1024);
+        const body = await readJson(req, 16 * 1024);
         const inputPath = typeof body.inputPath === "string" ? body.inputPath.trim() : "";
         if (!inputPath || inputPath.length > 1024 || inputPath.includes("\0") || path.isAbsolute(inputPath) || inputPath.split(/[\\/]/).includes("..") || path.extname(inputPath).toLowerCase() !== ".har") {
           return json(res, 400, { error: "请选择工作区内有效的 .har 文件路径。" });
@@ -1939,6 +1940,7 @@ const server = http.createServer(async (req, res) => {
         const inputInfo = await stat(inputReal);
         if (!inputInfo.isFile() || inputInfo.size > 20 * 1024 * 1024) return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
         const harBytes = await readFile(inputReal);
+        if (harBytes.length > 20 * 1024 * 1024) return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
         const inventory = inspectHarRequests(harBytes.toString("utf8"));
         const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
         return json(res, 200, { inputPath, sourceSha256, ...inventory });
@@ -1976,16 +1978,17 @@ const server = http.createServer(async (req, res) => {
         if (!outputReal.startsWith(workspaceReal + path.sep)) return json(res, 400, { error: "输出目录必须位于当前项目目录内。" });
         let conversionInputPath = inputPath.split(path.sep).join("/");
         let temporaryInputPath = null;
+        let selectedCount = null;
         if (from === "har" && Array.isArray(body.selectedIndices)) {
           const harBytes = await readFile(inputReal);
-          const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
-          if (typeof body.sourceSha256 !== "string" || body.sourceSha256 !== sourceSha256) {
-            return json(res, 409, { error: "HAR 文件在预览后发生变化，请重新解析并筛选。", code: "HAR_SOURCE_CHANGED" });
-          }
-          const archive = JSON.parse(harBytes.toString("utf8"));
-          const filtered = selectHarEntries(archive, body.selectedIndices);
-          temporaryInputPath = path.join(WORKSPACE, ".httprunner-har-" + crypto.randomUUID() + ".har");
-          await writeFile(temporaryInputPath, JSON.stringify(filtered), { flag: "wx", mode: 0o600 });
+          const prepared = await createSelectedHarTempFile({
+            workspaceDir: WORKSPACE,
+            sourceBytes: harBytes,
+            expectedSha256: body.sourceSha256,
+            selectedIndices: body.selectedIndices,
+          });
+          temporaryInputPath = prepared.path;
+          selectedCount = prepared.selectedCount;
           conversionInputPath = path.basename(temporaryInputPath);
         } else if (from === "har") {
           return json(res, 400, { error: "HAR 转换前必须先预览并明确选择请求。", code: "HAR_SELECTION_REQUIRED" });
@@ -1996,11 +1999,16 @@ const server = http.createServer(async (req, res) => {
           "--output-dir", outputRelative,
           conversionInputPath,
         ];
-        const run = startCommand({ command: "convert", args });
-        if (temporaryInputPath) run.cleanupPaths = [temporaryInputPath];
-        return json(res, 202, { id: run.id, command: "convert", status: run.status, inputPath, ...(temporaryInputPath ? { selectedCount: body.selectedIndices.length } : {}), outputDirectory: outputRelative, outputFormat: to });
+        const run = startCommand({ command: "convert", args, ...(temporaryInputPath ? { cleanupPaths: [temporaryInputPath] } : {}) });
+        temporaryInputPath = null;
+        return json(res, 202, { id: run.id, command: "convert", status: run.status, inputPath, ...(selectedCount !== null ? { selectedCount } : {}), outputDirectory: outputRelative, outputFormat: to });
       } catch (error) {
-        return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: error.code || "HRP_CONVERT_INVALID_INPUT" });
+        if (temporaryInputPath) {
+          try { await unlink(temporaryInputPath); } catch (cleanupError) {
+            if (cleanupError.code !== "ENOENT") error.cleanupError = cleanupError.message;
+          }
+        }
+        return json(res, error.code === "ENOENT" ? 404 : error.code === "HAR_SOURCE_CHANGED" ? 409 : 400, { error: error.message, ...(error.cleanupError ? { cleanupError: error.cleanupError } : {}), code: error.code || "HRP_CONVERT_INVALID_INPUT" });
       }
     }
     if (req.method === "GET" && url.pathname === "/api/testcases") {
