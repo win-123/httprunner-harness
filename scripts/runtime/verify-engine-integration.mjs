@@ -1867,6 +1867,30 @@ teststeps:
   assert.equal(requestShapeCaptures.length, invalidMcpCaptureStart,
     "hrp run must not send testcase HTTP requests when MCP config initialization fails");
 
+  // A present but malformed MCP JSON file must fail at the same initialization
+  // boundary; silently falling back to a run without MCP would hide bad config.
+  const malformedMcpConfigPath = path.join(workspace, "mcp-config-malformed.json");
+  await writeFile(malformedMcpConfigPath, "{ invalid json", "utf8");
+  const malformedMcpCaptureStart = requestShapeCaptures.length;
+  let malformedMcpOutput = "";
+  const malformedMcpResult = await engine.executeCommand("run", [
+    path.relative(workspace, mcpTestcasePath).split(path.sep).join("/"),
+    "--mcp-config", malformedMcpConfigPath,
+  ], {
+    cwd: workspace,
+    timeoutMs: 30000,
+    onOutput: event => { malformedMcpOutput = (malformedMcpOutput + event.text).slice(-128 * 1024); },
+  });
+  assert.equal(malformedMcpResult.status, "failed",
+    "hrp run --mcp-config must fail when the configured JSON is malformed: " +
+      JSON.stringify(malformedMcpResult) + "; output: " + malformedMcpOutput.slice(-8000));
+  assert.ok(Number.isInteger(malformedMcpResult.exitCode) && malformedMcpResult.exitCode !== 0,
+    "hrp run --mcp-config with malformed JSON must return a non-zero exit code");
+  assert.match(malformedMcpOutput, /init mcp config|invalid character|unexpected end|json/i,
+    "hrp run --mcp-config must report malformed JSON initialization: " + malformedMcpOutput.slice(-8000));
+  assert.equal(requestShapeCaptures.length, malformedMcpCaptureStart,
+    "hrp run must not send testcase HTTP requests when MCP JSON parsing fails");
+
   // Verify the public mcphost --dump path against the same real stdio MCP
   // fixture. This covers server initialization, tools/list, record conversion,
   // nested output-directory creation, and the exported JSON contract.
