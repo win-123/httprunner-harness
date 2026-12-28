@@ -46,6 +46,9 @@ export function createHarHttpRouteHandler({ getWorkspace, readJson, json, startC
         const workspaceReal = await realpath(workspace);
         const inputReal = await resolveWorkspaceFile(workspace, workspaceReal, inputPath);
         const harBytes = await readFile(inputReal);
+        if (harBytes.length > MAX_INPUT_BYTES) {
+          return json(res, 400, { error: "HAR 必须是小于 20 MiB 的普通文件。" });
+        }
         const inventory = inspectHarRequests(harBytes.toString("utf8"));
         const sourceSha256 = crypto.createHash("sha256").update(harBytes).digest("hex");
         return json(res, 200, { inputPath, sourceSha256, ...inventory });
