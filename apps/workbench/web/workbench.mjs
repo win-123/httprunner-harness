@@ -1931,6 +1931,7 @@ if (agentPanel && window.httprunnerAgent) {
       return;
     }
     if(action==="install"&&!window.confirm("安装第三方 DSH Bundle 有安全风险：其 Host 代码可能在 DSH 宿主进程内运行，并影响当前 Profile 的所有会话。请确认你信任此插件的发布者和来源。是否继续安装 "+target+"？"))return;
+    if(action==="enable"&&!window.confirm("启用插件可能使其 Host 代码在 DSH 宿主进程内运行，并影响当前 Profile 的所有会话。请确认你信任此插件。是否继续启用 "+target+"？"))return;
     if(action==="remove"&&!window.confirm("确定从当前 DeepSeek Harness Profile 移除 "+target+"？这会影响此 Profile 下的所有会话。"))return;
     const quoted=JSON.stringify(target);
     const registry=dshPluginRegistry.value.trim();
