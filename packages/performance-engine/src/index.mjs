@@ -57,16 +57,16 @@ function parseMetricNumber(value) {
 export function parseBoomerOutput(output) {
   const text = String(output || "");
   if (!text.trim()) return null;
-  const lines = text.split(/\\r?\\n/);
-  const latestLiveLine = [...lines].reverse().find(line => /Users:\\s*\\d+/.test(line) && /Total RPS:/.test(line));
-  const latestLive = latestLiveLine?.match(/Users:\\s*(\\d+).*?Total RPS:\\s*([\\d,.]+).*?Total Average Response Time:\\s*([\\d,.]+)ms.*?Total Fail Ratio:\\s*([\\d,.]+)%/);
+  const lines = text.split(/\r?\n/);
+  const latestLiveLine = [...lines].reverse().find(line => /Users:\s*\d+/.test(line) && /Total RPS:/.test(line));
+  const latestLive = latestLiveLine?.match(/Users:\s*(\d+).*?Total RPS:\s*([\d,.]+).*?Total Average Response Time:\s*([\d,.]+)ms.*?Total Fail Ratio:\s*([\d,.]+)%/);
   const summaryIndex = text.lastIndexOf("Statistics Summary");
   const summaryText = summaryIndex >= 0 ? text.slice(summaryIndex) : "";
-  const summaryLine = summaryText.split(/\\r?\\n/).find(line => /Users:\\s*\\d+/.test(line) && /Duration:/.test(line));
-  const durationMatch = summaryLine?.match(/Users:\\s*(\\d+).*?Duration:\\s*([\\d,.]+)s/);
-  const transactionLine = summaryText.split(/\\r?\\n/).find(line => /Accumulated Transactions:/.test(line));
-  const transactions = transactionLine?.match(/Accumulated Transactions:\\s*([\\d,]+)\\s*Passed,\\s*([\\d,]+)\\s*Failed/);
-  const totalRow = summaryText.split(/\\r?\\n/).find(line => /^\\s*\\|\\s*Total\\s*\\|/.test(line));
+  const summaryLine = summaryText.split(/\r?\n/).find(line => /Users:\s*\d+/.test(line) && /Duration:/.test(line));
+  const durationMatch = summaryLine?.match(/Users:\s*(\d+).*?Duration:\s*([\d,.]+)s/);
+  const transactionLine = summaryText.split(/\r?\n/).find(line => /Accumulated Transactions:/.test(line));
+  const transactions = transactionLine?.match(/Accumulated Transactions:\s*([\d,]+)\s*Passed,\s*([\d,]+)\s*Failed/);
+  const totalRow = summaryText.split(/\r?\n/).find(line => /^\s*\|\s*Total\s*\|/.test(line));
   let table = null;
   if (totalRow) {
     const cells = totalRow.split("|").slice(1, -1).map(value => value.trim());
