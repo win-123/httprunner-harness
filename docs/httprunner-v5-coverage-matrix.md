@@ -479,7 +479,7 @@ Pinned upstream source: `cmd/run.go`, `runner.go`, `step.go`, and `internal/http
 ### Native HAR multipart limitation confirmed from pinned upstream source — 2026-12-28
 
 - The runtime build workflow pins upstream HttpRunner source commit `47996ed22fb19dd911e382002cceb898a2897f06`.
-- Inspection of that exact upstream revision's `convert/from_har.go` shows `makeRequestBody()` only handles JSON, URL-encoded form, and plain text. Other MIME types, including `multipart/form-data`, enter a `TODO` branch and do not populate an upload body.
+- Inspection of that exact upstream revision's `convert/from_har.go` shows `makeRequestBody()` only handles JSON, URL-encoded form, and plain text. Other MIME types, including `multipart/form-data`, enter a `TODO` branch and do not populate an upload body. Source: [pinned upstream implementation, `makeRequestBody()`](https://github.com/httprunner/httprunner/blob/47996ed22fb19dd911e382002cceb898a2897f06/convert/from_har.go#L505-L536).
 - Updated the native integration fixture to record this as a known upstream limitation: native conversion should still emit the POST testcase, but the captured request currently has no multipart content type, boundary, filename, or file content. This is a negative compatibility guard, not a passing multipart feature.
 - HAR selection still preserves multipart params verbatim. End-to-end multipart import is not accepted as supported by the current native converter.
 - A future harness-side compatibility adapter may be considered without forking or rewriting `hrp convert`; it would need to materialize HAR file content safely and augment the generated testcase. Browser HAR exports that omit file bytes cannot be reconstructed and must be reported as incomplete.
