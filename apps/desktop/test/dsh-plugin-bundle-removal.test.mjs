@@ -24,6 +24,7 @@ function fakeChild({ code = 0, stdout = "removed", stderr = "" } = {}) {
 test("DSH bundle target accepts exact scoped and unscoped package names only", () => {
   assert.equal(validateDshBundlePackageName("@scope/dsh-plugin"), true);
   assert.equal(validateDshBundlePackageName("dsh-plugin"), true);
+  assert.equal(validateDshBundlePackageName("@Scope/Plugin"), false);
   for (const value of ["", " dsh-plugin", "dsh-plugin ", "dsh-plugin@1.2.3", "https://example.com/x", "../x", "@scope/", "@scope/a/b"]) {
     assert.equal(validateDshBundlePackageName(value), false, value);
   }
