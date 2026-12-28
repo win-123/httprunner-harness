@@ -2262,6 +2262,9 @@ if (agentPanel && window.httprunnerAgent) {
     try{
       const response=await fetch("/api/har/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({inputPath})});
       const result=await response.json();if(!response.ok)throw new Error(result.error||"HAR 解析失败");
+      if(document.getElementById("convertInput").value.trim()!==inputPath){
+        throw new Error("HAR 文件路径在解析期间发生变化，请使用当前路径重新解析。");
+      }
       harInventory=result;harSelected.clear();
       for(const item of result.requests)if(item.valid&&item.suggested)harSelected.add(item.index);
       const methods=[...new Set(result.requests.filter(item=>item.valid).map(item=>item.method))].sort();
