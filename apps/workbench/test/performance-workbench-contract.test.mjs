@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../");
+const read = relative => readFile(path.join(root, relative), "utf8");
+
+test("workbench exposes Boomer load testing through the application-managed HttpRunner runtime", async () => {
+  const html = await read("apps/workbench/web/index.html");
+  const module = await read("apps/workbench/web/workbench.mjs");
+  const server = await read("apps/workbench/src/server.mjs");
+  const engine = await read("packages/engine-service/src/index.mjs");
+  const performance = await read("packages/performance-engine/src/index.mjs");
+  for (const id of ["boomerPanel", "boomSpawnCount", "boomSpawnRate", "boomRunTime", "boomMaxRps", "boomLoopCount", "boomRequestIncreaseRate", "boomPrometheusGateway", "boomStart", "boomStatus"]) {
+    assert.ok(html.includes('id="' + id + '"'), id + " must be present in the performance panel");
+  }
+  for (const item of ['fetch("/api/performance/runs"', 'watch(active,"boom")', 'window.confirm("即将对所选用例发起真实性能测试']) {
+    assert.ok(module.includes(item), item + " must be wired to the UI");
+  }
+  for (const item of ['url.pathname === "/api/performance/runs"', "await workspaceFile(body.testcase)", "buildBoomerArgs(", 'startCommand({ command: "boom", args })']) {
+    assert.ok(server.includes(item), item + " must be wired to the managed API");
+  }
+  assert.ok(engine.includes('{ name: "boom", category: "performance", execution: "oneshot"'));
+  assert.ok(engine.includes('"adb", "boom", "build"'));
+  assert.ok(performance.includes('args = [testcase, "--auto-start"'));
+});
+
+test("Boomer history is cancellable and does not expose API-test retry semantics", async () => {
+  const module = await read("apps/workbench/web/workbench.mjs");
+  assert.ok(module.includes('fetch(`/api/runs/${active}/cancel`'));
+  assert.ok(module.includes('run.args?.[0]==="run"'));
+  assert.ok(module.includes('if(mode==="boom") $("boomStatus").textContent='));
+});
