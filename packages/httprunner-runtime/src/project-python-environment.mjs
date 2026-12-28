@@ -148,28 +148,49 @@ export class ProjectPythonEnvironmentManager {
 
 
   async acquireUsageLease(projectRoot, relativePath = "requirements.txt") {
-    const environment = await this.resolve(projectRoot, relativePath);
-    if (!environment) return null;
-    const releaseLock = await acquireCrossProcessLock(environment.venvDir);
-    const leasePath = path.join(environment.venvDir, ".usage-lease-" + process.pid + "-" + crypto.randomUUID() + ".json");
-    try {
-      await writeFile(leasePath, JSON.stringify({
-        pid: process.pid,
-        token: crypto.randomUUID(),
-        createdAt: Date.now(),
-      }), { flag: "wx", mode: 0o600 });
-    } finally {
-      await releaseLock();
+    // Cleanup may win the race after resolve() but before the lease lock is
+    // acquired. Re-resolve after observing a removed generation so callers can
+    // lease the newly installed current environment instead of failing on a
+    // stale path.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const environment = await this.resolve(projectRoot, relativePath);
+      if (!environment) return null;
+      const releaseLock = await acquireCrossProcessLock(environment.venvDir);
+      let retry = false;
+      let leasePath = null;
+      try {
+        try {
+          await access(environment.venvPython);
+        } catch (error) {
+          if (error.code === "ENOENT") {
+            retry = true;
+          } else {
+            throw error;
+          }
+        }
+        if (!retry) {
+          leasePath = path.join(environment.venvDir, ".usage-lease-" + process.pid + "-" + crypto.randomUUID() + ".json");
+          await writeFile(leasePath, JSON.stringify({
+            pid: process.pid,
+            token: crypto.randomUUID(),
+            createdAt: Date.now(),
+          }), { flag: "wx", mode: 0o600 });
+        }
+      } finally {
+        await releaseLock();
+      }
+      if (retry) continue;
+      let released = false;
+      return {
+        ...environment,
+        release: async () => {
+          if (released) return;
+          released = true;
+          await rm(leasePath, { force: true });
+        },
+      };
     }
-    let released = false;
-    return {
-      ...environment,
-      release: async () => {
-        if (released) return;
-        released = true;
-        await rm(leasePath, { force: true });
-      },
-    };
+    return null;
   }
 
   async list(projectRoot, relativePath = "requirements.txt") {
