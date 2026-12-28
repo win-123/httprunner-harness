@@ -2711,6 +2711,9 @@ teststeps:
   const harJsonPath = path.join(workspace, "recording_test.json");
   await access(harJsonPath);
   await executeOverlay(harJsonPath, {}, true, 1, { expectedTeststeps: 1 });
+  await verifyExternalImportPytest({
+    sourcePath: harSourcePath, sourceFlag: "--from-har", name: "har-import", expectedSource: "har",
+  });
 
   // Exercise the same explicit-index selection helper used by Workbench before
   // handing the filtered archive to the native converter. The first captured
@@ -2822,6 +2825,9 @@ teststeps:
   const postmanJsonPath = path.join(workspace, "postman-collection_test.json");
   await access(postmanJsonPath);
   await executeOverlay(postmanJsonPath, {}, true, 1, { expectedTeststeps: 1 });
+  await verifyExternalImportPytest({
+    sourcePath: postmanSourcePath, sourceFlag: "--from-postman", name: "postman-v21-import", expectedSource: "postman",
+  });
 
   // Postman Collection v2.0 is a separately published schema supported by
   // the pinned converter. Keep a distinct real-engine fixture so v2.1 coverage
@@ -2887,7 +2893,10 @@ teststeps:
     contentType: "application/json",
     body: { from: "postman-v20", enabled: true },
   }, "Postman v2.0 YAML conversion must preserve method, query, custom header and JSON body");
-  console.log(JSON.stringify({ integrationStage: "convert-postman-v20-passed", outputTypes: ["json", "yaml"] }));
+  await verifyExternalImportPytest({
+    sourcePath: postmanV20SourcePath, sourceFlag: "--from-postman", name: "postman-v20-import", expectedSource: "postman-v20",
+  });
+  console.log(JSON.stringify({ integrationStage: "convert-postman-v20-passed", outputTypes: ["json", "yaml", "pytest"] }));
 
   // The pinned upstream CLI compatibility patch must propagate conversion
   // failures to a non-zero process result and must not leave partial output.
