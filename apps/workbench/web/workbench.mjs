@@ -1846,8 +1846,8 @@ if (agentPanel && window.httprunnerAgent) {
       <div id="pluginManagerStatus" class="status" role="status">正在读取插件状态…</div>
       <div id="pluginManagerList" class="run-list" aria-live="polite"></div>
     </section>`;
-  const pluginStatus=document.getElementById("pluginManagerStatus");
-  const pluginList=document.getElementById("pluginManagerList");
+  const pluginStatus=pluginPanel.querySelector("#pluginManagerStatus");
+  const pluginList=pluginPanel.querySelector("#pluginManagerList");
   async function refreshPluginManager(){
     try{
       const response=await fetch("/api/plugins",{cache:"no-store"});
