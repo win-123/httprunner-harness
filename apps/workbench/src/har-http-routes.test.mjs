@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, mkdir, rm, truncate, writeFile } from "node:fs/promises";
@@ -207,4 +207,55 @@ test("HAR conversion rejects a source file modified after preview", async t => {
   });
   assert.equal(response.status, 409);
   assert.equal(response.body.code, "HAR_SOURCE_CHANGED");
+});
+
+test("HAR multipart route runs post-conversion adapter and registers temporary asset cleanup", async t => {
+  let started;
+  let generatedPath;
+  const ctx = await withRoute(t, {
+    onStart: (input, tempPath) => {
+      started = input;
+      const selected = JSON.parse(readFileSync(tempPath, "utf8"));
+      assert.equal(selected.log.entries.length, 1);
+      const outputName = path.basename(input.args.at(-1)).replace(/\\.har$/i, "_test.yaml");
+      generatedPath = path.join(ctx.workspace, "testcases", "converted", outputName);
+      writeFileSync(generatedPath, [
+        "config: {}",
+        "teststeps:",
+        "  - name: multipart upload",
+        "    request:",
+        "      method: POST",
+        "      url: https://example.test/upload",
+        "      headers: {}",
+        "",
+      ].join("\\n"));
+    },
+  });
+  const source = archive([{
+    ...entry("https://example.test/upload", "POST"),
+    request: {
+      method: "POST", url: "https://example.test/upload", headers: [], queryString: [],
+      postData: { mimeType: "multipart/form-data", params: [{
+        name: "attachment", fileName: "note.txt", contentType: "text/plain", value: "route-file-bytes",
+      }] },
+    },
+  }]);
+  await writeFile(path.join(ctx.workspace, "captures", "multipart.har"), source);
+  const preview = await ctx.post("/api/har/preview", { inputPath: "captures/multipart.har" });
+  assert.equal(preview.status, 200);
+  const converted = await ctx.post("/api/convert", {
+    inputPath: "captures/multipart.har", from: "har", to: "yaml",
+    sourceSha256: preview.body.sourceSha256, selectedIndices: [0],
+  });
+  assert.equal(converted.status, 202);
+  assert.equal(typeof started.afterExecute, "function");
+  assert.equal(started.cleanupDirectories.length, 1);
+  await started.afterExecute({ status: "succeeded" });
+  const generated = readFileSync(generatedPath, "utf8");
+  assert.match(generated, /upload:/);
+  const filePath = generated.match(/@\"([^\"]+)\";type=text\\/plain;filename=note\\.txt/)[1];
+  assert.equal(readFileSync(path.join(ctx.workspace, filePath), "utf8"), "route-file-bytes");
+  assert.equal(started.cleanupPaths.length, 1);
+  await rm(started.cleanupPaths[0], { force: true });
+  await rm(started.cleanupDirectories[0], { recursive: true, force: true });
 });
