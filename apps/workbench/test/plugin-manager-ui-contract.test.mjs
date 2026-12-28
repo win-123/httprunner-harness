@@ -44,6 +44,7 @@ test("third-party DSH bundle installation requires an explicit trust warning and
   assert.match(source, /action==="install"&&!window\.confirm\(/);
   assert.match(source, /请确认你信任此插件的发布者和来源/);
   assert.match(source, /action==="enable"&&!window\.confirm\(/);
+  assert.match(source, /action==="remove"&&kind!=="bundle"/);
   assert.match(source, /请确认你信任此插件。是否继续启用/);
   assert.match(source, /安装脚本授权与插件本身的信任判断是两回事/);
 });
