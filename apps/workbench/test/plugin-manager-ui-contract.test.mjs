@@ -10,7 +10,7 @@ test("workbench exposes a plugin management tab backed by the local plugin API",
   const source = await readFile(path.join(root, "apps/workbench/web/workbench.mjs"), "utf8");
   assert.match(source, /id:"plugins",label:"插件管理"/);
   assert.match(source, /fetch\("\/api\/plugins"/);
-  assert.match(source, /\/api\/plugins\/\+encodeURIComponent\(plugin\.id\)\+"\/"\+action/);
+  assert.match(source, /\/api\/plugins\/"\+encodeURIComponent\(plugin\.id\)\+"\/"\+action/);
   assert.match(source, /插件状态已接入本机持久化存储/);
 });
 
