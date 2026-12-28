@@ -382,7 +382,7 @@ function renderHistory(runs,archiveUsage=null){
       catch(error){alert(error.message)}
     };
     tools.append(remove);
-    if(run.finishedAt && ["failed","error"].includes(run.status) && run.kind!=="uixt" && (run.retryAttempt||0)<3){
+    if(run.finishedAt && ["failed","error"].includes(run.status) && run.kind!=="uixt" && run.args?.[0]==="run" && (run.retryAttempt||0)<3){
       const retry=document.createElement("button");retry.className="secondary";retry.textContent="重跑整个用例";retry.onclick=async()=>{
         retry.disabled=true;
         try{const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/retry",{method:"POST"});const result=await response.json();if(!response.ok)throw new Error(result.error||"重新执行失败");
