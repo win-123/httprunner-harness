@@ -1948,7 +1948,7 @@ if (agentPanel && window.httprunnerAgent) {
         :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=true。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他目标。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。",
       disable:kind==="plugin"
         ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=false。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他目标。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。"
-        :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=false。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他 Bundle。返回 application 和 nextStep。",
+        :"只调用 DSH 原生 plugin_manager action=set_bundle，target="+quoted+"，enabled=false。target 必须是 list_bundles 返回的精确 Bundle 包名。不要修改其他 Bundle。操作后再次调用对应的 list_plugins 或 list_bundles，核对目标条目的 enabled 状态。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查状态不符，明确报告未生效，不得声称成功。",
       remove:"只调用 DSH 原生 plugin_manager action=remove_bundle，target="+quoted+"。target 必须是 list_bundles 返回的精确 Bundle 包名，不要移除其他包。移除后再次调用 list_bundles，确认目标 Bundle 已从 Profile 清单消失。返回工具结果的 application、nextStep 和复查结果；若未实际调用工具或复查仍存在，明确报告未移除，不得声称成功。"
     };
     const buttons=["dshPluginRefresh","dshPluginInstall","dshPluginEnable","dshPluginDisable","dshPluginRemove"].map(id=>pluginPanel.querySelector("#"+id));
@@ -1958,7 +1958,7 @@ if (agentPanel && window.httprunnerAgent) {
     try{
       const result=await window.httprunnerAgent.prompt(instructions[action]);
       dshPluginOutput.textContent=typeof result?.finalResponse==="string"?result.finalResponse:JSON.stringify(result,null,2);
-      dshPluginStatus.textContent=result?.finishReason==="error"?"DSH 操作返回错误，请查看诊断信息。":"DSH 已返回操作结果。请以原生结果中的 application 和 nextStep 为准；restart-required 表示需按提示重启后再刷新验证。";
+      dshPluginStatus.textContent=result?.finishReason==="error"?"DSH 操作返回错误，请查看诊断信息。":"Agent 已返回文本结果；这不代表插件操作成功。请核对原生工具 application、nextStep 和复查清单；restart-required 表示需按提示重启后再刷新验证。";
     }catch(error){
       dshPluginStatus.textContent="DSH 原生插件操作失败："+error.message;
       dshPluginOutput.textContent=error.stack||error.message;
