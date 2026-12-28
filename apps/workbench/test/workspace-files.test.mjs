@@ -192,3 +192,74 @@ test("HAR selection rejects unsupported and malformed URLs even when indices are
   assert.throws(() => selectHarEntries(archive, [2]), /仅支持 HTTP\/HTTPS/);
   assert.throws(() => selectHarEntries(archive, [3]), /无效 URL/);
 });
+
+
+test("HAR selection preserves authentication, repeated headers, cookies, encoded query and multipart payload verbatim", async () => {
+  const { selectHarEntries } = await import("../src/workspace-files.mjs");
+  const selectedEntry = {
+    startedDateTime: "2026-12-28T12:34:56.000Z",
+    time: 18,
+    request: {
+      method: "POST",
+      url: "https://api.example.test/upload?tag=a%2Fb&tag=second+value",
+      httpVersion: "HTTP/1.1",
+      cookies: [
+        { name: "session", value: "secret-session-value", path: "/", httpOnly: true, secure: true },
+        { name: "csrf", value: "csrf-value", path: "/" },
+      ],
+      headers: [
+        { name: "Authorization", value: "Bearer fixture-token" },
+        { name: "X-Trace", value: "first" },
+        { name: "X-Trace", value: "second" },
+        { name: "Cookie", value: "session=secret-session-value; csrf=csrf-value" },
+        { name: "Content-Type", value: "multipart/form-data; boundary=----fixture-boundary" },
+      ],
+      queryString: [
+        { name: "tag", value: "a/b" },
+        { name: "tag", value: "second value" },
+      ],
+      postData: {
+        mimeType: "multipart/form-data; boundary=----fixture-boundary",
+        params: [
+          { name: "description", value: "a file upload" },
+          { name: "file", fileName: "sample.txt", contentType: "text/plain" },
+        ],
+        text: "------fixture-boundary\\r\\nContent-Disposition: form-data; name=\\"description\\"\\r\\na file upload\\r\\n------fixture-boundary--",
+      },
+      headersSize: -1,
+      bodySize: 123,
+    },
+    response: {
+      status: 201,
+      statusText: "Created",
+      cookies: [{ name: "upload_id", value: "upload-123" }],
+      headers: [{ name: "Content-Type", value: "application/json" }],
+      content: { size: 20, mimeType: "application/json", text: "{\\"ok\\":true}" },
+    },
+    cache: {},
+    timings: { send: 1, wait: 16, receive: 1 },
+    _resourceType: "xhr",
+  };
+  const archive = {
+    log: {
+      version: "1.2",
+      creator: { name: "Browser", version: "1" },
+      pages: [{ id: "page_1", title: "Upload" }],
+      entries: [
+        { request: { method: "GET", url: "https://noise.example.test/ignored" } },
+        selectedEntry,
+      ],
+    },
+  };
+
+  const filtered = selectHarEntries(archive, [1]);
+  assert.deepEqual(filtered.log.creator, archive.log.creator);
+  assert.deepEqual(filtered.log.pages, archive.log.pages);
+  assert.deepEqual(filtered.log.entries, [selectedEntry]);
+  assert.deepEqual(filtered.log.entries[0].request.headers, selectedEntry.request.headers);
+  assert.deepEqual(filtered.log.entries[0].request.cookies, selectedEntry.request.cookies);
+  assert.deepEqual(filtered.log.entries[0].request.queryString, selectedEntry.request.queryString);
+  assert.deepEqual(filtered.log.entries[0].request.postData, selectedEntry.request.postData);
+  assert.deepEqual(filtered.log.entries[0].response, selectedEntry.response);
+  assert.equal(filtered.log.entries[0].request.headers.filter(header => header.name === "X-Trace").length, 2);
+});
