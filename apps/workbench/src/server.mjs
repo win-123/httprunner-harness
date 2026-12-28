@@ -997,16 +997,13 @@ function startRun(input) {
         },
         onOutput: event => publish(run, "log", event),
       });
-      if (result.status === "succeeded" && typeof input.afterExecute === "function") {
-        await input.afterExecute(result);
-      }
       run.status = result.status;
       publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
       await finishRun(run, result.exitCode, result.signal);
     } catch (error) {
       run.status = run.controller.signal.aborted ? "cancelled" : "failed";
       run.error = error.message;
-      publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
+      publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
       await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
   });
@@ -1086,13 +1083,16 @@ function startCommand(input) {
         onState: state => { run.status = state.status; publish(run, "status", { ...state, command: run.command, args }); },
         onOutput: event => publish(run, "log", event),
       });
+      if (result.status === "succeeded" && typeof input.afterExecute === "function") {
+        await input.afterExecute(result);
+      }
       run.status = result.status;
       publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
       await finishRun(run, result.exitCode, result.signal);
     } catch (error) {
       run.status = run.controller.signal.aborted ? "cancelled" : "failed";
       run.error = error.message;
-      publish(run, "error", { message: error.message, code: "HRP_EXECUTION_FAILED" });
+      publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
       await finishRun(run, run.status === "failed" ? 1 : null, error.message);
     }
   });
