@@ -1937,7 +1937,7 @@ if (agentPanel && window.httprunnerAgent) {
       catch{dshPluginStatus.textContent="Registry 必须是有效的 HTTP 或 HTTPS URL。";dshPluginRegistry.focus();return;}
     }
     const instructions={
-      list:"只调用 DeepSeek Harness 原生 plugin_manager：依次执行 action=list_plugins 和 action=list_bundles。完整列出当前 Profile 的插件条目、Bundle、精确 ID/包名、启用状态、兼容性和错误信息。特别说明 DSH Profile 当前启用的插件和 Bundle。不要修改任何状态。",
+      list:"只调用 DeepSeek Harness 原生 plugin_manager：依次执行 action=list_plugins 和 action=list_bundles，每次 limit=100，并按 nextOffset 分页直到取完。完整列出当前 Profile 的插件条目、Bundle、精确 ID/包名、启用状态、兼容性和错误信息。不要修改任何状态。",
       install:"只调用 DeepSeek Harness 原生 plugin_manager action=install_bundle，target="+quoted+(registry?", registry="+JSON.stringify(registry):"")+"。target 必须逐字使用用户输入的精确 npm 包规格或 Git 安装规格；如果用户提供的是外部市场页面复制的安装规格，必须保持原样，不得改写或猜测。"+(registry?"registry 必须使用用户填写的精确 Registry URL。":"未指定 registry 时使用 DSH 当前配置的 registry。")+"让 DSH 执行版本和兼容性检查。不要绕过任何权限检查，不要自动批准构建脚本；如果 DSH 请求授权，应显示原生授权请求并等待用户明确批准。返回完整 application、nextStep 和错误诊断。",
       enable:kind==="plugin"
         ?"只调用 DSH 原生 plugin_manager action=set_plugin，target="+quoted+"，enabled=true。target 必须是 list_plugins 返回的精确插件 entry ID。不要修改其他条目。返回 application 和 nextStep。"
