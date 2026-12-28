@@ -67,7 +67,7 @@ HAR 1.2 `postData.params[]` exposes `name`, optional `value`, optional `fileName
 The Harness post-conversion adapter is now implemented in `apps/workbench/src/har-multipart-adapter.mjs` and wired into the Workbench HAR conversion lifecycle:
 
 - Native `hrp convert` remains the converter; the adapter runs only after a successful native conversion.
-- It supports non-empty UTF-8 textual file values and ordinary text fields, maps them into `request.upload`, and removes stale multipart Content-Type/Content-Length headers so HttpRunner generates the boundary.
+- It supports non-empty UTF-8 textual file values and ordinary text fields, maps them into `request.upload`, and removes stale multipart Content-Type/Content-Length headers so HttpRunner generates the boundary. Because the pinned HttpRunner multipart parser splits values on semicolons, treats equals signs as options, treats leading `@` as a file path, and strips surrounding quotes, text fields containing those reserved forms are rejected rather than silently altered.
 - It rejects missing file content, binary MIME types without a verified encoding contract, duplicate field names, and values/filenames that cannot be safely represented by the pinned upload expression.
 - The pinned `request.upload` schema is a map, so it cannot guarantee original multipart part ordering. Repeated field names are rejected; APIs that depend on part order remain outside the adapter acceptance boundary.
 - Per-run file assets are stored in a private temporary directory and removed through the run cleanup lifecycle, including failed conversion, adapter failure, queued cancellation, and normal completion.
