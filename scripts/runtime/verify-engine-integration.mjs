@@ -954,6 +954,37 @@ try {
   assert.equal(shortAliasOutput.teststeps[0].request.headers["X-Source-Only"], "keep-me",
     "the -p alias must preserve source headers under the default merge behavior");
 
+  // Invalid profile files must fail closed just like malformed source testcases.
+  // Never silently ignore a requested profile or leave a partial converted file.
+  const invalidProfileDir = path.join(workspace, "profile-invalid-output");
+  await mkdir(invalidProfileDir, { recursive: true });
+  const malformedProfilePath = path.join(workspace, "profile-malformed.json");
+  await writeFile(malformedProfilePath, "{ invalid profile JSON", "utf8");
+  const malformedProfileResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--profile", malformedProfilePath,
+    "--output-dir", invalidProfileDir, profileSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(malformedProfileResult.status, "failed",
+    "convert --profile must reject malformed JSON instead of silently ignoring it: " + JSON.stringify(malformedProfileResult));
+  assert.ok(Number.isInteger(malformedProfileResult.exitCode) && malformedProfileResult.exitCode !== 0,
+    "malformed profile conversion must return a non-zero exit code");
+  await assert.rejects(access(path.join(invalidProfileDir, "profile-convert-input_test.json")), { code: "ENOENT" },
+    "malformed profile conversion must not leave a partial testcase output");
+
+  const missingProfilePath = path.join(workspace, "profile-does-not-exist.json");
+  const missingProfileResult = await engine.executeCommand("convert", [
+    "--from-json", "--to-json", "--profile", missingProfilePath,
+    "--output-dir", invalidProfileDir, profileSourcePath,
+  ], { cwd: workspace, timeoutMs: 30000 });
+  assert.equal(missingProfileResult.status, "failed",
+    "convert --profile must fail when the requested profile file is missing: " + JSON.stringify(missingProfileResult));
+  assert.ok(Number.isInteger(missingProfileResult.exitCode) && missingProfileResult.exitCode !== 0,
+    "missing profile conversion must return a non-zero exit code");
+  await assert.rejects(access(path.join(invalidProfileDir, "profile-convert-input_test.json")), { code: "ENOENT" },
+    "missing profile conversion must not leave a partial testcase output");
+
+  console.log(JSON.stringify({ integrationStage: "convert-profile-invalid-input-rejected" }));
+
   {
   // Exercise cURL import through the real pinned CLI. HAR and Postman import
   // already have real execution fixtures above; this closes the remaining
