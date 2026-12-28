@@ -1840,9 +1840,9 @@ if (agentPanel && window.httprunnerAgent) {
   }
   const pluginPanel=panels.get("plugins");
   pluginPanel.innerHTML=`
-    <section class="card" aria-label="插件管理中心">
-      <h2>插件管理中心</h2>
-      <p class="muted">管理应用内置的 HttpRunner 与录制转换适配器。插件状态保存在本机应用数据目录中；此处不会执行未知来源代码。</p>
+    <section class="card" aria-label="平台内置集成管理">
+      <h2>平台内置集成</h2>
+      <p class="muted">此区域只展示平台自带的 HttpRunner 与录制转换适配器状态，不管理 DSH 扩展。第三方扩展请使用下方 DeepSeek Harness 原生插件管理与市场。</p>
       <div id="pluginManagerStatus" class="status" role="status">正在读取插件状态…</div>
       <div id="pluginManagerList" class="run-list" aria-live="polite"></div>
     </section>
