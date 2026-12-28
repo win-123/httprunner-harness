@@ -46,6 +46,10 @@ test("DeepSeek Harness bundle actions delegate to the native manager and never a
   assert.match(source, /不得声称安装成功/);
   assert.match(source, /不得声称成功/);
   assert.match(source, /Agent 已返回文本结果；这不代表插件操作成功/);
+  assert.match(source, /先调用 DSH 原生 plugin_manager action=list_plugins 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_plugin/);
+  assert.match(source, /先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset\/limit 完整分页[\s\S]*才调用 action=set_bundle/);
+  assert.match(source, /先调用 DSH 原生 plugin_manager action=list_bundles 并按 offset\/limit 完整分页[\s\S]*才调用 action=remove_bundle/);
+  assert.match(source, /匹配不唯一，停止操作并报告/);
 });
 
 test("third-party DSH bundle installation requires an explicit trust warning and confirmation", async () => {
