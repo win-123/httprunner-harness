@@ -177,6 +177,7 @@ async function confirmAndRemoveDshBundle(target) {
   if (confirmation.response !== 0) return { application: "cancelled", target };
   if (dshBundleRemovalInProgress) throw new Error("A DSH Bundle removal is already in progress.");
   dshBundleRemovalInProgress = true;
+  agentApprovalBroker?.rejectAll();
   dshBundleRemovalPromise = getDshPluginBundleRemover().remove(target);
   try { return await dshBundleRemovalPromise; }
   finally {
