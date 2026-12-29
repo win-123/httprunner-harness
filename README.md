@@ -1,20 +1,20 @@
-# AIDOS — AI Desktop OS
+# httprunner-harness — AI Desktop OS
 
 A cross-platform AI desktop workspace for Windows and macOS.
 
-AIDOS preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
+httprunner-harness preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
 
 ## Product principles
 
 - Preserve HttpRunner API testing, browser automation, mobile UI automation, performance testing, CLI workflows, testcase formats, reports, and plugin extensibility.
-- Keep HttpRunner as the execution engine; integrate through supported CLI and MCP interfaces.
+- Integrate HttpRunner 5.0 as an application-managed Go runtime; users must not install Python, Go, Node.js, or HttpRunner globally.
 - Use DeepSeek Harness / Cordis as the agent and plugin foundation.
 - Make common tasks discoverable through a visual workspace, testcase editor, workflow builder, live run monitor, screenshots, and reports.
 - Keep Windows/macOS native automation behind a permission-gated, platform-neutral contract.
 
 ## Current status
 
-This ZIP is the initial AIDOS engineering scaffold. It defines project structure, architecture, compatibility requirements, and shared TypeScript contracts. It is not yet a runnable desktop product and does not claim that native automation or the HttpRunner adapter is implemented.
+This repository is an evolving httprunner-harness engineering workspace. It defines project structure, architecture, compatibility requirements, and shared TypeScript contracts. It is not yet a runnable desktop product and does not claim that native automation or the HttpRunner adapter is implemented.
 
 ## Upstream projects
 
@@ -39,7 +39,7 @@ scripts/                    Repository checks
 
 ## Development
 
-Requirements: Node.js 20+ and npm 10+.
+Development tooling: Node.js 20+ and npm 10+. End users do not need Node.js; packaged builds must include the application runtime and HttpRunner binaries.
 
 ```bash
 npm test
