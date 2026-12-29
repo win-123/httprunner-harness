@@ -178,3 +178,61 @@ test("a paused workflow releases its acquired device lock so later work can proc
   await manager.wait(second.id);
   assert.deepEqual(executions, ["first", "third", "second"]);
 });
+
+
+test("a global UIXT operation is a barrier for subsequently queued device work", async () => {
+  const firstEntered = deferred();
+  const releaseFirst = deferred();
+  const globalEntered = deferred();
+  const releaseGlobal = deferred();
+  const laterDeviceEntered = deferred();
+  const order = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async step => {
+      order.push(step.id);
+      if (step.id === "device-before") {
+        firstEntered.resolve();
+        await releaseFirst.promise;
+      }
+      if (step.id === "global") {
+        globalEntered.resolve();
+        await releaseGlobal.promise;
+      }
+      if (step.id === "device-after") laterDeviceEntered.resolve();
+    },
+  });
+  const before = await manager.start({ steps: [{ id: "device-before", toolName: "tap", device: { platform: "android", serial: "one" } }] });
+  await firstEntered.promise;
+  const global = await manager.start({ steps: [{ id: "global", toolName: "inspect" }] });
+  for (let attempt = 0; attempt < 20 && manager.getCapacity().queuedDeviceOperations < 1; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  const after = await manager.start({ steps: [{ id: "device-after", toolName: "tap", device: { platform: "ios", serial: "two" } }] });
+  releaseFirst.resolve();
+  await globalEntered.promise;
+  assert.deepEqual(order, ["device-before", "global"]);
+  releaseGlobal.resolve();
+  await laterDeviceEntered.promise;
+  await Promise.all([manager.wait(before.id), manager.wait(global.id), manager.wait(after.id)]);
+  assert.deepEqual(order, ["device-before", "global", "device-after"]);
+});
+
+test("different UIXT devices can execute concurrently", async () => {
+  const entered = [deferred(), deferred()];
+  const release = [deferred(), deferred()];
+  const manager = createUixtWorkflowManager({
+    maxConcurrentDevices: 2,
+    executeStep: async step => {
+      const index = step.id === "one" ? 0 : 1;
+      entered[index].resolve();
+      await release[index].promise;
+    },
+  });
+  const one = await manager.start({ steps: [{ id: "one", toolName: "tap", device: { platform: "android", serial: "one" } }] });
+  const two = await manager.start({ steps: [{ id: "two", toolName: "tap", device: { platform: "ios", serial: "two" } }] });
+  await Promise.all(entered.map(item => item.promise));
+  assert.equal(manager.getCapacity().activeDeviceOperations, 2);
+  release[0].resolve();
+  release[1].resolve();
+  await Promise.all([manager.wait(one.id), manager.wait(two.id)]);
+});
