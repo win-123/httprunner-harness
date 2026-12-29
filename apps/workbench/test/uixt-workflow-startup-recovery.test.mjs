@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recoverInterruptedUixtWorkflowHistory } from "../src/uixt-workflow-startup-recovery.mjs";
+import { recoverInterruptedUixtWorkflowHistory, registerHistoricalUixtWorkflowForRecovery } from "../src/uixt-workflow-startup-recovery.mjs";
+import { createUixtWorkflowManager } from "../src/uixt-workflow.mjs";
 
 test("isolates startup recovery failures and retains failed records for retry", async () => {
   const history = [
@@ -45,4 +46,36 @@ test("a failing diagnostic callback cannot prevent later startup recovery", asyn
   assert.equal(history[0].status, "paused");
   assert.equal(history[1].status, "interrupted");
   assert.deepEqual(saved, ["wf-two"]);
+});
+
+
+test("re-registers a retained paused historical workflow before explicit resume", async () => {
+  const calls = [];
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { calls.push(current.id); return { ok: true }; },
+    persist: async workflow => persisted.push(structuredClone(workflow)),
+  });
+  const historical = {
+    id: "wf-retry-paused",
+    status: "paused",
+    steps: [{
+      id: "pending-step",
+      toolName: "tap",
+      arguments: { x: 1 },
+      device: { platform: "android", serial: "device-1" },
+      status: "pending",
+    }],
+  };
+
+  const registered = await registerHistoricalUixtWorkflowForRecovery(manager, historical);
+  assert.equal(registered.status, "paused");
+  assert.equal(manager.get(historical.id).status, "paused");
+  assert.equal(persisted[0].status, "paused");
+  assert.deepEqual(calls, [], "registering historical data must not execute device actions");
+
+  await manager.resume(historical.id);
+  const completed = await manager.wait(historical.id);
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual(calls, ["pending-step"]);
 });
