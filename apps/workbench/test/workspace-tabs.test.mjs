@@ -152,6 +152,17 @@ test("latest execution summary exposes report and failure-detail shortcuts", () 
   assert.match(workbench, /await refreshHistory\(\);await renderExecutionResultLinks\(id\)/);
 });
 
+test("failed-step details separate assertion expectations from actual values and link to executed testcase snapshot", () => {
+  assert.match(workbench, /失败步骤与断言详情/);
+  assert.match(workbench, /期望值/);
+  assert.match(workbench, /实际值/);
+  assert.match(workbench, /formatFailureValue\(validation\.expected\)/);
+  assert.match(workbench, /formatFailureValue\(validation\.checkValue\)/);
+  assert.match(workbench, /data-action="view-testcase-source"/);
+  assert.match(workbench, /查看本次执行的用例源码/);
+  assert.match(workbench, /本次执行未保存可供查看的用例源码快照/);
+});
+
 test("starting another run clears stale result shortcuts without changing task behavior", () => {
   assert.match(workbench, /resultLinks\.replaceChildren\(\);resultLinks\.hidden=true/);
   assert.match(workbench, /resetLogView\("正在启动用例："/);
