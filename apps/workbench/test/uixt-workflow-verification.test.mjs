@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareInterruptedUixtVerification } from "../src/uixt-workflow-verification.mjs";
+import { canVerifyInterruptedUixtHistory, prepareInterruptedUixtVerification } from "../src/uixt-workflow-verification.mjs";
 
 function interrupted() {
   return { id: "wf-1", status: "interrupted", steps: [{ id: "step-1", status: "verification_required" }] };
@@ -27,4 +27,11 @@ test("rejects invalid or non-interrupted historical verification", () => {
   assert.equal(prepareInterruptedUixtVerification(interrupted(), "step-1", "bad").status, "invalid");
   assert.equal(prepareInterruptedUixtVerification({ ...interrupted(), status: "succeeded" }, "step-1", "unresolved").status, "not_verifiable");
   assert.equal(prepareInterruptedUixtVerification(interrupted(), "missing", "unresolved").status, "not_verifiable");
+});
+
+test("active manager workflows never fall back to stale interrupted history", () => {
+  const historical = interrupted();
+  assert.equal(canVerifyInterruptedUixtHistory(null, historical), true);
+  assert.equal(canVerifyInterruptedUixtHistory({ id: historical.id, status: "verification_required" }, historical), false);
+  assert.equal(canVerifyInterruptedUixtHistory(null, { ...historical, status: "paused" }), false);
 });
