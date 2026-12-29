@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
 import path from "node:path";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 
 const platform = process.platform;
@@ -50,9 +51,15 @@ try {
     verifyArgs.push("funppy==0.4.3");
     await run(python, verifyArgs);
     await rm(verificationTarget, { recursive: true, force: true });
+    const sortedWheels = wheels.sort();
+    const wheelHashes = {};
+    for (const wheel of sortedWheels) {
+      const bytes = await readFile(path.join(destination, wheel));
+      wheelHashes[wheel] = crypto.createHash("sha256").update(bytes).digest("hex");
+    }
     await writeFile(path.join(destination, "wheelhouse.json"), JSON.stringify({
       product: "httprunner-harness", python: "3.11.18", target, package: "funppy==0.4.3",
-      wheelCount: wheels.length, wheels: wheels.sort(),
+      wheelCount: sortedWheels.length, wheels: sortedWheels, wheelHashes,
     }, null, 2) + "\n");
     console.log(`Staged ${wheels.length} binary wheels for ${target}.`);
   }
