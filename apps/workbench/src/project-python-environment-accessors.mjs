@@ -4,6 +4,7 @@ import { ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 export function createProjectPythonEnvironmentAccessors({
   appDataDir,
   getPythonRuntimeManager,
+  wheelhouseDir = null,
   platform = process.platform,
   createManager = options => new ProjectPythonEnvironmentManager(options),
 } = {}) {
@@ -16,7 +17,7 @@ export function createProjectPythonEnvironmentAccessors({
   }
 
   let installedManager = null;
-  const create = pythonExecutable => createManager({ appDataDir, pythonExecutable, platform });
+  const create = pythonExecutable => createManager({ appDataDir, pythonExecutable, wheelhouseDir, platform });
 
   async function getForPythonExecution() {
     if (installedManager) return installedManager;
