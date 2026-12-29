@@ -202,6 +202,11 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .log-tools button{padding:7px 10px;font-size:11px}
 .execution-log-card .logs{min-height:300px}
 @media(max-width:480px){.log-tools{align-items:stretch}.log-tools button{flex:1}}
+
+.execution-result-links{display:flex;gap:8px;flex-wrap:wrap}
+.execution-result-links[hidden]{display:none}
+.execution-result-links a,.execution-result-links button{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid #344765;border-radius:7px;background:#17243a;color:#cfe0ff;font-size:11px;text-decoration:none;cursor:pointer}
+.execution-result-links a:hover,.execution-result-links button:hover{background:#263754}
 </style>
 </head>
 <body>
@@ -374,6 +379,7 @@ teststeps:
 <div class="execution-log-heading"><h2>执行日志 · 实时输出</h2><span class="log-count" id="logCount">0 条日志</span></div>
 <div class="execution-log-toolbar">
   <div class="log-summary" id="logSummary" role="status" aria-live="polite">等待执行任务。启动后会在这里显示结果摘要。</div>
+  <div class="execution-result-links" id="executionResultLinks" hidden aria-label="本次执行结果快捷入口"></div>
   <div class="log-tools">
     <label class="check log-autoscroll"><input id="logAutoScroll" type="checkbox" checked> 自动滚动</label>
     <button type="button" class="secondary" id="clearLogs">清空日志</button>
