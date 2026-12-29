@@ -40,6 +40,7 @@ import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale
 import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
+import { recoverInterruptedUixtWorkflowHistory } from "./uixt-workflow-startup-recovery.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
@@ -259,13 +260,12 @@ if (uixtScreenshotDiagnostics && Object.values(uixtScreenshotDiagnostics).some(i
 const uixtDeviceSessionStore = createUixtDeviceSessionStore({ filePath: UIXT_DEVICE_SESSION_FILE });
 await uixtDeviceSessionStore.initialize();
 const uixtWorkflowHistory = await uixtWorkflowStore.load();
-for (const workflow of uixtWorkflowHistory) {
-  if (["running", "queued", "paused", "cancelling"].includes(workflow.status)) {
-    workflow.status = "interrupted";
-    workflow.error = "应用在工作流执行期间关闭。请先核实正在执行步骤的设备实际状态，再决定是否重新执行。";
-    for (const step of workflow.steps) if (step.status === "running") step.status = "verification_required";
-    await uixtWorkflowStore.save(workflow);
-  }
+const uixtStartupRecovery = await recoverInterruptedUixtWorkflowHistory(uixtWorkflowHistory, {
+  save: workflow => uixtWorkflowStore.save(workflow),
+  onError: (error, workflow) => console.error(`[UIXT workflow history] Startup recovery failed for ${workflow.id}; the original record was retained for retry:`, error.message),
+});
+if (uixtStartupRecovery.failed) {
+  console.warn(`[UIXT workflow history] Startup recovery completed with ${uixtStartupRecovery.failed} failed record(s); other records remain available.`);
 }
 const uixtWorkflowManager = createUixtWorkflowManager({
   executeStep: executeUixtWorkflowStep,
