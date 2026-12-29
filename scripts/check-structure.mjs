@@ -2,25 +2,10 @@ import { access, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import assert from "node:assert/strict";
 
-const requiredFiles = [
-  "README.md", "NOTICE.md", "runtime.lock.json",
-  ".github/workflows/build-httprunner-runtime.yml",
-  "docs/architecture.md", "docs/product-ux.md",
-  "docs/httprunner-compatibility.md", "docs/roadmap.md",
-  "packages/contracts/src/index.ts", "plugins/httprunner/README.md",
-  "native/desktop-runtime/README.md",
-];
+const requiredFiles = ["README.md","NOTICE.md","runtime.lock.json",".github/workflows/build-httprunner-runtime.yml","docs/architecture.md","docs/product-ux.md","docs/httprunner-compatibility.md","docs/roadmap.md","packages/contracts/src/index.ts","plugins/httprunner/README.md","native/desktop-runtime/README.md"];
 for (const file of requiredFiles) await access(new URL(`../${file}`, import.meta.url), constants.R_OK);
-const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-assert.equal(pkg.name, "httprunner-harness");
-assert.ok(pkg.workspaces.includes("packages/*"));
-const contracts = await readFile(new URL("../packages/contracts/src/index.ts", import.meta.url), "utf8");
-assert.match(contracts, /interface DesktopRuntime/);
-assert.match(contracts, /interface PermissionDecision/);
-const server = await readFile(new URL("../apps/workbench/src/server.mjs", import.meta.url), "utf8");
-assert.match(server, /resolveHrpExecutable/);
-assert.doesNotMatch(server, /process\.env\.httprunner-harness_/);
-const lock = JSON.parse(await readFile(new URL("../runtime.lock.json", import.meta.url), "utf8"));
-assert.match(lock.source.commit, /^[a-f0-9]{40}$/);
-assert.equal(lock.source.repository, "httprunner/httprunner");
+const pkg=JSON.parse(await readFile(new URL("../package.json",import.meta.url),"utf8")); assert.equal(pkg.name,"httprunner-harness"); assert.ok(pkg.workspaces.includes("packages/*"));
+const contracts=await readFile(new URL("../packages/contracts/src/index.ts",import.meta.url),"utf8"); assert.match(contracts,/interface DesktopRuntime/); assert.match(contracts,/interface PermissionDecision/);
+const server=await readFile(new URL("../apps/workbench/src/server.mjs",import.meta.url),"utf8"); assert.match(server,/resolveHrpExecutable/); assert.doesNotMatch(server,/process\.env\.httprunner-harness_/);
+const lock=JSON.parse(await readFile(new URL("../runtime.lock.json",import.meta.url),"utf8")); assert.match(lock.source.commit,/^[a-f0-9]{40}$/); assert.equal(lock.source.repository,"httprunner/httprunner");
 console.log("httprunner-harness structure: OK");
