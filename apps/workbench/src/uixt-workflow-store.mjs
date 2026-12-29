@@ -73,6 +73,7 @@ function retainRecoverableHistory(workflows) {
 export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkdirImpl = mkdir, writeFileImpl = writeFile, renameImpl = rename, unlinkImpl = unlink, onBackupError = () => {} } = {}) {
   if (typeof filePath !== "string" || !filePath) throw new TypeError("filePath is required.");
   const backupPath = filePath + ".bak";
+  const backupStalePath = backupPath + ".stale";
   let queue = Promise.resolve();
   const serialize = task => {
     const next = queue.then(task, task);
@@ -94,18 +95,30 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
   async function readCurrent() {
     try { return await readPath(filePath); }
     catch (primaryError) {
-      if (primaryError.code === "ENOENT") {
-        try { return await readPath(backupPath); }
-        catch (backupError) {
-          if (backupError.code === "ENOENT") return { raw: null, workflows: [], source: null };
-          throw new Error("UIXT workflow history and backup are unavailable: " + backupError.message, { cause: backupError });
+      let staleMarker = null;
+      try {
+        staleMarker = JSON.parse(await readFileImpl(backupStalePath, "utf8"));
+      } catch (markerError) {
+        if (markerError.code !== "ENOENT") {
+          throw new Error("UIXT workflow backup freshness marker is unreadable; refusing recovery: " + markerError.message, { cause: markerError });
         }
       }
       try {
-        return await readPath(backupPath);
+        const backup = await readPath(backupPath);
+        if (staleMarker) {
+          const backupDigest = crypto.createHash("sha256").update(backup.raw).digest("hex");
+          if (typeof staleMarker.sha256 !== "string" || staleMarker.sha256 !== backupDigest) {
+            throw new Error("UIXT workflow backup is known to be stale; refusing to restore an older snapshot.");
+          }
+        }
+        return backup;
       } catch (backupError) {
+        if (backupError.code === "ENOENT" && primaryError.code === "ENOENT" && !staleMarker) {
+          return { raw: null, workflows: [], source: null };
+        }
+        if (backupError.message?.includes("known to be stale")) throw backupError;
         if (backupError.code === "ENOENT") throw primaryError;
-        throw new Error("UIXT workflow history is corrupt and backup recovery failed: " + backupError.message, { cause: primaryError });
+        throw new Error("UIXT workflow history recovery failed: " + backupError.message, { cause: primaryError });
       }
     }
   }
@@ -142,14 +155,18 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
         const serialized = JSON.stringify({ version: VERSION, workflows: next }, null, 2) + "\n";
         if (Buffer.byteLength(serialized, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
         await mkdirImpl(path.dirname(filePath), { recursive: true, mode: 0o700 });
-        // The primary file is authoritative. Once it is durable, a backup
-        // refresh failure must not report the save as failed: callers would
-        // otherwise roll back memory while the primary already contains the
-        // new snapshot. Keep the failure observable and retry on the next save.
+        // Mark the expected backup snapshot before changing the primary. If
+        // the process crashes after the primary write but before backup refresh,
+        // recovery can reject an older backup instead of silently rolling back.
+        const snapshotDigest = crypto.createHash("sha256").update(serialized).digest("hex");
+        await atomicWrite(backupStalePath, JSON.stringify({ sha256: snapshotDigest }) + "\n");
         await atomicWrite(filePath, serialized);
         try {
           await atomicWrite(backupPath, serialized);
+          await unlinkImpl(backupStalePath).catch(() => {});
         } catch (error) {
+          // The primary remains authoritative and durable. The marker makes a
+          // later fallback conditional on the backup matching this exact snapshot.
           try { onBackupError(error); } catch {}
         }
         return structuredClone(workflow);
