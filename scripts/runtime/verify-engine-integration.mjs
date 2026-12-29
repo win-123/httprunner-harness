@@ -347,7 +347,7 @@ async function executeOverlay(testcasePath, variables, expectedSuccess, expected
     // earlier testcase runs must never determine this testcase's outcome.
     for (const staleSummary of await findSummaryFiles(workspace)) await rm(staleSummary, { force: true });
     const result = await engine.executeCommand("run", [executionPath, "--log-json", "--save-tests", ...(options.runArgs ?? [])], {
-      cwd: executionCwd, timeoutMs: 120000,
+      cwd: executionCwd, env: options.env, timeoutMs: 120000,
       onOutput: event => {
         output = (output + event.text).slice(-1024 * 1024);
         lastEngineOutput = output;
@@ -4544,6 +4544,15 @@ teststeps:
   await executeOverlay(environmentPath, { tenant: "from-workflow-overlay" }, true);
   assert.deepEqual(environmentRequests, [{ tenant: "from-dotenv" }],
     ".env values must override testcase environs and config variables in the real upstream runner");
+
+  // Explicit OS environment values must remain authoritative over project .env.
+  // Pass a child-only environment so this test never mutates the harness process.
+  environmentRequests.length = 0;
+  await executeOverlay(environmentPath, { tenant: "from-workflow-overlay" }, true, 1, {
+    env: { ...process.env, tenant: "from-os-environment" },
+  });
+  assert.deepEqual(environmentRequests, [{ tenant: "from-os-environment" }],
+    "OS environment values must override project .env, testcase environs and workflow overlay");
 
   // Verify the upstream Go function-plugin path end to end: scaffold a real
   // Go project, build debugtalk.go into debugtalk.bin, then call its Sum
