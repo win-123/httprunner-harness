@@ -5,58 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { buildHrpArgs, validateTestcasePath, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
 
-test("accepts supported testcase extensions", () => {
-  assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml");
-  assert.equal(validateTestcasePath("case.JSON"), "case.JSON");
-});
-
-test("rejects absolute paths and traversal", () => {
-  assert.throws(() => validateTestcasePath("../secret.yaml"), /escapes/);
-  assert.throws(() => validateTestcasePath("/tmp/case.yaml"), /relative/);
-});
-
-test("rejects unsupported file extensions", () => {
-  assert.throws(() => validateTestcasePath("script.sh"), /Only YAML and JSON/);
-});
-
-test("builds an argv array without shell interpolation", () => {
-  assert.deepEqual(buildHrpArgs({ testcase: "cases/login.yaml", genHtmlReport: true, saveTests: true, continueOnFailure: false, httpStat: true }),
-    ["run", "cases/login.yaml", "--log-json", "--gen-html-report", "--save-tests", "--http-stat"]);
-});
-
-test("ignores unrecognized input flags", () => {
-  assert.deepEqual(buildHrpArgs({ testcase: "case.json", arbitraryShell: "touch /tmp/pwned" }), ["run", "case.json", "--log-json"]);
-});
-
-test("resolves the bundled macOS ARM64 runtime without a global install", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-runtime-"));
-  try {
-    const dir = path.join(root, "runtime", "darwin-arm64");
-    await mkdir(dir, { recursive: true });
-    const binary = path.join(dir, "hrp");
-    await writeFile(binary, "test-binary");
-    await chmod(binary, 0o755);
-    assert.equal(await resolveHrpExecutable({ env: {}, resourcesPath: root, platform: "darwin", arch: "arm64" }), binary);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("resolves the bundled Windows executable name", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-runtime-"));
-  try {
-    const dir = path.join(root, "runtime", "win32-x64");
-    await mkdir(dir, { recursive: true });
-    const binary = path.join(dir, "hrp.exe");
-    await writeFile(binary, "test-binary");
-    assert.equal(await resolveHrpExecutable({ env: {}, resourcesPath: root, platform: "win32", arch: "x64" }), binary);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("does not fall back to a global hrp when the bundled runtime is missing", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-runtime-"));
-  try { assert.equal(await resolveHrpExecutable({ env: {}, resourcesPath: root, platform: "darwin", arch: "arm64" }), null); }
-  finally { await rm(root, { recursive: true, force: true }); }
-});
-
-test("allows an explicit development override only", async () => {
-  assert.equal(await resolveHrpExecutable({ env: { HRP_BIN: "/custom/dev/hrp" }, resourcesPath: "/missing", platform: "linux", arch: "x64" }), "/custom/dev/hrp");
-});
+test("accepts supported testcase extensions", () => { assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml"); assert.equal(validateTestcasePath("case.JSON"), "case.JSON"); });
+test("rejects absolute paths and traversal", () => { assert.throws(() => validateTestcasePath("../secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("/tmp/case.yaml"), /relative/); });
+test("rejects unsupported file extensions", () => { assert.throws(() => validateTestcasePath("script.sh"), /Only YAML and JSON/); });
+test("builds an argv array without shell interpolation", () => { assert.deepEqual(buildHrpArgs({ testcase:"cases/login.yaml", genHtmlReport:true, saveTests:true, continueOnFailure:false, httpStat:true }), ["run","cases/login.yaml","--log-json","--gen-html-report","--save-tests","--http-stat"]); });
+test("ignores unrecognized input flags", () => { assert.deepEqual(buildHrpArgs({ testcase:"case.json", arbitraryShell:"touch /tmp/pwned" }), ["run","case.json","--log-json"]); });
+test("resolves bundled macOS ARM64 runtime", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","darwin-arm64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp"); await writeFile(binary,"test"); await chmod(binary,0o755); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
+test("resolves bundled Windows executable name", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","win32-x64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp.exe"); await writeFile(binary,"test"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
+test("does not fall back to global hrp", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null); } finally { await rm(root,{recursive:true,force:true}); } });
+test("allows an explicit development override", async () => { assert.equal(await resolveHrpExecutable({env:{HRP_BIN:"/custom/dev/hrp"},resourcesPath:"/missing",platform:"linux",arch:"x64"}),"/custom/dev/hrp"); });
