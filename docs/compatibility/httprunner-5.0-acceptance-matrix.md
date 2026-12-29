@@ -61,7 +61,7 @@ The historical evidence rows below record earlier workflow snapshots and should 
 | Pinned HttpRunner runtime | Runtime manifest signature, version/source-commit pinning, binary integrity and startup are exercised by the native workflow. | PASS (Windows) / PARTIAL (macOS) | Complete macOS native run and all supported architecture runtime checks. |
 | CLI command discovery | The native script checks root help, each public root command's help, `convert` and `run` option markers, `pytest`/`report`/`server`/MCP help, and device-independent `adb`/`ios` subcommand help (14 mobile help cases). It also generates bash/zsh/fish completion scripts. | PARTIAL | Help discovery is not behavioral parity: execute each command's meaningful paths, verify exit codes/stdout/stderr, filesystem side effects, cancellation and environment handling; test generated completion scripts in real shells. |
 | `run` CLI flags | Help acceptance checks representative flags: failure handling, request-log suppression, HTTP statistics, plugin logs, proxy, saved tests, HTML report, case timeout, MCP config and popup handler. | PARTIAL | Build a golden flag matrix from the pinned CLI and exercise every supported flag, incompatible combinations and error cases. |
-| `convert` CLI | Help checks JSON/YAML/HAR/Postman/cURL input and JSON/YAML/Pytest output options. Real JSON/YAML conversion round trips are included in the native script. | PARTIAL | Exercise every advertised input/output pair with fixtures, invalid input, output paths and preservation assertions. |
+| `convert` CLI | The native script has real conversion and generated-test execution fixtures for JSON, YAML, HAR, Postman Collection v2.0/v2.1 and cURL. The explicit input/output coverage is recorded below. | PARTIAL | Run the native acceptance workflow on Windows and macOS, retain logs, and complete remaining CLI error/output-path and edge-case acceptance. |
 | Project scaffold | Real `startproject` invocation checks project metadata, default Python plugin, environment/configuration files and sample testcases. | PASS (Windows) | Complete overwrite/conflict and alternative scaffold-mode coverage on macOS and Windows. |
 | JSON testcase execution | Real hrp execution and workflow overlay validation are included. | PASS (Windows) | Expand syntax/schema edge cases and record parity against upstream fixtures. |
 | YAML testcase execution | Real hrp execution and YAML/JSON round-trip cases are included. | PASS (Windows) | Expand anchors, aliases, multiline values, invalid YAML and schema edge cases. |
@@ -79,6 +79,23 @@ The historical evidence rows below record earlier workflow snapshots and should 
 | WebSocket / UI automation / mobile automation / load testing | Upstream v5 includes broader capabilities, but the available evidence snapshot does not establish complete Harness workflows for these areas. | NOT_TESTED for full Harness parity | Decide and document Stage 1 scope, then add real end-to-end acceptance per supported capability. |
 | Complete CLI parity | Current script explicitly describes its help checks as discovery/representative checks, not full flag and exit-code parity. | NOT_TESTED | Release gate: complete golden command/flag/exit-code matrix. |
 | macOS native engine | Latest known native job was cancelled. | NOT_TESTED | Re-run native integration on macOS and retain logs/artifacts. |
+
+## Convert input/output coverage (script inventory)
+
+The table below is based on explicit calls and assertions in `scripts/runtime/verify-engine-integration.mjs`. “Fixture + execution” means the script invokes the pinned `hrp convert`, checks the generated artifact, and executes the generated testcase through the managed runtime (or managed pytest for Pytest output). This is source-level test coverage, not evidence that the latest commit's workflow has run successfully.
+
+| Input format | JSON output | YAML output | Pytest output |
+|---|---|---|---|
+| HttpRunner JSON | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
+| HttpRunner YAML | Fixture + execution | Not listed as a supported conversion path; same-format rewrite is not assumed | Fixture + managed pytest execution |
+| HAR | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
+| Postman Collection v2.1 | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
+| Postman Collection v2.0 | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
+| cURL | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
+
+Additional negative and operational cases include malformed JSON/YAML/HAR/Postman input, missing input/output paths, profile parsing failures, batch conversion, symlink handling, overwrite behavior and output-directory errors. HAR selection and multipart fidelity have separate fixtures.
+
+Acceptance remains PARTIAL until the native workflow has actually completed on supported platforms and its logs are reviewed. Do not treat source-level fixture presence, CLI help discovery, queued/pending jobs or missing workflow records as a passing runtime result.
 
 ## CLI discovery coverage (script inventory)
 
