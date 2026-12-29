@@ -43,3 +43,24 @@ test("run cleanup continues after failures and reports each non-ENOENT error", a
   ]);
   assert.deepEqual(errors, [["file", "file locked"], ["directory", "directory locked"]]);
 });
+
+test("aborted run still releases its registered temporary assets", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const removed = [];
+  const run = {
+    controller,
+    cleanupPaths: ["/tmp/cancelled-source.har"],
+    cleanupDirectories: ["/tmp/cancelled-upload-assets"],
+  };
+
+  await cleanupRunTemporaryAssets(run, {
+    unlinkFile: async value => removed.push(["file", value, controller.signal.aborted]),
+    removeDirectory: async value => removed.push(["directory", value, controller.signal.aborted]),
+  });
+
+  assert.deepEqual(removed, [
+    ["file", "/tmp/cancelled-source.har", true],
+    ["directory", "/tmp/cancelled-upload-assets", true],
+  ]);
+});
