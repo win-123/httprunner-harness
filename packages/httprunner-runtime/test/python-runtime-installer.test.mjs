@@ -106,6 +106,16 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
     assert.equal(result.executable, python);
     assert.ok(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip"));
     assert.equal(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip" && call.args.includes("--index-url")), false);
+    await writeFile(path.join(wheelhouse, wheelName), "tampered-wheel");
+    const tamperedManager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "tampered-user-data"),
+      platform: "darwin",
+      arch: "arm64",
+      bundledRuntimeDir: bundled,
+      wheelhouseDir: wheelhouse,
+      spawnImpl: () => { throw new Error("Python must not start with a modified wheel"); },
+    });
+    await assert.rejects(tamperedManager.initialize(), /wheel SHA-256 verification failed/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
