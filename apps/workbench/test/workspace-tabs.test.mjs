@@ -128,3 +128,16 @@ test("execution options are collapsed by default while logs stay visible", () =>
   assert.match(html, /\.execute-actions #run\{flex:1/);
   assert.match(html, /@media\(max-width:480px\)\{\.execute-actions/);
 });
+
+test("execution logs provide clear, auto-scroll and live result summary controls", () => {
+  assert.match(html, /id="logCount">0 条日志/);
+  assert.match(html, /id="logSummary" role="status" aria-live="polite"/);
+  assert.match(html, /id="logAutoScroll" type="checkbox" checked/);
+  assert.match(html, /id="clearLogs">清空日志/);
+  assert.match(html, /id="logs" role="log"/);
+  assert.match(workbench, /function resetLogView\(/);
+  assert.match(workbench, /if\(\$\("logAutoScroll"\)\.checked\)\$\("logs"\)\.scrollTop/);
+  assert.match(workbench, /logEntryCount\+\+" 条日志"/);
+  assert.match(workbench, /耗时 \+elapsedSeconds\+" 秒"/);
+  assert.match(workbench, /item\.status==="cancelled"\?"已停止"/);
+});
