@@ -40,7 +40,7 @@ import { summarizeDeviceConnection, reconcileSelectedDevice, markDeviceListStale
 import { getUixtToolFailure } from "./uixt-result.mjs";
 import { classifyUixtFailure, getUixtRecoveryHint } from "./uixt-operation.mjs";
 import { createPersistentUixtRequestGuard } from "./uixt-request-guard-store.mjs";
-import { recoverInterruptedUixtWorkflowHistory } from "./uixt-workflow-startup-recovery.mjs";
+import { recoverInterruptedUixtWorkflowHistory, registerHistoricalUixtWorkflowForRecovery } from "./uixt-workflow-startup-recovery.mjs";
 import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
@@ -1722,10 +1722,8 @@ const server = http.createServer(async (req, res) => {
           const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: binding.device, policy: uixtPolicy });
           if (!preconditions.allowed) return json(res, 409, { error: preconditions.issues.map(issue => issue.message).join(" ") });
         }
-        if (historical.status === "interrupted") {
-          const restored = await uixtWorkflowManager.restoreInterrupted(historical);
-          if (!restored) return json(res, 409, { error: "工作流包含不可安全重放的步骤，已阻止恢复。" });
-        }
+        const restored = await registerHistoricalUixtWorkflowForRecovery(uixtWorkflowManager, historical);
+        if (!restored) return json(res, 409, { error: "工作流包含不可安全重放的步骤，已阻止恢复。" });
         const resumed = await uixtWorkflowManager.resume(id);
         return resumed ? json(res, 202, { workflow: resumed }) : json(res, 409, { error: "工作流恢复未能启动。" });
       }
