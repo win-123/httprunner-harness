@@ -69,6 +69,8 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-integration-"));
   let initialized = 0;
   let receivedArgs;
+  let markSpawned;
+  const spawned = new Promise(resolve => { markSpawned = resolve; });
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
@@ -83,7 +85,7 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
     await writeFile(path.join(root, "cases", "case.yaml"), "teststeps: []\\n");
     const engine = new HttpRunnerEngineService({
       runtimeManager: {
-        spawnHrp: async args => { receivedArgs = args; return child; },
+        spawnHrp: async args => { receivedArgs = args; markSpawned(); return child; },
       },
       pythonRuntimeManager: {
         initialize: async () => {
@@ -94,7 +96,7 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
       requiresPythonRuntime: requiresPythonRuntimeForRun,
     });
     const execution = engine.executeCommand("run", ["cases/case.yaml"], { cwd: root });
-    await new Promise(resolve => setImmediate(resolve));
+    await spawned;
     assert.deepEqual(receivedArgs, ["run", "cases/case.yaml"]);
     assert.equal(initialized, 0);
     child.emit("close", 0, null);
@@ -141,7 +143,7 @@ test("connects debugtalk.py detection to bundled Python initialization and HttpR
       requiresPythonRuntime: requiresPythonRuntimeForRun,
     });
     const execution = engine.executeCommand("run", ["cases/case.yaml"], { cwd: root });
-    await new Promise(resolve => setImmediate(resolve));
+    await spawned;
     assert.equal(initialized, 1);
     assert.deepEqual(receivedArgs, ["--venv", "/app/runtime/python-venv", "run", "cases/case.yaml"]);
     child.emit("close", 0, null);
