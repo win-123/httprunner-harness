@@ -83,11 +83,11 @@ jobs:
           persist-credentials: false
         if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' && vars.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' && vars.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
         with:
           node-version: '24.22.3'
       - name: Verify published runtime against desktop trust anchor
-        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+        if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' && vars.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
         env:
           HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY }}
           HTTPRUNNER_RUNTIME_MANIFEST_URL: https://github.com/win-123/httprunner-harness/releases/download/httprunner-runtime-latest/manifest.json
@@ -99,7 +99,7 @@ jobs:
 
   package:
     name: Package ${{ matrix.platform }}
-    if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
+    if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' && vars.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
     needs: [validate, runtime-signing-readiness]
     strategy:
       fail-fast: false
