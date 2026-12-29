@@ -34,7 +34,7 @@ Extend DeepSeek Harness through documented packages, plugin registrations, and s
 
 ## HttpRunner integration
 
-Treat the bundled HttpRunner 5.0 executable as an independently versioned executable. The httprunner-harness adapter is responsible for:
+Treat the bundled HttpRunner v5 Go executable as an independently versioned executable. Its immutable source commit is recorded in `runtime.lock.json`; do not silently substitute v4 binaries. The httprunner-harness adapter is responsible for:
 - locating and validating the configured executable;
 - starting and supervising supported CLI/MCP processes;
 - discovering MCP tools and schemas rather than assuming a static tool inventory;
