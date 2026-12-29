@@ -13,7 +13,21 @@ permissions:
   contents: read
 
 jobs:
+  validate-source:
+    name: Validate source and runtime resolver
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run unit and structure checks
+        run: |
+          npm test
+          npm run check
+
   build:
+    needs: validate-source
     name: Build hrp for ${{ matrix.runtime }}
     runs-on: ubuntu-latest
     strategy:
