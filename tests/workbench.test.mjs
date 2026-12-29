@@ -47,7 +47,7 @@ test("rejects a checksum manifest naming a different binary", async () => {
     await chmod(binary,0o755);
     await writeRuntimeMetadata(dir,binary,"darwin","arm64","hrp");
     const checksumPath=path.join(dir,"SHA256SUMS");
-    const checksum=(await (await import("node:fs/promises")).readFile(checksumPath,"utf8")).replace("  hrp\\n","  another-binary\\n");
+    const checksum=(await (await import("node:fs/promises")).readFile(checksumPath,"utf8")).replace("  hrp\n","  another-binary\n");
     await writeFile(checksumPath,checksum);
     assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null);
   } finally { await rm(root,{recursive:true,force:true}); }
