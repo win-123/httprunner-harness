@@ -115,6 +115,7 @@ test("shutdown cancellation persistence failure still waits for an uncertain in-
 test("shutdown gate prevents queued device work from starting when cancellation persistence fails", async () => {
   let releaseFirst;
   const executions = [];
+  let secondId = null;
   const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
   const manager = createUixtWorkflowManager({
     maxConcurrentDevices: 1,
@@ -124,7 +125,7 @@ test("shutdown gate prevents queued device work from starting when cancellation 
       return { ok: true };
     },
     persist: async workflow => {
-      if (workflow.id === second.id && workflow.status === "cancelled") throw new Error("history storage unavailable");
+      if (workflow.id === secondId && workflow.status === "cancelled") throw new Error("history storage unavailable");
     },
   });
   const device = { platform: "android", serial: "shared-device" };
@@ -132,6 +133,7 @@ test("shutdown gate prevents queued device work from starting when cancellation 
   for (let attempt = 0; attempt < 50 && !releaseFirst; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(typeof releaseFirst, "function", "the first workflow must hold the device lock");
   const second = await manager.start({ steps: [{ id: "second", toolName: "tap", device }] });
+  secondId = second.id;
   for (let attempt = 0; attempt < 50 && manager.getCapacity().queuedDeviceOperations !== 1; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
   assert.equal(manager.getCapacity().queuedDeviceOperations, 1, "the second workflow must be waiting for the device lock");
 
