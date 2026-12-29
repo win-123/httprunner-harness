@@ -21,7 +21,7 @@ export function createProjectPythonEnvironmentAccessors({
   async function getForPythonExecution() {
     if (installedManager) return installedManager;
     const python = await getPythonRuntimeManager().initialize();
-    if (!python || typeof python.executable !== "string" || !path.isAbsolute(python.executable)) {
+    if (!python || typeof python.executable !== "string" || !pathApi.isAbsolute(python.executable)) {
       throw new Error("Managed Python initialization returned an invalid executable path.");
     }
     installedManager = create(python.executable);
