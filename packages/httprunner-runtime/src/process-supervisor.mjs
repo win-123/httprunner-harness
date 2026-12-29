@@ -44,7 +44,7 @@ async function stopChild(force=false){
   return new Promise(resolve=>{
    let settled=false,forced=false,timer;
    const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
-   const timer=setTimeout(()=>{
+   timer=setTimeout(()=>{
     if(forced){finish(false);return;}
     forced=true;
     try{guard.kill();}catch{}
