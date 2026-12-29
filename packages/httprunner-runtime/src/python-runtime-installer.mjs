@@ -215,16 +215,16 @@ export class PythonRuntimeManager {
     const installedPaths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
     if (this.bundledRuntimeDir) {
       let runtimeMetadata;
-      let executableInfo;
+      let executableBytes;
       try {
         runtimeMetadata = JSON.parse(await readFile(path.join(this.bundledRuntimeDir, "runtime.json"), "utf8"));
-        // CPython distributions may expose python3 as an internal symlink to
-        // the versioned executable. Resolve it, but never permit escape from
-        // the packaged managed-runtime directory.
-        var executableBytes = await readBundledExecutable(installedPaths.root, installedPaths.executable);
       } catch (error) {
-        throw new Error(`Bundled CPython runtime metadata or executable is missing at ${this.bundledRuntimeDir}.`, { cause: error });
+        throw new Error(`Bundled CPython runtime metadata is missing or invalid at ${this.bundledRuntimeDir}.`, { cause: error });
       }
+      // CPython distributions may expose python3 as an internal symlink to
+      // the versioned executable. Resolve it, but never permit escape from
+      // the packaged managed-runtime directory.
+      executableBytes = await readBundledExecutable(installedPaths.root, installedPaths.executable);
       if (!runtimeMetadata || typeof runtimeMetadata !== "object" || Array.isArray(runtimeMetadata) ||
           runtimeMetadata.runtime !== "CPython" ||
           runtimeMetadata.version !== artifact.version ||
