@@ -62,6 +62,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   const lockedDevices = new Set();
   let globalLocked = false;
   let active = 0;
+  let shuttingDown = false;
 
   function snapshot(workflow) {
     return sanitizeWorkflowSnapshot(workflow);
@@ -87,6 +88,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       } else {
         index += 1;
       }
+    }
+    if (shuttingDown) {
+      while (queue.length) queue.shift().resolve(() => {});
+      return;
     }
     for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
       const task = queue[index];
@@ -116,13 +121,14 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
 
   function acquire(device, workflow) {
     return new Promise(resolve => {
+      if (shuttingDown) { resolve(() => {}); return; }
       queue.push({ deviceKey: DEVICE_KEY(device), workflow, resolve });
       drain();
     });
   }
 
   async function waitUntilRunnable(workflow) {
-    while (workflow.pauseRequested && !workflow.cancelRequested) {
+    while (workflow.pauseRequested && !workflow.cancelRequested && !shuttingDown) {
       workflow.status = "paused";
       await save(workflow);
       await new Promise(resolve => { resumeWaiters.set(workflow.id, resolve); });
@@ -131,7 +137,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   async function waitUntilRunnableWithDeviceLock(workflow, release, device) {
-    while (workflow.pauseRequested && !workflow.cancelRequested) {
+    while (workflow.pauseRequested && !workflow.cancelRequested && !shuttingDown) {
       // A paused workflow must not retain a device/global lock while waiting
       // for a user resume action; otherwise it can block unrelated workflows.
       release();
@@ -149,19 +155,21 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     for (let index = 0; index < workflow.steps.length; index += 1) {
       const step = workflow.steps[index];
       if (step.status === "succeeded") continue;
+      if (shuttingDown) break;
       await waitUntilRunnable(workflow);
-      if (workflow.cancelRequested) break;
+      if (shuttingDown || workflow.cancelRequested) break;
       let release = await acquire(step.device, workflow);
       try {
+        if (shuttingDown) break;
         release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
-        if (workflow.cancelRequested) break;
+        if (shuttingDown || workflow.cancelRequested) break;
         workflow.currentStepId = step.id;
         workflow.status = "running";
         step.status = "running";
         step.startedAt = new Date().toISOString();
         await save(workflow);
         release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
-        if (workflow.cancelRequested) break;
+        if (shuttingDown || workflow.cancelRequested) break;
         try {
           const result = await executeStep(structuredClone(step), structuredClone(workflow));
           step.result = result == null ? null : result;
@@ -195,7 +203,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     await waitUntilRunnable(workflow);
     workflow.currentStepId = null;
     workflow.finishedAt = new Date().toISOString();
-    workflow.status = workflow.cancelRequested ? "cancelled" : "succeeded";
+    workflow.status = (shuttingDown || workflow.cancelRequested) ? "cancelled" : "succeeded";
     workflow.error = null;
     await save(workflow);
     return snapshot(workflow);
@@ -245,7 +253,18 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   return {
+    beginShutdown() {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      for (const wake of resumeWaiters.values()) wake();
+      drain();
+    },
     async start(input) {
+      if (shuttingDown) {
+        const error = new Error("UIXT workflow manager is shutting down.");
+        error.statusCode = 503;
+        throw error;
+      }
       const validated = validateUixtWorkflow(input);
       if (!validated.valid) {
         const error = new Error(validated.error);
