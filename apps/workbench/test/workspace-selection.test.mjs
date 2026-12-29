@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { getWorkspace, setWorkspace } from "../src/server.mjs";
@@ -11,10 +11,7 @@ test("switching projects updates the active workspace and embedded-runtime envir
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "httprunner-workspace-selection-"));
   const projectA = path.join(temporaryRoot, "project-a");
   const projectB = path.join(temporaryRoot, "project-b");
-  await Promise.all([
-    (async () => { const { mkdir } = await import("node:fs/promises"); await mkdir(projectA); })(),
-    (async () => { const { mkdir } = await import("node:fs/promises"); await mkdir(projectB); })(),
-  ]);
+  await Promise.all([mkdir(projectA), mkdir(projectB)]);
 
   try {
     assert.deepEqual(await setWorkspace(projectA), { workspace: projectA });
