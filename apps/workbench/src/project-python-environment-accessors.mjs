@@ -1,0 +1,45 @@
+import path from "node:path";
+import { ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
+
+export function createProjectPythonEnvironmentAccessors({
+  appDataDir,
+  getPythonRuntimeManager,
+  platform = process.platform,
+  createManager = options => new ProjectPythonEnvironmentManager(options),
+} = {}) {
+  if (typeof appDataDir !== "string" || !path.isAbsolute(appDataDir)) {
+    throw new TypeError("An absolute application data directory is required.");
+  }
+  if (typeof getPythonRuntimeManager !== "function") {
+    throw new TypeError("A managed Python runtime manager factory is required.");
+  }
+
+  let installedManager = null;
+  const create = pythonExecutable => createManager({ appDataDir, pythonExecutable, platform });
+
+  async function getForPythonExecution() {
+    if (installedManager) return installedManager;
+    const python = await getPythonRuntimeManager().initialize();
+    if (!python || typeof python.executable !== "string" || !path.isAbsolute(python.executable)) {
+      throw new Error("Managed Python initialization returned an invalid executable path.");
+    }
+    installedManager = create(python.executable);
+    return installedManager;
+  }
+
+  function getForReadOnlyOperations() {
+    if (installedManager) return installedManager;
+    // resolve/list/cleanup never launch Python. Give the manager a deterministic
+    // absolute placeholder path so inspecting dependency status cannot trigger
+    // a runtime download, extraction, venv creation, or pip invocation.
+    const executableRelative = platform === "win32"
+      ? path.join("python", "python.exe")
+      : path.join("python", "bin", "python3");
+    const deferredExecutable = path.join(
+      appDataDir, "runtime", "python-runtime", "3.11.18", executableRelative,
+    );
+    return create(deferredExecutable);
+  }
+
+  return Object.freeze({ getForPythonExecution, getForReadOnlyOperations });
+}
