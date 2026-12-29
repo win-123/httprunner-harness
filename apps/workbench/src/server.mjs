@@ -147,6 +147,9 @@ function getRuntimeManager() {
   if (!runtimeManager) runtimeManager = createHttpRunnerRuntimeManager({
     manifestUrl: process.env.HTTPRUNNER_RUNTIME_MANIFEST_URL,
     publicKeyPem: process.env.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY,
+    // A bundled Windows ARM64 app executes the x64 HttpRunner binary via OS
+    // emulation. Validate its runtime.json against the binary target.
+    arch: process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_ARCH || process.arch,
     onProgress: progress => console.log("[HttpRunner runtime]", JSON.stringify(progress)),
   });
   return runtimeManager;
