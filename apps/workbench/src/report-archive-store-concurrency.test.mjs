@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename as renameFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -113,4 +113,53 @@ test("corrupt locks fail closed and a leftover reclaim marker requires manual re
     }),
   ]);
   assert.equal(cases.length, 2);
+});
+
+
+test("quarantine continues after one archive move fails and reports partial results", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-archive-quarantine-"));
+  const originalA = "corrupt archive A";
+  const originalB = "corrupt archive B";
+  const shaA = digest("expected archive A");
+  const shaB = digest("expected archive B");
+  const sourceA = path.join(root, shaA.slice(0, 2), shaA + ".report");
+  const sourceB = path.join(root, shaB.slice(0, 2), shaB + ".report");
+  const store = createReportArchiveStore({
+    root,
+    quarantineRename: async (source, destination) => {
+      if (source === sourceA) {
+        const error = new Error("simulated quarantine move failure");
+        error.code = "EACCES";
+        throw error;
+      }
+      return renameFile(source, destination);
+    },
+  });
+  try {
+    await store.initialize();
+    await Promise.all([
+      mkdir(path.dirname(sourceA), { recursive: true }),
+      mkdir(path.dirname(sourceB), { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(sourceA, originalA),
+      writeFile(sourceB, originalB),
+    ]);
+
+    const result = await store.quarantineCorrupt();
+
+    assert.equal(result.status, "partial");
+    assert.deepEqual(result.failed.map(item => item.sha256), [shaA]);
+    assert.equal(result.failed[0].code, "EACCES");
+    assert.equal(result.quarantined.find(item => item.sha256 === shaA).moved, false);
+    assert.equal(result.quarantined.find(item => item.sha256 === shaB).moved, true);
+    assert.equal(await import("node:fs/promises").then(fs => fs.readFile(sourceA, "utf8")), originalA);
+    await assert.rejects(
+      () => import("node:fs/promises").then(fs => fs.stat(sourceB)),
+      error => error.code === "ENOENT",
+    );
+    assert.equal(result.usedBytes, Buffer.byteLength(originalA));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
