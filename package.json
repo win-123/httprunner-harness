@@ -14,7 +14,6 @@
   "scripts": {
     "check": "node scripts/check-structure.mjs",
     "test": "node --test",
-    "workbench": "node apps/workbench/src/server.mjs",
-    "runtime:build": "node scripts/build-httprunner-runtime.mjs"
+    "workbench": "node apps/workbench/src/server.mjs"
   }
 }
