@@ -21,3 +21,18 @@ export async function recoverInterruptedUixtWorkflowHistory(history, { save, onE
   }
   return result;
 }
+
+
+export async function registerHistoricalUixtWorkflowForRecovery(manager, storedWorkflow) {
+  if (!manager || typeof manager.get !== "function" || typeof manager.restoreInterrupted !== "function"
+    || !storedWorkflow || typeof storedWorkflow.id !== "string") return null;
+  const registered = manager.get(storedWorkflow.id);
+  if (registered) return registered;
+  if (!["interrupted", "paused"].includes(storedWorkflow.status)) return null;
+  // A paused historical snapshot may be the result of a failed startup save.
+  // Route it through the same validation and durable migration as interrupted data.
+  const candidate = storedWorkflow.status === "paused"
+    ? { ...structuredClone(storedWorkflow), status: "interrupted" }
+    : storedWorkflow;
+  return manager.restoreInterrupted(candidate);
+}
