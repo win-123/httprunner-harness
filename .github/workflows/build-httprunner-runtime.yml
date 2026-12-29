@@ -28,6 +28,7 @@ jobs:
 
   build:
     needs: validate-source
+    timeout-minutes: 45
     name: Build hrp for ${{ matrix.runtime }}
     runs-on: ubuntu-latest
     strategy:
@@ -65,7 +66,8 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.23.7'
-          cache: false
+          cache: true
+          cache-dependency-path: upstream-httprunner/go.sum
 
       - name: Build hrp
         shell: bash
