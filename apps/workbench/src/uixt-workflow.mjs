@@ -56,6 +56,8 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   const workflows = new Map();
   const promises = new Map();
   const resumeWaiters = new Map();
+  const restoring = new Set();
+  const verifying = new Set();
   const queue = [];
   const lockedDevices = new Set();
   let globalLocked = false;
@@ -260,30 +262,39 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     },
     async restoreInterrupted(storedWorkflow) {
       if (!storedWorkflow || typeof storedWorkflow.id !== "string" || storedWorkflow.status !== "interrupted"
-        || !Array.isArray(storedWorkflow.steps) || workflows.has(storedWorkflow.id)) return null;
+        || !Array.isArray(storedWorkflow.steps) || workflows.has(storedWorkflow.id)
+        || restoring.has(storedWorkflow.id)) return null;
       if (storedWorkflow.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
-      const workflow = structuredClone(storedWorkflow);
-      for (const step of workflow.steps) {
-        if (step.status === "verified_not_applied") {
-          step.status = "pending";
-          step.startedAt = null;
-          step.finishedAt = null;
-          step.durationMs = null;
-          step.result = null;
-          step.error = null;
+      const id = storedWorkflow.id;
+      // Reserve synchronously before the first await so concurrent recovery
+      // requests cannot both persist and register the same workflow.
+      restoring.add(id);
+      try {
+        const workflow = structuredClone(storedWorkflow);
+        for (const step of workflow.steps) {
+          if (step.status === "verified_not_applied") {
+            step.status = "pending";
+            step.startedAt = null;
+            step.finishedAt = null;
+            step.durationMs = null;
+            step.result = null;
+            step.error = null;
+          }
         }
+        workflow.status = "paused";
+        workflow.pauseRequested = false;
+        workflow.cancelRequested = false;
+        workflow.currentStepId = null;
+        workflow.finishedAt = null;
+        workflow.error = null;
+        // Make the safe, paused recovery candidate durable before exposing it.
+        // If this write fails, the original interrupted record remains retryable.
+        await save(workflow);
+        workflows.set(id, workflow);
+        return snapshot(workflow);
+      } finally {
+        restoring.delete(id);
       }
-      workflow.status = "paused";
-      workflow.pauseRequested = false;
-      workflow.cancelRequested = false;
-      workflow.currentStepId = null;
-      workflow.finishedAt = null;
-      workflow.error = null;
-      // Make the safe, paused recovery candidate durable before exposing it.
-      // If this write fails, the original interrupted record remains retryable.
-      await save(workflow);
-      workflows.set(workflow.id, workflow);
-      return snapshot(workflow);
     },
     get(id) {
       const workflow = workflows.get(id);
@@ -346,7 +357,12 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       const current = workflows.get(id);
       const currentStep = current?.steps.find(item => item.id === stepId);
       if (!current || current.status !== "verification_required" || currentStep?.status !== "verification_required"
-        || !["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(decision)) return null;
+        || !["confirmed_succeeded", "confirmed_not_applied", "unresolved"].includes(decision)
+        || verifying.has(id)) return null;
+      // Reserve the workflow before persistence; competing decisions must not
+      // overwrite one another or launch duplicate recovery runs.
+      verifying.add(id);
+      try {
       // Persist a candidate first. A failed write must leave the in-memory
       // workflow awaiting verification so the same decision can be retried.
       const workflow = structuredClone(current);
@@ -378,6 +394,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflows.set(id, workflow);
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
+      } finally {
+        verifying.delete(id);
+      }
     },
     async cancel(id) {
       const workflow = workflows.get(id);
