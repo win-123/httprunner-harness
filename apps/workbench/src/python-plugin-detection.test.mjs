@@ -101,6 +101,8 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
     assert.equal(initialized, 0);
     child.stdout.end();
     child.stderr.end();
+    child.stdout.end();
+    child.stderr.end();
     child.emit("close", 0, null);
     assert.equal((await execution).status, "succeeded");
   } finally {
@@ -115,6 +117,8 @@ test("connects debugtalk.py detection to bundled Python initialization and HttpR
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-integration-"));
   let initialized = 0;
   let receivedArgs;
+  let markSpawned;
+  const spawned = new Promise(resolve => { markSpawned = resolve; });
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
