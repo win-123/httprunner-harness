@@ -1478,6 +1478,50 @@ test("independent process supervisor terminates HttpRunner descendants when its 
 });
 
 
+test("supervisor cleans up descendants after HttpRunner exits naturally", { skip: process.platform === "win32" }, async () => {
+ const {fork}=await import("node:child_process");
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-process-tree-natural-exit-"));
+ const supervisorPath=new URL("../src/process-supervisor.mjs",import.meta.url);
+ const grandchildPidFile=path.join(root,"grandchild.pid");
+ let supervisor,grandchildPid;
+ try{
+  const leasePath=path.join(root,".lease-natural-exit-test");
+  await writeFile(leasePath,JSON.stringify({state:"starting"}));
+  supervisor=fork(supervisorPath,[],{
+   execPath:process.execPath,env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},
+   stdio:["pipe","pipe","pipe","ipc"],
+  });
+  const exited=new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("supervisor child exit timed out")),5000);
+   supervisor.on("message",message=>{
+    if(message?.type==="exit"){clearTimeout(timer);resolve(message);}
+    if(message?.type==="error"){clearTimeout(timer);reject(new Error(message.message));}
+   });
+   supervisor.once("error",error=>{clearTimeout(timer);reject(error);});
+  });
+  const script=[
+   'const {spawn}=require("node:child_process");',
+   'const fs=require("node:fs");',
+   'const grandchild=spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});',
+   'fs.writeFileSync(process.env.GRANDCHILD_PID_FILE,String(grandchild.pid));',
+   'setTimeout(()=>process.exit(0),100);',
+  ].join("");
+  supervisor.send({
+   type:"start",executable:process.execPath,args:["-e",script],cwd:root,
+   env:{...process.env,GRANDCHILD_PID_FILE:grandchildPidFile},leasePath,
+  });
+  await exited;
+  grandchildPid=Number(await readFile(grandchildPidFile,"utf8"));
+  assert.ok(grandchildPid>0,"HttpRunner child must start a descendant before exiting");
+  await waitForPidExit(grandchildPid);
+ }finally{
+  if(supervisor&&supervisor.exitCode===null){try{supervisor.kill("SIGKILL");}catch{}}
+  if(grandchildPid){try{process.kill(grandchildPid,"SIGKILL");}catch{}}
+  await rm(root,{recursive:true,force:true});
+ }
+});
+
+
 test("propagates nonzero HttpRunner child exit codes through the supervisor", { skip: process.platform === "win32" }, async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-supervisor-exit-code-"));
  try {
