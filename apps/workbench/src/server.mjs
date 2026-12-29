@@ -14,6 +14,7 @@ import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
+import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -1109,8 +1110,14 @@ async function finishRun(run, code, signal) {
 
 async function finishRunUnlocked(run, code, signal) {
   if (run.finishedAt) return;
-  for (const temporaryPath of run.cleanupPaths || []) { try { await unlink(temporaryPath); } catch (error) { if (error.code !== "ENOENT") publish(run, "error", { message: "临时 HAR 清理失败：" + error.message, code: "HAR_TEMP_CLEANUP_FAILED" }); } }
-  for (const temporaryDirectory of run.cleanupDirectories || []) { try { await rm(temporaryDirectory, { recursive: true, force: true }); } catch (error) { publish(run, "error", { message: "HAR multipart 临时文件清理失败：" + error.message, code: "HAR_MULTIPART_TEMP_CLEANUP_FAILED" }); } }
+  await cleanupRunTemporaryAssets(run, {
+    unlinkFile: unlink,
+    removeDirectory: rm,
+    onCleanupError: (kind, error) => publish(run, "error", {
+      message: (kind === "file" ? "临时 HAR 清理失败：" : "HAR multipart 临时文件清理失败：") + error.message,
+      code: kind === "file" ? "HAR_TEMP_CLEANUP_FAILED" : "HAR_MULTIPART_TEMP_CLEANUP_FAILED",
+    }),
+  });
   run.output = run.events.filter(event => event.type === "log").map(event => event.stream === "stderr" ? "[stderr] " + event.text : event.text).join("").slice(-12000);
   run.resultSummary = summarizeExecutionResult(run.output);
   if (run.command === "boom") run.performanceSummary = parseBoomerOutput(run.output);
