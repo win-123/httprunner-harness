@@ -479,7 +479,7 @@ function renderHistory(runs,archiveUsage=null){
         const sourceLink=item.querySelector('[data-action="view-testcase-source"]');
         if(sourceLink){
           const locate=document.createElement("button");locate.type="button";locate.className="secondary";locate.textContent="查看本次执行的用例源码";
-          locate.addEventListener("click",()=>{sourceLink.click();requestAnimationFrame(()=>item.querySelector("pre.mcp-output")?.scrollIntoView({behavior:"smooth",block:"center"}));});
+          locate.addEventListener("click",()=>{if(sourceLink.isConnected)sourceLink.click();requestAnimationFrame(()=>item.querySelector('[data-action="testcase-source-panel"]')?.scrollIntoView({behavior:"smooth",block:"center"}));});
           step.append(locate);
         }else{
           const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="本次执行未保存可供查看的用例源码快照。";step.append(unavailable);
@@ -649,7 +649,7 @@ function renderHistory(runs,archiveUsage=null){
         try{
           const response=await fetch("/api/runs/"+encodeURIComponent(run.id)+"/testcase-source");
           const data=await response.json();if(!response.ok)throw new Error(data.error||"读取历史用例快照失败");
-          const panel=document.createElement("details");panel.open=true;
+          const panel=document.createElement("details");panel.dataset.action="testcase-source-panel";panel.open=true;
           const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
           const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\n"+data.snapshot;panel.append(source);
           if(data.current!==null){
