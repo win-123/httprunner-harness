@@ -41,7 +41,7 @@ export async function resolveHrpExecutable({
     if (manifest.engine !== "HttpRunner" ||
         manifest.module !== "github.com/httprunner/httprunner/v5" ||
         manifest.sourceCommit !== "47996ed22fb19dd911e382002cceb898a2897f06" ||
-        manifest.goos !== platform || manifest.goarch !== (arch === "x64" ? "amd64" : arch) ||
+        manifest.goos !== (platform === "win32" ? "windows" : platform) || manifest.goarch !== (arch === "x64" ? "amd64" : arch) ||
         manifest.binary !== binaryName || !/^[a-f0-9]{64}$/.test(expectedHash) ||
         actualHash !== expectedHash) return null;
     return bundled;
