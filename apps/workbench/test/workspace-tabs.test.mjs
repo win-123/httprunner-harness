@@ -155,5 +155,5 @@ test("latest execution summary exposes report and failure-detail shortcuts", () 
 test("starting another run clears stale result shortcuts without changing task behavior", () => {
   assert.match(workbench, /resultLinks\.replaceChildren\(\);resultLinks\.hidden=true/);
   assert.match(workbench, /resetLogView\("正在启动用例："/);
-  assert.match(workbench, /fetch\("/api\/runs\/"+encodeURIComponent\(runId\)\+"\/cancel"/);
+  assert.ok(workbench.includes('fetch(`/api/runs/${active}/cancel`,{method:"POST"})'));
 });
