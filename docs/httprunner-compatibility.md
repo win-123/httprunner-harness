@@ -25,13 +25,6 @@ The exact feature set depends on the pinned HttpRunner version and installed opt
 - This is a pinned v5 source snapshot, not a published v5.0 release; the public Releases page currently lists v4.3.6 as its latest formal release.
 - The Go-based `hrp run`, converters, browser/UI automation, and MCP commands do not require a user-installed Go or Python runtime. The optional `pytest` compatibility command invokes the Python ecosystem and is not a prerequisite for the Go execution path.
 
-## Pinned upstream source
-
-- Official repository: `https://github.com/httprunner/httprunner`.
-- Immutable source commit: `47996ed22fb19dd911e382002cceb898a2897f06`, recorded in `runtime.lock.json`.
-- This is a pinned v5 Go source snapshot, not a published v5.0 release. The public Releases page currently lists v4.3.6 as the latest formal release.
-- The Go-based API/UI execution, conversion, and MCP commands do not require end users to install Go or Python. The optional `pytest` compatibility command invokes the Python ecosystem; it is not a prerequisite for the Go execution path.
-
 ## Runtime integrity
 
 At startup the workbench validates the bundled executable against its runtime manifest and SHA-256 checksum. A missing, mismatched, or modified binary is treated as unavailable; it is never silently replaced by a global `hrp` command. `HRP_BIN` remains an explicit development-only override.
@@ -47,6 +40,12 @@ At startup the workbench validates the bundled executable against its runtime ma
 - Apply timeouts and cancellation; report when an upstream operation cannot be interrupted.
 - Return links/paths to native HttpRunner reports and artifacts.
 - Keep CLI and CI flows independent of the desktop app.
+
+## Current implementation and acceptance status
+
+- Implemented: local workbench `hrp run` execution, YAML/JSON file discovery, JSON log mode, HTML report and run option flags, live stdout/stderr streaming, cancellation endpoint, and runtime SHA-256 validation.
+- CI acceptance: unit/structure checks and cross-platform Go binary builds. A local HTTP server smoke test now exercises both YAML and JSON API testcases against the Linux Go binary; its result is tracked in the runtime workflow.
+- Not yet accepted: Windows/macOS native execution, full UI/browser/mobile/performance workflows, HAR request filtering before conversion, MCP tool discovery/invocation from the Workbench, and desktop installer embedding.
 
 ## Compatibility test matrix
 
