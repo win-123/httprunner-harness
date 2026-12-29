@@ -75,8 +75,15 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   function drain() {
-    for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
+    for (let index = 0; index < queue.length;) {
       const task = queue[index];
+      // Drop queued work as soon as its workflow is paused or cancelled.
+      if (task.workflow.pauseRequested || task.workflow.cancelRequested) {
+        queue.splice(index, 1);
+        task.resolve(() => {});
+        continue;
+      }
+      if (active >= maxConcurrentDevices) break;
       if (globalLocked) break;
       if (task.deviceKey === "global") {
         if (active > 0) break;
@@ -98,9 +105,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     }
   }
 
-  function acquire(device) {
+  function acquire(device, workflow) {
     return new Promise(resolve => {
-      queue.push({ deviceKey: DEVICE_KEY(device), resolve });
+      queue.push({ deviceKey: DEVICE_KEY(device), workflow, resolve });
       drain();
     });
   }
