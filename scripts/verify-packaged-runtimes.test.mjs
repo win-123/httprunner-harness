@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { verifyPackagedRuntimes } from "./verify-packaged-runtimes.mjs";
 
 const host = process.platform === "win32" ? "win32" : "darwin";
@@ -65,6 +65,35 @@ test("packaged runtime verifier accepts complete Windows or universal macOS reso
     const result = await verifyPackagedRuntimes({ directory: root, targetPlatform: target, hostPlatform: host });
     assert.equal(result.targetPlatform, target);
     assert.ok(result.checkedFiles >= (host === "win32" ? 5 : 10));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("packaged runtime verifier accepts internal CPython symlinks but rejects escaping links", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-packaged-runtime-python-link-"));
+  try {
+    await fixture(root);
+    if (host === "win32") return;
+    const base = path.join(root, "managed-python", "x64");
+    const bin = path.join(base, "python", "bin");
+    const entry = path.join(bin, "python3");
+    const targetFile = path.join(bin, "python3.11");
+    const bytes = "packaged-python-x64";
+    await rm(entry);
+    await writeFile(targetFile, bytes);
+    await symlink("python3.11", entry);
+    let result = await verifyPackagedRuntimes({ directory: root, targetPlatform: target, hostPlatform: host });
+    assert.equal(result.targetPlatform, target);
+
+    const outside = path.join(root, "outside-python");
+    await writeFile(outside, bytes);
+    await rm(entry);
+    await symlink(outside, entry);
+    await assert.rejects(
+      verifyPackagedRuntimes({ directory: root, targetPlatform: target, hostPlatform: host }),
+      /resolves outside its managed runtime directory/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
