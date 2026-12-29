@@ -2413,7 +2413,7 @@ if (agentPanel && window.httprunnerAgent) {
       (current+(event.key==="ArrowRight"?1:-1)+navigable.length)%navigable.length;
     navigable[next].button.focus();activate(navigable[next].id);
   });
-  let initial="execute";
+  let initial="project";
   try{const saved=sessionStorage.getItem("httprunner-workbench-tab");if(definitions.some(item=>item.id===saved))initial=saved}catch{}
   activate(initial);
   const shell=document.querySelector(".shell");
