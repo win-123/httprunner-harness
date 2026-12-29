@@ -17,16 +17,25 @@ export function createProjectPythonEnvironmentAccessors({
   }
 
   let installedManager = null;
+  let initialization = null;
   const create = pythonExecutable => createManager({ appDataDir, pythonExecutable, wheelhouseDir, platform });
 
   async function getForPythonExecution() {
     if (installedManager) return installedManager;
-    const python = await getPythonRuntimeManager().initialize();
-    if (!python || typeof python.executable !== "string" || !pathApi.isAbsolute(python.executable)) {
-      throw new Error("Managed Python initialization returned an invalid executable path.");
+    if (!initialization) {
+      initialization = (async () => {
+        const python = await getPythonRuntimeManager().initialize();
+        if (!python || typeof python.executable !== "string" || !pathApi.isAbsolute(python.executable)) {
+          throw new Error("Managed Python initialization returned an invalid executable path.");
+        }
+        installedManager = create(python.executable);
+        return installedManager;
+      })().catch(error => {
+        initialization = null;
+        throw error;
+      });
     }
-    installedManager = create(python.executable);
-    return installedManager;
+    return initialization;
   }
 
   function getWithoutPythonBootstrap() {
