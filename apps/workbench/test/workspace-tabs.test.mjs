@@ -8,7 +8,8 @@ const [html, workbench] = await Promise.all([
   readFile(new URL("apps/workbench/web/workbench.mjs", root), "utf8"),
 ]);
 
-const navIds = ["execute", "api", "convert", "workspace", "browser", "workflow", "services", "uixt", "python", "project", "plugins"];
+const primaryNavIds = ["execute", "api", "convert", "workspace"];
+const moreToolIds = ["browser", "workflow", "services", "uixt", "python", "project", "plugins"];
 const tabIds = ["project", "execute", "browser", "convert", "api", "workflow", "services", "uixt", "python", "workspace"];
 
 test("left sidebar is the primary navigation and groups common tasks first", () => {
@@ -17,11 +18,21 @@ test("left sidebar is the primary navigation and groups common tasks first", () 
   const nav = html.slice(start, html.indexOf("</nav>", start));
   assert.ok(nav.indexOf('data-workbench-target="execute"') < nav.indexOf('data-workbench-target="browser"'));
   assert.ok(nav.indexOf('data-workbench-target="workspace"') < nav.indexOf('data-workbench-target="plugins"'));
-  for (const id of navIds) {
-    assert.match(nav, new RegExp('data-workbench-target="' + id + '"'));
-    if (id !== "project") assert.match(nav, new RegExp('data-workbench-target="' + id + '" aria-label="[^"]+" title="[^"]+"'));
+  const moreStart = nav.indexOf('<details class="rail-more">');
+  assert.ok(moreStart > -1, "secondary tools should be inside a collapsed disclosure");
+  assert.match(nav, /<summary aria-label="展开更多工具" title="更多工具">/);
+  const primary = nav.slice(0, moreStart);
+  const more = nav.slice(moreStart);
+  for (const id of primaryNavIds) {
+    assert.match(primary, new RegExp('data-workbench-target="' + id + '" aria-label="[^"]+" title="[^"]+"'));
   }
-  assert.match(nav, /data-workbench-focus="agentWorkbench" aria-label="AI Test Agent" title="AI Test Agent"/);
+  for (const id of moreToolIds) {
+    assert.match(more, new RegExp('data-workbench-target="' + id + '"'));
+    if (id !== "project") assert.match(more, new RegExp('data-workbench-target="' + id + '" aria-label="[^"]+" title="[^"]+"'));
+  }
+  assert.match(more, /data-workbench-focus="agentWorkbench" aria-label="AI Test Agent" title="AI Test Agent"/);
+  assert.match(html, /\.rail-more-items\{display:grid/);
+  assert.match(html, /\.rail-collapsed \.rail-more-items button/);
   assert.match(html, /rail-toggle/);
   assert.match(workbench, /httprunner-workbench-rail-collapsed/);
 });
