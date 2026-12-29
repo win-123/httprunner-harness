@@ -48,7 +48,7 @@ import { createUixtAuditRecord, createUixtVerificationSnapshot, finalizeUixtAudi
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
-import { prepareInterruptedUixtVerification } from "./uixt-workflow-verification.mjs";
+import { canVerifyInterruptedUixtHistory, prepareInterruptedUixtVerification } from "./uixt-workflow-verification.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
@@ -1662,7 +1662,7 @@ const server = http.createServer(async (req, res) => {
     if (uixtWorkflowVerification && req.method === "POST") {
       const body = await readJson(req, 2048);
       let workflow = await uixtWorkflowManager.verifyStep(uixtWorkflowVerification[1], uixtWorkflowVerification[2], body.decision, body.note);
-      if (!workflow) {
+      if (canVerifyInterruptedUixtHistory(uixtWorkflowManager.get(uixtWorkflowVerification[1]), uixtWorkflowHistory.find(item => item.id === uixtWorkflowVerification[1]))) {
         const historicalIndex = uixtWorkflowHistory.findIndex(item => item.id === uixtWorkflowVerification[1]);
         const historical = historicalIndex >= 0 ? uixtWorkflowHistory[historicalIndex] : null;
         const prepared = prepareInterruptedUixtVerification(
