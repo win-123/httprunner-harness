@@ -7,9 +7,9 @@ import crypto from "node:crypto";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
-const PORT = Number(process.env.AIDOS_PORT || 4317);
+const PORT = Number(process.env.httprunner-harness_PORT || 4317);
 const HOST = "127.0.0.1";
-const WORKSPACE = path.resolve(process.env.AIDOS_WORKSPACE || process.cwd());
+const WORKSPACE = path.resolve(process.env.httprunner-harness_WORKSPACE || process.cwd());
 // Packaged builds ship HttpRunner inside application resources. HRP_BIN is an
 // explicit development override; do not silently depend on a global PATH install.
 const RESOURCE_ROOT = process.resourcesPath || process.env.APP_RESOURCES_DIR || path.resolve(HERE, "../../../resources");
@@ -149,7 +149,7 @@ function startRun(input) {
     });
   }).catch(error => {
     run.status = "failed";
-    publish(run, "error", { message: error.message, code: "INVALID_TESTCASE" });
+    publish(run, "error", { message: error.message, code: error.message.includes("Bundled HttpRunner runtime is missing") ? "RUNTIME_NOT_READY" : "INVALID_TESTCASE" });
     finishRun(run, null, error.message);
   });
   return run;
@@ -189,7 +189,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
-      return json(res, 200, { app: "AIDOS Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
+      return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
@@ -230,7 +230,7 @@ const server = http.createServer(async (req, res) => {
 
 export function listen() {
   server.listen(PORT, HOST, () => {
-    console.log(`AIDOS Workbench: http://${HOST}:${PORT}`);
+    console.log(`httprunner-harness Workbench: http://${HOST}:${PORT}`);
     console.log(`Workspace: ${WORKSPACE}`);
     console.log("HttpRunner runtime: application-managed bundled runtime");
   });
