@@ -68,3 +68,31 @@ test("shutdown immediately after enqueue captures work before the drain microtas
   assert.equal(executed, false);
   assert.equal(scheduler.size, 0);
 });
+
+test("cancelling an active run aborts its signal and waits for execution to settle", async () => {
+  const scheduler = createRunScheduler();
+  let startedResolve;
+  let finishResolve;
+  const started = new Promise(resolve => { startedResolve = resolve; });
+  const finish = new Promise(resolve => { finishResolve = resolve; });
+  const run = { id: "active-cancel", controller: new AbortController() };
+  let observedAbort = false;
+
+  scheduler.enqueue(run, async () => {
+    startedResolve();
+    await finish;
+    observedAbort = run.controller.signal.aborted;
+  });
+  await started;
+
+  const result = scheduler.cancel(run.id);
+  assert.deepEqual(result, { cancelled: true, status: "running" });
+  assert.equal(run.controller.signal.aborted, true);
+  assert.equal(scheduler.activeRunId, run.id);
+
+  finishResolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(observedAbort, true);
+  assert.equal(scheduler.activeRunId, null);
+  assert.equal(scheduler.size, 0);
+});
