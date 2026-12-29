@@ -96,7 +96,8 @@ for (const arch of spec.httprunner) {
   const executable = path.join(directory, process.platform === "win32" ? "hrp.exe" : "hrp");
   await requireFile(executable, `HttpRunner ${arch} executable`);
   const metadata = await readJson(path.join(directory, "runtime.json"), `HttpRunner ${arch}`);
-  if (typeof metadata.version !== "string" || typeof metadata.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) {
+  if (metadata.target !== `${process.platform}-${arch}` || typeof metadata.version !== "string" ||
+      typeof metadata.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) {
     throw new Error(`HttpRunner ${arch} metadata is incomplete.`);
   }
   const actualHash = crypto.createHash("sha256").update(await readFile(executable)).digest("hex");
