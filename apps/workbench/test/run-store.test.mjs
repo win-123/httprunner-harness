@@ -1518,3 +1518,34 @@ test("unexpected scheduler failures survive history serialization and process re
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("run history preserves source coordinates and source mapping diagnostics", () => {
+  const [run] = serializeRunHistory([{
+    id: "source-map-run",
+    command: "run",
+    status: "failed",
+    startedAt: "2026-12-29T10:00:00.000Z",
+    finishedAt: "2026-12-29T10:00:01.000Z",
+    sourceLocationMapping: { mappedCount: 1, reason: "ordered_exact_name_and_type_match" },
+    resultDetails: {
+      status: "failed",
+      durationMs: 1000,
+      totals: {},
+      cases: [{
+        id: "case-1", name: "smoke", status: "failed", durationMs: 1000,
+        steps: [{
+          id: "step-1", name: "health", type: "request", status: "failed", durationMs: 100,
+          sourceLine: 12, sourceColumn: 5,
+          request: null, response: null, validations: [], actions: [],
+        }],
+      }],
+    },
+  }]);
+  assert.deepEqual(run.sourceLocationMapping, {
+    mappedCount: 1,
+    reason: "ordered_exact_name_and_type_match",
+  });
+  assert.equal(run.resultDetails.cases[0].steps[0].sourceLine, 12);
+  assert.equal(run.resultDetails.cases[0].steps[0].sourceColumn, 5);
+});
