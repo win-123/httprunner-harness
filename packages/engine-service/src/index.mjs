@@ -55,6 +55,12 @@ export class HttpRunnerEngineService {
       || (resolvedCommand === "run" && this.requiresPythonRuntime
         ? await this.requiresPythonRuntime(options.cwd, args)
         : false);
+    // A detected Python plugin must never silently fall back to Go-only execution.
+    // Keep the legacy runtimeManager.pythonVenvPath path for existing embedders.
+    if (resolvedCommand === "run" && usesPythonRuntime && !this.pythonRuntimeManager
+      && !(typeof this.runtimeManager.pythonVenvPath === "string" && this.runtimeManager.pythonVenvPath)) {
+      throw new Error("This testcase project contains debugtalk.py, but the managed Python runtime is unavailable.");
+    }
     let executionOptions = options;
     let usageLease = null;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
