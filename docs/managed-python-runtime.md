@@ -8,6 +8,12 @@ CPython is stored under `<appDataDir>/runtime/python-runtime/3.11.18`; the plugi
 
 The Workbench creates one `PythonRuntimeManager` rooted in its application data directory and injects it into `HttpRunnerEngineService`. Python is initialized only for Python-dependent commands (`build`, `pytest`, and `startproject`) or when a testcase project contains a root-level `debugtalk.py`. Ordinary YAML/JSON API testcase `run` commands execute through the Go runtime without initializing Python, adding Python to `PATH`, or passing `--venv`. When `debugtalk.py` is present, the engine initializes the managed interpreter, selects an installed project dependency environment when available, and passes the selected environment through HttpRunner's `--venv` option.
 
+## How the Go engine runs `debugtalk.py`
+
+The Go engine does not interpret Python source. HttpRunner's Go-side plugin loader detects `debugtalk.py`, prepares the plugin entrypoint, ensures the selected Python virtual environment has `funppy`, and starts the plugin with that environment's Python interpreter. The Python plugin registers its custom functions with `funppy.register()` and serves them over the HashiCorp go-plugin gRPC protocol. The Go process calls those functions through the RPC client and receives their return values or errors; HTTP requests, assertions, scheduling, and reporting remain in the Go runner.
+
+The Workbench's `--venv` selection supplies the interpreter/dependency environment to this upstream plugin path. It does not make Python a dependency of ordinary Go testcase execution. If a project is detected as requiring `debugtalk.py` but no managed or explicitly supplied Python runtime is available, the engine now fails before spawning HRP rather than silently running without its custom functions.
+
 This is implementation wiring, not yet a clean-machine compatibility sign-off. The real-engine acceptance test covers JSON/YAML API flows and a project-root `debugtalk.py` custom function when the signed HttpRunner runtime manifest is configured. A completed, passing Windows and macOS clean-machine run is still required before claiming that Python plugins work reliably without a system Python installation.
 
 The runtime installer unit tests use injected download, extraction, and process adapters; those tests do not substitute for downloading and running the actual pinned artifacts on every supported platform.
