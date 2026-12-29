@@ -983,12 +983,14 @@ function publish(run, type, payload = {}) {
   for (const client of run.clients) client.write(`data: ${JSON.stringify(event)}\n\n`);
 }
 
-function startRun(input) {
+async function startRun(input, metadata = {}) {
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
-  const run = { id, status: "queued", args, events: [], clients: new Set(), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
-  runs.set(id, run);
-  void persistRunsQueued();
+  const run = { id, status: "queued", args, events: [], clients: new Set(), ...(metadata.retryOf ? { retryOf: metadata.retryOf, retryAttempt: metadata.retryAttempt } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  await runHistoryMutationQueue.run(async () => {
+    runs.set(id, run);
+    await persistRuns();
+  });
   publish(run, "status", { status: "queued", args });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
@@ -1032,7 +1034,7 @@ function startRun(input) {
   return run;
 }
 
-function startWorkflowRun(workflow, preflight, options = {}) {
+async function startWorkflowRun(workflow, preflight, options = {}) {
   const id = crypto.randomUUID();
   const run = {
     id, command: "workflow", status: "queued",
@@ -1042,9 +1044,11 @@ function startWorkflowRun(workflow, preflight, options = {}) {
     ...(options.parentRunId ? { parentRunId: options.parentRunId, rerunMode: options.rerunMode, startNodeId: options.startNodeId ?? null } : {}),
     queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController(),
   };
-  runs.set(id, run);
+  await runHistoryMutationQueue.run(async () => {
+    runs.set(id, run);
+    await persistRuns();
+  });
   publish(run, "status", { status: "queued", workflow: run.workflow, totalSteps: preflight.steps.length });
-  void persistRunsQueued();
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
     trackActiveRunCompletion(run);
@@ -1087,10 +1091,15 @@ function startWorkflowRun(workflow, preflight, options = {}) {
   return run;
 }
 
-function startCommand(input) {
+async function startCommand(input) {
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
   const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), ...(Array.isArray(input.cleanupDirectories) ? { cleanupDirectories: input.cleanupDirectories } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
+  await runHistoryMutationQueue.run(async () => {
+    runs.set(id, run);
+    await persistRuns();
+  });
+  publish(run, "status", { status: "queued", command: run.command, args });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
     trackActiveRunCompletion(run);
@@ -1125,7 +1134,6 @@ function startCommand(input) {
   void persistRunsQueued();
   return run;
 }
-
 async function finishRun(run, code, signal) {
   return runHistoryMutationQueue.run(() => finishRunUnlocked(run, code, signal));
 }
@@ -1258,7 +1266,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       try {
-        const run = startWorkflowRun(workflow, preflight, { parentRunId: previous.id, rerunMode: mode, startNodeId });
+        const run = await startWorkflowRun(workflow, preflight, { parentRunId: previous.id, rerunMode: mode, startNodeId });
         return json(res, 202, { id: run.id, parentRunId: previous.id, rerunMode: mode, startNodeId, status: run.status });
       } catch (error) { return json(res, 409, { error: error.message }); }
     }
@@ -1268,7 +1276,7 @@ const server = http.createServer(async (req, res) => {
       if (!workflow) return json(res, 400, { error: "Provide a workflow document or workflowId." });
       const preflight = inspectWorkflowExecution(workflow);
       if (!preflight.runnable) return json(res, 409, { error: "Workflow is not executable by the current adapter set.", preflight });
-      const run = startWorkflowRun(workflow, preflight);
+      const run = await startWorkflowRun(workflow, preflight);
       return json(res, 202, { id: run.id, status: run.status, workflow: run.workflow, totalSteps: preflight.steps.length });
     }
     if (req.method === "POST" && url.pathname === "/api/workflows/preflight") {
@@ -2016,7 +2024,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/commands") {
       const body = await readJson(req);
       if (body.command === "boom") return json(res, 400, { error: "Use /api/performance/runs so the testcase is verified inside the active workspace." });
-      const run = startCommand(body);
+      const run = await startCommand(body);
       return json(res, 202, { id: run.id, command: run.command, status: run.status });
     }
     const retryMatch = url.pathname.match(/^\/api\/runs\/([0-9a-f-]+)\/retry$/i);
@@ -2024,15 +2032,15 @@ const server = http.createServer(async (req, res) => {
       const previous = runs.get(retryMatch[1]);
       if (!previous) return json(res, 404, { error: "Run not found." });
       const retryInput = buildRetryRunInput(previous);
-      const run = startRun(retryInput);
-      run.retryOf = previous.id;
-      run.retryAttempt = (previous.retryAttempt ?? 0) + 1;
-      void persistRunsQueued();
+      const run = await startRun(retryInput, {
+        retryOf: previous.id,
+        retryAttempt: (previous.retryAttempt ?? 0) + 1,
+      });
       return json(res, 202, { id: run.id, retryOf: previous.id, status: run.status });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
-      const run = startRun(body);
+      const run = await startRun(body);
       return json(res, 202, { id: run.id, status: run.status });
     }
     if (req.method === "POST" && url.pathname === "/api/results/summary") {
@@ -2048,7 +2056,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req, 20 * 1024);
         const testcase = await workspaceFile(body.testcase);
         const args = buildBoomerArgs({ ...body, testcase: testcase.safe.split(path.sep).join("/") });
-        const run = startCommand({ command: "boom", args, timeoutMs: (body.runTime ?? 60) * 1000 + 60_000 });
+        const run = await startCommand({ command: "boom", args, timeoutMs: (body.runTime ?? 60) * 1000 + 60_000 });
         return json(res, 202, { id: run.id, command: "boom", status: run.status, testcase: testcase.safe, args });
       } catch (error) {
         return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message, code: "BOOMER_INVALID_CONFIGURATION" });
