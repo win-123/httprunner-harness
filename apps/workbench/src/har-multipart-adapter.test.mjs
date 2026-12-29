@@ -196,6 +196,36 @@ test("HAR multipart adapter maps repeated identical URLs to selected steps in so
   }
 });
 
+test("HAR multipart adapter accepts HttpRunner HAR output with query retained in URL and params", async t => {
+  const ctx = await fixture(t);
+  const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+  document.teststeps[0].request.url = "https://example.test/upload?source=har";
+  await writeFile(ctx.outputPath, YAML.stringify(document));
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive: makeHar(), outputPath: ctx.outputPath, outputFormat: "yaml",
+  });
+  try {
+    assert.deepEqual(await adapter.apply(), { adaptedRequests: 1, files: 1 });
+  } finally {
+    await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+  }
+});
+
+test("HAR multipart adapter rejects disagreement between generated URL query and params", async t => {
+  const ctx = await fixture(t);
+  const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+  document.teststeps[0].request.url = "https://example.test/upload?source=other";
+  await writeFile(ctx.outputPath, YAML.stringify(document));
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive: makeHar(), outputPath: ctx.outputPath, outputFormat: "yaml",
+  });
+  try {
+    await assert.rejects(adapter.apply(), error => error.code === "HAR_MULTIPART_STEP_MISMATCH");
+  } finally {
+    await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+  }
+});
+
 test("HAR multipart adapter rejects query-parameter identity mismatch", async t => {
   const ctx = await fixture(t);
   const adapter = await prepareHarMultipartAdapter({
