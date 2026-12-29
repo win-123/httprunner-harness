@@ -13,6 +13,7 @@ import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } fro
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { summarizeReportArchiveMaintenance } from "./report-archive-maintenance.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
+import { registerRunHistoryEntry } from "./run-history-registration.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
 import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
@@ -987,10 +988,11 @@ async function startRun(input, metadata = {}) {
   const args = buildHrpArgs(input);
   const id = crypto.randomUUID();
   const run = { id, status: "queued", args, events: [], clients: new Set(), ...(metadata.retryOf ? { retryOf: metadata.retryOf, retryAttempt: metadata.retryAttempt } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
-  await runHistoryMutationQueue.run(async () => {
-    runs.set(id, run);
-    await persistRuns();
-  });
+  await runHistoryMutationQueue.run(() => registerRunHistoryEntry({
+    runs,
+    run,
+    persist: items => persistRuns({ strict: true, items }),
+  }));
   publish(run, "status", { status: "queued", args });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
@@ -1044,10 +1046,11 @@ async function startWorkflowRun(workflow, preflight, options = {}) {
     ...(options.parentRunId ? { parentRunId: options.parentRunId, rerunMode: options.rerunMode, startNodeId: options.startNodeId ?? null } : {}),
     queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController(),
   };
-  await runHistoryMutationQueue.run(async () => {
-    runs.set(id, run);
-    await persistRuns();
-  });
+  await runHistoryMutationQueue.run(() => registerRunHistoryEntry({
+    runs,
+    run,
+    persist: items => persistRuns({ strict: true, items }),
+  }));
   publish(run, "status", { status: "queued", workflow: run.workflow, totalSteps: preflight.steps.length });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
@@ -1095,10 +1098,11 @@ async function startCommand(input) {
   const args = validateCommandRequest(input.command, input.args ?? []);
   const id = crypto.randomUUID();
   const run = { id, command: input.command, status: "queued", args, events: [], clients: new Set(), ...(Array.isArray(input.cleanupPaths) ? { cleanupPaths: input.cleanupPaths } : {}), ...(Array.isArray(input.cleanupDirectories) ? { cleanupDirectories: input.cleanupDirectories } : {}), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
-  await runHistoryMutationQueue.run(async () => {
-    runs.set(id, run);
-    await persistRuns();
-  });
+  await runHistoryMutationQueue.run(() => registerRunHistoryEntry({
+    runs,
+    run,
+    persist: items => persistRuns({ strict: true, items }),
+  }));
   publish(run, "status", { status: "queued", command: run.command, args });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
