@@ -14,7 +14,7 @@ import { createAgentConfigStore } from "./agent-config-store.mjs";
 import { createAgentApprovalBroker } from "./agent-approval-broker.mjs";
 import { createEmbeddedBrowserController } from "./embedded-browser-controller.mjs";
 import { createProjectTemplate } from "./project-template.mjs";
-import { access, appendFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -456,6 +456,32 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       const agent = await restartAgentForWorkspace(selected.workspace);
       await rememberProject(selected.workspace);
       return { canceled: false, ...selected, agent };
+    });
+    ipcMain.handle("httprunner-project:input-file:choose", async event => {
+      if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project input file dialog request.");
+      const workspace = await workbenchModule.getWorkspace();
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: "选择格式转换输入文件",
+        defaultPath: workspace,
+        properties: ["openFile"],
+        filters: [
+          { name: "支持的测试文件", extensions: ["har", "json", "yaml", "yml", "txt", "curl"] },
+          { name: "HAR 文件", extensions: ["har"] },
+          { name: "Postman / JSON 文件", extensions: ["json"] },
+          { name: "HttpRunner YAML 文件", extensions: ["yaml", "yml"] },
+          { name: "cURL 文件", extensions: ["txt", "curl"] },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+      });
+      if (result.canceled || !result.filePaths[0]) return { canceled: true };
+      const selected = await realpath(result.filePaths[0]);
+      const relative = path.relative(workspace, selected);
+      if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+        throw new Error("请选择当前项目目录内的文件；项目外文件不能直接用于格式转换。");
+      }
+      const info = await stat(selected);
+      if (!info.isFile()) throw new Error("请选择文件，而不是目录。");
+      return { canceled: false, inputPath: relative.split(path.sep).join("/"), extension: path.extname(selected).slice(1).toLowerCase() };
     });
     ipcMain.handle("httprunner-project:create", async (event, projectName) => {
       if (!isTrustedProjectSender(event.sender)) throw new Error("Untrusted project dialog request.");
