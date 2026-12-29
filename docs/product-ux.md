@@ -1,4 +1,4 @@
-# AIDOS product UX
+# httprunner-harness product UX
 
 ## Product promise
 
