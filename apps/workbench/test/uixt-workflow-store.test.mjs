@@ -54,6 +54,33 @@ test("recovers corrupt workflow history from the last valid atomic backup", asyn
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("repairs a corrupt primary history file from the validated backup during load", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await store.save({ id: "wf-1", status: "succeeded", steps: [] });
+    await store.save({ id: "wf-2", status: "succeeded", steps: [] });
+    await writeFile(filePath, "{broken", "utf8");
+    assert.deepEqual((await store.load()).map(item => item.id), ["wf-1", "wf-2"]);
+    const repaired = JSON.parse(await readFile(filePath, "utf8"));
+    assert.deepEqual(repaired.workflows.map(item => item.id), ["wf-1", "wf-2"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("repairs a missing primary history file from the validated backup during load", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await store.save({ id: "wf-1", status: "succeeded", steps: [] });
+    await rm(filePath);
+    assert.deepEqual((await store.load()).map(item => item.id), ["wf-1"]);
+    const repaired = JSON.parse(await readFile(filePath, "utf8"));
+    assert.deepEqual(repaired.workflows.map(item => item.id), ["wf-1"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("keeps the full supported workflow history instead of truncating reloads to twelve", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
   try {
