@@ -71,7 +71,7 @@ export function applyUixtHistoryPersistenceFailure(run, error, { finishedAt = ne
     message: "设备操作可能已经执行，但操作历史未能可靠保存。请检查设备实际状态与历史记录，不要直接重放操作。",
   };
   run.status = "failed";
-  run.uixt.error = message;
+  run.uixt.error ??= message;
   run.uixt.failureCategory = "history_persistence";
   run.uixt.recoveryHint = "设备操作可能已经执行，但操作历史未能可靠保存。请先检查设备实际状态与历史记录，确认后再决定是否重试。";
   run.uixt.outcomeAssessment = assessment;
