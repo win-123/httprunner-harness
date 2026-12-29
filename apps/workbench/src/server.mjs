@@ -81,6 +81,7 @@ const TESTCASE_SNAPSHOT_ROOT = path.join(USER_DATA_ROOT, "testcase-snapshots");
 const REPORT_ARCHIVE_ROOT = path.join(USER_DATA_ROOT, "report-archives");
 const reportArchiveStore = createReportArchiveStore({ root: REPORT_ARCHIVE_ROOT });
 const runHistoryMutationQueue = createSerialTaskQueue();
+const uixtWorkflowHistoryMutationQueue = createSerialTaskQueue();
 const runScheduler = createRunScheduler({
   onTaskError: async (run, error) => {
     if (run.finishedAt) return;
@@ -1680,26 +1681,32 @@ const server = http.createServer(async (req, res) => {
     if (uixtWorkflowVerification && req.method === "POST") {
       const body = await readJson(req, 2048);
       let workflow = await uixtWorkflowManager.verifyStep(uixtWorkflowVerification[1], uixtWorkflowVerification[2], body.decision, body.note);
-      if (canVerifyInterruptedUixtHistory(uixtWorkflowManager.get(uixtWorkflowVerification[1]), uixtWorkflowHistory.find(item => item.id === uixtWorkflowVerification[1]))) {
-        const historicalIndex = uixtWorkflowHistory.findIndex(item => item.id === uixtWorkflowVerification[1]);
-        const historical = historicalIndex >= 0 ? uixtWorkflowHistory[historicalIndex] : null;
-        const prepared = await persistInterruptedUixtVerification({
-          workflow: historical,
-          stepId: uixtWorkflowVerification[2],
-          decision: body.decision,
-          note: body.note,
-          save: candidate => uixtWorkflowStore.save(candidate),
+      if (!uixtWorkflowManager.get(uixtWorkflowVerification[1])) {
+        const historicalResult = await uixtWorkflowHistoryMutationQueue.run(async () => {
+          // Re-read the current in-memory record inside the queue. Concurrent
+          // requests must not prepare candidates from the same stale snapshot.
+          const active = uixtWorkflowManager.get(uixtWorkflowVerification[1]);
+          const historicalIndex = uixtWorkflowHistory.findIndex(item => item.id === uixtWorkflowVerification[1]);
+          const historical = historicalIndex >= 0 ? uixtWorkflowHistory[historicalIndex] : null;
+          if (!canVerifyInterruptedUixtHistory(active, historical)) return { status: "not_verifiable" };
+          const prepared = await persistInterruptedUixtVerification({
+            workflow: historical,
+            stepId: uixtWorkflowVerification[2],
+            decision: body.decision,
+            note: body.note,
+            save: candidate => uixtWorkflowStore.save(candidate),
+          });
+          if (prepared.status === "prepared") {
+            // Publish only after the serialized durable write completes.
+            uixtWorkflowHistory[historicalIndex] = prepared.workflow;
+          }
+          return prepared;
         });
-        if (prepared.status === "conflict") {
+        if (historicalResult.status === "conflict") {
           return json(res, 409, { error: "该步骤已有不同的核实决定，不能覆盖。" });
         }
-        if (prepared.status === "unchanged") {
-          workflow = structuredClone(prepared.workflow);
-        } else if (prepared.status === "prepared") {
-          // The helper returns only after the candidate is durable; publish it
-          // to live history afterwards so a failed write cannot unlock recovery.
-          uixtWorkflowHistory[historicalIndex] = prepared.workflow;
-          workflow = structuredClone(prepared.workflow);
+        if (historicalResult.status === "prepared" || historicalResult.status === "unchanged") {
+          workflow = structuredClone(historicalResult.workflow);
         }
       }
       return workflow ? json(res, 200, { workflow }) : json(res, 409, { error: "该步骤当前不需要核实，或核实决定无效。" });
