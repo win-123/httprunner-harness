@@ -114,8 +114,71 @@ int self_test(bool wait_for_parent) {
 }
 }  // namespace
 
+
+int contain_process_tree() {
+  std::string input;
+  input.reserve(32);
+  char ch = 0;
+  while (std::cin.get(ch)) {
+    if (input.size() >= 32) {
+      write_response("UNKNOWN");
+      return 2;
+    }
+    input.push_back(ch);
+  }
+  if (!std::cin.eof() && std::cin.fail()) {
+    write_response("UNKNOWN");
+    return 2;
+  }
+  if (!input.empty() && input.back() == '\\n') input.pop_back();
+  std::uint64_t parsed_pid = 0;
+  const auto result = std::from_chars(input.data(), input.data() + input.size(), parsed_pid);
+  if (result.ec != std::errc{} || result.ptr != input.data() + input.size() ||
+      parsed_pid == 0 || parsed_pid > std::numeric_limits<DWORD>::max()) {
+    write_response("UNKNOWN");
+    return 2;
+  }
+
+  HANDLE job = CreateJobObjectW(nullptr, nullptr);
+  if (job == nullptr) {
+    write_response("UNKNOWN");
+    return 0;
+  }
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                               &limits, sizeof(limits))) {
+    CloseHandle(job);
+    write_response("UNKNOWN");
+    return 0;
+  }
+  HANDLE target = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE |
+                                  PROCESS_QUERY_LIMITED_INFORMATION,
+                              FALSE, static_cast<DWORD>(parsed_pid));
+  if (target == nullptr) {
+    CloseHandle(job);
+    write_response("UNKNOWN");
+    return 0;
+  }
+  const BOOL assigned = AssignProcessToJobObject(job, target);
+  CloseHandle(target);
+  if (!assigned) {
+    CloseHandle(job);
+    write_response("UNKNOWN");
+    return 0;
+  }
+  std::cout << "{\\"protocolVersion\\":1,\\"status\\":\\"ASSIGNED\\"}\\n";
+  std::cout.flush();
+  // Keep the Job Object handle alive until the supervisor closes this pipe.
+  // Closing the final job handle terminates the root process and all descendants.
+  char ignored = 0;
+  while (std::cin.get(ignored)) {}
+  CloseHandle(job);
+  return 0;
+}
+
 int main(int argc, char** argv) {
-  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test(true);
+  if (argc == 2 && std::string_view(argv[1]) == "--contain-process-tree") return contain_process_tree();\n  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test(true);
   if (argc == 2 && std::string_view(argv[1]) == "--self-test-exit-259") return self_test(false);
   if (argc != 1) {
     write_response("UNKNOWN");
