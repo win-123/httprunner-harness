@@ -207,3 +207,57 @@ test("treats a durable primary snapshot as saved when backup refresh fails and r
     assert.equal(backupErrors.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("rejects malformed workflow history records instead of silently filtering them", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: [
+      { status: "succeeded", steps: [] },
+    ] }), "utf8");
+    await assert.rejects(store.load(), /missing workflow id/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects duplicate workflow and step identifiers in persisted history", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    const duplicateWorkflows = [
+      { id: "wf-duplicate", status: "succeeded", steps: [] },
+      { id: "wf-duplicate", status: "failed", steps: [] },
+    ];
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: duplicateWorkflows }), "utf8");
+    await assert.rejects(store.load(), /duplicate workflow id/);
+
+    const duplicateSteps = [{
+      id: "wf-steps", status: "running",
+      steps: [
+        { id: "step-duplicate", status: "pending" },
+        { id: "step-duplicate", status: "succeeded" },
+      ],
+    }];
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: duplicateSteps }), "utf8");
+    await assert.rejects(store.load(), /duplicate step id/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rejects unknown workflow and step statuses instead of treating them as terminal", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: [
+      { id: "wf-unknown", status: "archived", steps: [] },
+    ] }), "utf8");
+    await assert.rejects(store.load(), /unknown workflow status/);
+
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: [
+      { id: "wf-step-unknown", status: "running", steps: [{ id: "step-1", status: "skipped" }] },
+    ] }), "utf8");
+    await assert.rejects(store.load(), /unknown step status/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
