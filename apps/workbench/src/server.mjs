@@ -2084,7 +2084,8 @@ const server = http.createServer(async (req, res) => {
         reportArchiveCleanupState = maintenance.cleanup;
         return json(res, maintenance.httpStatus, { ...result, cleanup: maintenance.cleanup });
       } catch (error) {
-        return json(res, 500, { error: "Corrupt report quarantine failed.", detail: error.message });
+        reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
+        return json(res, 500, { error: "Corrupt report quarantine failed.", cleanup: reportArchiveCleanupState });
       }
     }
     if (req.method === "POST" && url.pathname === "/api/reports/archive/prune") {
@@ -2246,10 +2247,12 @@ const server = http.createServer(async (req, res) => {
         let archiveCleanup = { removed: [], removedBytes: 0 };
         try {
           archiveCleanup = await reportArchiveStore.prune(referencedArchives);
+          reportArchiveCleanupState = summarizeReportArchiveMaintenance(archiveCleanup, { action: "prune" }).cleanup;
         } catch (error) {
           // History deletion is already durable. Report cleanup failure without
           // reverting the user's deletion; the next maintenance pass can retry.
           archiveCleanup = { error: error.message, removed: [], removedBytes: 0 };
+          reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
         }
         return { deletion, archiveCleanup };
       });
