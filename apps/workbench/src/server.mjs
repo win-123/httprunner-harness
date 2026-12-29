@@ -248,7 +248,7 @@ let shuttingDown = false;
 const activeUixtOperations = new Set();
 const uixtRequestGuard = createPersistentUixtRequestGuard({ filePath: UIXT_REQUEST_GUARD_FILE, maxEntries: 2000 });
 await uixtRequestGuard.initialize();
-const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE });
+const uixtWorkflowStore = createUixtWorkflowStore({ filePath: UIXT_WORKFLOW_HISTORY_FILE, onBackupError: error => console.warn("[UIXT workflow history] Backup refresh failed; the primary snapshot is durable and the next save will retry:", error.message) });
 const uixtIssueStore = createUixtIssueStore({ filePath: UIXT_ISSUE_HISTORY_FILE });
 const uixtScreenshotStore = createUixtScreenshotStore({ root: UIXT_SCREENSHOT_ROOT });
 const uixtScreenshotInitialization = await uixtScreenshotStore.initialize();
