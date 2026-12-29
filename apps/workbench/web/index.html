@@ -114,6 +114,23 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 @media(max-width:900px){.workspace-tabs{top:0;margin-left:-18px;margin-right:-18px;padding-left:18px;padding-right:18px}.workspace-tab{padding:9px 13px}}
 \n@media(min-width:901px) and (max-width:1150px){.shell{grid-template-columns:205px minmax(0,1fr)}aside{padding:18px 10px}main{padding:22px 18px}.rail-nav button{padding:8px;font-size:11px}}\n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 
+/* Keep the first screen focused on the four everyday testing tasks. */
+.rail-more{margin-top:8px;border:1px solid #263651;border-radius:9px;background:#0e1728;overflow:hidden}
+.rail-more>summary{display:flex;align-items:center;gap:10px;padding:10px;color:#aebed5;font-size:12px;cursor:pointer;list-style:none}
+.rail-more>summary::-webkit-details-marker{display:none}
+.rail-more>summary>span:first-child{width:17px;text-align:center;font-size:18px;color:#91a9d1}
+.rail-more>summary:hover,.rail-more[open]>summary{background:#1a2943;color:#f1f5ff}
+.rail-more-items{display:grid;gap:3px;padding:3px 5px 7px}
+.rail-more-items button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;text-align:left;background:transparent;color:#aebed5;font-size:11px;border:1px solid transparent}
+.rail-more-items button span{width:17px;text-align:center;color:#91a9d1}
+.rail-more-items button:hover,.rail-more-items button[aria-current="page"]{background:#1a2943;border-color:#304666;color:#f1f5ff}
+.rail-more-items button[aria-current="page"] span{color:#9dbaff}
+.rail-collapsed .rail-more>summary{justify-content:center;padding:11px 5px}
+.rail-collapsed .rail-more-label{display:none}
+.rail-collapsed .rail-more-items{padding:3px}
+.rail-collapsed .rail-more-items button{justify-content:center;padding:10px 4px;font-size:0;gap:0}
+.rail-collapsed .rail-more-items button span{width:auto;font-size:16px}
+
 /* Simplified workbench: use the left rail as the single primary navigation. */
 .workspace-tabs{display:none!important}
 .workbench-rail{min-height:100vh;max-height:100vh;overflow-y:auto;overscroll-behavior:contain}
@@ -157,21 +174,23 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
     <button type="button" class="secondary" data-workbench-target="project" aria-label="项目管理" title="项目管理">项目管理</button>
   </section>
   <nav class="rail-nav" aria-label="工作台快捷导航">
-    <div class="rail-section-label">测试工作</div>
+    <div class="rail-section-label">常用操作</div>
     <button type="button" data-workbench-target="execute" aria-label="测试执行" title="测试执行"><span>▶</span> 测试执行</button>
     <button type="button" data-workbench-target="api" aria-label="API 编排" title="API 编排"><span>⌘</span> API 编排</button>
     <button type="button" data-workbench-target="convert" aria-label="格式转换" title="格式转换"><span>⇄</span> 格式转换</button>
     <button type="button" data-workbench-target="workspace" aria-label="文件与报告" title="文件与报告"><span>▤</span> 文件与报告</button>
-    <div class="rail-section-label">辅助工具</div>
-    <button type="button" data-workbench-target="browser" aria-label="内置浏览器" title="内置浏览器"><span>◎</span> 内置浏览器</button>
-    <button type="button" data-workbench-target="workflow" aria-label="可视化工作流" title="可视化工作流"><span>⑂</span> 可视化工作流</button>
-    <button type="button" data-workbench-target="services" aria-label="HttpRunner 服务" title="HttpRunner 服务"><span>⚙</span> HttpRunner 服务</button>
-    <button type="button" data-workbench-target="uixt" aria-label="UI 自动化" title="UI 自动化"><span>▣</span> UI 自动化</button>
-    <button type="button" data-workbench-target="python" aria-label="Python 环境" title="Python 环境"><span>⌘</span> Python 环境</button>
-    <div class="rail-section-label">智能助手</div>
-    <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench" aria-label="AI Test Agent" title="AI Test Agent"><span>✦</span> AI Test Agent</button>
-    <div class="rail-section-label">扩展管理</div>
-    <button type="button" data-workbench-target="plugins" aria-label="插件管理" title="插件管理"><span>▦</span> 插件管理</button>
+    <details class="rail-more">
+      <summary aria-label="展开更多工具" title="更多工具"><span aria-hidden="true">⋯</span><span class="rail-more-label">更多工具</span></summary>
+      <div class="rail-more-items">
+        <button type="button" data-workbench-target="browser" aria-label="内置浏览器" title="内置浏览器"><span>◎</span> 内置浏览器</button>
+        <button type="button" data-workbench-target="workflow" aria-label="可视化工作流" title="可视化工作流"><span>⑂</span> 可视化工作流</button>
+        <button type="button" data-workbench-target="services" aria-label="HttpRunner 服务" title="HttpRunner 服务"><span>⚙</span> HttpRunner 服务</button>
+        <button type="button" data-workbench-target="uixt" aria-label="UI 自动化" title="UI 自动化"><span>▣</span> UI 自动化</button>
+        <button type="button" data-workbench-target="python" aria-label="Python 环境" title="Python 环境"><span>⌘</span> Python 环境</button>
+        <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench" aria-label="AI Test Agent" title="AI Test Agent"><span>✦</span> AI Test Agent</button>
+        <button type="button" data-workbench-target="plugins" aria-label="插件管理" title="插件管理"><span>▦</span> 插件管理</button>
+      </div>
+    </details>
   </nav>
   <div class="rail-footer">本地工作区 · 应用托管运行时</div>
 </aside>
