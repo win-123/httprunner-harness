@@ -34,7 +34,8 @@ function signalChildTree(signal){
  }
 }
 async function stopChild(force=false){
- if(!child||child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined)return true;
+ if(!child)return true;
+ const childAlreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
  const terminateTree=async hard=>{
   if(process.platform==="win32"){
    const handled=await taskkillTree(hard);
@@ -44,7 +45,7 @@ async function stopChild(force=false){
   }
  };
  if(force){await terminateTree(true);return waitForClose(child,2000);}
- if(gracefulStdinStop){
+ if(!childAlreadyExited&&gracefulStdinStop){
   try{
    process.stdin.unpipe(child.stdin);
    child.stdin.write("HTTPRUNNER_HARNESS_STOP\n");
