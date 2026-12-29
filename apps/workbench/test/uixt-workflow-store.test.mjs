@@ -283,3 +283,27 @@ test("rejects invalid workflow snapshots before changing durable history", async
     assert.equal(await readFile(filePath + ".bak", "utf8"), backupBefore);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("loads version-one lifecycle snapshots including cancelling and verified-not-applied states", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    const legacySnapshot = {
+      version: 1,
+      workflows: [
+        { id: "wf-cancelling", status: "cancelling", steps: [
+          { id: "step-in-flight", status: "running" },
+        ] },
+        { id: "wf-verified", status: "paused", steps: [
+          { id: "step-verified", status: "verified_not_applied" },
+          { id: "step-pending", status: "pending" },
+        ] },
+      ],
+    };
+    await writeFile(filePath, JSON.stringify(legacySnapshot), "utf8");
+    const loaded = await store.load();
+    assert.deepEqual(loaded, legacySnapshot.workflows);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
