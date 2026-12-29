@@ -17,3 +17,7 @@ export function prepareInterruptedUixtVerification(workflow, stepId, decision, n
   if (decision === "confirmed_not_applied") step.status = "verified_not_applied";
   return { status: "prepared", workflow: candidate };
 }
+
+export function canVerifyInterruptedUixtHistory(activeWorkflow, historicalWorkflow) {
+  return !activeWorkflow && historicalWorkflow?.status === "interrupted";
+}
