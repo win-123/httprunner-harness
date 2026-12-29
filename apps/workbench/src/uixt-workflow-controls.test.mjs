@@ -8,6 +8,45 @@ function deferred() {
   return { promise, resolve };
 }
 
+
+test("pause snapshot failure after acquiring a UIXT lock releases it exactly once", async () => {
+  const stepSaveEntered = deferred();
+  const releaseStepSave = deferred();
+  const secondEntered = deferred();
+  let failPausedSnapshot = true;
+  const device = { platform: "android", serial: "pause-persist-device" };
+  const manager = createUixtWorkflowManager({
+    executeStep: async step => {
+      if (step.id === "second") secondEntered.resolve();
+      return { ok: true };
+    },
+    persist: async workflow => {
+      if (workflow.currentStepId === "first" && workflow.steps[0]?.status === "running" && !workflow.pauseRequested) {
+        stepSaveEntered.resolve();
+        await releaseStepSave.promise;
+      }
+      if (workflow.status === "paused" && workflow.pauseRequested && failPausedSnapshot) {
+        failPausedSnapshot = false;
+        throw new Error("paused snapshot failed");
+      }
+    },
+  });
+  const first = await manager.start({ steps: [{ id: "first", toolName: "tap", device }] });
+  await stepSaveEntered.promise;
+  await manager.pause(first.id);
+  releaseStepSave.resolve();
+  const failed = await manager.wait(first.id);
+  assert.equal(failed.status, "failed");
+  assert.equal(manager.getCapacity().activeDeviceOperations, 0);
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
+
+  const second = await manager.start({ steps: [{ id: "second", toolName: "tap", device }] });
+  await secondEntered.promise;
+  assert.equal(manager.getCapacity().activeDeviceOperations, 1);
+  await manager.wait(second.id);
+  assert.equal(manager.getCapacity().activeDeviceOperations, 0);
+});
+
 test("failed pause persistence restores the prior in-memory control state", async () => {
   const entered = deferred();
   const release = deferred();
