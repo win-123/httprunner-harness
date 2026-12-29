@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { createWriteStream } from "node:fs";
-import { access, chmod, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawn } from "node:child_process";
@@ -131,6 +131,7 @@ export class PythonRuntimeManager {
     extractImpl, downloadImpl = downloadArtifact, onProgress = () => {},
     bundledRuntimeDir = process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR,
     wheelhouseDir = process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE,
+    bundledRuntimeTarget = process.env.HTTPRUNNER_BUNDLED_PYTHON_TARGET,
   } = {}) {
     this.appDataDir = path.resolve(appDataDir);
     this.platform = platform;
@@ -140,6 +141,7 @@ export class PythonRuntimeManager {
     this.downloadImpl = downloadImpl;
     this.bundledRuntimeDir = bundledRuntimeDir ? path.resolve(bundledRuntimeDir) : null;
     this.wheelhouseDir = wheelhouseDir ? path.resolve(wheelhouseDir) : null;
+    this.bundledRuntimeTarget = bundledRuntimeTarget || `${platform}-${arch}`;
     if (this.bundledRuntimeDir && !this.wheelhouseDir) {
       throw new Error("Bundled Python runtime requires a bundled offline wheelhouse; network package installation is disabled.");
     }
@@ -198,6 +200,32 @@ export class PythonRuntimeManager {
     }
 
     const installedPaths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
+    if (this.bundledRuntimeDir) {
+      let runtimeMetadata;
+      let executableInfo;
+      try {
+        [runtimeMetadata, executableInfo] = await Promise.all([
+          readFile(path.join(this.bundledRuntimeDir, "runtime.json"), "utf8").then(JSON.parse),
+          lstat(installedPaths.executable),
+        ]);
+      } catch (error) {
+        throw new Error(`Bundled CPython runtime metadata or executable is missing at ${this.bundledRuntimeDir}.`, { cause: error });
+      }
+      if (!executableInfo.isFile() || executableInfo.isSymbolicLink() ||
+          runtimeMetadata.runtime !== "CPython" ||
+          runtimeMetadata.version !== artifact.version ||
+          runtimeMetadata.target !== this.bundledRuntimeTarget ||
+          typeof runtimeMetadata.executableSha256 !== "string" ||
+          !/^[a-f0-9]{64}$/i.test(runtimeMetadata.executableSha256)) {
+        throw new Error(`Bundled CPython runtime metadata does not match target ${this.bundledRuntimeTarget}.`);
+      }
+      const executableHash = crypto.createHash("sha256")
+        .update(await readFile(installedPaths.executable))
+        .digest("hex");
+      if (executableHash !== runtimeMetadata.executableSha256.toLowerCase()) {
+        throw new Error("Bundled CPython executable SHA-256 verification failed.");
+      }
+    }
     if (this.bundledRuntimeDir) {
       let wheels = [];
       let wheelhouseMetadata;
