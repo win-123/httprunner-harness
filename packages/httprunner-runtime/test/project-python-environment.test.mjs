@@ -64,6 +64,7 @@ test("creates an isolated project environment and reuses it for the same require
     assert.equal(calls.length, 3);
     assert.deepEqual(calls[1].args.slice(0, 5), ["-m", "pip", "install", "--disable-pip-version-check", "--no-input"]);
     assert.equal(calls[1].requirementsContent, "requests==2.32.3\npytest==8.3.5\n");
+    assert.ok(calls[1].args.includes("funppy==0.4.3"), "project environments must include the pinned HttpRunner Python plugin bridge");
     const reused = await manager.install(project, { expectedSha256: inspection.sha256 });
     assert.equal(reused.reused, true);
     assert.equal(calls.length, 3, "reusing an existing environment must not run venv, pip, or repair commands");
