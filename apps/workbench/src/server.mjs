@@ -161,14 +161,27 @@ function getPythonRuntimeManager() {
   });
   return pythonRuntimeManager;
 }
+function createProjectPythonEnvironmentManager(pythonExecutable) {
+  return new ProjectPythonEnvironmentManager({
+    appDataDir: USER_DATA_ROOT,
+    pythonExecutable,
+  });
+}
 async function getProjectPythonEnvironmentManager() {
   if (projectPythonEnvironmentManager) return projectPythonEnvironmentManager;
   const python = await getPythonRuntimeManager().initialize();
-  projectPythonEnvironmentManager = new ProjectPythonEnvironmentManager({
-    appDataDir: USER_DATA_ROOT,
-    pythonExecutable: python.executable,
-  });
+  projectPythonEnvironmentManager = createProjectPythonEnvironmentManager(python.executable);
   return projectPythonEnvironmentManager;
+}
+function getProjectPythonEnvironmentReadManager() {
+  // resolve/list/cleanup operate only on already-installed metadata and files.
+  // They must not bootstrap CPython just because the dependency panel is opened.
+  if (projectPythonEnvironmentManager) return projectPythonEnvironmentManager;
+  const pythonRelative = process.platform === "win32"
+    ? path.join("python", "python.exe")
+    : path.join("python", "bin", "python3");
+  const deferredExecutable = path.join(USER_DATA_ROOT, "runtime", "python-runtime", "3.11.18", pythonRelative);
+  return createProjectPythonEnvironmentManager(deferredExecutable);
 }
 function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({
@@ -2036,7 +2049,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environment") {
       try {
-        const manager = await getProjectPythonEnvironmentManager();
+        const manager = getProjectPythonEnvironmentReadManager();
         const environment = await manager.resolve(WORKSPACE);
         return json(res, 200, environment
           ? { source: "project", ...environment }
@@ -2047,7 +2060,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environments") {
       try {
-        const manager = await getProjectPythonEnvironmentManager();
+        const manager = getProjectPythonEnvironmentReadManager();
         return json(res, 200, await manager.list(WORKSPACE, url.searchParams.get("path") || "requirements.txt"));
       } catch (error) {
         return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message });
@@ -2061,7 +2074,7 @@ const server = http.createServer(async (req, res) => {
           activeRunCount: activeRuns.length,
         });
         const body = await readJson(req);
-        const manager = await getProjectPythonEnvironmentManager();
+        const manager = getProjectPythonEnvironmentReadManager();
         const result = await manager.cleanup(WORKSPACE, {
           keep: body.keep ?? 2,
           relativePath: body.path || "requirements.txt",
