@@ -193,7 +193,7 @@ finally {
 # closes. Closing the guard pipe must terminate the assigned process and its
 # descendants.
 $guardDescendantPidFile = Join-Path ([System.IO.Path]::GetTempPath()) ("httprunner-job-descendant-" + [guid]::NewGuid().ToString("N") + ".pid")
-$guardTargetScript = '$descendant = Start-Process -PassThru -FilePath "' + "$PSHOME\pwsh.exe" + '" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60"); Set-Content -LiteralPath "' + $guardDescendantPidFile + '" -Value $descendant.Id; Start-Sleep -Seconds 60'
+$guardTargetScript = 'Start-Sleep -Seconds 1; $descendant = Start-Process -PassThru -FilePath "' + "$PSHOME\pwsh.exe" + '" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60"); Set-Content -LiteralPath "' + $guardDescendantPidFile + '" -Value $descendant.Id; Start-Sleep -Seconds 60'
 $guardTargetEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($guardTargetScript))
 $guardTarget = Start-Process -PassThru -FilePath "$PSHOME\pwsh.exe" -ArgumentList @("-NoProfile", "-EncodedCommand", $guardTargetEncoded)
 $guardInfo = [System.Diagnostics.ProcessStartInfo]::new()
