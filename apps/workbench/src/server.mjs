@@ -36,14 +36,14 @@ export async function resolveHrpExecutable({
       readFile(path.join(runtimeDir, "SHA256SUMS"), "utf8"),
     ]);
     const manifest = JSON.parse(manifestText);
-    const expectedHash = checksumText.trim().split(/\s+/)[0];
+    const [expectedHash, checksumName] = checksumText.trim().split(/\s+/, 2);
     const actualHash = crypto.createHash("sha256").update(await readFile(bundled)).digest("hex");
     if (manifest.engine !== "HttpRunner" ||
         manifest.module !== "github.com/httprunner/httprunner/v5" ||
         manifest.sourceCommit !== "47996ed22fb19dd911e382002cceb898a2897f06" ||
         manifest.goos !== (platform === "win32" ? "windows" : platform) || manifest.goarch !== (arch === "x64" ? "amd64" : arch) ||
-        manifest.binary !== binaryName || !/^[a-f0-9]{64}$/.test(expectedHash) ||
-        actualHash !== expectedHash) return null;
+        manifest.binary !== binaryName || checksumName !== binaryName ||
+        !/^[a-f0-9]{64}$/.test(expectedHash) || actualHash !== expectedHash) return null;
     return bundled;
   } catch {
     return null;
@@ -144,6 +144,7 @@ function startRun(input) {
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
   Promise.all([workspaceFile(input.testcase), resolveHrpExecutable()]).then(([{ absolute }, executable]) => {
+    if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
     const child = spawn(executable, [...args.slice(0, 2), relative, ...args.slice(2)], {
