@@ -454,14 +454,37 @@ function renderHistory(runs,archiveUsage=null){
     }
     if((run.failedSteps||[]).length){
       const failed=document.createElement("details"),title=document.createElement("summary");
-      title.textContent="失败步骤定位（"+run.failedSteps.length+"）";failed.append(title);
-      const note=document.createElement("div");note.className="run-meta";note.textContent="以下定位来自 HttpRunner summary.json；当前重跑操作仍执行整个测试用例。";failed.append(note);
-      for(const entry of run.failedSteps){
-        const row=document.createElement("div");row.className="run-meta";
-        row.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"步骤")+" · "+(entry.stepId||"");
-        failed.append(row);
-        for(const validation of entry.validations||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="断言失败："+(validation.check||"")+" "+(validation.assertion||"")+" · 期望 "+JSON.stringify(validation.expected)+" · 实际 "+JSON.stringify(validation.checkValue)+(validation.message?" · "+validation.message:"");failed.append(detail);}
-        for(const action of entry.actionErrors||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="动作错误："+(action.name||"")+" · "+action.error;failed.append(detail);}
+      failed.className="failure-location";failed.open=true;
+      title.textContent="失败步骤与断言详情（"+run.failedSteps.length+"）";failed.append(title);
+      const note=document.createElement("div");note.className="run-meta";note.textContent="信息来自 HttpRunner summary.json。下方展示失败步骤、断言期望值与实际值；重跑仍会执行整个测试用例。";failed.append(note);
+      const formatFailureValue=value=>value===undefined?"（未提供）":value===null?"null":typeof value==="string"?value:JSON.stringify(value,null,2);
+      for(const [index,entry] of run.failedSteps.entries()){
+        const step=document.createElement("details");step.className="failure-step";step.open=index===0;
+        const heading=document.createElement("summary");
+        heading.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"失败步骤")+(entry.stepId?" · "+entry.stepId:"");
+        step.append(heading);
+        if(entry.stepType){const type=document.createElement("div");type.className="run-meta";type.textContent="步骤类型："+entry.stepType;step.append(type);}
+        for(const [validationIndex,validation] of (entry.validations||[]).entries()){
+          const assertion=document.createElement("section");assertion.className="failure-assertion";
+          const label=document.createElement("strong");label.textContent="断言 "+(validationIndex+1)+" · "+(validation.check||"检查项")+(validation.assertion?" "+validation.assertion:"");
+          assertion.append(label);
+          const expected=document.createElement("div");expected.className="run-meta";expected.textContent="期望值";assertion.append(expected);
+          const expectedValue=document.createElement("pre");expectedValue.className="mcp-output";expectedValue.textContent=formatFailureValue(validation.expected);assertion.append(expectedValue);
+          const actual=document.createElement("div");actual.className="run-meta";actual.textContent="实际值";assertion.append(actual);
+          const actualValue=document.createElement("pre");actualValue.className="mcp-output";actualValue.textContent=formatFailureValue(validation.checkValue);assertion.append(actualValue);
+          if(validation.message){const message=document.createElement("div");message.className="run-meta";message.textContent="失败原因："+validation.message;assertion.append(message);}
+          step.append(assertion);
+        }
+        for(const action of entry.actionErrors||[]){const detail=document.createElement("div");detail.className="run-meta";detail.textContent="动作错误："+(action.name||"")+" · "+(action.error||"未提供错误信息");step.append(detail);}
+        const sourceLink=item.querySelector('[data-action="view-testcase-source"]');
+        if(sourceLink){
+          const locate=document.createElement("button");locate.type="button";locate.className="secondary";locate.textContent="查看本次执行的用例源码";
+          locate.addEventListener("click",()=>{sourceLink.click();requestAnimationFrame(()=>item.querySelector("pre.mcp-output")?.scrollIntoView({behavior:"smooth",block:"center"}));});
+          step.append(locate);
+        }else{
+          const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="本次执行未保存可供查看的用例源码快照。";step.append(unavailable);
+        }
+        failed.append(step);
       }
       item.append(failed);
     }
@@ -620,7 +643,7 @@ function renderHistory(runs,archiveUsage=null){
     }else reports.textContent="本次运行未发现新建或更新的报告。";
     item.append(reports);
     if(run.testcase?.snapshot){
-      const sourceButton=document.createElement("button");sourceButton.className="secondary";sourceButton.textContent="查看执行时用例源码 / 比较当前版本";
+      const sourceButton=document.createElement("button");sourceButton.className="secondary";sourceButton.dataset.action="view-testcase-source";sourceButton.textContent="查看执行时用例源码 / 比较当前版本";
       sourceButton.onclick=async()=>{
         sourceButton.disabled=true;
         try{
