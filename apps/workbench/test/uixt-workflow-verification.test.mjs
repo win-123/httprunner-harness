@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canVerifyInterruptedUixtHistory, prepareInterruptedUixtVerification } from "../src/uixt-workflow-verification.mjs";
+import { canVerifyInterruptedUixtHistory, persistInterruptedUixtVerification, prepareInterruptedUixtVerification } from "../src/uixt-workflow-verification.mjs";
 
 function interrupted() {
   return { id: "wf-1", status: "interrupted", steps: [{ id: "step-1", status: "verification_required" }] };
@@ -34,4 +34,63 @@ test("active manager workflows never fall back to stale interrupted history", ()
   assert.equal(canVerifyInterruptedUixtHistory(null, historical), true);
   assert.equal(canVerifyInterruptedUixtHistory({ id: historical.id, status: "verification_required" }, historical), false);
   assert.equal(canVerifyInterruptedUixtHistory(null, { ...historical, status: "paused" }), false);
+});
+
+
+test("an unresolved historical verification can later be finalized, but final decisions stay immutable", () => {
+  const provisional = prepareInterruptedUixtVerification(
+    interrupted(), "step-1", "unresolved", "Need another device inspection.", "2026-12-11T00:00:00.000Z",
+  );
+  assert.equal(provisional.status, "prepared");
+  assert.equal(provisional.workflow.steps[0].status, "verification_required");
+
+  const finalized = prepareInterruptedUixtVerification(
+    provisional.workflow, "step-1", "confirmed_succeeded", "Observed the completed action.", "2026-12-11T00:05:00.000Z",
+  );
+  assert.equal(finalized.status, "prepared");
+  assert.equal(finalized.workflow.steps[0].status, "succeeded");
+  assert.equal(finalized.workflow.steps[0].verification.decision, "confirmed_succeeded");
+  assert.equal(
+    prepareInterruptedUixtVerification(finalized.workflow, "step-1", "confirmed_not_applied").status,
+    "conflict",
+  );
+});
+
+test("historical verification is published only after durable persistence succeeds", async () => {
+  const original = interrupted();
+  let writes = 0;
+  await assert.rejects(
+    persistInterruptedUixtVerification({
+      workflow: original,
+      stepId: "step-1",
+      decision: "confirmed_succeeded",
+      note: "Checked device.",
+      save: async candidate => {
+        writes += 1;
+        assert.equal(candidate.steps[0].status, "succeeded");
+        throw new Error("disk unavailable");
+      },
+    }),
+    /disk unavailable/,
+  );
+  assert.equal(writes, 1);
+  assert.equal(original.status, "interrupted");
+  assert.equal(original.steps[0].status, "verification_required");
+  assert.equal(original.steps[0].verification, undefined);
+
+  const retried = await persistInterruptedUixtVerification({
+    workflow: original,
+    stepId: "step-1",
+    decision: "confirmed_succeeded",
+    note: "Checked device.",
+    verifiedAt: "2026-12-11T00:00:00.000Z",
+    save: async candidate => {
+      writes += 1;
+      assert.equal(candidate.steps[0].status, "succeeded");
+    },
+  });
+  assert.equal(writes, 2);
+  assert.equal(retried.status, "prepared");
+  assert.equal(retried.workflow.steps[0].status, "succeeded");
+  assert.equal(original.steps[0].status, "verification_required");
 });
