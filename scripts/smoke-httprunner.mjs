@@ -15,7 +15,7 @@ let requests = 0;
 let app;
 let appOutput = "";
 const apiServer = http.createServer((req, res) => {
-  if (req.url !== "/health") {
+  if (req.url !== "/health" && req.url !== "/health/") {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
