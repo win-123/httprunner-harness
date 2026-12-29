@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory, createUixtVerificationSnapshot, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
+import { applyUixtHistoryPersistenceFailure, classifyUixtRisk, createUixtAuditRecord, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory, createUixtVerificationSnapshot, requiresUixtRiskConfirmation } from "../src/uixt-audit.mjs";
 
 test("classifies read-only and ordinary interaction tools", () => {
   assert.equal(classifyUixtRisk("list_available_devices"), "read_only");
@@ -138,4 +138,44 @@ test("builds a durable verification candidate without mutating live run history"
   assert.equal(original.uixt.verification, undefined);
   assert.equal(candidate[1], unrelated);
   assert.equal(createUixtVerificationSnapshot([original], "missing", verification), null);
+});
+
+
+test("downgrades a UIXT operation to verification-required when terminal history cannot be saved", () => {
+  const audit = createUixtAuditRecord({
+    operationId: "operation-persist-failure",
+    toolName: "tap",
+    riskLevel: "normal",
+    connection: { mcpState: "ready", mcpProcessGeneration: 3 },
+  });
+  const run = {
+    id: "operation-persist-failure",
+    startedAt: "2026-12-29T10:00:00.000Z",
+    status: "succeeded",
+    uixt: { audit, result: { content: [{ type: "text", text: "tap completed" }] } },
+  };
+  const error = new Error("disk full");
+  const assessment = applyUixtHistoryPersistenceFailure(run, error, { finishedAt: "2026-12-29T10:00:01.000Z" });
+  assert.equal(run.status, "failed");
+  assert.equal(run.uixt.failureCategory, "history_persistence");
+  assert.equal(run.uixt.outcomeAssessment.requiresVerification, true);
+  assert.equal(run.uixt.verification.status, "verification_required");
+  assert.equal(run.uixt.audit.outcome, "verification_required");
+  assert.equal(run.uixt.result.content[0].text, "tap completed", "the returned MCP result must remain available");
+  assert.equal(run.uixt.historyPersistenceError, "disk full");
+  assert.equal(error.uixtOutcomeAssessment, assessment);
+  assert.equal(run.finishedAt, "2026-12-29T10:00:01.000Z");
+});
+
+test("does not erase an original UIXT operation error when the fallback history write also fails", () => {
+  const run = {
+    id: "operation-double-failure",
+    startedAt: "2026-12-29T10:00:00.000Z",
+    status: "failed",
+    uixt: { error: "MCP call timed out" },
+  };
+  applyUixtHistoryPersistenceFailure(run, new Error("disk full"), { finishedAt: "2026-12-29T10:00:02.000Z" });
+  assert.equal(run.uixt.error, "MCP call timed out");
+  assert.equal(run.uixt.historyPersistenceError, "disk full");
+  assert.equal(run.uixt.outcomeAssessment.requiresVerification, true);
 });
