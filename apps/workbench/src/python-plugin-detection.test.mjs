@@ -48,3 +48,15 @@ test("does not inspect testcase paths outside the workspace", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("does not initialize Python when a native plugin takes precedence", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-detect-"));
+  try {
+    await mkdir(path.join(root, "service", "cases"), { recursive: true });
+    await writeFile(path.join(root, "service", "debugtalk.py"), "def custom(): return 1\n");
+    await writeFile(path.join(root, "service", "debugtalk.bin"), "native plugin");
+    assert.equal(await requiresPythonRuntimeForRun(root, ["service/cases/case.yaml"]), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
