@@ -339,3 +339,37 @@ test("retains terminal workflows with step verification evidence for audit trace
     assert.equal(history.some(item => item.id === "wf-newest"), true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("preserves verified workflow audit evidence through backup recovery and a subsequent save", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-verified-backup-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    for (let i = 0; i < 199; i++) {
+      await store.save({ id: "wf-" + i, status: "succeeded", steps: [] });
+    }
+    await store.save({
+      id: "wf-verified-audit",
+      status: "succeeded",
+      steps: [{
+        id: "step-verified",
+        status: "succeeded",
+        verification: { decision: "confirmed_not_applied", verifiedAt: "2026-12-29T11:00:00.000Z" },
+      }],
+    });
+    await store.save({ id: "wf-newest", status: "succeeded", steps: [] });
+
+    await writeFile(filePath, "{corrupt", "utf8");
+    const recovered = await store.load();
+    const recoveredWorkflow = recovered.find(item => item.id === "wf-verified-audit");
+    assert.ok(recoveredWorkflow, "backup recovery must retain the workflow referenced by audit records");
+    assert.equal(recoveredWorkflow.steps[0].verification.decision, "confirmed_not_applied");
+
+    await store.save({ id: "wf-after-recovery", status: "succeeded", steps: [] });
+    const reloaded = await store.load();
+    const persistedWorkflow = reloaded.find(item => item.id === "wf-verified-audit");
+    assert.ok(persistedWorkflow, "subsequent save must not prune verified audit evidence");
+    assert.equal(persistedWorkflow.steps[0].verification.verifiedAt, "2026-12-29T11:00:00.000Z");
+    assert.equal(reloaded.some(item => item.id === "wf-0"), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
