@@ -135,3 +135,46 @@ test("wait does not resolve before the conservative failure snapshot is persiste
   assert.equal(result.steps[0].status, "verification_required");
   assert.equal(persisted.at(-1).status, "verification_required");
 });
+
+
+test("a paused workflow releases its acquired device lock so later work can proceed", async () => {
+  const firstEntered = deferred();
+  const releaseFirst = deferred();
+  const thirdEntered = deferred();
+  const releaseThird = deferred();
+  const executions = [];
+  const device = { platform: "android", serial: "device-1" };
+  const manager = createUixtWorkflowManager({
+    executeStep: async step => {
+      executions.push(step.id);
+      if (step.id === "first") {
+        firstEntered.resolve();
+        await releaseFirst.promise;
+      }
+      if (step.id === "third") {
+        thirdEntered.resolve();
+        await releaseThird.promise;
+      }
+      return { ok: true };
+    },
+  });
+  const first = await manager.start({ steps: [{ id: "first", toolName: "tap", device }] });
+  await firstEntered.promise;
+  const second = await manager.start({ steps: [{ id: "second", toolName: "tap", device }] });
+  for (let attempt = 0; attempt < 20 && manager.getCapacity().queuedDeviceOperations < 1; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 1);
+  await manager.pause(second.id);
+  const third = await manager.start({ steps: [{ id: "third", toolName: "tap", device }] });
+  releaseFirst.resolve();
+  await thirdEntered.promise;
+  assert.deepEqual(executions, ["first", "third"]);
+  releaseThird.resolve();
+  await manager.wait(first.id);
+  await manager.wait(third.id);
+  assert.equal(manager.get(second.id).status, "paused");
+  await manager.resume(second.id);
+  await manager.wait(second.id);
+  assert.deepEqual(executions, ["first", "third", "second"]);
+});
