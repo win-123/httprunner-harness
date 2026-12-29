@@ -5,6 +5,7 @@ import { buildHrpArgs, buildRetryRunInput } from "../src/server.mjs";
 test("Workbench forwards every exposed upstream hrp run option", () => {
   assert.deepEqual(buildHrpArgs({
     testcase: "tests/api.yaml",
+    logLevel: "WARNING",
     genHtmlReport: true,
     saveTests: true,
     continueOnFailure: true,
@@ -16,7 +17,7 @@ test("Workbench forwards every exposed upstream hrp run option", () => {
     caseTimeout: "12.5",
     mcpConfig: "config/mcp.json",
   }), [
-    "run", "tests/api.yaml", "--log-json",
+    "run", "tests/api.yaml", "--log-json", "--log-level", "WARNING",
     "--gen-html-report", "--save-tests", "--continue-on-failure", "--http-stat",
     "--log-requests-off", "--log-plugin", "--enable-auto-popup-handler",
     "--proxy-url", "http://127.0.0.1:8080",
@@ -31,6 +32,7 @@ test("Workbench rejects unsafe MCP paths, invalid proxy URLs and invalid timeout
   assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", proxyUrl: "file:///tmp/proxy" }), /HTTP\/HTTPS/);
   assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", caseTimeout: "0" }), /用例超时/);
   assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", caseTimeout: "86401" }), /用例超时/);
+  assert.throws(() => buildHrpArgs({ testcase: "tests/api.yaml", logLevel: "VERBOSE" }), /日志级别/);
 });
 
 test("failed-run retry reconstructs all enabled flags and valued options", () => {
@@ -39,7 +41,7 @@ test("failed-run retry reconstructs all enabled flags and valued options", () =>
     status: "failed",
     retryAttempt: 0,
     args: [
-      "run", "tests/api.yaml", "--log-json", "--gen-html-report", "--save-tests",
+      "run", "tests/api.yaml", "--log-json", "--log-level", "ERROR", "--gen-html-report", "--save-tests",
       "--continue-on-failure", "--http-stat", "--log-requests-off", "--log-plugin",
       "--enable-auto-popup-handler", "--proxy-url", "http://127.0.0.1:8080",
       "--case-timeout", "12.5", "--mcp-config", "config/mcp.json",
@@ -47,12 +49,13 @@ test("failed-run retry reconstructs all enabled flags and valued options", () =>
   });
   assert.deepEqual(input, {
     testcase: "tests/api.yaml",
+    logLevel: "ERROR",
     genHtmlReport: true, saveTests: true, continueOnFailure: true, httpStat: true,
     logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true,
     proxyUrl: "http://127.0.0.1:8080", caseTimeout: "12.5", mcpConfig: "config/mcp.json",
   });
   assert.deepEqual(buildHrpArgs(input), [
-    "run", "tests/api.yaml", "--log-json",
+    "run", "tests/api.yaml", "--log-json", "--log-level", "ERROR",
     "--gen-html-report", "--save-tests", "--continue-on-failure", "--http-stat",
     "--log-requests-off", "--log-plugin", "--enable-auto-popup-handler",
     "--proxy-url", "http://127.0.0.1:8080",
