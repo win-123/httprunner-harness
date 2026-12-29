@@ -373,3 +373,61 @@ test("preserves verified workflow audit evidence through backup recovery and a s
     assert.equal(reloaded.some(item => item.id === "wf-0"), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("refuses a stale backup after primary corruption when backup refresh failed", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-stale-backup-"));
+  const filePath = path.join(root, "history.json");
+  const backupPath = filePath + ".bak";
+  let failBackupOnce = false;
+  try {
+    const store = createUixtWorkflowStore({
+      filePath,
+      renameImpl: async (temporary, target) => {
+        if (target === backupPath && failBackupOnce) {
+          failBackupOnce = false;
+          throw new Error("simulated backup refresh failure");
+        }
+        return rename(temporary, target);
+      },
+    });
+    await store.save({ id: "wf-old", status: "succeeded", steps: [] });
+    failBackupOnce = true;
+    await store.save({
+      id: "wf-latest-verified",
+      status: "succeeded",
+      steps: [{ id: "step-1", status: "succeeded", verification: { decision: "confirmed_succeeded" } }],
+    });
+    assert.ok(JSON.parse(await readFile(filePath + ".bak.stale", "utf8")).sha256);
+    await writeFile(filePath, "{corrupt", "utf8");
+    await assert.rejects(store.load(), /backup is known to be stale/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("allows recovery from a backup matching the freshness marker after marker cleanup failure", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-matching-backup-"));
+  const filePath = path.join(root, "history.json");
+  const backupPath = filePath + ".bak";
+  const markerPath = backupPath + ".stale";
+  let failMarkerCleanup = false;
+  try {
+    const store = createUixtWorkflowStore({
+      filePath,
+      unlinkImpl: async target => {
+        if (target === markerPath && failMarkerCleanup) throw new Error("simulated marker cleanup failure");
+        const { unlink } = await import("node:fs/promises");
+        return unlink(target);
+      },
+    });
+    failMarkerCleanup = true;
+    await store.save({
+      id: "wf-latest-verified",
+      status: "succeeded",
+      steps: [{ id: "step-1", status: "succeeded", verification: { decision: "confirmed_succeeded" } }],
+    });
+    await writeFile(filePath, "{corrupt", "utf8");
+    const recovered = await store.load();
+    assert.equal(recovered[0].id, "wf-latest-verified");
+    assert.equal(recovered[0].steps[0].verification.decision, "confirmed_succeeded");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
