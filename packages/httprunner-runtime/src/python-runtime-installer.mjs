@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { createWriteStream } from "node:fs";
-import { access, chmod, lstat, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawn } from "node:child_process";
@@ -111,6 +111,19 @@ async function acquirePythonInstallLock(lockPath, waitMs = 150000) {
   }
 }
 
+async function readBundledExecutable(runtimeRoot, executablePath) {
+  const [root, resolved] = await Promise.all([realpath(runtimeRoot), realpath(executablePath)]);
+  const relative = path.relative(root, resolved);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Bundled CPython executable resolves outside its managed runtime directory.");
+  }
+  const info = await lstat(resolved);
+  if (!info.isFile() || info.isSymbolicLink() || info.size <= 0) {
+    throw new Error("Bundled CPython executable target is not a non-empty regular file.");
+  }
+  return readFile(resolved);
+}
+
 function runProcess(executable, args, options, spawnImpl) {
   return new Promise((resolve, reject) => {
     const child = spawnImpl(executable, args, { ...options, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -204,15 +217,15 @@ export class PythonRuntimeManager {
       let runtimeMetadata;
       let executableInfo;
       try {
-        [runtimeMetadata, executableInfo] = await Promise.all([
-          readFile(path.join(this.bundledRuntimeDir, "runtime.json"), "utf8").then(JSON.parse),
-          lstat(installedPaths.executable),
-        ]);
+        runtimeMetadata = JSON.parse(await readFile(path.join(this.bundledRuntimeDir, "runtime.json"), "utf8"));
+        // CPython distributions may expose python3 as an internal symlink to
+        // the versioned executable. Resolve it, but never permit escape from
+        // the packaged managed-runtime directory.
+        var executableBytes = await readBundledExecutable(installedPaths.root, installedPaths.executable);
       } catch (error) {
         throw new Error(`Bundled CPython runtime metadata or executable is missing at ${this.bundledRuntimeDir}.`, { cause: error });
       }
       if (!runtimeMetadata || typeof runtimeMetadata !== "object" || Array.isArray(runtimeMetadata) ||
-          !executableInfo.isFile() || executableInfo.isSymbolicLink() ||
           runtimeMetadata.runtime !== "CPython" ||
           runtimeMetadata.version !== artifact.version ||
           runtimeMetadata.target !== this.bundledRuntimeTarget ||
@@ -220,9 +233,7 @@ export class PythonRuntimeManager {
           !/^[a-f0-9]{64}$/i.test(runtimeMetadata.executableSha256)) {
         throw new Error(`Bundled CPython runtime metadata does not match target ${this.bundledRuntimeTarget}.`);
       }
-      const executableHash = crypto.createHash("sha256")
-        .update(await readFile(installedPaths.executable))
-        .digest("hex");
+      const executableHash = crypto.createHash("sha256").update(executableBytes).digest("hex");
       if (executableHash !== runtimeMetadata.executableSha256.toLowerCase()) {
         throw new Error("Bundled CPython executable SHA-256 verification failed.");
       }
