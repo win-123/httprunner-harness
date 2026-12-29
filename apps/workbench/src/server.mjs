@@ -1,26 +1,36 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { access, constants, readdir, realpath } from "node:fs/promises";
+import { access, readdir, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
-const PORT = Number(process.env.httprunner-harness_PORT || 4317);
+const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
-const WORKSPACE = path.resolve(process.env.httprunner-harness_WORKSPACE || process.cwd());
+const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
 // Packaged builds ship HttpRunner inside application resources. HRP_BIN is an
 // explicit development override; do not silently depend on a global PATH install.
 const RESOURCE_ROOT = process.resourcesPath || process.env.APP_RESOURCES_DIR || path.resolve(HERE, "../../../resources");
 const RUNTIME_DIR = path.join(RESOURCE_ROOT, "runtime", `${process.platform}-${process.arch}`);
 const HRP_NAME = process.platform === "win32" ? "hrp.exe" : "hrp";
 
-export async function resolveHrpExecutable() {
-  if (process.env.HRP_BIN?.trim()) return process.env.HRP_BIN.trim();
-  const bundled = path.join(RUNTIME_DIR, HRP_NAME);
+export async function resolveHrpExecutable({
+  env = process.env,
+  resourcesPath = process.resourcesPath,
+  platform = process.platform,
+  arch = process.arch,
+  here = HERE,
+} = {}) {
+  if (env.HRP_BIN?.trim()) return env.HRP_BIN.trim();
+  const resourceRoot = resourcesPath || env.APP_RESOURCES_DIR || path.resolve(here, "../../../resources");
+  const runtimeDir = path.join(resourceRoot, "runtime", `${platform}-${arch}`);
+  const binaryName = platform === "win32" ? "hrp.exe" : "hrp";
+  const bundled = path.join(runtimeDir, binaryName);
   try {
-    await access(bundled, process.platform === "win32" ? undefined : constants.X_OK);
+    await access(bundled, platform === "win32" ? undefined : constants.X_OK);
     return bundled;
   } catch {
     return null;
