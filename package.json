@@ -1,8 +1,8 @@
 {
-  "name": "aidos",
+  "name": "httprunner-harness",
   "version": "0.1.0",
   "private": true,
-  "description": "A cross-platform AI desktop environment",
+  "description": "AI test Agent with integrated HttpRunner 5.0 capabilities",
   "engines": {
     "node": ">=20"
   },
