@@ -2027,7 +2027,7 @@ const server = http.createServer(async (req, res) => {
       const run = startRun(retryInput);
       run.retryOf = previous.id;
       run.retryAttempt = (previous.retryAttempt ?? 0) + 1;
-      void persistRuns();
+      void persistRunsQueued();
       return json(res, 202, { id: run.id, retryOf: previous.id, status: run.status });
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
