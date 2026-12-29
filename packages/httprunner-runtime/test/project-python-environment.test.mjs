@@ -391,3 +391,35 @@ test("cleanup preserves a project environment while a usage lease is active", as
     assert.equal((await manager.list(project)).environments.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+
+test("installs funppy from the bundled offline wheelhouse before project requirements", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-project-env-wheelhouse-"));
+  const calls = [];
+  try {
+    const project = path.join(root, "project");
+    const wheelhouse = path.join(root, "wheelhouse");
+    await mkdir(project);
+    await mkdir(wheelhouse);
+    await writeFile(path.join(project, "requirements.txt"), "requests==2.32.3\\n");
+    const manager = new ProjectPythonEnvironmentManager({
+      appDataDir: path.join(root, "data"),
+      pythonExecutable: "/managed/python",
+      wheelhouseDir: wheelhouse,
+      spawnImpl: fakeSpawn({ calls }),
+    });
+    const inspection = await manager.inspect(project);
+    const installed = await manager.install(project, { expectedSha256: inspection.sha256 });
+    assert.equal(installed.installed, true);
+    const pipCalls = calls.filter(call => call.args[0] === "-m" && call.args[1] === "pip");
+    assert.equal(pipCalls.length, 2);
+    assert.ok(pipCalls[0].args.includes("--no-index"));
+    assert.ok(pipCalls[0].args.includes("--find-links"));
+    assert.ok(pipCalls[0].args.includes(wheelhouse));
+    assert.ok(pipCalls[0].args.includes("funppy==0.4.3"));
+    assert.equal(pipCalls[0].args.includes("--requirement"), false);
+    assert.ok(pipCalls[1].args.includes("--requirement"));
+    assert.equal(pipCalls[1].args.includes("--no-index"), false,
+      "project dependencies may use the package index after the bundled plugin bridge is installed");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
