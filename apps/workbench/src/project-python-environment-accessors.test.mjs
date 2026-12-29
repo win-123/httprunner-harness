@@ -40,7 +40,7 @@ test("Python-dependent operations initialize bundled Python once and share its m
   let initialized = 0;
   const created = [];
   const accessors = createProjectPythonEnvironmentAccessors({
-    appDataDir: path.join(os.tmpdir(), "httprunner-python-provider"),
+    appDataDir: "C:\\Temp\\httprunner-python-provider",
     platform: "win32",
     getPythonRuntimeManager: () => ({
       initialize: async () => {
@@ -58,7 +58,7 @@ test("Python-dependent operations initialize bundled Python once and share its m
   const manager = await accessors.getForPythonExecution();
   assert.equal(initialized, 1);
   assert.equal(manager.pythonExecutable, "C:\\managed\\python.exe");
-  assert.equal(await manager.install(), { installed: true });
+  assert.deepEqual(await manager.install(), { installed: true });
   assert.equal(await accessors.getForPythonExecution(), manager);
   assert.equal(accessors.getForReadOnlyOperations(), manager);
   assert.equal(initialized, 1);
