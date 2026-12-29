@@ -195,6 +195,75 @@ test("interrupted workflow restoration persists the paused candidate before regi
   assert.equal(manager.get(interrupted.id).status, "paused");
 });
 
+
+test("concurrent interrupted recovery requests register and persist only once", async () => {
+  const saveEntered = deferred();
+  const releaseSave = deferred();
+  let pausedWrites = 0;
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {},
+    persist: async workflow => {
+      if (workflow.id === "same-interrupted" && workflow.status === "paused") {
+        pausedWrites += 1;
+        saveEntered.resolve();
+        await releaseSave.promise;
+      }
+    },
+  });
+  const interrupted = {
+    id: "same-interrupted",
+    name: "recover once",
+    status: "interrupted",
+    createdAt: new Date().toISOString(),
+    steps: [{ id: "step", toolName: "tap", status: "pending", arguments: {} }],
+  };
+  const first = manager.restoreInterrupted(interrupted);
+  await saveEntered.promise;
+  const second = await manager.restoreInterrupted(interrupted);
+  assert.equal(second, null);
+  assert.equal(pausedWrites, 1);
+  releaseSave.resolve();
+  const restored = await first;
+  assert.equal(restored.status, "paused");
+  assert.equal(manager.list().length, 1);
+  assert.equal(pausedWrites, 1);
+});
+
+test("concurrent UIXT verification decisions cannot overwrite or launch twice", async () => {
+  const verificationSaveEntered = deferred();
+  const releaseVerificationSave = deferred();
+  let failSuccessSnapshot = true;
+  let blockVerificationSave = false;
+  let executions = 0;
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => { executions += 1; return { completed: true }; },
+    persist: async workflow => {
+      if (workflow.status === "succeeded" && failSuccessSnapshot) {
+        failSuccessSnapshot = false;
+        throw new Error("success snapshot unavailable");
+      }
+      if (blockVerificationSave && workflow.steps[0]?.verification) {
+        verificationSaveEntered.resolve();
+        await releaseVerificationSave.promise;
+      }
+    },
+  });
+  const started = await manager.start({ steps: [{ id: "step", toolName: "tap" }] });
+  const uncertain = await manager.wait(started.id);
+  assert.equal(uncertain.status, "verification_required");
+  blockVerificationSave = true;
+  const first = manager.verifyStep(started.id, "step", "confirmed_succeeded", "checked device state");
+  await verificationSaveEntered.promise;
+  const second = await manager.verifyStep(started.id, "step", "confirmed_not_applied", "conflicting request");
+  assert.equal(second, null);
+  releaseVerificationSave.resolve();
+  const verified = await first;
+  assert.equal(verified.steps[0].verification.decision, "confirmed_succeeded");
+  await manager.wait(started.id);
+  assert.equal(manager.get(started.id).steps[0].verification.decision, "confirmed_succeeded");
+  assert.equal(executions, 1);
+});
+
 test("wait does not resolve before the conservative failure snapshot is persisted", async () => {
   const recoverySaveEntered = deferred();
   const releaseRecoverySave = deferred();
