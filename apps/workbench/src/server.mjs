@@ -508,7 +508,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.exitCode = 1;
     run.signal = null;
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
-    await persistRunsQueued();
+    await persistRunsQueued({ strict: true });
     publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED", failureCategory: run.uixt.failureCategory, recoveryHint: run.uixt.recoveryHint });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
