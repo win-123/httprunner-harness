@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { canVerifyInterruptedUixtHistory, persistInterruptedUixtVerification, prepareInterruptedUixtVerification } from "../src/uixt-workflow-verification.mjs";
+import { createSerialTaskQueue } from "../src/serial-task-queue.mjs";
 
 function interrupted() {
   return { id: "wf-1", status: "interrupted", steps: [{ id: "step-1", status: "verification_required" }] };
@@ -93,4 +94,35 @@ test("historical verification is published only after durable persistence succee
   assert.equal(retried.status, "prepared");
   assert.equal(retried.workflow.steps[0].status, "succeeded");
   assert.equal(original.steps[0].status, "verification_required");
+});
+
+
+test("serialized concurrent historical decisions cannot overwrite a durable final verification", async () => {
+  const queue = createSerialTaskQueue();
+  let current = interrupted();
+  const writes = [];
+  const submit = (decision, note) => queue.run(async () => {
+    const result = await persistInterruptedUixtVerification({
+      workflow: current,
+      stepId: "step-1",
+      decision,
+      note,
+      save: async candidate => {
+        writes.push(candidate.steps[0].verification.decision);
+        await Promise.resolve();
+      },
+    });
+    if (result.status === "prepared") current = result.workflow;
+    return result;
+  });
+
+  const [first, second] = await Promise.all([
+    submit("confirmed_succeeded", "Device shows completed."),
+    submit("confirmed_not_applied", "Device shows no action."),
+  ]);
+  assert.equal(first.status, "prepared");
+  assert.equal(second.status, "conflict");
+  assert.deepEqual(writes, ["confirmed_succeeded"]);
+  assert.equal(current.steps[0].status, "succeeded");
+  assert.equal(current.steps[0].verification.decision, "confirmed_succeeded");
 });
