@@ -101,8 +101,6 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
     assert.equal(initialized, 0);
     child.stdout.end();
     child.stderr.end();
-    child.stdout.end();
-    child.stderr.end();
     child.emit("close", 0, null);
     assert.equal((await execution).status, "succeeded");
   } finally {
@@ -152,6 +150,8 @@ test("connects debugtalk.py detection to bundled Python initialization and HttpR
     await spawned;
     assert.equal(initialized, 1);
     assert.deepEqual(receivedArgs, ["--venv", "/app/runtime/python-venv", "run", "cases/case.yaml"]);
+    child.stdout.end();
+    child.stderr.end();
     child.emit("close", 0, null);
     assert.equal((await execution).status, "succeeded");
   } finally {
