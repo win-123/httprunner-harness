@@ -72,13 +72,12 @@ async function runThroughWorkbench(baseURL, testcase) {
   const decoder = new TextDecoder();
   let buffer = "";
   const events = [];
-  const deadline = Date.now() + 45000;
-  while (Date.now() < deadline) {
-    const next = await Promise.race([
-      reader.read(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`Timed out waiting for ${testcase}`)), Math.max(1, deadline - Date.now())))
-    ]);
-    if (next.done) break;
+  let completed = false;
+  const timeout = setTimeout(() => reader.cancel("timeout").catch(() => {}), 45000);
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
     buffer += decoder.decode(next.value, { stream: true });
     let boundary;
     while ((boundary = buffer.indexOf("\\n\\n")) >= 0) {
@@ -95,10 +94,15 @@ async function runThroughWorkbench(baseURL, testcase) {
           throw new Error(`Workbench run failed for ${testcase}: ${event.status} / ${event.exitCode}\\n${logs}\\n${appOutput}`);
         }
         console.log(`PASS Workbench executed ${testcase} (exit 0)`);
-        return;
+        completed = true;
+        break;
       }
     }
+  } finally {
+    clearTimeout(timeout);
+    await reader.cancel().catch(() => {});
   }
+  if (completed) return;
   const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
   throw new Error(`Workbench stream ended before completion for ${testcase}\\n${logs}\\n${appOutput}`);
 }
