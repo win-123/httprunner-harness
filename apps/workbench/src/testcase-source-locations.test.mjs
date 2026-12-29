@@ -46,7 +46,7 @@ test("maps API references using their actual request StepResult type", () => {
 });
 
 test("fails closed when nested testcase request records are flattened into the parent summary", () => {
-  const source = "config: {}\\nteststeps:\\n  - name: child\\n    testcase: child.yml\\n  - name: parent request\\n    request: {}\\n";
+  const source = "config: {}\nteststeps:\n  - name: child\n    testcase: child.yml\n  - name: parent request\n    request: {}\n";
   const parsed = parseHttpRunnerSummary({
     details: [{
       name: "parent",
