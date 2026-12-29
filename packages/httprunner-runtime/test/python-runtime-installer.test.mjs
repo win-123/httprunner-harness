@@ -121,6 +121,60 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("accepts an internal CPython executable symlink and rejects links escaping the runtime", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-symlink-"));
+  const bundled = path.join(root, "resources", "managed-python", "arm64");
+  const wheelhouse = path.join(root, "resources", "python-wheelhouse");
+  const bin = path.join(bundled, "python", "bin");
+  const python = path.join(bin, "python3");
+  const versioned = path.join(bin, "python3.11");
+  await mkdir(bin, { recursive: true });
+  await mkdir(wheelhouse, { recursive: true });
+  await writeFile(versioned, "bundled-python-target");
+  await symlink("python3.11", python);
+  await writeFile(path.join(bundled, "runtime.json"), JSON.stringify({
+    runtime: "CPython", version: "3.11.18", target: "darwin-arm64",
+    executableSha256: crypto.createHash("sha256").update("bundled-python-target").digest("hex"),
+  }));
+  const wheelName = "funppy-0.4.3-py3-none-any.whl";
+  await writeFile(path.join(wheelhouse, wheelName), "fixture-wheel");
+  await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
+    product: "httprunner-harness", python: "3.11.18", target: "darwin-arm64",
+    package: "funppy==0.4.3", wheelCount: 1, wheels: [wheelName],
+    wheelHashes: { [wheelName]: crypto.createHash("sha256").update("fixture-wheel").digest("hex") },
+  }));
+  const spawnImpl = (executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(() => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      else if (args[0] === "-c") child.stderr.emit("data", "");
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  try {
+    const manager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, wheelhouseDir: wheelhouse, spawnImpl,
+    });
+    const result = await manager.initialize();
+    assert.equal(result.executable, python);
+
+    const outside = path.join(root, "outside-python");
+    await writeFile(outside, "outside-runtime");
+    await rm(python);
+    await symlink(outside, python);
+    const escaping = new PythonRuntimeManager({
+      appDataDir: path.join(root, "other-user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, wheelhouseDir: wheelhouse,
+      spawnImpl: () => { throw new Error("Python must not start through an external symlink"); },
+    });
+    await assert.rejects(escaping.initialize(), /resolves outside its managed runtime directory/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("rejects a modified bundled CPython executable before starting Python", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-tampered-runtime-"));
   const bundled = path.join(root, "resources", "managed-python", "arm64");
