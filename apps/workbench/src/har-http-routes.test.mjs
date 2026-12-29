@@ -4,7 +4,7 @@ import http from "node:http";
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, mkdir, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
 
@@ -207,6 +207,41 @@ test("HAR conversion rejects a source file modified after preview", async t => {
   });
   assert.equal(response.status, 409);
   assert.equal(response.body.code, "HAR_SOURCE_CHANGED");
+});
+
+test("failed multipart command scheduling removes both HAR and upload temporary assets", async t => {
+  let cleanupPaths = [];
+  let cleanupDirectories = [];
+  const ctx = await withRoute(t, {
+    onStart: input => {
+      cleanupPaths = input.cleanupPaths ?? [];
+      cleanupDirectories = input.cleanupDirectories ?? [];
+      throw Object.assign(new Error("scheduler unavailable"), {
+        code: "RUN_SCHEDULER_CLOSED", statusCode: 503,
+      });
+    },
+  });
+  const source = archive([{
+    ...entry("https://example.test/upload", "POST"),
+    request: {
+      method: "POST", url: "https://example.test/upload", headers: [], queryString: [],
+      postData: { mimeType: "multipart/form-data", params: [{
+        name: "attachment", fileName: "note.txt", contentType: "text/plain", value: "cleanup-fixture-bytes",
+      }] },
+    },
+  }]);
+  await writeFile(path.join(ctx.workspace, "captures", "multipart.har"), source);
+  const preview = await ctx.post("/api/har/preview", { inputPath: "captures/multipart.har" });
+  const response = await ctx.post("/api/convert", {
+    inputPath: "captures/multipart.har", from: "har", to: "yaml",
+    sourceSha256: preview.body.sourceSha256, selectedIndices: [0],
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.body.code, "RUN_SCHEDULER_CLOSED");
+  assert.equal(cleanupPaths.length, 1);
+  assert.equal(cleanupDirectories.length, 1);
+  assert.throws(() => readFileSync(cleanupPaths[0]), { code: "ENOENT" });
+  await assert.rejects(stat(cleanupDirectories[0]), { code: "ENOENT" });
 });
 
 test("HAR multipart route runs post-conversion adapter and registers temporary asset cleanup", async t => {
