@@ -188,6 +188,12 @@ jobs:
         env:
           DESKTOP_TARGET_ARCH: ${{ matrix.platform == 'windows-x64' && 'x64' || 'arm64' }}
         run: node scripts/verify-windows-app-architecture.mjs
+      - name: Verify managed runtimes inside packaged Windows app
+        if: startsWith(matrix.platform, 'windows-')
+        env:
+          DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
+          DESKTOP_UNPACKED_DIR: release/win-unpacked/resources
+        run: node scripts/verify-packaged-runtimes.mjs
       - name: Verify packaged macOS app and native helper architectures
         if: matrix.platform == 'macos-universal'
         shell: bash
@@ -206,6 +212,7 @@ jobs:
             helper="$app_dir/Contents/Resources/process-identity-helper/process-identity-helper"
             test -x "$executable"
             test -x "$helper"
+            DESKTOP_TARGET_PLATFORM=macos-universal DESKTOP_UNPACKED_DIR="$app_dir/Contents/Resources" node scripts/verify-packaged-runtimes.mjs
             for binary in "$executable" "$helper"; do
               architectures="$(lipo -archs "$binary")"
               echo "$binary: $architectures"
