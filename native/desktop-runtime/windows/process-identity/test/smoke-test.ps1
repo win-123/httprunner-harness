@@ -194,7 +194,8 @@ finally {
 # descendants.
 $guardDescendantPidFile = Join-Path ([System.IO.Path]::GetTempPath()) ("httprunner-job-descendant-" + [guid]::NewGuid().ToString("N") + ".pid")
 $guardTargetScript = '$descendant = Start-Process -PassThru -FilePath "' + "$PSHOME\pwsh.exe" + '" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60"); Set-Content -LiteralPath "' + $guardDescendantPidFile + '" -Value $descendant.Id; Start-Sleep -Seconds 60'
-$guardTarget = Start-Process -PassThru -FilePath "$PSHOME\pwsh.exe" -ArgumentList @("-NoProfile", "-Command", $guardTargetScript)
+$guardTargetEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($guardTargetScript))
+$guardTarget = Start-Process -PassThru -FilePath "$PSHOME\pwsh.exe" -ArgumentList @("-NoProfile", "-EncodedCommand", $guardTargetEncoded)
 $guardInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $guardInfo.FileName = $helper
 $guardInfo.ArgumentList.Add("--contain-process-tree")
