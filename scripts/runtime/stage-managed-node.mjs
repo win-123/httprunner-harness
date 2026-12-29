@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
 import path from "node:path";
-import { mkdir, mkdtemp, copyFile, chmod, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, copyFile, chmod, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { installVerifiedNodeRuntime } from "../../packages/httprunner-runtime/src/node-runtime-installer.mjs";
@@ -46,6 +47,7 @@ try {
       version: installed.version,
       target: installed.target,
       executable: executableName,
+      sha256: crypto.createHash("sha256").update(await readFile(executablePath)).digest("hex"),
     }, null, 2) + "\n", { mode: 0o644 });
     console.log("Staged verified Node.js", installed.version, installed.target, "at", executablePath);
   }
