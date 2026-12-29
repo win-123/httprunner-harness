@@ -7,10 +7,13 @@ installation prerequisite.
 
 ## One-time signing key setup
 
-Create one Ed25519 key pair in a trusted environment. Keep the private key
-outside the repository and configure it only as the GitHub Actions repository
-secret `HTTPRUNNER_MANIFEST_PRIVATE_KEY`. Configure the matching public-key PEM
-as the repository Actions variable `HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY`.
+Create two independent Ed25519 key pairs in a trusted environment: one for
+HttpRunner and one for Node.js. Keep both private keys outside the repository.
+Configure the HttpRunner private key as the GitHub Actions secret
+`HTTPRUNNER_MANIFEST_PRIVATE_KEY` and its matching public-key PEM as the
+repository Actions variable `HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY`. Configure
+the Node.js private key as `HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY` and
+its matching public PEM as `HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY`.
 In GitHub, these settings are under **Settings -> Secrets and variables ->
 Actions**. Do not commit the private key, paste it into issues/chat, or print it
 in workflow logs.
@@ -28,10 +31,10 @@ private-key file and remove it from temporary locations after securely
 configuring the secret. The public key is not secret, but changing it changes
 the application's trust root and requires a reviewed application release.
 
-The runtime release workflow now checks, before building any binaries, that
-both settings exist, both keys are Ed25519, and the public key derived from the
-private key exactly matches the configured public key. A missing or mismatched
-pair fails the readiness job immediately without starting the platform builds.
+The runtime release workflow checks, before building any binaries, that both
+independent key pairs exist, use Ed25519, and match their configured public
+keys. A missing or mismatched pair fails the readiness job immediately without
+starting the platform builds.
 
 ## Publish
 
