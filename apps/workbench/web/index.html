@@ -21,6 +21,17 @@ aside{background:#10182b;border-right:1px solid #24304a;padding:22px 14px}
 .rail-collapsed .rail-nav button span{width:auto;font-size:16px}
 .rail-collapsed .rail-toggle{align-self:center}
 .rail-collapsed main{min-width:0}
+.project-overview{margin:12px 0 16px;padding:14px;border:1px solid #2b3d5a;border-radius:12px;background:#0d1729}
+.project-overview-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.project-metric{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid #263651;border-radius:9px;background:#111d31}
+.project-metric-label{font-size:11px;color:#8fa1bd}
+.project-metric strong{font-size:18px;line-height:1.25;color:#e8edf5;overflow-wrap:anywhere}
+.project-metric-detail{font-size:11px;line-height:1.5;color:#94a4bd;overflow-wrap:anywhere}
+.project-overview-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.project-overview-actions button{padding:9px 12px;font-size:12px}
+.project-overview-actions button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:900px){.project-overview-grid{grid-template-columns:1fr 1fr}.project-metric:last-child{grid-column:1/-1}}
+@media(max-width:480px){.project-overview-grid{grid-template-columns:1fr}.project-metric:last-child{grid-column:auto}}
 .rail-project{display:grid;gap:7px;margin-top:26px;padding:13px;background:#17243a;border:1px solid #2b3d5a;border-radius:11px;min-width:0}
 .rail-section-label{margin:19px 0 8px;color:#8296b4;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
 .rail-project .rail-section-label{margin:0}
@@ -217,6 +228,18 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 
 <section class="card" id="projectManager" style="margin-bottom:18px">
   <div class="top" style="margin-bottom:8px"><div><h2 style="margin:0">项目管理</h2><div class="muted">打开已有 HttpRunner 项目，或创建一个新的项目目录。</div></div><div class="pill" id="projectName">读取当前项目…</div></div>
+  <section class="project-overview" aria-label="项目概览">
+    <div class="project-overview-grid">
+      <article class="project-metric"><span class="project-metric-label">当前项目</span><strong id="overviewProjectState">正在读取…</strong><span class="project-metric-detail" id="overviewProjectPath">等待工作区信息</span></article>
+      <article class="project-metric"><span class="project-metric-label">测试用例</span><strong id="overviewCaseCount">—</strong><span class="project-metric-detail" id="overviewCaseDetail">正在扫描 YAML / JSON</span></article>
+      <article class="project-metric"><span class="project-metric-label">最近一次执行</span><strong id="overviewLastRun">暂无记录</strong><span class="project-metric-detail" id="overviewLastRunDetail">完成执行后会显示结果</span></article>
+    </div>
+    <div class="project-overview-actions">
+      <button type="button" class="primary" id="overviewRun" disabled>选择用例并执行</button>
+      <button type="button" class="secondary" id="overviewCases">查看用例文件</button>
+      <button type="button" class="secondary" id="overviewReports">查看执行报告</button>
+    </div>
+  </section>
   <div class="actions" style="margin-top:8px"><button class="primary" id="projectOpen">打开项目目录</button><button class="secondary" id="projectCreate">新建项目</button></div>
   <div id="projectCreateForm" hidden style="margin-top:12px;padding:14px;border:1px solid #344765;border-radius:10px;background:#0b1324">
     <label for="projectCreateName" style="margin-top:0">新项目名称</label>
