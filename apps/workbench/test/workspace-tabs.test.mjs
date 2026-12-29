@@ -163,6 +163,15 @@ test("failed-step details separate assertion expectations from actual values and
   assert.match(workbench, /本次执行未保存可供查看的用例源码快照/);
 });
 
+test("failed-step source locations only display verified line metadata and never confuse step IDs with line numbers", () => {
+  assert.match(workbench, /源码第 \+entry\.sourceLine\+ 行/);
+  assert.match(workbench, /步骤 ID 仅用于识别步骤，不代表源码行号/);
+  assert.match(workbench, /Number\.isSafeInteger\(entry\.sourceLine\)&&entry\.sourceLine>0/);
+  assert.match(workbench, /sourceLine: step\.sourceLine/);
+  assert.match(workbench, /step\.sourceLine > 0/);
+  assert.match(workbench, /data-action="executed-testcase-source"/);
+});
+
 test("starting another run clears stale result shortcuts without changing task behavior", () => {
   assert.match(workbench, /resultLinks\.replaceChildren\(\);resultLinks\.hidden=true/);
   assert.match(workbench, /resetLogView\("正在启动用例："/);
