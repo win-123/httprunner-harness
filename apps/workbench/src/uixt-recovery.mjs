@@ -1,11 +1,13 @@
-const UNCERTAIN_FAILURES = new Set(["device_disconnected", "timeout", "unknown"]);
+const UNCERTAIN_FAILURES = new Set(["device_disconnected", "timeout", "unknown", "history_persistence"]);
 
 export function getUixtOutcomeAssessment(failureCategory) {
   if (UNCERTAIN_FAILURES.has(failureCategory)) {
     return {
       outcomeStatus: "verification_required",
       requiresVerification: true,
-      message: "请求未能可靠返回，设备端可能已经执行。请重新连接并检查设备实际状态，不要直接重放操作。",
+      message: failureCategory === "history_persistence"
+        ? "设备操作可能已经执行，但操作历史未能可靠保存。请检查设备实际状态与历史记录，不要直接重放操作。"
+        : "请求未能可靠返回，设备端可能已经执行。请重新连接并检查设备实际状态，不要直接重放操作。",
     };
   }
   return {
