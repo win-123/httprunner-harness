@@ -178,6 +178,18 @@ function getEngineService() {
       const manager = await getProjectPythonEnvironmentManager();
       return manager.acquireUsageLease(cwd);
     },
+    // HttpRunner's Go engine does not need Python for normal API cases.
+    // A root-level debugtalk.py is the supported signal that this project
+    // uses Python custom functions and therefore needs the managed runtime.
+    requiresPythonRuntime: async cwd => {
+      if (typeof cwd !== "string" || !cwd) return false;
+      try {
+        return (await stat(path.join(cwd, "debugtalk.py"))).isFile();
+      } catch (error) {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+        throw error;
+      }
+    },
   });
   return engineService;
 }
