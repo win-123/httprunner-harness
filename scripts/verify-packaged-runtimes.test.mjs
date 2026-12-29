@@ -6,7 +6,7 @@ import path from "node:path";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { verifyPackagedRuntimes } from "./verify-packaged-runtimes.mjs";
 
-const host = process.platform;
+const host = process.platform === "win32" ? "win32" : "darwin";
 const target = host === "win32" ? "windows-x64" : "macos-universal";
 const digest = value => crypto.createHash("sha256").update(value).digest("hex");
 const exe = name => host === "win32" ? name + ".exe" : name;
