@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { access, readdir, realpath } from "node:fs/promises";
+import { access, constants, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
@@ -10,7 +10,22 @@ const WEB_ROOT = path.resolve(HERE, "../web");
 const PORT = Number(process.env.AIDOS_PORT || 4317);
 const HOST = "127.0.0.1";
 const WORKSPACE = path.resolve(process.env.AIDOS_WORKSPACE || process.cwd());
-const HRP_BIN = process.env.HRP_BIN || "hrp";
+// Packaged builds ship HttpRunner inside application resources. HRP_BIN is an
+// explicit development override; do not silently depend on a global PATH install.
+const RESOURCE_ROOT = process.resourcesPath || process.env.APP_RESOURCES_DIR || path.resolve(HERE, "../../../resources");
+const RUNTIME_DIR = path.join(RESOURCE_ROOT, "runtime", `${process.platform}-${process.arch}`);
+const HRP_NAME = process.platform === "win32" ? "hrp.exe" : "hrp";
+
+export async function resolveHrpExecutable() {
+  if (process.env.HRP_BIN?.trim()) return process.env.HRP_BIN.trim();
+  const bundled = path.join(RUNTIME_DIR, HRP_NAME);
+  try {
+    await access(bundled, process.platform === "win32" ? undefined : constants.X_OK);
+    return bundled;
+  } catch {
+    return null;
+  }
+}
 const runs = new Map();
 let activeRunId = null;
 
@@ -105,9 +120,10 @@ function startRun(input) {
   runs.set(id, run);
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
-  workspaceFile(input.testcase).then(({ absolute }) => {
+  Promise.all([workspaceFile(input.testcase), resolveHrpExecutable()]).then(([{ absolute }, executable]) => {
+    if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
-    const child = spawn(HRP_BIN, [...args.slice(0, 2), relative, ...args.slice(2)], {
+    const child = spawn(executable, [...args.slice(0, 2), relative, ...args.slice(2)], {
       cwd: WORKSPACE,
       env: { ...process.env, NO_COLOR: "1" },
       shell: false,
@@ -151,14 +167,19 @@ function finishRun(run, code, signal) {
 }
 
 async function getHrpStatus() {
+  const executable = await resolveHrpExecutable();
+  if (!executable) return {
+    available: false, bundled: true,
+    message: "应用内置 HttpRunner 运行时未就绪；请修复或重新安装应用。无需单独安装 Python 或全局 hrp。"
+  };
   return await new Promise(resolve => {
-    const child = spawn(HRP_BIN, ["--version"], { cwd: WORKSPACE, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(executable, ["--version"], { cwd: WORKSPACE, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
-    const timer = setTimeout(() => { child.kill(); resolve({ available: false, message: "hrp version check timed out" }); }, 4000);
+    const timer = setTimeout(() => { child.kill(); resolve({ available: false, bundled: true, executable, message: "HttpRunner 版本检查超时" }); }, 4000);
     child.stdout.on("data", c => output += c.toString());
     child.stderr.on("data", c => output += c.toString());
-    child.on("error", error => { clearTimeout(timer); resolve({ available: false, message: error.message }); });
-    child.on("close", code => { clearTimeout(timer); resolve({ available: code === 0, version: output.trim(), message: code === 0 ? "" : output.trim() || `hrp exited with code ${code}` }); });
+    child.on("error", error => { clearTimeout(timer); resolve({ available: false, bundled: true, executable, message: error.message }); });
+    child.on("close", code => { clearTimeout(timer); resolve({ available: code === 0, bundled: true, executable, version: output.trim(), message: code === 0 ? "" : output.trim() || `hrp exited with code ${code}` }); });
   });
 }
 
@@ -211,7 +232,7 @@ export function listen() {
   server.listen(PORT, HOST, () => {
     console.log(`AIDOS Workbench: http://${HOST}:${PORT}`);
     console.log(`Workspace: ${WORKSPACE}`);
-    console.log(`HttpRunner executable: ${HRP_BIN}`);
+    console.log("HttpRunner runtime: application-managed bundled runtime");
   });
   return server;
 }
