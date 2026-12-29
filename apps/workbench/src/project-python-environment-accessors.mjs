@@ -28,7 +28,7 @@ export function createProjectPythonEnvironmentAccessors({
     return installedManager;
   }
 
-  function getForReadOnlyOperations() {
+  function getWithoutPythonBootstrap() {
     if (installedManager) return installedManager;
     // resolve/list/cleanup never launch Python. Give the manager a deterministic
     // absolute placeholder path so inspecting dependency status cannot trigger
@@ -40,5 +40,5 @@ export function createProjectPythonEnvironmentAccessors({
     return create(deferredExecutable);
   }
 
-  return Object.freeze({ getForPythonExecution, getForReadOnlyOperations });
+  return Object.freeze({ getForPythonExecution, getWithoutPythonBootstrap });
 }
