@@ -78,3 +78,15 @@ The Harness post-conversion adapter is now implemented in `apps/workbench/src/ha
 - The native integration fixture now retains the negative upstream guard and adds executions after YAML and JSON adapter application to verify generated multipart requests on the local HTTP wire.
 
 This is an implementation milestone, **not yet runtime acceptance**. The new unit tests and real-engine wire fixture have not been executed in a complete checkout/CI on this branch. Binary uploads and HAR exports that omit file bytes remain unsupported; the adapter does not claim to restore them.
+
+## Cleanup lifecycle review (2026-12-29)
+
+The current implementation was reviewed against the Workbench route, scheduler, and run-finalization code:
+
+- **Synchronous scheduling rejection:** `startCommand()` calls `runScheduler.enqueue()` before returning a run. If enqueue throws (for example, the scheduler is closed), the HAR route still owns the temporary HAR path and adapter directory; its catch handler removes both before returning the error response. The route regression test covers this path.
+- **Queued cancellation:** `runScheduler.cancel()` removes the queued entry and returns its run object. The HTTP cancellation handler marks it cancelled and awaits `finishRun()`, which removes both registered cleanup paths and directories.
+- **Application shutdown:** `runScheduler.close()` returns queued runs. Shutdown marks each cancelled and awaits `finishRun()` for each before waiting for the active run to settle.
+- **Active cancellation / execution failure:** the active run's abort signal is propagated to engine execution. The execution catch path calls `finishRun()`; this also covers an exception thrown by the post-conversion adapter's `afterExecute()`.
+- **Normal completion:** the success path calls `finishRun()` after the post-conversion adapter completes.
+
+The scheduler unit tests cover closed-scheduler rejection, queued cancellation, shutdown cancellation, and shutdown immediately after enqueue. The HAR route tests cover synchronous scheduling failure and registration of both cleanup resources. These tests have been inspected but **not executed in a complete checkout during this review**. The active-cancellation, adapter-throw, and full server lifecycle paths still need executable integration coverage before runtime acceptance. This review is code-path evidence, not proof that cleanup succeeds under every runtime failure mode.
