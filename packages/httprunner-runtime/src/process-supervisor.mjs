@@ -21,7 +21,7 @@ async function taskkillTree(force=false){
    windowsHide:true,shell:false,stdio:"ignore",
   });
   const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
-  const timer=setTimeout(()=>{try{killer.kill();}catch{}finish(false);},5000);
+  timer=setTimeout(()=>{try{killer.kill();}catch{}finish(false);},5000);
   killer.once("error",()=>finish(false));
   killer.once("close",code=>finish(code===0));
  });
@@ -42,7 +42,7 @@ async function stopChild(force=false){
   const guard=jobGuard;
   jobGuardReady=false;
   return new Promise(resolve=>{
-   let settled=false,forced=false;
+   let settled=false,forced=false,timer;
    const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
    const timer=setTimeout(()=>{
     if(forced){finish(false);return;}
