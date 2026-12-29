@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 const MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
 const DEFAULT_ARCHIVE_QUOTA = 100 * 1024 * 1024;
 
-export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOTA }) {
+export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOTA, quarantineRename = rename }) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new TypeError("Report archive maxBytes must be a non-negative safe integer.");
   }
@@ -365,6 +365,7 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
     const keep = new Set(referenced.filter(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
     const quarantineRoot = path.join(archiveRoot, ".quarantine");
     const quarantined = [];
+    const failed = [];
     async function visit(directory) {
       const entries = await readdir(directory, { withFileTypes: true });
       for (const entry of entries) {
@@ -374,27 +375,39 @@ export function createReportArchiveStore({ root, maxBytes = DEFAULT_ARCHIVE_QUOT
           await visit(fullPath);
           continue;
         }
-        const match = entry.isFile() && entry.name.match(/^([a-f0-9]{64})\.report$/);
+        const match = entry.isFile() && entry.name.match(/^([a-f0-9]{64})\\.report$/);
         if (!match || keep.has(match[1])) continue;
         let bytes;
         try {
           bytes = await readFile(fullPath);
         } catch (error) {
-          quarantined.push({ sha256: match[1], reason: error.code || "read_failed", moved: false });
+          const failure = { sha256: match[1], code: error.code || "read_failed", message: error.message };
+          failed.push(failure);
+          quarantined.push({ sha256: match[1], reason: failure.code, moved: false });
           continue;
         }
         const actualDigest = crypto.createHash("sha256").update(bytes).digest("hex");
         const reason = bytes.length > MAX_ARCHIVE_BYTES ? "report_too_large"
           : actualDigest !== match[1] ? "digest_mismatch" : null;
         if (!reason) continue;
-        await mkdir(quarantineRoot, { recursive: true });
-        const destination = path.join(quarantineRoot, match[1] + "." + Date.now() + "." + crypto.randomUUID() + ".report");
-        await rename(fullPath, destination);
-        quarantined.push({ sha256: match[1], size: bytes.length, reason, moved: true });
+        try {
+          await mkdir(quarantineRoot, { recursive: true });
+          const destination = path.join(quarantineRoot, match[1] + "." + Date.now() + "." + crypto.randomUUID() + ".report");
+          await quarantineRename(fullPath, destination);
+          quarantined.push({ sha256: match[1], size: bytes.length, reason, moved: true });
+        } catch (error) {
+          failed.push({ sha256: match[1], code: error.code || "quarantine_failed", message: error.message });
+          quarantined.push({ sha256: match[1], size: bytes.length, reason, moved: false });
+        }
       }
     }
     await visit(archiveRoot);
-    return { quarantined, ...await getUsageUnlocked() };
+    return {
+      status: failed.length ? "partial" : "completed",
+      quarantined,
+      failed,
+      ...await getUsageUnlocked(),
+    };
   }
 
   function quarantineCorrupt(referenced = []) {
