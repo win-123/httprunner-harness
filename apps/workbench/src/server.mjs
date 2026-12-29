@@ -49,7 +49,7 @@ import { applyUixtHistoryPersistenceFailure, createUixtAuditRecord, createUixtVe
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
-import { canVerifyInterruptedUixtHistory, prepareInterruptedUixtVerification } from "./uixt-workflow-verification.mjs";
+import { canVerifyInterruptedUixtHistory, persistInterruptedUixtVerification } from "./uixt-workflow-verification.mjs";
 import { validateUixtWorkflowDevice } from "./uixt-workflow-devices.mjs";
 import { createUixtWorkflowStore } from "./uixt-workflow-store.mjs";
 import { createUixtIssueStore } from "./uixt-issue-store.mjs";
@@ -1683,17 +1683,21 @@ const server = http.createServer(async (req, res) => {
       if (canVerifyInterruptedUixtHistory(uixtWorkflowManager.get(uixtWorkflowVerification[1]), uixtWorkflowHistory.find(item => item.id === uixtWorkflowVerification[1]))) {
         const historicalIndex = uixtWorkflowHistory.findIndex(item => item.id === uixtWorkflowVerification[1]);
         const historical = historicalIndex >= 0 ? uixtWorkflowHistory[historicalIndex] : null;
-        const prepared = prepareInterruptedUixtVerification(
-          historical, uixtWorkflowVerification[2], body.decision, body.note,
-        );
+        const prepared = await persistInterruptedUixtVerification({
+          workflow: historical,
+          stepId: uixtWorkflowVerification[2],
+          decision: body.decision,
+          note: body.note,
+          save: candidate => uixtWorkflowStore.save(candidate),
+        });
         if (prepared.status === "conflict") {
           return json(res, 409, { error: "该步骤已有不同的核实决定，不能覆盖。" });
         }
         if (prepared.status === "unchanged") {
           workflow = structuredClone(prepared.workflow);
         } else if (prepared.status === "prepared") {
-          // Persist a cloned candidate before updating the in-memory history.
-          await uixtWorkflowStore.save(prepared.workflow);
+          // The helper returns only after the candidate is durable; publish it
+          // to live history afterwards so a failed write cannot unlock recovery.
           uixtWorkflowHistory[historicalIndex] = prepared.workflow;
           workflow = structuredClone(prepared.workflow);
         }
