@@ -14,7 +14,7 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
     sourceCommit:"47996ed22fb19dd911e382002cceb898a2897f06",
     goos,goarch,binary:binaryName
   }));
-  await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\\n");
+  await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\n");
 }
 
 
