@@ -18,6 +18,7 @@ import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
 import { executeRunCommandLifecycle } from "./run-command-lifecycle.mjs";
 import { persistRunCompletion } from "./run-finalization.mjs";
 import { archiveRunReportEntry } from "./run-report-archival.mjs";
+import { retryRunReportArchival } from "./run-report-archival-retry.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -2049,6 +2050,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/reports/archive/status") {
       return json(res, 200, { ...await reportArchiveStore.getUsage(), cleanup: reportArchiveCleanupState });
+    }
+    if (req.method === "POST" && url.pathname === "/api/reports/archive/retry") {
+      try {
+        const result = await runHistoryMutationQueue.run(() => retryRunReportArchival({
+          runs: [...runs.values()],
+          readReport: readWorkspaceReport,
+          saveArchive: reportArchiveStore.save,
+          persist: () => persistRuns({ strict: true }),
+        }));
+        return json(res, 200, result);
+      } catch (error) {
+        return json(res, 500, { error: "Report archive retry failed.", detail: error.message });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/reports/archive/diagnostics") {
       const diagnostics = await runHistoryMutationQueue.run(async () => {
