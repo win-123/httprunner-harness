@@ -74,11 +74,15 @@ export async function persistUixtRunHistory(save, runs, onFailure) {
     try {
       onFailure?.(error);
     } catch {}
-    // Preserve the original storage error even when it is frozen or non-extensible.
-    try {
-      if (error && typeof error === "object") error.runHistoryPersistenceFailure = true;
-    } catch {}
-    throw error;
+    // Storage failures are server errors, not malformed client requests.
+    // Wrap rather than mutating the original error: it may be frozen/non-extensible.
+    const persistenceError = new Error(
+      error?.message || "Could not persist UIXT run history.",
+      { cause: error },
+    );
+    persistenceError.statusCode = 500;
+    persistenceError.runHistoryPersistenceFailure = true;
+    throw persistenceError;
   }
 }
 
