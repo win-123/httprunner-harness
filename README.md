@@ -1,6 +1,6 @@
-# httprunner-harness — AI Desktop OS
+# httprunner-harness — AI Test Agent
 
-A cross-platform AI desktop workspace for Windows and macOS.
+A cross-platform AI test Agent project targeting Windows and macOS.
 
 httprunner-harness preserves HttpRunner's existing automation capabilities and adds a more approachable visual experience. The UI is an additional control surface, not a replacement execution engine.
 
@@ -8,13 +8,13 @@ httprunner-harness preserves HttpRunner's existing automation capabilities and a
 
 - Preserve HttpRunner API testing, browser automation, mobile UI automation, performance testing, CLI workflows, testcase formats, reports, and plugin extensibility.
 - Integrate HttpRunner 5.0 as an application-managed Go runtime; users must not install Python, Go, Node.js, or HttpRunner globally.
-- Use DeepSeek Harness / Cordis as the agent and plugin foundation.
+- Keep the agent/plugin foundation extensible for DeepSeek Harness-compatible integrations.
 - Make common tasks discoverable through a visual workspace, testcase editor, workflow builder, live run monitor, screenshots, and reports.
 - Keep Windows/macOS native automation behind a permission-gated, platform-neutral contract.
 
 ## Current status
 
-This repository is an evolving httprunner-harness engineering workspace. It defines project structure, architecture, compatibility requirements, and shared TypeScript contracts. It is not yet a runnable desktop product and does not claim that native automation or the HttpRunner adapter is implemented.
+The repository now contains a local HttpRunner Workbench prototype: a localhost-only service, YAML/JSON testcase discovery, controlled `hrp run` invocation, live stdout/stderr streaming, cancellation, and bundled-runtime integrity checks. CI builds the pinned Go runtime for four targets. A real desktop shell/installer that embeds these runtime artifacts is not present yet; native OS automation, HAR pre-conversion selection, MCP UI integration, and full cross-platform acceptance remain open.
 
 ## Upstream projects
 
@@ -32,12 +32,12 @@ See [NOTICE.md](NOTICE.md) for attribution and redistribution notes.
 ## Layout
 
 ```text
-apps/                       Application entry points (planned)
+apps/workbench/             Local HttpRunner execution workbench
 docs/                       Architecture, UX, compatibility, roadmap
 packages/contracts/         Shared platform-neutral TypeScript contracts
 plugins/httprunner/         HttpRunner integration boundary
 native/desktop-runtime/     Windows/macOS native runtime boundary
-scripts/                    Repository checks
+scripts/                    Repository checks and real HttpRunner smoke tests
 .github/workflows/          CI
 ```
 
