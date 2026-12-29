@@ -108,6 +108,12 @@ export function serializeRunHistory(runs) {
       };
     }),
     reportDiscovery: typeof run.reportDiscovery === "string" ? run.reportDiscovery.slice(0, 100) : "not_applicable",
+    ...(run.sourceLocationMapping && typeof run.sourceLocationMapping === "object" ? {
+      sourceLocationMapping: {
+        mappedCount: Number.isSafeInteger(run.sourceLocationMapping.mappedCount) && run.sourceLocationMapping.mappedCount >= 0 ? run.sourceLocationMapping.mappedCount : 0,
+        reason: typeof run.sourceLocationMapping.reason === "string" ? sanitizeRunOutput(run.sourceLocationMapping.reason).slice(0, 100) : "unknown",
+      },
+    } : {}),
     ...(Array.isArray(run.reportSnapshot) ? { reportSnapshot: run.reportSnapshot.slice(0, 500).map(report => sanitizeHistoryValue(report)) } : {}),
     ...(run.testcase && typeof run.testcase === "object" ? {
       testcase: {
@@ -170,6 +176,8 @@ export function serializeRunHistory(runs) {
           id: String(step.id ?? ""), name: sanitizeRunOutput(step.name).slice(0, 240),
           type: sanitizeRunOutput(step.type).slice(0, 40), status: ["passed", "failed", "unknown"].includes(step.status) ? step.status : "unknown",
           durationMs: Number.isFinite(step.durationMs) ? step.durationMs : null,
+          ...(Number.isSafeInteger(step.sourceLine) && step.sourceLine > 0 ? { sourceLine: step.sourceLine } : {}),
+          ...(Number.isSafeInteger(step.sourceColumn) && step.sourceColumn > 0 ? { sourceColumn: step.sourceColumn } : {}),
           request: step.request && typeof step.request === "object" ? sanitizeHistoryValue({ method: step.request.method, url: step.request.url }) : null,
           response: step.response && typeof step.response === "object" ? sanitizeHistoryValue({ statusCode: step.response.statusCode ?? null }) : null,
           validations: Array.isArray(step.validations) ? step.validations.slice(0, 50).filter(v => v && typeof v === "object" && !Array.isArray(v)).map(v => ({ check: sanitizeRunOutput(v.check).slice(0, 100), assertion: sanitizeRunOutput(v.assertion).slice(0, 50), expected: sanitizeHistoryValue(v.expected ?? null), checkValue: sanitizeHistoryValue(v.checkValue ?? null), message: sanitizeRunOutput(v.message).slice(0, 300), status: ["passed", "failed", "unknown"].includes(v.status) ? v.status : "unknown" })) : [],
