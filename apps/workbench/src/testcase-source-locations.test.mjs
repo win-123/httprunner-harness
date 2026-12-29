@@ -7,7 +7,7 @@ function details(steps) {
   return { cases: [{ name: "smoke", steps }] };
 }
 
-test("maps all supported direct HttpRunner steps, including think_time and transaction records", () => {
+test("maps request records while ignoring think_time, transaction and rendezvous", () => {
   const source = [
     "config:",
     "  name: smoke",
@@ -19,34 +19,28 @@ test("maps all supported direct HttpRunner steps, including think_time and trans
     "  - name: wait",
     "    think_time: 0.1",
     "  - name: transaction marker",
-    "    transaction:",
-    "      name: flow",
-    "      type: start",
+    "    transaction: {name: flow, type: start}",
     "  - name: rendezvous marker",
-    "    rendezvous:",
-    "      number: 1",
+    "    rendezvous: {number: 1}",
     "  - name: shared API",
     "    api: api/health.json",
     "",
   ].join("\n");
   const result = mapHttpRunnerSummaryStepsToSource(details([
     { name: "health", type: "request" },
-    { name: "wait", type: "thinktime" },
-    { name: "transaction marker", type: "transaction" },
-    { name: "rendezvous marker", type: "rendezvous" },
-    { name: "shared API", type: "api" },
+    { name: "shared API", type: "request" },
   ]), source, ".yaml");
-  assert.equal(result.mappedCount, 5);
+  assert.equal(result.mappedCount, 2);
   assert.equal(result.reason, "ordered_exact_name_and_type_match");
-  assert.deepEqual(result.details.cases[0].steps.map(step => step.sourceLine), [4, 8, 10, 14, 17]);
+  assert.deepEqual(result.details.cases[0].steps.map(step => step.sourceLine), [4, 14]);
 });
 
-test("supports API references reported as API records, not guessed request records", () => {
+test("maps API references using their actual request StepResult type", () => {
   const source = "config: {}\nteststeps:\n  - name: shared API\n    api: api/health.json\n";
-  const valid = mapHttpRunnerSummaryStepsToSource(details([{ name: "shared API", type: "api" }]), source, ".yaml");
+  const valid = mapHttpRunnerSummaryStepsToSource(details([{ name: "shared API", type: "request" }]), source, ".yaml");
   assert.equal(valid.mappedCount, 1);
   assert.equal(valid.details.cases[0].steps[0].sourceLine, 3);
-  const mismatch = mapHttpRunnerSummaryStepsToSource(details([{ name: "shared API", type: "request" }]), source, ".yaml");
+  const mismatch = mapHttpRunnerSummaryStepsToSource(details([{ name: "shared API", type: "api" }]), source, ".yaml");
   assert.equal(mismatch.mappedCount, 0);
   assert.equal(mismatch.reason, "summary_step_type_mismatch");
 });
