@@ -2,6 +2,18 @@ import { parseDocument } from "yaml";
 
 const STEP_TYPES = ["request", "api", "testcase", "transaction", "rendezvous", "think_time", "websocket"];
 
+function isMap(node) {
+  return node?.constructor?.name === "YAMLMap" && Array.isArray(node.items);
+}
+
+function mappingEntries(node) {
+  return isMap(node) ? node.items : null;
+}
+
+function scalarKey(pair) {
+  return typeof pair?.key?.value === "string" ? pair.key.value : null;
+}
+
 function lineAndColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split("\n").length;
@@ -9,19 +21,9 @@ function lineAndColumn(source, offset) {
   return { line, column: offset - lastNewline };
 }
 
-function mappingEntries(node) {
-  if (!node || !Array.isArray(node.items) || !node.items.some(item => item && Object.hasOwn(item, "key"))) return null;
-  return node.items;
-}
-
-function scalarKey(pair) {
-  return typeof pair?.key?.value === "string" ? pair.key.value : null;
-}
-
 /**
- * Reads source coordinates for top-level HttpRunner steps without guessing
- * which execution record belongs to a step. The caller must still validate
- * the runtime's record shape before attaching these coordinates to results.
+ * Inspects top-level HttpRunner testcase steps. It reports source coordinates
+ * only; callers must independently establish a safe summary-to-source mapping.
  */
 export function inspectTestcaseSourceSteps(source, extension) {
   if (typeof source !== "string") throw new TypeError("Testcase source must be text.");
@@ -31,11 +33,9 @@ export function inspectTestcaseSourceSteps(source, extension) {
   }
 
   try {
-    // JSON is a YAML 1.2 subset. JSON.parse enforces strict JSON syntax while
-    // yaml's document nodes provide source ranges for both supported formats.
     if (format === ".json") JSON.parse(source);
     const document = parseDocument(source, { uniqueKeys: true, maxAliasCount: 100 });
-    if (document.errors.length) {
+    if (document.errors.length || document.warnings.length) {
       return { valid: false, supported: false, reason: "invalid-source", steps: [] };
     }
 
@@ -44,7 +44,7 @@ export function inspectTestcaseSourceSteps(source, extension) {
     const teststepsPair = rootEntries.find(pair => scalarKey(pair) === "teststeps");
     if (!teststepsPair) return { valid: true, supported: true, reason: null, steps: [] };
     const sequence = teststepsPair.value;
-    if (!sequence || !Array.isArray(sequence.items) || mappingEntries(sequence)) {
+    if (sequence?.constructor?.name !== "YAMLSeq" || !Array.isArray(sequence.items)) {
       return { valid: false, supported: false, reason: "teststeps-must-be-array", steps: [] };
     }
 
@@ -57,6 +57,8 @@ export function inspectTestcaseSourceSteps(source, extension) {
         continue;
       }
       const presentTypes = STEP_TYPES.filter(type => entries.some(pair => scalarKey(pair) === type));
+      const nameNode = entries.find(pair => scalarKey(pair) === "name")?.value;
+      const name = typeof nameNode?.value === "string" ? nameNode.value : null;
       const coordinates = lineAndColumn(source, node.range[0]);
       let kind = "unknown";
       if (presentTypes.length !== 1) {
@@ -64,22 +66,15 @@ export function inspectTestcaseSourceSteps(source, extension) {
       } else {
         kind = presentTypes[0];
         if (kind === "testcase") unsupportedReason ||= "nested-testcase-flattens-execution-records";
-        else if (kind === "websocket") unsupportedReason ||= "websocket-record-shape-not-mapped";
+        else if (kind !== "request") unsupportedReason ||= "step-record-mapping-not-verified";
       }
+      if (!name?.trim()) unsupportedReason ||= "step-name-missing";
       steps.push({
-        index,
-        line: coordinates.line,
-        column: coordinates.column,
-        kind,
-        recordCandidate: kind === "request" || kind === "api",
+        index, name, line: coordinates.line, column: coordinates.column,
+        kind, recordCandidate: kind === "request",
       });
     }
-    return {
-      valid: true,
-      supported: unsupportedReason === null,
-      reason: unsupportedReason,
-      steps,
-    };
+    return { valid: true, supported: unsupportedReason === null, reason: unsupportedReason, steps };
   } catch {
     return { valid: false, supported: false, reason: "invalid-source", steps: [] };
   }
