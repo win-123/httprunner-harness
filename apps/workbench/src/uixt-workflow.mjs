@@ -255,9 +255,18 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     async pause(id) {
       const workflow = workflows.get(id);
       if (!workflow || !["running", "queued"].includes(workflow.status)) return null;
+      const previous = { pauseRequested: workflow.pauseRequested, status: workflow.status };
       workflow.pauseRequested = true;
       if (!workflow.currentStepId) workflow.status = "paused";
-      await save(workflow);
+      try {
+        await save(workflow);
+      } catch (error) {
+        // Restore only the control fields; an in-flight step may have updated
+        // its own progress while the snapshot write was pending.
+        workflow.pauseRequested = previous.pauseRequested;
+        if (workflow.status === "paused") workflow.status = previous.status;
+        throw error;
+      }
       return snapshot(workflow);
     },
     async resume(id) {
@@ -266,6 +275,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       if (workflow.steps.some(step => step.status === "verification_required")) return null;
       const failed = workflow.steps.find(step => step.status === "failed");
       if (workflow.status === "failed" && !failed) return null;
+      const previous = structuredClone(workflow);
       if (failed) {
         failed.status = "pending";
         failed.error = null;
@@ -278,7 +288,14 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.pauseRequested = false;
       workflow.status = "queued";
       workflow.finishedAt = null;
-      await save(workflow);
+      try {
+        await save(workflow);
+      } catch (error) {
+        // A failed resume write must leave the workflow retryable in its
+        // original paused/failed state; do not launch or wake a waiter.
+        Object.assign(workflow, previous);
+        throw error;
+      }
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
       else void launch(workflow).catch(error => handleRunFailure(workflow, error));
@@ -324,12 +341,26 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     async cancel(id) {
       const workflow = workflows.get(id);
       if (!workflow || TERMINAL.has(workflow.status) || workflow.status === "verification_required") return null;
+      const previous = {
+        cancelRequested: workflow.cancelRequested,
+        pauseRequested: workflow.pauseRequested,
+        status: workflow.status,
+      };
       workflow.cancelRequested = true;
       workflow.pauseRequested = false;
       workflow.status = workflow.currentStepId ? "cancelling" : "cancelled";
+      try {
+        await save(workflow);
+      } catch (error) {
+        workflow.cancelRequested = previous.cancelRequested;
+        workflow.pauseRequested = previous.pauseRequested;
+        if (workflow.status === "cancelling" || workflow.status === "cancelled") {
+          workflow.status = previous.status;
+        }
+        throw error;
+      }
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
-      await save(workflow);
       return snapshot(workflow);
     },
     async wait(id) {
