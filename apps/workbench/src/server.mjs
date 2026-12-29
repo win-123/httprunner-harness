@@ -701,6 +701,8 @@ export function summarizeHttpRunnerDetails(input) {
       id: item.id, name: clean(item.name), status: item.status, durationMs: item.durationMs,
       steps: item.steps.slice(0, 200).map(step => ({
         id: step.id, name: clean(step.name), type: step.type, status: step.status, durationMs: step.durationMs,
+        ...(Number.isSafeInteger(step.sourceLine) && step.sourceLine > 0 ? { sourceLine: step.sourceLine } : Number.isSafeInteger(step.line) && step.line > 0 ? { sourceLine: step.line } : {}),
+        ...(Number.isSafeInteger(step.sourceColumn) && step.sourceColumn > 0 ? { sourceColumn: step.sourceColumn } : {}),
         request: step.request ? sanitizeUixtData({ method: clean(step.request.method), url: clean(step.request.url), headers: step.request.headers ?? null }) : null,
         response: step.response ? sanitizeUixtData({ statusCode: step.response.status_code ?? step.response.statusCode ?? null, headers: step.response.headers ?? null }) : null,
         validations: step.validations.slice(0, 50).map(v => ({ check: clean(v.check), assertion: clean(v.assertion), expected: sanitizeUixtData(v.expected), checkValue: sanitizeUixtData(v.checkValue), message: clean(v.message), status: v.status })),
@@ -786,6 +788,8 @@ export function summarizeFailedSteps(details) {
       failures.push({
         testcaseId: testcase.id, testcaseName: testcase.name,
         stepId: step.id, stepName: step.name, stepType: step.type,
+        ...(Number.isSafeInteger(step.sourceLine) && step.sourceLine > 0 ? { sourceLine: step.sourceLine } : {}),
+        ...(Number.isSafeInteger(step.sourceColumn) && step.sourceColumn > 0 ? { sourceColumn: step.sourceColumn } : {}),
         durationMs: step.durationMs,
         validations: failedValidations.map(item => ({ check: item.check, assertion: item.assertion, expected: item.expected, checkValue: item.checkValue, message: item.message })),
         actionErrors: failedActions.map(item => ({ name: item.name, error: item.error })),
