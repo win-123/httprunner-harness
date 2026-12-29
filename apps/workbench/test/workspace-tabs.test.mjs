@@ -172,6 +172,14 @@ test("failed-step source locations only display verified line metadata and never
   assert.match(workbench, /data-action="executed-testcase-source"/);
 });
 
+test("verified failure source lines are carried to the snapshot viewer and highlighted only when in range", () => {
+  assert.match(workbench, /sourceLink\.dataset\.sourceLine=Number\.isSafeInteger\(entry\.sourceLine\)/);
+  assert.match(workbench, /requestedLine=Number\(sourceButton\.dataset\.sourceLine\)/);
+  assert.match(workbench, /requestedLine<=lines\.length/);
+  assert.match(workbench, /已定位到执行记录提供的第 /);
+  assert.match(workbench, /data-action="executed-testcase-source"/);
+});
+
 test("starting another run clears stale result shortcuts without changing task behavior", () => {
   assert.match(workbench, /resultLinks\.replaceChildren\(\);resultLinks\.hidden=true/);
   assert.match(workbench, /resetLogView\("正在启动用例："/);
