@@ -22,9 +22,11 @@ function lineAndColumn(source, offset) {
 }
 
 /**
- * Inspects top-level HttpRunner testcase steps. HttpRunner emits StepResult
- * records for request, API, transaction, rendezvous and think-time steps.
- * Nested testcase records may be expanded/flattened and remain unsupported.
+ * Inspects top-level HttpRunner testcase steps against summary.json records.
+ * HttpRunner summary records contain request results; API steps execute through
+ * the request runner and are recorded as request. Think-time, transaction and
+ * rendezvous results are not appended to Summary.Records. Nested testcase
+ * records are flattened into the parent summary and remain unsupported.
  */
 export function inspectTestcaseSourceSteps(source, extension) {
   if (typeof source !== "string") throw new TypeError("Testcase source must be text.");
@@ -78,11 +80,16 @@ export function inspectTestcaseSourceSteps(source, extension) {
         unsupportedReason ||= "step-name-missing";
         continue;
       }
-      // These supported top-level step types each produce one StepResult.
-      steps.push({
-        index, name, line: coordinates.line, column: coordinates.column,
-        kind, recordCandidate: true,
-      });
+      // Only request-like steps are emitted as Summary.Records. API steps
+      // execute through runStepRequest and therefore have summary type "request".
+      // think_time, transaction and rendezvous return StepResults but the runner
+      // deliberately does not append them to the summary record list.
+      if (kind === "request" || kind === "api") {
+        steps.push({
+          index, name, line: coordinates.line, column: coordinates.column,
+          kind, recordCandidate: true,
+        });
+      }
     }
     return { valid: true, supported: unsupportedReason === null, reason: unsupportedReason, steps };
   } catch {
