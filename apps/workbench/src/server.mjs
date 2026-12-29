@@ -2435,6 +2435,10 @@ const server = http.createServer(async (req, res) => {
 export function shutdown() {
   if (shutdownPromise) return shutdownPromise;
   shuttingDown = true;
+  // Establish both workflow and shared device-operation barriers synchronously,
+  // before any await lets an already accepted HTTP handler enqueue new work.
+  uixtWorkflowManager.beginShutdown();
+  runDeviceOperation.close();
   shutdownPromise = (async () => {
     const schedulerShutdown = runScheduler.close();
     for (const queuedRun of schedulerShutdown.cancelled) {
@@ -2469,6 +2473,7 @@ export function shutdown() {
     const [workflowWaitErrors] = await Promise.all([
       waitForUixtWorkflowsAfterShutdown(uixtWorkflowManager, shutdownWorkflowIds),
       Promise.allSettled([...activeUixtOperations]),
+      runDeviceOperation.waitForIdle(),
     ]);
     const workflowShutdownWarnings = [...workflowShutdown.persistenceErrors, ...workflowWaitErrors];
     // Close sessions only after operation audit and screenshot persistence has settled,
@@ -2477,6 +2482,8 @@ export function shutdown() {
     const managedServiceShutdown = await Promise.all([...managedHttpRunnerServices.values()].map(service => service.stop().catch(error => ({ state: "failed", error: error.message }))));
     if (managedServiceShutdown.some(result => result?.state === "failed")) console.error("[HttpRunner services] One or more managed services did not stop cleanly:", JSON.stringify(managedServiceShutdown));
     if (mcpShutdown?.running) {
+      uixtWorkflowManager.reopen();
+      runDeviceOperation.reopen();
       runScheduler.reopen();
       shuttingDown = false;
       await persistRunsQueued();
