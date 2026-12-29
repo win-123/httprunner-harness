@@ -6,6 +6,14 @@ const VERSION = 1;
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_WORKFLOWS = 200;
 const TERMINAL_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+const WORKFLOW_STATUSES = new Set([
+  "queued", "running", "paused", "cancelling", "cancelled",
+  "succeeded", "failed", "verification_required", "interrupted",
+]);
+const STEP_STATUSES = new Set([
+  "pending", "running", "succeeded", "failed",
+  "verification_required", "verified_not_applied",
+]);
 
 function retainRecoverableHistory(workflows) {
   const protectedItems = [];
@@ -35,7 +43,44 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) throw new Error(`UIXT workflow history ${source} exceeds the storage limit.`);
     const parsed = JSON.parse(raw);
     if (parsed?.version !== VERSION || !Array.isArray(parsed.workflows)) throw new Error(`Unsupported UIXT workflow history format in ${source}.`);
-    return retainRecoverableHistory(parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)));
+    const workflowIds = new Set();
+    for (let index = 0; index < parsed.workflows.length; index += 1) {
+      const workflow = parsed.workflows[index];
+      const label = `workflow history record ${index + 1}`;
+      if (!workflow || typeof workflow !== "object" || Array.isArray(workflow)) {
+        throw new Error(`Invalid ${label}: expected an object.`);
+      }
+      if (typeof workflow.id !== "string" || !workflow.id.trim()) {
+        throw new Error(`Invalid ${label}: missing workflow id.`);
+      }
+      if (workflowIds.has(workflow.id)) {
+        throw new Error(`Invalid ${label}: duplicate workflow id "${workflow.id}".`);
+      }
+      workflowIds.add(workflow.id);
+      if (!WORKFLOW_STATUSES.has(workflow.status)) {
+        throw new Error(`Invalid ${label}: unknown workflow status "${String(workflow.status)}".`);
+      }
+      if (!Array.isArray(workflow.steps)) {
+        throw new Error(`Invalid ${label}: steps must be an array.`);
+      }
+      const stepIds = new Set();
+      for (let stepIndex = 0; stepIndex < workflow.steps.length; stepIndex += 1) {
+        const step = workflow.steps[stepIndex];
+        const stepLabel = `${label}, step ${stepIndex + 1}`;
+        if (!step || typeof step !== "object" || Array.isArray(step)
+          || typeof step.id !== "string" || !step.id.trim()) {
+          throw new Error(`Invalid ${stepLabel}: expected an object with an id.`);
+        }
+        if (stepIds.has(step.id)) {
+          throw new Error(`Invalid ${stepLabel}: duplicate step id "${step.id}".`);
+        }
+        stepIds.add(step.id);
+        if (!STEP_STATUSES.has(step.status)) {
+          throw new Error(`Invalid ${stepLabel}: unknown step status "${String(step.status)}".`);
+        }
+      }
+    }
+    return retainRecoverableHistory(parsed.workflows);
   }
   async function readPath(target) {
     const raw = await readFileImpl(target, "utf8");
