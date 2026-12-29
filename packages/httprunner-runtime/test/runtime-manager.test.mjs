@@ -1425,6 +1425,59 @@ test("independent process supervisor stops HttpRunner when its parent disconnect
 
 
 
+test("independent process supervisor terminates HttpRunner descendants when its parent disconnects", async () => {
+ const {fork}=await import("node:child_process");
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-process-tree-supervisor-"));
+ const supervisorPath=new URL("../src/process-supervisor.mjs",import.meta.url);
+ const grandchildPidFile=path.join(root,"grandchild.pid");
+ let supervisor,childPid,grandchildPid;
+ try{
+  const leasePath=path.join(root,".lease-process-tree-test");
+  await writeFile(leasePath,JSON.stringify({state:"starting"}));
+  supervisor=fork(supervisorPath,[],{
+   execPath:process.execPath,
+   env:{...process.env,ELECTRON_RUN_AS_NODE:"1"},
+   stdio:["pipe","pipe","pipe","ipc"],
+  });
+  const started=new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error("process-tree supervisor startup timed out")),5000);
+   supervisor.on("message",message=>{
+    if(message?.type==="started"){clearTimeout(timer);resolve(message.pid);}
+    if(message?.type==="error"){clearTimeout(timer);reject(new Error(message.message));}
+   });
+   supervisor.once("error",error=>{clearTimeout(timer);reject(error);});
+  });
+  const script=[
+   'const {spawn}=require("node:child_process");',
+   'const fs=require("node:fs");',
+   'const grandchild=spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});',
+   'fs.writeFileSync(process.env.GRANDCHILD_PID_FILE,String(grandchild.pid));',
+   'setInterval(()=>{},1000);',
+  ].join("");
+  supervisor.send({
+   type:"start",executable:process.execPath,args:["-e",script],cwd:root,
+   env:{...process.env,GRANDCHILD_PID_FILE:grandchildPidFile},leasePath,
+  });
+  childPid=await started;
+  const deadline=Date.now()+5000;
+  while(Date.now()<deadline){
+   try{grandchildPid=Number(await readFile(grandchildPidFile,"utf8"));if(Number.isSafeInteger(grandchildPid)&&grandchildPid>0)break;}
+   catch{}
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.ok(grandchildPid>0,"HttpRunner child must start a descendant process");
+  process.kill(childPid,0);process.kill(grandchildPid,0);
+  supervisor.disconnect();
+  await waitForPidExit(childPid);
+  await waitForPidExit(grandchildPid);
+ }finally{
+  if(supervisor&&supervisor.exitCode===null){try{supervisor.kill("SIGKILL");}catch{}}
+  for(const pid of [childPid,grandchildPid])if(pid){try{process.kill(pid,"SIGKILL");}catch{}}
+  await rm(root,{recursive:true,force:true});
+ }
+});
+
+
 test("propagates nonzero HttpRunner child exit codes through the supervisor", { skip: process.platform === "win32" }, async () => {
  const root = await mkdtemp(path.join(os.tmpdir(), "harness-runtime-supervisor-exit-code-"));
  try {
