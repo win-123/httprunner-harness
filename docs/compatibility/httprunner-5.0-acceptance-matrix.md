@@ -93,7 +93,7 @@ The table below is based on explicit calls and assertions in `scripts/runtime/ve
 | Postman Collection v2.0 | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
 | cURL | Fixture + execution | Fixture + execution | Fixture + managed pytest execution |
 
-Additional negative and operational cases include malformed JSON/YAML/HAR/Postman input, missing input/output paths, profile parsing failures, batch conversion, symlink handling, overwrite behavior and output-directory errors. HAR selection and multipart fidelity have separate fixtures.
+Additional negative and operational cases include malformed JSON/YAML/HAR/Postman/cURL input, missing input/output paths, profile parsing failures, batch conversion, symlink handling, overwrite behavior and output-directory errors. HAR selection and multipart fidelity have separate fixtures.
 
 Acceptance remains PARTIAL until the native workflow has actually completed on supported platforms and its logs are reviewed. Do not treat source-level fixture presence, CLI help discovery, queued/pending jobs or missing workflow records as a passing runtime result.
 
