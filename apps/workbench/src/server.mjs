@@ -16,6 +16,7 @@ import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
 import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
 import { executeRunCommandLifecycle } from "./run-command-lifecycle.mjs";
+import { persistRunCompletion } from "./run-finalization.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -1177,12 +1178,12 @@ async function finishRunUnlocked(run, code, signal) {
       publish(run, "error", { message: "Report discovery failed: " + error.message, code: "REPORT_DISCOVERY_FAILED" });
     }
   }
-  run.finishedAt = new Date().toISOString();
-  run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(run.startedAt));
-  run.exitCode = code;
-  run.signal = signal;
+  await persistRunCompletion(run, {
+    code,
+    signal,
+    persist: persistRuns,
+  });
   if (activeRunId === run.id) activeRunId = null;
-  await persistRuns();
   publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt, reports: run.reports ?? [], reportDiscovery: run.reportDiscovery ?? "not_applicable" });
   for (const client of run.clients) client.end();
   run.clients.clear();
