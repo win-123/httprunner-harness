@@ -21,13 +21,14 @@ const ONE_SHOT_COMMANDS = new Set(["adb", "boom", "build", "completion", "conver
 const HTTPRUNNER_COMMAND_ALIASES = Object.freeze({ scaffold: "startproject" });
 export function listHttpRunnerCommands() { return HTTPRUNNER_COMMANDS.map(command => ({ ...command, available: ONE_SHOT_COMMANDS.has(command.name) })); }
 export class HttpRunnerEngineService {
-  constructor({ runtimeManager, pythonRuntimeManager, resolveProjectPythonEnvironment, acquireProjectPythonEnvironmentLease, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
+  constructor({ runtimeManager, pythonRuntimeManager, resolveProjectPythonEnvironment, acquireProjectPythonEnvironmentLease, requiresPythonRuntime, defaultTimeoutMs = 30 * 60 * 1000, terminationGraceMs = 3000 } = {}) {
     if (!runtimeManager || typeof runtimeManager.spawnHrp !== "function") throw new TypeError("A managed HttpRunner runtime manager is required.");
     if (!Number.isFinite(terminationGraceMs) || terminationGraceMs < 1) throw new RangeError("terminationGraceMs must be a positive finite number.");
     this.runtimeManager = runtimeManager;
     this.pythonRuntimeManager = pythonRuntimeManager || null;
     this.resolveProjectPythonEnvironment = typeof resolveProjectPythonEnvironment === "function" ? resolveProjectPythonEnvironment : null;
     this.acquireProjectPythonEnvironmentLease = typeof acquireProjectPythonEnvironmentLease === "function" ? acquireProjectPythonEnvironmentLease : null;
+    this.requiresPythonRuntime = typeof requiresPythonRuntime === "function" ? requiresPythonRuntime : null;
     this.defaultTimeoutMs = defaultTimeoutMs; this.terminationGraceMs = terminationGraceMs;
   }
   async executeCommand(command, args = [], options = {}) {
@@ -46,7 +47,14 @@ export class HttpRunnerEngineService {
       throw new Error(`HttpRunner command "${command}" requires managed-service execution.`);
     }
     if (options.signal?.aborted) return { status: "cancelled", exitCode: null, signal: null };
-    const pythonPluginCommands = new Set(["build", "run", "pytest", "startproject"]);
+    // The Go runner handles ordinary YAML/JSON API cases without Python.
+    // Only Python-oriented CLI commands, or run projects with debugtalk.py,
+    // initialize the managed interpreter and project dependency environment.
+    const pythonPluginCommands = new Set(["build", "pytest", "startproject"]);
+    const usesPythonRuntime = pythonPluginCommands.has(resolvedCommand)
+      || (resolvedCommand === "run" && this.requiresPythonRuntime
+        ? await this.requiresPythonRuntime(options.cwd, args)
+        : false);
     let executionOptions = options;
     let usageLease = null;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
@@ -118,7 +126,7 @@ export class HttpRunnerEngineService {
       await usageLease?.release?.();
       return { status: "cancelled", exitCode: null, signal: null };
     }
-    const commandArgs = pythonPluginCommands.has(resolvedCommand) && typeof pythonVenvPath === "string" && pythonVenvPath
+    const commandArgs = usesPythonRuntime && typeof pythonVenvPath === "string" && pythonVenvPath
       ? ["--venv", pythonVenvPath, resolvedCommand, ...args]
       : [resolvedCommand, ...args];
     try { return await this.execute(commandArgs, executionOptions); }
