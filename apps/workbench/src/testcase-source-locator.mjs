@@ -1,6 +1,7 @@
 import { parseDocument } from "yaml";
 
 const STEP_TYPES = ["request", "api", "testcase", "transaction", "rendezvous", "think_time", "websocket"];
+const NON_RECORD_STEP_TYPES = new Set(["transaction", "rendezvous", "think_time"]);
 
 function isMap(node) {
   return node?.constructor?.name === "YAMLMap" && Array.isArray(node.items);
@@ -22,8 +23,10 @@ function lineAndColumn(source, offset) {
 }
 
 /**
- * Inspects top-level HttpRunner testcase steps. It reports source coordinates
- * only; callers must independently establish a safe summary-to-source mapping.
+ * Inspects top-level HttpRunner testcase steps. Only request/API steps produce
+ * summary records in the supported runner execution path; timing/coordination
+ * steps are intentionally excluded. Nested testcase records are flattened and
+ * therefore make top-level mapping unsafe.
  */
 export function inspectTestcaseSourceSteps(source, extension) {
   if (typeof source !== "string") throw new TypeError("Testcase source must be text.");
@@ -60,18 +63,29 @@ export function inspectTestcaseSourceSteps(source, extension) {
       const nameNode = entries.find(pair => scalarKey(pair) === "name")?.value;
       const name = typeof nameNode?.value === "string" ? nameNode.value : null;
       const coordinates = lineAndColumn(source, node.range[0]);
-      let kind = "unknown";
       if (presentTypes.length !== 1) {
         unsupportedReason ||= presentTypes.length ? "ambiguous-step-type" : "unknown-step-type";
-      } else {
-        kind = presentTypes[0];
-        if (kind === "testcase") unsupportedReason ||= "nested-testcase-flattens-execution-records";
-        else if (kind !== "request") unsupportedReason ||= "step-record-mapping-not-verified";
+        continue;
       }
-      if (!name?.trim()) unsupportedReason ||= "step-name-missing";
+      const kind = presentTypes[0];
+      if (kind === "testcase") {
+        unsupportedReason ||= "nested-testcase-flattens-execution-records";
+        continue;
+      }
+      if (kind === "websocket") {
+        unsupportedReason ||= "websocket-record-shape-not-mapped";
+        continue;
+      }
+      if (!name?.trim()) {
+        unsupportedReason ||= "step-name-missing";
+        continue;
+      }
+      if (NON_RECORD_STEP_TYPES.has(kind)) continue;
+      // HttpRunner resolves an api reference into a request step while keeping
+      // the parent step name; both request and api therefore produce one record.
       steps.push({
         index, name, line: coordinates.line, column: coordinates.column,
-        kind, recordCandidate: kind === "request",
+        kind, recordCandidate: true,
       });
     }
     return { valid: true, supported: unsupportedReason === null, reason: unsupportedReason, steps };
