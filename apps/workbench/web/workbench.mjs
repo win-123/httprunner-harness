@@ -2043,32 +2043,30 @@ if (agentPanel && window.httprunnerAgent) {
   const convertPanel=panels.get("convert");
   convertPanel.innerHTML=`
     <section class="card" aria-label="HttpRunner 格式转换">
-      <h2>HttpRunner 格式转换</h2>
-      <p class="muted">调用应用内置的原生 hrp convert，不需要安装或运行外部命令。转换结果默认保存到当前项目的 testcases/converted/。</p>
-      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
-        <div><label for="convertInput">项目内输入文件路径</label><div style="display:flex;gap:8px;align-items:stretch"><input id="convertInput" maxlength="1024" placeholder="例如：recordings/login.har" style="min-width:0;flex:1"><button type="button" class="secondary" id="convertBrowse" title="从当前项目目录中选择输入文件">选择文件</button></div></div>
-        <div><label for="convertFrom">输入格式</label><select id="convertFrom"><option value="har">HAR</option><option value="postman">Postman Collection</option><option value="curl">cURL（.txt / .curl）</option><option value="json">HttpRunner JSON</option><option value="yaml">HttpRunner YAML</option></select></div>
-        <div><label for="convertTo">输出格式</label><select id="convertTo"><option value="yaml">HttpRunner YAML</option><option value="json">HttpRunner JSON</option><option value="pytest">Pytest</option></select></div>
-        <div><label>输出目录</label><div class="status">testcases/converted/（自动创建）</div></div>
-      </div>
-      <div class="actions"><button type="button" class="secondary" id="harPreview">解析 HAR 请求</button><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
-      <section id="harSelection" class="card" aria-label="HAR 请求筛选" hidden style="margin-top:12px">
-        <h3>选择需要转换的请求</h3>
-        <p id="harSelectionSummary" class="muted" role="status">请先解析 HAR 文件。</p>
-        <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
-          <div><label for="harFilterText">URL / 域名搜索</label><input id="harFilterText" placeholder="输入关键词"></div>
-          <div><label for="harFilterMethod">请求方法</label><select id="harFilterMethod"><option value="">全部方法</option></select></div>
-          <div><label for="harFilterType">资源类型</label><select id="harFilterType"><option value="">全部类型</option><option value="xhr">XHR / Fetch</option><option value="document">Document</option><option value="static">静态资源</option><option value="suggested">建议保留</option><option value="excluded">建议排除</option></select></div>
-        </div>
-        <div class="actions">
-          <button type="button" class="secondary" id="harSelectVisible">全选当前筛选</button>
-          <button type="button" class="secondary" id="harDeselectVisible">取消当前筛选</button>
-          <button type="button" class="secondary" id="harSelectSuggested">仅选择建议保留项</button>
-        </div>
-        <div id="harRequestList" style="max-height:360px;overflow:auto;border:1px solid var(--border,#ddd);border-radius:8px;padding:8px"></div>
-      </section>
-      <div id="convertStatus" class="status" role="status" aria-live="polite">选择输入文件；HAR 需要先解析并筛选请求。</div>
-      <pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre>
+      <h2>格式转换</h2>
+      <p class="muted">按下面 3 步操作即可，不需要使用命令行。转换结果自动保存到当前项目的 testcases/converted/。</p>
+      <section class="card" style="padding:14px;margin:12px 0"><h3>1. 选择要转换的文件</h3>
+        <label for="convertInput">项目内文件</label><div style="display:flex;gap:8px;align-items:stretch">
+          <input id="convertInput" maxlength="1024" placeholder="例如：recordings/login.har" style="min-width:0;flex:1">
+          <button type="button" class="secondary" id="convertBrowse">选择文件…</button></div>
+        <p class="muted">选择项目目录中的文件，也可以直接粘贴相对路径。</p></section>
+      <section class="card" style="padding:14px;margin:12px 0"><h3>2. 确认转换格式</h3>
+        <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+          <div><label for="convertFrom">文件格式</label><select id="convertFrom"><option value="har">HAR</option><option value="postman">Postman Collection</option><option value="curl">cURL（.txt / .curl）</option><option value="json">HttpRunner JSON</option><option value="yaml">HttpRunner YAML</option></select></div>
+          <div><label for="convertTo">转换为</label><select id="convertTo"><option value="yaml">HttpRunner YAML（推荐）</option><option value="json">HttpRunner JSON</option><option value="pytest">Pytest</option></select></div></div>
+        <p class="muted">不确定输出格式时，保持默认的 HttpRunner YAML 即可。</p></section>
+      <section id="harSelection" class="card" aria-label="HAR 请求筛选" hidden style="margin:12px 0;padding:14px">
+        <h3>3. 选择要生成用例的请求</h3><p id="harSelectionSummary" class="muted" role="status">点击“筛选 HAR 请求”后，在这里勾选需要的接口。</p>
+        <div class="actions"><button type="button" class="secondary" id="harSelectSuggested">选择推荐请求</button><button type="button" class="secondary" id="harSelectVisible">全选当前列表</button><button type="button" class="secondary" id="harDeselectVisible">清空当前选择</button></div>
+        <details style="margin:8px 0"><summary>高级筛选（网址、请求方法、资源类型）</summary>
+          <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px">
+            <div><label for="harFilterText">网址 / 域名</label><input id="harFilterText" placeholder="输入关键词"></div>
+            <div><label for="harFilterMethod">请求方法</label><select id="harFilterMethod"><option value="">全部方法</option></select></div>
+            <div><label for="harFilterType">资源类型</label><select id="harFilterType"><option value="">全部类型</option><option value="xhr">XHR / Fetch</option><option value="document">Document</option><option value="static">静态资源</option><option value="suggested">建议保留</option><option value="excluded">建议排除</option></select></div></div></details>
+        <div id="harRequestList" style="max-height:360px;overflow:auto;border:1px solid var(--border,#ddd);border-radius:8px;padding:8px"></div></section>
+      <div class="actions" style="margin-top:14px"><button type="button" class="secondary" id="harPreview">筛选 HAR 请求</button><button type="button" class="primary" id="convertStart">开始转换</button><button type="button" class="secondary" id="convertRefresh">刷新项目用例</button></div>
+      <div id="convertStatus" class="status" role="status" aria-live="polite">先选择文件，再确认格式，最后点击“开始转换”。HAR 文件需要先筛选请求。</div>
+      <details style="margin-top:10px"><summary>查看转换日志（排查问题时使用）</summary><pre id="convertOutput" class="mcp-output" style="white-space:pre-wrap;max-height:260px;overflow:auto">转换日志将在这里显示。</pre></details>
     </section>`;
   // Browser and converter panels replace their inner markup above; restore the
   // common functional description after those panel templates are installed.
@@ -2297,7 +2295,14 @@ if (agentPanel && window.httprunnerAgent) {
   document.getElementById("harSelectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.add(item.index);renderHarRequests()});
   document.getElementById("harDeselectVisible").addEventListener("click",()=>{for(const item of visibleHarRequests())harSelected.delete(item.index);renderHarRequests()});
   document.getElementById("harSelectSuggested").addEventListener("click",()=>{harSelected.clear();for(const item of harInventory?.requests||[])if(item.valid&&item.suggested)harSelected.add(item.index);renderHarRequests()});
-  document.getElementById("convertFrom").addEventListener("change",()=>{const isHar=document.getElementById("convertFrom").value==="har";harSelection.hidden=!isHar||!harInventory;convertStart.disabled=isHar?(!harInventory||harSelected.size===0):false});
+  document.getElementById("convertFrom").addEventListener("change",()=>{
+    const isHar=document.getElementById("convertFrom").value==="har";
+    harPreviewButton.hidden=!isHar;harSelection.hidden=!isHar||!harInventory;
+    convertStart.disabled=isHar?(!harInventory||harSelected.size===0):false;
+    if(!isHar){harInventory=null;harSelected.clear()}
+    convertStatus.textContent=isHar?"HAR 文件需要先筛选请求，再开始转换。":"已选择 "+document.getElementById("convertFrom").selectedOptions[0].text+"，确认输入文件后即可开始转换。";
+  });
+  harPreviewButton.hidden=document.getElementById("convertFrom").value!=="har";
   document.getElementById("convertRefresh").addEventListener("click",async()=>{
     try{
       const response=await fetch("/api/testcases",{cache:"no-store"});
