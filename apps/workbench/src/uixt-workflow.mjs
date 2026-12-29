@@ -261,10 +261,23 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return snapshot(workflow);
     },
     async restoreInterrupted(storedWorkflow) {
-      if (!storedWorkflow || typeof storedWorkflow.id !== "string" || storedWorkflow.status !== "interrupted"
-        || !Array.isArray(storedWorkflow.steps) || workflows.has(storedWorkflow.id)
-        || restoring.has(storedWorkflow.id)) return null;
-      if (storedWorkflow.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
+      if (!storedWorkflow || typeof storedWorkflow !== "object" || Array.isArray(storedWorkflow)
+        || typeof storedWorkflow.id !== "string" || !storedWorkflow.id.trim()
+        || storedWorkflow.status !== "interrupted" || !Array.isArray(storedWorkflow.steps)
+        || storedWorkflow.steps.length < 1 || storedWorkflow.steps.length > 100
+        || workflows.has(storedWorkflow.id) || restoring.has(storedWorkflow.id)) return null;
+      const stepIds = new Set();
+      for (const step of storedWorkflow.steps) {
+        if (!step || typeof step !== "object" || Array.isArray(step)
+          || typeof step.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(step.id)
+          || stepIds.has(step.id)
+          || typeof step.toolName !== "string" || !step.toolName.trim()
+          || !["pending", "succeeded", "verified_not_applied"].includes(step.status)
+          || (step.arguments != null && (typeof step.arguments !== "object" || Array.isArray(step.arguments)))
+          || (step.device != null && (![ "android", "ios" ].includes(step.device.platform)
+            || typeof step.device.serial !== "string" || !step.device.serial.trim()))) return null;
+        stepIds.add(step.id);
+      }
       const id = storedWorkflow.id;
       // Reserve synchronously before the first await so concurrent recovery
       // requests cannot both persist and register the same workflow.
