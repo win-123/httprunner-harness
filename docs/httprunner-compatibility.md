@@ -1,10 +1,10 @@
 # HttpRunner compatibility contract
 
-AIDOS must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
+httprunner-harness must preserve HttpRunner as the authoritative execution engine. The GUI is a new front end and orchestration surface, not a replacement implementation.
 
 ## Capabilities to preserve
 
-| Capability | AIDOS treatment |
+| Capability | httprunner-harness treatment |
 |---|---|
 | HTTP/HTTPS, HTTP/2, WebSocket, RPC and API test workflows supported by the pinned hrp release | API workspace and testcase editor |
 | YAML, JSON, GoTest and supported conversion formats | Import, edit, export, and round-trip tests |
@@ -17,6 +17,13 @@ AIDOS must preserve HttpRunner as the authoritative execution engine. The GUI is
 | HTML/JSON logs and reports | Link and preview original artifacts; do not replace source reports |
 
 The exact feature set depends on the pinned HttpRunner version and installed optional dependencies. Capability discovery at runtime is authoritative.
+
+## Pinned upstream source
+
+- Repository: `https://github.com/httprunner/httprunner`
+- Source commit: `47996ed22fb19dd911e382002cceb898a2897f06` (immutable build input recorded in `runtime.lock.json`).
+- This is a pinned v5 source snapshot, not a published v5.0 release; the public Releases page currently lists v4.3.6 as its latest formal release.
+- The Go-based `hrp run`, converters, browser/UI automation, and MCP commands do not require a user-installed Go or Python runtime. The optional `pytest` compatibility command invokes the Python ecosystem and is not a prerequisite for the Go execution path.
 
 ## Adapter rules
 
