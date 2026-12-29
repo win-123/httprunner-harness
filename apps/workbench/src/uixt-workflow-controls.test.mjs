@@ -47,6 +47,58 @@ test("pause snapshot failure after acquiring a UIXT lock releases it exactly onc
   assert.equal(manager.getCapacity().activeDeviceOperations, 0);
 });
 
+
+test("pausing during the final UIXT step waits for resume before completing", async () => {
+  const entered = deferred();
+  const release = deferred();
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => { entered.resolve(); await release.promise; },
+  });
+  const started = await manager.start({ steps: [{ id: "last", toolName: "tap" }] });
+  await entered.promise;
+  await manager.pause(started.id);
+  release.resolve();
+  for (let attempt = 0; attempt < 20 && manager.get(started.id).status !== "paused"; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.equal(manager.get(started.id).status, "paused");
+  assert.equal(manager.getCapacity().activeDeviceOperations, 0);
+  const waiting = manager.wait(started.id);
+  await manager.resume(started.id);
+  const completed = await waiting;
+  assert.equal(completed.status, "succeeded");
+  assert.equal(completed.steps[0].status, "succeeded");
+});
+
+test("cancelling an executing UIXT step waits for it to finish and skips later steps", async () => {
+  const entered = deferred();
+  const release = deferred();
+  const executed = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async step => {
+      executed.push(step.id);
+      if (step.id === "active") {
+        entered.resolve();
+        await release.promise;
+      }
+    },
+  });
+  const started = await manager.start({
+    steps: [{ id: "active", toolName: "tap" }, { id: "must-not-run", toolName: "tap" }],
+  });
+  await entered.promise;
+  const cancelling = await manager.cancel(started.id);
+  assert.equal(cancelling.status, "cancelling");
+  assert.deepEqual(executed, ["active"]);
+  release.resolve();
+  const completed = await manager.wait(started.id);
+  assert.equal(completed.status, "cancelled");
+  assert.equal(completed.steps[0].status, "succeeded");
+  assert.equal(completed.steps[1].status, "pending");
+  assert.deepEqual(executed, ["active"]);
+  assert.equal(manager.getCapacity().activeDeviceOperations, 0);
+});
+
 test("failed pause persistence restores the prior in-memory control state", async () => {
   const entered = deferred();
   const release = deferred();
