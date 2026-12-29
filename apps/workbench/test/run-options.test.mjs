@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { buildHrpArgs, buildRetryRunInput } from "../src/server.mjs";
 
 test("Workbench forwards every exposed upstream hrp run option", () => {
@@ -61,4 +62,11 @@ test("failed-run retry reconstructs all enabled flags and valued options", () =>
     "--proxy-url", "http://127.0.0.1:8080",
     "--case-timeout", "12.5", "--mcp-config", "config/mcp.json",
   ]);
+});
+
+test("Workbench exposes the log-level selector and submits its selected value", async () => {
+  const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+  const script = await readFile(new URL("../web/workbench.mjs", import.meta.url), "utf8");
+  assert.match(html, /<select id="logLevel">[\\s\\S]*?<option value="ERROR">/);
+  assert.match(script, /logLevel:\\$\\("logLevel"\\)\\.value/);
 });
