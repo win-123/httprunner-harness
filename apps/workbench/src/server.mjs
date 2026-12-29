@@ -27,6 +27,7 @@ import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload 
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } from "./testcase-file.mjs";
 import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
+import { mapHttpRunnerSummaryStepsToSource } from "./testcase-source-locations.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
 import { createHttpRunnerRuntimeManager, PythonRuntimeManager } from "@httprunner-harness/runtime";
@@ -1216,6 +1217,19 @@ async function finishRunUnlocked(run, code, signal) {
             throw new Error("Report content changed after association; refusing to parse a different revision.");
           }
           run.resultDetails = summarizeHttpRunnerDetails(report.content);
+          if (run.testcase?.snapshot) {
+            try {
+              const executedSource = await testcaseSnapshotStore.read(run.testcase.snapshot);
+              const mapped = mapHttpRunnerSummaryStepsToSource(
+                run.resultDetails, executedSource.content, executedSource.extension,
+              );
+              run.resultDetails = mapped.details;
+              run.sourceLocationMapping = { mappedCount: mapped.mappedCount, reason: mapped.reason };
+            } catch (sourceError) {
+              // Source navigation is best-effort and must never invalidate a valid HttpRunner report.
+              run.sourceLocationMapping = { mappedCount: 0, reason: "snapshot_unavailable" };
+            }
+          }
         } catch (error) {
           run.resultDetailsError = "HttpRunner summary 解析失败：" + error.message;
         }
