@@ -28,10 +28,15 @@ export async function requiresPythonRuntimeForRun(cwd, args = []) {
   }
 
   while (true) {
-    try {
-      if ((await stat(path.join(current, "debugtalk.py"))).isFile()) return true;
-    } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    // HttpRunner prefers a compiled plugin in the same directory over Python.
+    // Stop at the first plugin found so we do not initialize Python when the
+    // selected plugin is debugtalk.bin or debugtalk.so.
+    for (const name of ["debugtalk.bin", "debugtalk.py", "debugtalk.so"]) {
+      try {
+        if ((await stat(path.join(current, name))).isFile()) return name === "debugtalk.py";
+      } catch (error) {
+        if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+      }
     }
     if (current === root) return false;
     const parent = path.dirname(current);
