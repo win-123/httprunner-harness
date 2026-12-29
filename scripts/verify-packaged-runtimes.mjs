@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -9,6 +9,28 @@ const specs = {
   "windows-arm64": { node: ["arm64"], python: ["x64"], wheelhouse: ["win32-arm64"], httprunner: ["x64"] },
   "macos-universal": { node: ["x64", "arm64"], python: ["x64", "arm64"], wheelhouse: ["darwin-x64", "darwin-arm64"], httprunner: ["x64", "arm64"] },
 };
+
+
+async function resolveResourcesRoot(directory) {
+  const start = path.resolve(directory);
+  try {
+    const info = await lstat(path.join(start, "managed-node"));
+    if (info.isDirectory() && !info.isSymbolicLink()) return start;
+  } catch {}
+  const pending = [start];
+  while (pending.length) {
+    const current = pending.pop();
+    let entries;
+    try { entries = await readdir(current, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      const child = path.join(current, entry.name);
+      if (entry.name === "managed-node") return current;
+      pending.push(child);
+    }
+  }
+  throw new Error(`Packaged managed runtime resource directories were not found under ${start}.`);
+}
 
 async function regularFile(file, label) {
   let info;
@@ -34,7 +56,7 @@ export async function verifyPackagedRuntimes({ directory = process.env.DESKTOP_U
   const spec = specs[targetPlatform];
   if (!spec) throw new Error("DESKTOP_TARGET_PLATFORM must identify a supported production desktop target.");
   if (!directory) throw new Error("DESKTOP_UNPACKED_DIR must point to the packaged application's Resources directory.");
-  const root = path.resolve(directory);
+  const root = await resolveResourcesRoot(directory);
   const executable = name => hostPlatform === "win32" ? `${name}.exe` : name;
   let checked = 0;
 
