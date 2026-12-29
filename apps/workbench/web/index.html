@@ -191,6 +191,17 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .execution-log-card .logs{flex:1;min-height:300px;height:auto}
 @media(max-width:900px){.execution-log-card{min-height:0}.execution-log-card .logs{min-height:260px;height:300px}}
 @media(max-width:480px){.execute-actions{display:grid;grid-template-columns:1fr 1fr}.execute-actions #run{grid-column:1/-1}.execute-actions #stop{width:100%}.execute-actions #refresh{width:100%}}
+
+.execution-log-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.execution-log-heading h2{margin:0}
+.log-count{color:#8fa1bd;font-size:11px;white-space:nowrap}
+.execution-log-toolbar{display:grid;gap:9px;padding:11px;border:1px solid #263651;border-radius:9px;background:#0d1729}
+.log-summary{font-size:12px;line-height:1.55;color:#c5d3e8;overflow-wrap:anywhere}
+.log-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.log-autoscroll{margin:0;display:flex;align-items:center}
+.log-tools button{padding:7px 10px;font-size:11px}
+.execution-log-card .logs{min-height:300px}
+@media(max-width:480px){.log-tools{align-items:stretch}.log-tools button{flex:1}}
 </style>
 </head>
 <body>
@@ -360,8 +371,15 @@ teststeps:
   </details>
 </section>
 <section class="card execution-log-card">
-<h2>执行日志 · 实时输出</h2>
-<div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
+<div class="execution-log-heading"><h2>执行日志 · 实时输出</h2><span class="log-count" id="logCount">0 条日志</span></div>
+<div class="execution-log-toolbar">
+  <div class="log-summary" id="logSummary" role="status" aria-live="polite">等待执行任务。启动后会在这里显示结果摘要。</div>
+  <div class="log-tools">
+    <label class="check log-autoscroll"><input id="logAutoScroll" type="checkbox" checked> 自动滚动</label>
+    <button type="button" class="secondary" id="clearLogs">清空日志</button>
+  </div>
+</div>
+<div class="logs" id="logs" role="log" aria-live="off"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
 
