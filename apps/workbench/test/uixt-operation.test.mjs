@@ -29,3 +29,10 @@ test("provides a recovery hint for every failure category and a safe fallback", 
   }
   assert.equal(getUixtRecoveryHint("unrecognized"), getUixtRecoveryHint("unknown"));
 });
+
+
+test("classifies terminal history persistence failures as uncertain outcomes", () => {
+  const error = Object.assign(new Error("disk full"), { uixtHistoryPersistenceFailure: true });
+  assert.equal(classifyUixtFailure(error), "history_persistence");
+  assert.match(getUixtRecoveryHint("history_persistence"), /不要直接重放|是否重试/);
+});
