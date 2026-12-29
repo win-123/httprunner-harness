@@ -118,19 +118,11 @@ int self_test(bool wait_for_parent) {
 int contain_process_tree() {
   std::string input;
   input.reserve(32);
-  char ch = 0;
-  while (std::cin.get(ch)) {
-    if (input.size() >= 32) {
-      write_response("UNKNOWN");
-      return 2;
-    }
-    input.push_back(ch);
-  }
-  if (!std::cin.eof() && std::cin.fail()) {
+  if (!std::getline(std::cin, input) || input.size() > 32) {
     write_response("UNKNOWN");
     return 2;
   }
-  if (!input.empty() && input.back() == '\n') input.pop_back();
+  if (!input.empty() && input.back() == '\r') input.pop_back();
   std::uint64_t parsed_pid = 0;
   const auto result = std::from_chars(input.data(), input.data() + input.size(), parsed_pid);
   if (result.ec != std::errc{} || result.ptr != input.data() + input.size() ||
