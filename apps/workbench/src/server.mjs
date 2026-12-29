@@ -303,6 +303,13 @@ async function persistRuns({ strict = false, items = [...runs.values()] } = {}) 
   }
 }
 
+// Use this only from mutation paths that are not already inside the queue.
+// Queue the snapshot creation as well as the write, so it cannot capture stale
+// in-memory state before waiting behind a deletion or archive-maintenance task.
+function persistRunsQueued(options) {
+  return runHistoryMutationQueue.run(() => persistRuns(options));
+}
+
 function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(value));
@@ -453,12 +460,14 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
   };
   run.operationId = run.id;
   run.uixt.operationId = run.id;
-  runs.set(run.id, run);
-  await persistUixtRunHistory(
-    snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot),
-    [...runs.values()],
-    () => runs.delete(run.id),
-  );
+  await runHistoryMutationQueue.run(async () => {
+    runs.set(run.id, run);
+    await persistUixtRunHistory(
+      snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot),
+      [...runs.values()],
+      () => runs.delete(run.id),
+    );
+  });
   publish(run, "status", { status: "running", operationId: run.operationId, toolName: name });
   try {
     const result = await getMcpService().callTool(name, args, options);
@@ -474,7 +483,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
     // Do not report success until the terminal audit/history snapshot is durable.
     // If this write fails, the catch path records an uncertain outcome instead.
-    await persistRuns({ strict: true });
+    await persistRunsQueued({ strict: true });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
     run.clients.clear();
@@ -498,7 +507,7 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.exitCode = 1;
     run.signal = null;
     run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
-    await persistRuns();
+    await persistRunsQueued();
     publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED", failureCategory: run.uixt.failureCategory, recoveryHint: run.uixt.recoveryHint });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
@@ -979,7 +988,7 @@ function startRun(input) {
   const id = crypto.randomUUID();
   const run = { id, status: "queued", args, events: [], clients: new Set(), queuedAt: new Date().toISOString(), startedAt: new Date().toISOString(), controller: new AbortController() };
   runs.set(id, run);
-  void persistRuns();
+  void persistRunsQueued();
   publish(run, "status", { status: "queued", args });
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
@@ -1035,7 +1044,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
   };
   runs.set(id, run);
   publish(run, "status", { status: "queued", workflow: run.workflow, totalSteps: preflight.steps.length });
-  void persistRuns();
+  void persistRunsQueued();
   runScheduler.enqueue(run, async () => {
     activeRunId = id;
     trackActiveRunCompletion(run);
@@ -1060,7 +1069,7 @@ function startWorkflowRun(workflow, preflight, options = {}) {
           else if (event.type === "step-complete") {
             run.workflowResults.push(event);
             publish(run, event.type, event);
-            void persistRuns();
+            void persistRunsQueued();
           } else publish(run, event.type, event);
         },
       });
@@ -1113,7 +1122,7 @@ function startCommand(input) {
   });
   runs.set(id, run);
   publish(run, "status", { status: "queued", command: run.command, args });
-  void persistRuns();
+  void persistRunsQueued();
   return run;
 }
 
@@ -2189,11 +2198,20 @@ const server = http.createServer(async (req, res) => {
         return json(res, 409, { error: "This UIXT operation already has a different verification decision." });
       }
       const verification = { ...decision, verifiedAt: new Date().toISOString() };
-      const candidateRuns = createUixtVerificationSnapshot([...runs.values()], run.id, verification);
-      if (!candidateRuns) return json(res, 404, { error: "UIXT operation not found." });
-      // Commit the candidate history first. Do not mutate the live run if disk persistence fails.
-      await persistRuns({ strict: true, items: candidateRuns });
-      run.uixt.verification = verification;
+      const outcome = await runHistoryMutationQueue.run(async () => {
+        const current = runs.get(run.id);
+        if (!current || current !== run) return { status: "not_found" };
+        if (!current.finishedAt || !current.uixt?.outcomeAssessment?.requiresVerification) return { status: "conflict" };
+        if (current.uixt.verification) return { status: "already_verified" };
+        const candidateRuns = createUixtVerificationSnapshot([...runs.values()], run.id, verification);
+        if (!candidateRuns) return { status: "not_found" };
+        // Commit the candidate history first. Do not mutate the live run if disk persistence fails.
+        await persistRuns({ strict: true, items: candidateRuns });
+        current.uixt.verification = verification;
+        return { status: "saved" };
+      });
+      if (outcome.status === "not_found") return json(res, 404, { error: "UIXT operation not found." });
+      if (outcome.status !== "saved") return json(res, 409, { error: "This UIXT operation was already verified or no longer requires verification." });
       return json(res, 200, { id: run.id, verification });
     }
     if (req.method === "DELETE" && url.pathname === "/api/runs") {
@@ -2447,7 +2465,7 @@ export function shutdown() {
     if (mcpShutdown?.running) {
       runScheduler.reopen();
       shuttingDown = false;
-      await persistRuns();
+      await persistRunsQueued();
       return {
         stopped: false,
         activeRunCancelled,
@@ -2463,7 +2481,7 @@ export function shutdown() {
         server.closeAllConnections?.();
       });
     }
-    await persistRuns();
+    await persistRunsQueued();
     return {
       stopped: true,
       activeRunCancelled,
