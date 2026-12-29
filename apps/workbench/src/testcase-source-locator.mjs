@@ -85,12 +85,10 @@ export function inspectTestcaseSourceSteps(source, extension) {
         unsupportedReason ||= "step-name-missing";
         continue;
       }
-      {
-        steps.push({
-          index, name, line: coordinates.line, column: coordinates.column,
-          kind, recordCandidate: true,
-        });
-      }
+      steps.push({
+        index, name, line: coordinates.line, column: coordinates.column,
+        kind, recordCandidate: true,
+      });
     }
     return { valid: true, supported: unsupportedReason === null, reason: unsupportedReason, steps };
   } catch {
