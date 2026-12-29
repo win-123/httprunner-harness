@@ -1,7 +1,6 @@
 import { parseDocument } from "yaml";
 
 const STEP_TYPES = ["request", "api", "testcase", "transaction", "rendezvous", "think_time", "websocket"];
-const NON_RECORD_STEP_TYPES = new Set(["transaction", "rendezvous", "think_time"]);
 
 function isMap(node) {
   return node?.constructor?.name === "YAMLMap" && Array.isArray(node.items);
@@ -23,10 +22,9 @@ function lineAndColumn(source, offset) {
 }
 
 /**
- * Inspects top-level HttpRunner testcase steps. Only request/API steps produce
- * summary records in the supported runner execution path; timing/coordination
- * steps are intentionally excluded. Nested testcase records are flattened and
- * therefore make top-level mapping unsafe.
+ * Inspects top-level HttpRunner testcase steps. HttpRunner emits StepResult
+ * records for request, API, transaction, rendezvous and think-time steps.
+ * Nested testcase records may be expanded/flattened and remain unsupported.
  */
 export function inspectTestcaseSourceSteps(source, extension) {
   if (typeof source !== "string") throw new TypeError("Testcase source must be text.");
@@ -80,9 +78,7 @@ export function inspectTestcaseSourceSteps(source, extension) {
         unsupportedReason ||= "step-name-missing";
         continue;
       }
-      if (NON_RECORD_STEP_TYPES.has(kind)) continue;
-      // HttpRunner resolves an api reference into a request step while keeping
-      // the parent step name; both request and api therefore produce one record.
+      // These supported top-level step types each produce one StepResult.
       steps.push({
         index, name, line: coordinates.line, column: coordinates.column,
         kind, recordCandidate: true,
