@@ -42,7 +42,7 @@ The Workbench now exposes an explicit install action:
 - Inspect: `GET /api/workspace/python-dependencies`
 - Install after review: `POST /api/workspace/python-dependencies/install` with JSON `{"path":"requirements.txt","expectedSha256":"<sha256 from inspection>"}`
 
-The POST handler uses the managed Python runtime and requires the exact digest returned by inspection. A changed file returns HTTP 409 and must be inspected again. The project environment includes the pinned `funppy==0.4.3` runtime dependency plus the inspected project requirements.
+The POST handler uses the managed Python runtime and requires the exact digest returned by inspection. A changed file returns HTTP 409 and must be inspected again. The project environment includes the pinned `funppy==0.4.3` runtime dependency plus the inspected project requirements. In packaged builds, the plugin bridge is installed first from the verified bundled offline wheelhouse; only the project's own requirements may use the configured package index.
 
 For `run`, `pytest`, and `startproject`, the engine asks the project environment resolver for the current workspace's requirements digest. If a matching installed environment exists, HttpRunner receives that project's venv through `--venv`; otherwise it falls back to the application-managed Python venv. The resolver does not install packages implicitly.
 
