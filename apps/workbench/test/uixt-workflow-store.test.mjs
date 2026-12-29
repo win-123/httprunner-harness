@@ -307,3 +307,35 @@ test("loads version-one lifecycle snapshots including cancelling and verified-no
     assert.deepEqual(loaded, legacySnapshot.workflows);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("retains terminal workflows with step verification evidence for audit traceability", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-audit-retention-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    for (let i = 0; i < 199; i++) {
+      await store.save({ id: "wf-" + i, status: "succeeded", steps: [] });
+    }
+    await store.save({
+      id: "wf-verified-audit",
+      status: "succeeded",
+      steps: [{
+        id: "step-verified",
+        status: "succeeded",
+        verification: { decision: "confirmed_succeeded", verifiedAt: "2026-12-29T10:00:00.000Z" },
+      }],
+    });
+    await store.save({ id: "wf-newest", status: "succeeded", steps: [] });
+
+    const history = await store.load();
+    assert.equal(history.length, 200);
+    assert.equal(history.some(item => item.id === "wf-0"), false);
+    const retained = history.find(item => item.id === "wf-verified-audit");
+    assert.ok(retained, "verified workflow must not be pruned while audit records may reference it");
+    assert.deepEqual(retained.steps[0].verification, {
+      decision: "confirmed_succeeded",
+      verifiedAt: "2026-12-29T10:00:00.000Z",
+    });
+    assert.equal(history.some(item => item.id === "wf-newest"), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
