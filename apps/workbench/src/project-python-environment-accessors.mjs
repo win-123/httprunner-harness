@@ -7,7 +7,8 @@ export function createProjectPythonEnvironmentAccessors({
   platform = process.platform,
   createManager = options => new ProjectPythonEnvironmentManager(options),
 } = {}) {
-  if (typeof appDataDir !== "string" || !path.isAbsolute(appDataDir)) {
+  const pathApi = platform === "win32" ? path.win32 : path;
+  if (typeof appDataDir !== "string" || !pathApi.isAbsolute(appDataDir)) {
     throw new TypeError("An absolute application data directory is required.");
   }
   if (typeof getPythonRuntimeManager !== "function") {
@@ -32,10 +33,8 @@ export function createProjectPythonEnvironmentAccessors({
     // resolve/list/cleanup never launch Python. Give the manager a deterministic
     // absolute placeholder path so inspecting dependency status cannot trigger
     // a runtime download, extraction, venv creation, or pip invocation.
-    const executableRelative = platform === "win32"
-      ? path.join("python", "python.exe")
-      : path.join("python", "bin", "python3");
-    const deferredExecutable = path.join(
+    const executableRelative = pathApi.join("python", ...(platform === "win32" ? ["python.exe"] : ["bin", "python3"]));
+    const deferredExecutable = pathApi.join(
       appDataDir, "runtime", "python-runtime", "3.11.18", executableRelative,
     );
     return create(deferredExecutable);
