@@ -98,3 +98,33 @@ test("project setup area avoids duplicating the five-step guide and keeps a comp
   assert.match(html, /id="workflowGuide"/);
   assert.match(html, /查看完整五步上手说明/);
 });
+
+test("test execution keeps case selection and run/stop controls in the primary visible area", () => {
+  const caseCardStart = html.indexOf('<section class="card execute-control-card"');
+  const logCardStart = html.indexOf('<section class="card execution-log-card"');
+  assert.ok(caseCardStart >= 0 && logCardStart > caseCardStart);
+  const controls = html.slice(caseCardStart, logCardStart);
+  assert.match(controls, /第一步：选择 YAML \/ JSON 用例/);
+  assert.match(controls, /<select id="case">/);
+  assert.match(controls, /id="run">▶ 开始执行/);
+  assert.match(controls, /id="stop" disabled>■ 停止任务/);
+  assert.match(controls, /id="refresh"/);
+});
+
+test("execution options are collapsed by default while logs stay visible", () => {
+  const optionsStart = html.indexOf('<details class="run-options">');
+  const optionsEnd = html.indexOf('</details>', optionsStart);
+  assert.ok(optionsStart >= 0 && optionsEnd > optionsStart);
+  const options = html.slice(optionsStart, optionsEnd);
+  assert.match(options, /id="report"/);
+  assert.match(options, /id="save"/);
+  assert.match(options, /id="continue"/);
+  assert.match(options, /id="stat"/);
+  assert.match(options, /id="logLevel"/);
+  assert.match(options, /id="proxyUrl"/);
+  assert.match(options, /id="caseTimeout"/);
+  assert.match(options, /id="mcpConfig"/);
+  assert.match(html, /<section class="card execution-log-card">\s*<h2>执行日志 · 实时输出<\/h2>\s*<div class="logs" id="logs">/);
+  assert.match(html, /\.execute-actions #run\{flex:1/);
+  assert.match(html, /@media\(max-width:480px\)\{\.execute-actions/);
+});
