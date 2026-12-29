@@ -11,6 +11,7 @@ export function resolveBundledRuntimeLayout(platform = process.platform, arch = 
   return {
     nodeArch: arch,
     pythonArch: emulatedX64 ? "x64" : arch,
+    pythonTarget: `${platform}-${emulatedX64 ? "x64" : arch}`,
     pythonWheelhouseTarget: `${platform}-${arch}`,
     httpRunnerArch: emulatedX64 ? "x64" : arch,
     httpRunnerTarget: `${platform}-${emulatedX64 ? "x64" : arch}`,
