@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
 
-test("extracts only summary-producing YAML request and API steps", () => {
+test("extracts source coordinates for direct request, API, timing and coordination steps", () => {
   const source = [
     "config:",
     "  name: smoke",
@@ -19,15 +19,18 @@ test("extracts only summary-producing YAML request and API steps", () => {
     "    transaction:",
     "      name: flow",
     "      type: start",
+    "  - name: rendezvous marker",
+    "    rendezvous:",
+    "      number: 1",
     "",
   ].join("\n");
   const result = inspectTestcaseSourceSteps(source, ".yaml");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
   assert.equal(result.reason, null);
-  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
-  assert.deepEqual(result.steps.map(step => step.line), [4, 8]);
-  assert.deepEqual(result.steps.map(step => step.recordCandidate), [true, true]);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api", "think_time", "transaction", "rendezvous"]);
+  assert.deepEqual(result.steps.map(step => step.line), [4, 8, 10, 12, 16]);
+  assert.deepEqual(result.steps.every(step => step.recordCandidate), true);
 });
 
 test("uses the same source-coordinate parser for strict JSON testcase files", () => {
@@ -42,8 +45,8 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
   const result = inspectTestcaseSourceSteps(source, ".json");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
-  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
-  assert.deepEqual(result.steps.map(step => step.line), [6, 17]);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "think_time", "api"]);
+  assert.deepEqual(result.steps.map(step => step.line), [6, 10, 14]);
 });
 
 test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
@@ -53,7 +56,7 @@ test("accepts an empty YAML mapping as an object but not as a testcase with step
   assert.deepEqual(result.steps, []);
 });
 
-test("fails closed for nested testcase steps because HttpRunner flattens their records", () => {
+test("fails closed for nested testcase steps because their records may be expanded", () => {
   const result = inspectTestcaseSourceSteps(
     "config: {}\nteststeps:\n  - name: nested\n    testcase: cases/child.yml\n  - name: direct\n    request: {method: GET, url: /}\n",
     ".yaml",
