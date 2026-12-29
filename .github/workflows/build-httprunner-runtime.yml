@@ -11,6 +11,10 @@ on:
       - 'scripts/smoke-httprunner.mjs'
       - 'tests/**'
 
+concurrency:
+  group: httprunner-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
