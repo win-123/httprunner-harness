@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createUixtWorkflowStore } from "../src/uixt-workflow-store.mjs";
@@ -60,5 +60,38 @@ test("keeps the full supported workflow history instead of truncating reloads to
     const store = createUixtWorkflowStore({ filePath: path.join(root, "history.json") });
     for (let i = 0; i < 24; i++) await store.save({ id: "wf-" + i, status: "succeeded", steps: [] });
     assert.equal((await store.load()).length, 24);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("treats a durable primary snapshot as saved when backup refresh fails and retries backup later", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  const backupPath = filePath + ".bak";
+  let failBackupOnce = true;
+  const backupErrors = [];
+  try {
+    const store = createUixtWorkflowStore({
+      filePath,
+      renameImpl: async (temporary, target) => {
+        if (target === backupPath && failBackupOnce) {
+          failBackupOnce = false;
+          throw new Error("simulated backup rename failure");
+        }
+        return rename(temporary, target);
+      },
+      onBackupError: error => backupErrors.push(error.message),
+    });
+    const first = await store.save({ id: "wf-1", status: "running", steps: [] });
+    assert.equal(first.status, "running");
+    assert.deepEqual((await store.load()).map(item => item.id), ["wf-1"]);
+    assert.deepEqual(backupErrors, ["simulated backup rename failure"]);
+    await assert.rejects(readFile(backupPath, "utf8"), { code: "ENOENT" });
+
+    await store.save({ id: "wf-2", status: "succeeded", steps: [] });
+    const primary = JSON.parse(await readFile(filePath, "utf8"));
+    const backup = JSON.parse(await readFile(backupPath, "utf8"));
+    assert.deepEqual(primary.workflows.map(item => item.id), ["wf-1", "wf-2"]);
+    assert.deepEqual(backup.workflows.map(item => item.id), ["wf-1", "wf-2"]);
+    assert.equal(backupErrors.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
