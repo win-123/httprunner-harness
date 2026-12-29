@@ -1,14 +1,14 @@
-# AIDOS architecture
+# httprunner-harness architecture
 
 ## Goals
 
-AIDOS is a Windows/macOS desktop product and orchestration layer, not a replacement test runner. It combines a friendly visual workspace with the existing capabilities of HttpRunner and the agent/plugin foundation of DeepSeek Harness.
+httprunner-harness is a Windows/macOS desktop product and orchestration layer, not a replacement test runner. It combines a friendly visual workspace with the existing capabilities of HttpRunner and the agent/plugin foundation of DeepSeek Harness.
 
 ## High-level design
 
 ```text
 +----------------------------------------------------------+
-|                    AIDOS Desktop UI                      |
+|                    httprunner-harness Desktop UI                      |
 | projects | visual editor | AI assistant | run monitor   |
 +----------------------------+-----------------------------+
                              |
@@ -18,7 +18,7 @@ AIDOS is a Windows/macOS desktop product and orchestration layer, not a replacem
 +-------------------+----------------------+---------------+
                     |                      |
           +---------v---------+   +--------v---------------+
-          | AIDOS task/policy |   | Integration plugins    |
+          | httprunner-harness task/policy |   | Integration plugins    |
           | approvals/audit   |   | HttpRunner / desktop   |
           +---------+---------+   +--------+---------------+
                     |                      |
@@ -34,7 +34,7 @@ Extend DeepSeek Harness through documented packages, plugin registrations, and s
 
 ## HttpRunner integration
 
-Treat `hrp` as an independently versioned executable. The AIDOS adapter is responsible for:
+Treat the bundled HttpRunner 5.0 executable as an independently versioned executable. The httprunner-harness adapter is responsible for:
 - locating and validating the configured executable;
 - starting and supervising supported CLI/MCP processes;
 - discovering MCP tools and schemas rather than assuming a static tool inventory;
