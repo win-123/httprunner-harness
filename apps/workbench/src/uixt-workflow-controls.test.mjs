@@ -103,3 +103,35 @@ test("interrupted workflow restoration persists the paused candidate before regi
   assert.equal(saved.at(-1).status, "paused");
   assert.equal(manager.get(interrupted.id).status, "paused");
 });
+
+test("wait does not resolve before the conservative failure snapshot is persisted", async () => {
+  const recoverySaveEntered = deferred();
+  const releaseRecoverySave = deferred();
+  const persisted = [];
+  let failSuccessSnapshot = true;
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => ({ tapped: true }),
+    persist: async workflow => {
+      if (workflow.status === "succeeded" && failSuccessSnapshot) {
+        failSuccessSnapshot = false;
+        throw new Error("success snapshot failed");
+      }
+      if (workflow.status === "verification_required") {
+        recoverySaveEntered.resolve();
+        await releaseRecoverySave.promise;
+      }
+      persisted.push(structuredClone(workflow));
+    },
+  });
+  const started = await manager.start({ steps: [{ id: "step", toolName: "tap" }] });
+  let settled = false;
+  const waiting = manager.wait(started.id).then(value => { settled = true; return value; });
+  await recoverySaveEntered.promise;
+  await Promise.resolve();
+  assert.equal(settled, false);
+  releaseRecoverySave.resolve();
+  const result = await waiting;
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(persisted.at(-1).status, "verification_required");
+});
