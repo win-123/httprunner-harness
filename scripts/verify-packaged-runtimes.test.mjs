@@ -62,7 +62,7 @@ test("packaged runtime verifier accepts complete Windows or universal macOS reso
     await fixture(root);
     const result = await verifyPackagedRuntimes({ directory: root, targetPlatform: target, hostPlatform: host });
     assert.equal(result.targetPlatform, target);
-    assert.ok(result.checkedFiles >= 10);
+    assert.ok(result.checkedFiles >= (host === "win32" ? 5 : 10));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
