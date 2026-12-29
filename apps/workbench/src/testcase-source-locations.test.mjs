@@ -45,9 +45,20 @@ test("maps API references using their actual request StepResult type", () => {
   assert.equal(mismatch.reason, "summary_step_type_mismatch");
 });
 
-test("fails closed for nested testcase steps", () => {
-  const source = "config: {}\nteststeps:\n  - name: child\n    testcase: child.yml\n";
-  const result = mapHttpRunnerSummaryStepsToSource(details([{ name: "child", type: "testcase" }]), source, ".yaml");
+test("fails closed when nested testcase request records are flattened into the parent summary", () => {
+  const source = "config: {}\\nteststeps:\\n  - name: child\\n    testcase: child.yml\\n  - name: parent request\\n    request: {}\\n";
+  const parsed = parseHttpRunnerSummary({
+    details: [{
+      name: "parent",
+      success: false,
+      records: [
+        { name: "child request", step_type: "request", success: false },
+        { name: "parent request", step_type: "request", success: true },
+      ],
+    }],
+  });
+  assert.equal(parsed.cases[0].steps.length, 2);
+  const result = mapHttpRunnerSummaryStepsToSource(parsed, source, ".yaml");
   assert.equal(result.mappedCount, 0);
   assert.equal(result.reason, "nested-testcase-flattens-execution-records");
 });
