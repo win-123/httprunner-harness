@@ -96,7 +96,7 @@ for (const command of commands) {
     cwd: resourcesDirectory,
     label: command.label,
   });
-  console.log(`Started ${command.label}: ${output.split(/\\r?\\n/)[0]}`);
+  console.log(`Started ${command.label}: ${output.split(String.fromCharCode(10))[0]}`);
   checked++;
 }
 
