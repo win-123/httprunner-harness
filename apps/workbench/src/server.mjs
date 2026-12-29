@@ -15,6 +15,7 @@ import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
 import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
+import { executeRunCommandLifecycle } from "./run-command-lifecycle.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -1076,27 +1077,28 @@ function startCommand(input) {
     run.status = "starting";
     run.startedAt = new Date().toISOString();
     publish(run, "status", { status: "starting", command: run.command, args });
-    try {
-      const result = await getEngineService().executeCommand(run.command, input.args ?? [], {
+    await executeRunCommandLifecycle({
+      execute: () => getEngineService().executeCommand(run.command, input.args ?? [], {
         cwd: WORKSPACE,
         signal: run.controller.signal,
         ...(Number.isFinite(input.timeoutMs) ? { timeoutMs: Math.max(1, Math.min(input.timeoutMs, 24 * 60 * 60 * 1000 + 60_000)) } : {}),
         onState: state => { run.status = state.status; publish(run, "status", { ...state, command: run.command, args }); },
         onOutput: event => publish(run, "log", event),
-      });
-      if (result.status === "succeeded" && typeof input.afterExecute === "function") {
-        await input.afterExecute(result);
-      }
-      run.status = result.status;
-      publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
-      await finishRun(run, result.exitCode, result.signal);
-    } catch (error) {
-      run.status = run.controller.signal.aborted ? "cancelled" : "failed";
-      run.error = error.message;
-      publish(run, "status", { status: run.status, command: run.command, args });
-      publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
-      await finishRun(run, run.status === "failed" ? 1 : null, error.message);
-    }
+      }),
+      afterExecute: input.afterExecute,
+      onSuccess: async result => {
+        run.status = result.status;
+        publish(run, "status", { status: result.status, exitCode: result.exitCode, signal: result.signal });
+        await finishRun(run, result.exitCode, result.signal);
+      },
+      onFailure: async error => {
+        run.status = run.controller.signal.aborted ? "cancelled" : "failed";
+        run.error = error.message;
+        publish(run, "status", { status: run.status, command: run.command, args });
+        publish(run, "error", { message: error.message, code: error.code || "HRP_EXECUTION_FAILED" });
+        await finishRun(run, run.status === "failed" ? 1 : null, error.message);
+      },
+    });
   });
   runs.set(id, run);
   publish(run, "status", { status: "queued", command: run.command, args });
