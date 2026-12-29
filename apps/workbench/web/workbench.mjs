@@ -6,7 +6,7 @@ let active = null, source = null, failedOnly = false, pendingUixtRequestId = nul
 let logEntryCount=0;
 function updateLogCount(){ $("logCount").textContent=logEntryCount+" 条日志"; }
 function resetLogView(message="等待执行任务。启动后会在这里显示结果摘要。"){
-  $("logs").replaceChildren();logEntryCount=0;updateLogCount();$("logSummary").textContent=message;
+  $("logs").replaceChildren();logEntryCount=0;updateLogCount();$("logSummary").textContent=message;\n  const resultLinks=$("executionResultLinks");if(resultLinks){resultLinks.replaceChildren();resultLinks.hidden=true;}
 }
 function line(text, cls="") {
   const el=document.createElement("div");el.className="logline "+cls;el.textContent=text;$("logs").append(el);
