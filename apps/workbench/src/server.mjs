@@ -1690,6 +1690,15 @@ const server = http.createServer(async (req, res) => {
     if (uixtWorkflowAction && req.method === "POST" && uixtWorkflowAction[2]) {
       const [, id, action] = uixtWorkflowAction;
       if (action === "recover") {
+        // A prior recovery may have durably restored the workflow to paused,
+        // while the subsequent queued-state write failed. Allow this request
+        // to retry that transition instead of consulting the stale history copy.
+        const restoredInMemory = uixtWorkflowManager.get(id);
+        if (restoredInMemory) {
+          if (restoredInMemory.status !== "paused") return json(res, 409, { error: "工作流当前状态不允许重复恢复。" });
+          const resumed = await uixtWorkflowManager.resume(id);
+          return resumed ? json(res, 202, { workflow: resumed }) : json(res, 409, { error: "工作流恢复未能启动。" });
+        }
         const historical = uixtWorkflowHistory.find(item => item.id === id);
         if (!historical || historical.status !== "interrupted") return json(res, 409, { error: "只有已中断的历史工作流可以恢复。" });
         const service = getMcpService();
@@ -1717,7 +1726,7 @@ const server = http.createServer(async (req, res) => {
           const preconditions = evaluateUixtPreconditions({ tool, status, devices: discoveredDevices, selectedDevice: binding.device, policy: uixtPolicy });
           if (!preconditions.allowed) return json(res, 409, { error: preconditions.issues.map(issue => issue.message).join(" ") });
         }
-        const restored = uixtWorkflowManager.restoreInterrupted(historical);
+        const restored = await uixtWorkflowManager.restoreInterrupted(historical);
         if (!restored) return json(res, 409, { error: "工作流包含不可安全重放的步骤，已阻止恢复。" });
         const resumed = await uixtWorkflowManager.resume(id);
         return resumed ? json(res, 202, { workflow: resumed }) : json(res, 409, { error: "工作流恢复未能启动。" });
