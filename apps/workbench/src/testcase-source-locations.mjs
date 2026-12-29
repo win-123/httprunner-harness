@@ -6,12 +6,13 @@ import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
  * Nested testcase and unknown record shapes fail closed.
  */
 export function mapHttpRunnerSummaryStepsToSource(details, content, extension) {
+  const normalizedExtension = String(extension || "").toLowerCase();
   if (!details || !Array.isArray(details.cases) || details.cases.length !== 1
-    || typeof content !== "string" || ![".yaml", ".yml", ".json"].includes(extension)) {
+    || typeof content !== "string" || ![".yaml", ".yml", ".json"].includes(normalizedExtension)) {
     return { details, mappedCount: 0, reason: "unsupported_shape" };
   }
 
-  const inspected = inspectTestcaseSourceSteps(content, extension);
+  const inspected = inspectTestcaseSourceSteps(content, normalizedExtension);
   if (!inspected.valid || !inspected.supported) {
     return { details, mappedCount: 0, reason: inspected.reason || "source_not_mappable" };
   }
