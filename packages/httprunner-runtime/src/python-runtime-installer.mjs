@@ -186,6 +186,10 @@ export class PythonRuntimeManager {
     const artifact = getPythonRuntimeArtifact(this.platform, this.arch);
     const runtimeParent = path.dirname(this.runtimeDir);
     await mkdir(runtimeParent, { recursive: true, mode: 0o700 });
+    // The bundled interpreter is read-only under process.resourcesPath, but
+    // every subprocess still uses this app-private directory as its cwd.
+    // Create it explicitly on clean installs before the first spawn.
+    await mkdir(this.runtimeDir, { recursive: true, mode: 0o700 });
     const selectedRuntimeDir = this.bundledRuntimeDir || this.runtimeDir;
     const paths = resolveManagedPythonPaths(selectedRuntimeDir, this.platform);
     try { await access(paths.executable); }
