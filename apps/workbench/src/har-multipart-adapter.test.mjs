@@ -156,6 +156,46 @@ test("HAR multipart adapter rejects generated-step identity mismatch", async t =
   await rm(adapter.cleanupDirectory, { recursive: true, force: true });
 });
 
+test("HAR multipart adapter maps repeated identical URLs to selected steps in source order", async t => {
+  const ctx = await fixture(t);
+  const makeEntry = value => ({
+    request: {
+      method: "POST",
+      url: "https://example.test/upload?source=har",
+      postData: { mimeType: "multipart/form-data", params: [{
+        name: "attachment", fileName: "same.txt", contentType: "text/plain", value,
+      }] },
+    },
+  });
+  const harArchive = { log: { entries: [makeEntry("first-payload"), makeEntry("second-payload")] } };
+  await writeFile(ctx.outputPath, YAML.stringify({
+    config: { name: "repeated URL fixture" },
+    teststeps: [1, 2].map(index => ({
+      name: "upload " + index,
+      request: {
+        method: "POST",
+        url: "https://example.test/upload",
+        params: { source: "har" },
+      },
+    })),
+  }));
+  const adapter = await prepareHarMultipartAdapter({
+    workspaceDir: ctx.workspace, harArchive, outputPath: ctx.outputPath, outputFormat: "yaml",
+  });
+  try {
+    assert.deepEqual(await adapter.apply(), { adaptedRequests: 2, files: 2 });
+    const document = YAML.parse(await readFile(ctx.outputPath, "utf8"));
+    const payloads = [];
+    for (const step of document.teststeps) {
+      const relativePath = step.request.upload.attachment.match(/^@\"([^\"]+)\"/)[1];
+      payloads.push(await readFile(path.join(ctx.workspace, relativePath), "utf8"));
+    }
+    assert.deepEqual(payloads, ["first-payload", "second-payload"]);
+  } finally {
+    await rm(adapter.cleanupDirectory, { recursive: true, force: true });
+  }
+});
+
 test("HAR multipart adapter rejects query-parameter identity mismatch", async t => {
   const ctx = await fixture(t);
   const adapter = await prepareHarMultipartAdapter({
