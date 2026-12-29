@@ -52,7 +52,7 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
 
 test("ignores non-record coordination steps even when they have no display name", () => {
   const result = inspectTestcaseSourceSteps(
-    "config: {}\\nteststeps:\\n  - name: health\\n    request: {}\\n  - think_time: 0.1\\n  - transaction: {name: flow, type: start}\\n  - rendezvous: {number: 1}\\n",
+    "config: {}\nteststeps:\n  - name: health\n    request: {}\n  - think_time: 0.1\n  - transaction: {name: flow, type: start}\n  - rendezvous: {number: 1}\n",
     ".yaml",
   );
   assert.equal(result.supported, true);
