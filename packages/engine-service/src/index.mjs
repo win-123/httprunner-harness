@@ -59,7 +59,7 @@ export class HttpRunnerEngineService {
     let usageLease = null;
     let pythonVenvPath = this.runtimeManager.pythonVenvPath;
     let pythonExecution = null;
-    if (pythonPluginCommands.has(resolvedCommand) && this.pythonRuntimeManager) {
+    if (usesPythonRuntime && this.pythonRuntimeManager) {
       const managedPython = await this.pythonRuntimeManager.initialize();
       if (!managedPython || [managedPython.executable, managedPython.binDir, managedPython.venvDir].some(value =>
         typeof value !== "string" || !value.trim() || value.includes("\\0"))) {
