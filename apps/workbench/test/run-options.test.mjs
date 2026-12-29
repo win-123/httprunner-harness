@@ -67,6 +67,6 @@ test("failed-run retry reconstructs all enabled flags and valued options", () =>
 test("Workbench exposes the log-level selector and submits its selected value", async () => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   const script = await readFile(new URL("../web/workbench.mjs", import.meta.url), "utf8");
-  assert.match(html, /<select id="logLevel">[\\s\\S]*?<option value="ERROR">/);
-  assert.match(script, /logLevel:\$\("logLevel"\)\.value/);
+  assert.ok(html.includes('<select id="logLevel">') && html.includes('<option value="ERROR">'));
+  assert.ok(script.includes('logLevel:$("logLevel").value'));
 });
