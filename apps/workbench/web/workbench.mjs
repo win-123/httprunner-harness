@@ -456,13 +456,18 @@ function renderHistory(runs,archiveUsage=null){
       const failed=document.createElement("details"),title=document.createElement("summary");
       failed.className="failure-location";failed.open=true;
       title.textContent="失败步骤与断言详情（"+run.failedSteps.length+"）";failed.append(title);
-      const note=document.createElement("div");note.className="run-meta";note.textContent="信息来自 HttpRunner summary.json。下方展示失败步骤、断言期望值与实际值；重跑仍会执行整个测试用例。";failed.append(note);
+      const note=document.createElement("div");note.className="run-meta";note.textContent="信息来自 HttpRunner summary.json。下方展示失败步骤、断言期望值与实际值；只有执行结果明确提供源码行号时才显示行级定位。"+(run.testcase?.path?" 用例文件："+run.testcase.path:"");failed.append(note);
       const formatFailureValue=value=>value===undefined?"（未提供）":value===null?"null":typeof value==="string"?value:JSON.stringify(value,null,2);
       for(const [index,entry] of run.failedSteps.entries()){
         const step=document.createElement("details");step.className="failure-step";step.open=index===0;
         const heading=document.createElement("summary");
-        heading.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"失败步骤")+(entry.stepId?" · "+entry.stepId:"");
+        heading.textContent=(entry.testcaseName||"测试用例")+" / "+(entry.stepName||entry.stepType||"失败步骤")+(entry.stepId?" · 步骤 ID "+entry.stepId:"")+(Number.isSafeInteger(entry.sourceLine)&&entry.sourceLine>0?" · 源码第 "+entry.sourceLine+" 行":"");
         step.append(heading);
+        if(Number.isSafeInteger(entry.sourceLine)&&entry.sourceLine>0){
+          const location=document.createElement("div");location.className="run-meta";location.textContent="源码位置："+(run.testcase?.path||"执行用例")+" · 第 "+entry.sourceLine+" 行"+(Number.isSafeInteger(entry.sourceColumn)&&entry.sourceColumn>0?"，第 "+entry.sourceColumn+" 列":"");step.append(location);
+        }else{
+          const location=document.createElement("div");location.className="run-meta";location.textContent="源码行号：执行结果未提供；步骤 ID 仅用于识别步骤，不代表源码行号。";step.append(location);
+        }
         if(entry.stepType){const type=document.createElement("div");type.className="run-meta";type.textContent="步骤类型："+entry.stepType;step.append(type);}
         for(const [validationIndex,validation] of (entry.validations||[]).entries()){
           const assertion=document.createElement("section");assertion.className="failure-assertion";
@@ -651,7 +656,12 @@ function renderHistory(runs,archiveUsage=null){
           const data=await response.json();if(!response.ok)throw new Error(data.error||"读取历史用例快照失败");
           const panel=document.createElement("details");panel.dataset.action="testcase-source-panel";panel.open=true;
           const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
-          const source=document.createElement("pre");source.className="mcp-output";source.textContent="【执行时源码】\n"+data.snapshot;panel.append(source);
+          const source=document.createElement("pre");source.className="mcp-output";source.dataset.action="executed-testcase-source";
+          const lines=data.snapshot.split("\n");
+          source.textContent="【执行时源码】\n"+(Number.isSafeInteger(data.sourceLine)&&data.sourceLine>0&&data.sourceLine<=lines.length
+            ?lines.map((value,index)=>(index+1===data.sourceLine?"▶ ":"  ")+(index+1)+" | "+value).join("\n")
+            :data.snapshot);
+          panel.append(source);
           if(data.current!==null){
             const oldLines=data.snapshot.split("\n"),newLines=data.current.split("\n");
             const diff=[];const cells=(oldLines.length+1)*(newLines.length+1);
