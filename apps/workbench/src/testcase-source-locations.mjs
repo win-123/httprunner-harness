@@ -28,7 +28,8 @@ export function mapHttpRunnerSummaryStepsToSource(details, content, extension) {
     if (summary?.name !== source.name) {
       return { details, mappedCount: 0, reason: "step_order_or_name_mismatch" };
     }
-    const expectedTypes = source.kind === "think_time" ? ["thinktime"] : [source.kind];
+    // API references are executed by runStepRequest and appear as "request" in summary.json.
+    const expectedTypes = source.kind === "api" ? ["request"] : [source.kind];
     if (!expectedTypes.includes(String(summary?.type || "").toLowerCase())) {
       return { details, mappedCount: 0, reason: "summary_step_type_mismatch" };
     }
