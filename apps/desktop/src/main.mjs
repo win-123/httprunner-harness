@@ -2,7 +2,7 @@ import { app, BrowserWindow, WebContentsView, dialog, shell, ipcMain, safeStorag
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
+import { focusWorkbenchWindow, getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { loadBundledNodeRuntime } from "./bundled-node-runtime.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
@@ -50,6 +50,15 @@ let dshBundleRemovalQuitPending = false;
 let recentProjectsFile;
 let quitting = false;
 const desktopSmokeTest = process.argv.includes("--smoke-test");
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+let secondInstancePending = false;
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!focusWorkbenchWindow(mainWindow)) secondInstancePending = true;
+  });
+}
 
 async function getRecentProjects() {
   if (!recentProjectsFile) return [];
@@ -317,6 +326,7 @@ async function createWindow(port) {
   });
   try {
     await window.loadURL(`http://127.0.0.1:${port}/`);
+    if (secondInstancePending && focusWorkbenchWindow(window)) secondInstancePending = false;
     if (desktopSmokeTest) {
       // Module scripts and their imports can finish just after the document load
       // event. Wait for the workbench's actual navigation to be constructed,
@@ -401,7 +411,7 @@ async function createWindow(port) {
   }
 }
 
-app.whenReady().then(async () => {
+if (hasSingleInstanceLock) app.whenReady().then(async () => {
   try {
     app.setAppUserModelId("com.httprunner.harness");
     installApplicationMenu();
@@ -686,3 +696,7 @@ app.on("before-quit", event => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
+
+
+
+}
