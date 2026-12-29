@@ -91,3 +91,36 @@ test("builds a Windows deferred interpreter path without initializing Python", (
   assert.equal(initialized, 0);
   assert.equal(options.platform, "win32");
 });
+
+
+test("deduplicates concurrent managed Python initialization requests", async () => {
+  let initialized = 0;
+  let created = 0;
+  let releaseInitialization;
+  const initializationGate = new Promise(resolve => { releaseInitialization = resolve; });
+  const accessors = createProjectPythonEnvironmentAccessors({
+    appDataDir: path.join(os.tmpdir(), "httprunner-python-concurrent"),
+    getPythonRuntimeManager: () => ({
+      initialize: async () => {
+        initialized += 1;
+        await initializationGate;
+        return { executable: "/managed/python" };
+      },
+    }),
+    createManager: options => {
+      created += 1;
+      return { ...options };
+    },
+  });
+
+  const first = accessors.getForPythonExecution();
+  const second = accessors.getForPythonExecution();
+  await Promise.resolve();
+  assert.equal(initialized, 1);
+  releaseInitialization();
+  const [firstManager, secondManager] = await Promise.all([first, second]);
+  assert.equal(firstManager, secondManager);
+  assert.equal(created, 1);
+  assert.equal(await accessors.getForPythonExecution(), firstManager);
+  assert.equal(initialized, 1);
+});
