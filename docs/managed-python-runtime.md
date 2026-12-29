@@ -6,7 +6,7 @@ CPython is stored under `<appDataDir>/runtime/python-runtime/3.11.18`; the plugi
 
 ## Workbench integration
 
-The Workbench creates one `PythonRuntimeManager` rooted in its application data directory and injects it into `HttpRunnerEngineService`. Before `run`, `pytest`, and `scaffold`, the engine initializes the managed Python runtime, adds its executable directory to the child-process `PATH`, sets `HTTPRUNNER_MANAGED_PYTHON`, and passes the managed virtual environment through HttpRunner's `--venv` option.
+The Workbench creates one `PythonRuntimeManager` rooted in its application data directory and injects it into `HttpRunnerEngineService`. Python is initialized only for Python-dependent commands (`build`, `pytest`, and `startproject`) or when a testcase project contains a root-level `debugtalk.py`. Ordinary YAML/JSON API testcase `run` commands execute through the Go runtime without initializing Python, adding Python to `PATH`, or passing `--venv`. When `debugtalk.py` is present, the engine initializes the managed interpreter, selects an installed project dependency environment when available, and passes the selected environment through HttpRunner's `--venv` option.
 
 This is implementation wiring, not yet a clean-machine compatibility sign-off. The real-engine acceptance test covers JSON/YAML API flows and a project-root `debugtalk.py` custom function when the signed HttpRunner runtime manifest is configured. A completed, passing Windows and macOS clean-machine run is still required before claiming that Python plugins work reliably without a system Python installation.
 
@@ -54,4 +54,4 @@ The Workbench exposes `GET /api/workspace/python-dependencies/environments` and 
 
 ## Execution runtime observability
 
-Python plugin commands now attach a structured runtime descriptor to the running-state event: command, working directory, selected Python executable, virtual-environment directory, and source (`project` or `application-managed`). The Workbench displays the selected source and executable in the live execution log. The testcase Run action is routed through `executeCommand("run", ...)` so it uses the same managed Python initialization and project-environment resolution as CLI `run` and `pytest`; it no longer bypasses that selection path.
+Python plugin commands now attach a structured runtime descriptor to the running-state event: command, working directory, selected Python executable, virtual-environment directory, and source (`project` or `application-managed`). The Workbench displays the selected source and executable in the live execution log. The testcase Run action is routed through `executeCommand("run", ...)`. Python initialization is conditional: a root-level `debugtalk.py` activates the managed Python runtime and project-environment selection; a plain YAML/JSON API project stays on the Go-only path.
