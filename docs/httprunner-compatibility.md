@@ -25,6 +25,13 @@ The exact feature set depends on the pinned HttpRunner version and installed opt
 - This is a pinned v5 source snapshot, not a published v5.0 release; the public Releases page currently lists v4.3.6 as its latest formal release.
 - The Go-based `hrp run`, converters, browser/UI automation, and MCP commands do not require a user-installed Go or Python runtime. The optional `pytest` compatibility command invokes the Python ecosystem and is not a prerequisite for the Go execution path.
 
+## Pinned upstream source
+
+- Official repository: `https://github.com/httprunner/httprunner`.
+- Immutable source commit: `47996ed22fb19dd911e382002cceb898a2897f06`, recorded in `runtime.lock.json`.
+- This is a pinned v5 Go source snapshot, not a published v5.0 release. The public Releases page currently lists v4.3.6 as the latest formal release.
+- The Go-based API/UI execution, conversion, and MCP commands do not require end users to install Go or Python. The optional `pytest` compatibility command invokes the Python ecosystem; it is not a prerequisite for the Go execution path.
+
 ## Adapter rules
 
 - Invoke `hrp` using process APIs with an argument array, never shell-string interpolation.
