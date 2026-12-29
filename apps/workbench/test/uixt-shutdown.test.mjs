@@ -116,6 +116,7 @@ test("shutdown gate prevents queued device work from starting when cancellation 
   let releaseFirst;
   const executions = [];
   let secondId = null;
+  let failSecondCancellationOnce = true;
   const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
   const manager = createUixtWorkflowManager({
     maxConcurrentDevices: 1,
@@ -125,7 +126,10 @@ test("shutdown gate prevents queued device work from starting when cancellation 
       return { ok: true };
     },
     persist: async workflow => {
-      if (workflow.id === secondId && workflow.status === "cancelled") throw new Error("history storage unavailable");
+      if (workflow.id === secondId && workflow.status === "cancelled" && failSecondCancellationOnce) {
+        failSecondCancellationOnce = false;
+        throw new Error("history storage unavailable");
+      }
     },
   });
   const device = { platform: "android", serial: "shared-device" };
