@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 const VERSION = 1;
 const MAX_BYTES = 8 * 1024 * 1024;
 
-export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkdirImpl = mkdir, writeFileImpl = writeFile, renameImpl = rename, unlinkImpl = unlink } = {}) {
+export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkdirImpl = mkdir, writeFileImpl = writeFile, renameImpl = rename, unlinkImpl = unlink, onBackupError = () => {} } = {}) {
   if (typeof filePath !== "string" || !filePath) throw new TypeError("filePath is required.");
   const backupPath = filePath + ".bak";
   let queue = Promise.resolve();
@@ -61,8 +61,16 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
         const serialized = JSON.stringify({ version: VERSION, workflows: next }, null, 2) + "\n";
         if (Buffer.byteLength(serialized, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
         await mkdirImpl(path.dirname(filePath), { recursive: true, mode: 0o700 });
+        // The primary file is authoritative. Once it is durable, a backup
+        // refresh failure must not report the save as failed: callers would
+        // otherwise roll back memory while the primary already contains the
+        // new snapshot. Keep the failure observable and retry on the next save.
         await atomicWrite(filePath, serialized);
-        await atomicWrite(backupPath, serialized);
+        try {
+          await atomicWrite(backupPath, serialized);
+        } catch (error) {
+          try { onBackupError(error); } catch {}
+        }
         return structuredClone(workflow);
       });
     },
