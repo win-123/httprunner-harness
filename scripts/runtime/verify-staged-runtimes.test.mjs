@@ -58,7 +58,7 @@ async function createStagedFixture(root, platform) {
     const executable = executableName("hrp", platform);
     const bytes = `httprunner-fixture:${arch}`;
     await writeExecutable(path.join(dir, executable), bytes);
-    await writeJson(path.join(dir, "runtime.json"), { version: "5.0.0", sha256: digest(bytes) });
+    await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, version: "5.0.0", sha256: digest(bytes) });
   }
   return targetPlatform;
 }
