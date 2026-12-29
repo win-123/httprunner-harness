@@ -76,15 +76,16 @@ export function inspectTestcaseSourceSteps(source, extension) {
         unsupportedReason ||= "websocket-record-shape-not-mapped";
         continue;
       }
-      if (!name?.trim()) {
-        unsupportedReason ||= "step-name-missing";
-        continue;
-      }
       // Only request-like steps are emitted as Summary.Records. API steps
       // execute through runStepRequest and therefore have summary type "request".
       // think_time, transaction and rendezvous return StepResults but the runner
       // deliberately does not append them to the summary record list.
-      if (kind === "request" || kind === "api") {
+      if (kind !== "request" && kind !== "api") continue;
+      if (!name?.trim()) {
+        unsupportedReason ||= "step-name-missing";
+        continue;
+      }
+      {
         steps.push({
           index, name, line: coordinates.line, column: coordinates.column,
           kind, recordCandidate: true,
