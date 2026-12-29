@@ -165,6 +165,7 @@ function getPythonRuntimeManager() {
 const projectPythonEnvironmentAccessors = createProjectPythonEnvironmentAccessors({
   appDataDir: USER_DATA_ROOT,
   getPythonRuntimeManager,
+  wheelhouseDir: process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE || null,
 });
 async function getProjectPythonEnvironmentManager() {
   projectPythonEnvironmentManager = await projectPythonEnvironmentAccessors.getForPythonExecution();
