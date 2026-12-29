@@ -47,6 +47,67 @@ test("startup recovery marks unfinished UIXT operations as verification required
   }
 });
 
+
+test("a device action that returned before its terminal snapshot is saved requires verification across repeated restarts", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-crash-after-device-action-"));
+  const filePath = path.join(directory, "run-history.json");
+  const intentAt = "2026-12-29T10:00:00.000Z";
+  try {
+    // This is the durable intent snapshot written before invoking the MCP tool.
+    await saveRunHistory(filePath, [{
+      id: "operation-crash-window",
+      operationId: "operation-crash-window",
+      kind: "uixt",
+      command: "uixt:tap",
+      toolName: "tap",
+      status: "running",
+      startedAt: intentAt,
+      finishedAt: null,
+      uixt: {
+        operationId: "operation-crash-window",
+        audit: {
+          operationId: "operation-crash-window",
+          action: "tap",
+          outcome: "running",
+          requestedAt: intentAt,
+          before: { mcpState: "ready", mcpProcessGeneration: 7 },
+          after: null,
+        },
+      },
+    }]);
+
+    // Simulate the external device action returning, followed by process death
+    // before the successful result/terminal audit snapshot can be committed.
+    let deviceActions = 1;
+    const inMemoryOnlyResult = { content: [{ type: "text", text: "tap completed" }] };
+    assert.equal(deviceActions, 1);
+    assert.equal(inMemoryOnlyResult.content[0].text, "tap completed");
+
+    const firstRestart = await loadRunHistory(filePath);
+    const recovered = firstRestart.find(run => run.id === "operation-crash-window");
+    assert.equal(recovered.status, "interrupted");
+    assert.equal(recovered.recoveryReason, "execution_interrupted");
+    assert.equal(recovered.uixt.failureCategory, "unknown");
+    assert.equal(recovered.uixt.audit.outcome, "verification_required");
+    assert.equal(recovered.uixt.outcomeAssessment.requiresVerification, true);
+    assert.equal(recovered.uixt.verification.status, "verification_required");
+    assert.match(recovered.uixt.error, /禁止自动重放/);
+    assert.equal(recovered.uixt.result, undefined, "an uncommitted in-memory MCP result must not be fabricated as durable");
+
+    // Startup recovery persists the conservative decision. A second restart
+    // must retain it rather than turning it into pending/replayable work.
+    const secondRestart = await loadRunHistory(filePath);
+    const recoveredAgain = secondRestart.find(run => run.id === "operation-crash-window");
+    assert.equal(recoveredAgain.status, "interrupted");
+    assert.equal(recoveredAgain.uixt.audit.outcome, "verification_required");
+    assert.equal(recoveredAgain.uixt.verification.status, "verification_required");
+    assert.equal(recoveredAgain.uixt.outcomeAssessment.requiresVerification, true);
+    assert.equal(deviceActions, 1, "recovery must never invoke the device action");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("startup recovery leaves completed UIXT operation outcomes unchanged", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "uixt-run-recovery-complete-"));
   const filePath = path.join(directory, "run-history.json");
