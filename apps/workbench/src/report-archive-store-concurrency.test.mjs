@@ -85,3 +85,32 @@ test("a store reclaims a lock only after proving its recorded process is gone", 
     );
   });
 });
+
+
+test("corrupt locks fail closed and a leftover reclaim marker requires manual recovery", async () => {
+  const cases = await Promise.all([
+    withArchiveStores(64, async ({ root, first }) => {
+      await writeFile(path.join(root, ".archive.lock"), "{invalid-json", { mode: 0o600 });
+      await assert.rejects(
+        () => first.getUsage(),
+        error => error.code === "REPORT_ARCHIVE_BUSY" && error.recoveryRequired === false,
+      );
+    }),
+    withArchiveStores(64, async ({ root, second }) => {
+      await writeFile(path.join(root, ".archive.lock"), JSON.stringify({
+        pid: 2_000_000_000,
+        token: "dead-owner",
+        createdAt: 1,
+      }), { mode: 0o600 });
+      await writeFile(path.join(root, ".archive.lock.reclaim"), JSON.stringify({
+        pid: 2_000_000_000,
+        token: "interrupted-reclaimer",
+      }), { mode: 0o600 });
+      await assert.rejects(
+        () => second.getUsage(),
+        error => error.code === "REPORT_ARCHIVE_BUSY" && error.recoveryRequired === true,
+      );
+    }),
+  ]);
+  assert.equal(cases.length, 2);
+});
