@@ -145,7 +145,11 @@ $("projectOpenRecent").addEventListener("click",()=>{
   switchProject(()=>window.httprunnerProjects.openRecent(workspace));
 });
 async function updateProjectDisplay(workspace){
-  $("projectName").textContent=workspace?workspace.split(/[\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
+  const hasWorkspace=typeof workspace==="string"&&workspace.trim().length>0;
+  $("projectName").textContent=hasWorkspace?workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / "):"当前项目";
+  $("overviewProjectState").textContent=hasWorkspace?"已连接":"尚未选择";
+  $("overviewProjectPath").textContent=hasWorkspace?workspace:"打开或新建项目后，这里会显示工作区路径";
+  $("overviewRun").disabled=!hasWorkspace||guideScanState!=="ready"||guideScanCount===0;
 }
 async function switchProject(action){
   const status=$("projectStatus");
@@ -285,12 +289,19 @@ async function refresh(){
     const notes=[];
     if(scan.truncated)notes.push("扫描达到安全上限，当前仅显示部分结果；可缩小项目目录后重试。");
     if(scan.warnings?.length)notes.push(scan.warnings.slice(0,3).join("；"));
-    guideScanState="ready";guideScanCount=scan.files.length;updateWorkflowGuide();
+    guideScanState="ready";guideScanCount=scan.files.length;
+    $("overviewCaseCount").textContent=String(scan.files.length);
+    $("overviewCaseDetail").textContent=scan.truncated?"达到扫描上限，当前为部分结果":scan.files.length?"可选择 YAML / JSON 用例执行":"尚未发现用例，可导入或新建";
+    $("overviewRun").disabled=scan.files.length===0;
+    updateWorkflowGuide();
     $("hint").textContent=`当前工作区：${scan.workspace}\n扫描到 ${scan.files.length} 个候选用例，检查 ${scan.visitedEntries} 个目录项，耗时 ${scan.durationMs} ms。${notes.length?"\n"+notes.join("\n"):""}${data.hrp.available?"":"\n应用内 HttpRunner 运行时仍在准备中；用例列表与运行时状态已分离。"}`;
   }catch(error){
     if(generation!==refreshGeneration)return;
     select.replaceChildren();
     guideScanState="error";guideScanCount=0;
+    $("overviewCaseCount").textContent="—";
+    $("overviewCaseDetail").textContent="扫描失败，请刷新项目";
+    $("overviewRun").disabled=true;
     const option=document.createElement("option");option.value="";option.textContent="扫描失败，请点击“刷新项目”重试";select.append(option);
     $("hint").textContent="工作区状态/用例扫描失败："+error.message+"。这不会阻止你查看本地工作台其他功能。";
     updateWorkflowGuide();
@@ -739,6 +750,12 @@ async function refreshHistory(){
     ))||null;
     if(guideLastRun){guideExecutionState="done";guideExecutionMessage=guideLastRun.status||"";}
     else {guideExecutionState="idle";guideExecutionMessage="";}
+    const latestStatusLabels={queued:"排队中",starting:"准备执行",running:"执行中",cancelling:"正在取消",succeeded:"成功",failed:"失败",error:"错误",cancelled:"已取消",interrupted:"已中断"};
+    $("overviewLastRun").textContent=guideLastRun?(latestStatusLabels[guideLastRun.status]||guideLastRun.status):"暂无记录";
+    const latestTime=guideLastRun?.finishedAt||guideLastRun?.startedAt||guideLastRun?.createdAt;
+    $("overviewLastRunDetail").textContent=guideLastRun
+      ?((guideLastRun.testcase?.path||guideLastRun.workflow?.name||guideLastRun.id||"执行记录")+(latestTime?" · "+latestTime:""))
+      :"当前项目还没有执行历史";
     updateWorkflowGuide();refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
@@ -2416,6 +2433,9 @@ if (agentPanel && window.httprunnerAgent) {
   let initial="project";
   try{const saved=sessionStorage.getItem("httprunner-workbench-tab");if(definitions.some(item=>item.id===saved))initial=saved}catch{}
   activate(initial);
+  $("overviewRun").addEventListener("click",()=>{activate("execute");$("case").focus();});
+  $("overviewCases").addEventListener("click",()=>{activate("workspace");$("workspaceFilePath").value="testcases";$("workspaceBrowse").click();});
+  $("overviewReports").addEventListener("click",()=>{activate("workspace");$("workspaceFilePath").value="reports";$("workspaceBrowse").click();});
   const shell=document.querySelector(".shell");
   const railToggle=document.getElementById("railToggle");
   const setRailCollapsed=collapsed=>{
