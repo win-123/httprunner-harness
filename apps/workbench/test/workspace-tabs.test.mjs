@@ -141,3 +141,19 @@ test("execution logs provide clear, auto-scroll and live result summary controls
   assert.match(workbench, /耗时 \+elapsedSeconds\+" 秒"/);
   assert.match(workbench, /item\.status==="cancelled"\?"已停止"/);
 });
+
+test("latest execution summary exposes report and failure-detail shortcuts", () => {
+  assert.match(html, /id="executionResultLinks" hidden aria-label="本次执行结果快捷入口"/);
+  assert.match(workbench, /async function renderExecutionResultLinks\(runId\)/);
+  assert.match(workbench, /report\.archiveStatus==="archived"&&report\.archiveSha256===report\.sha256/);
+  assert.match(workbench, /\/api\/runs\/"\+encodeURIComponent\(run\.id\)\+"\/reports\/"\+encodeURIComponent\(report\.archiveSha256\)\+"\/preview/);
+  assert.match(workbench, /\/api\/reports\/view\?path=/);
+  assert.match(workbench, /addHistoryButton\("查看失败详情"\)/);
+  assert.match(workbench, /await refreshHistory\(\);await renderExecutionResultLinks\(id\)/);
+});
+
+test("starting another run clears stale result shortcuts without changing task behavior", () => {
+  assert.match(workbench, /resultLinks\.replaceChildren\(\);resultLinks\.hidden=true/);
+  assert.match(workbench, /resetLogView\("正在启动用例："/);
+  assert.match(workbench, /fetch\("/api\/runs\/"+encodeURIComponent\(runId\)\+"\/cancel"/);
+});
