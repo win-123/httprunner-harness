@@ -35,9 +35,14 @@ test("a failing diagnostic callback cannot prevent later startup recovery", asyn
   ];
   const saved = [];
   const result = await recoverInterruptedUixtWorkflowHistory(history, {
-    save: async workflow => saved.push(workflow.id),
+    save: async workflow => {
+      if (workflow.id === "wf-one") throw new Error("disk unavailable");
+      saved.push(workflow.id);
+    },
     onError: () => { throw new Error("logger failure"); },
   });
-  assert.deepEqual(result, { recovered: 2, failed: 0 });
-  assert.deepEqual(saved, ["wf-one", "wf-two"]);
+  assert.deepEqual(result, { recovered: 1, failed: 1 });
+  assert.equal(history[0].status, "paused");
+  assert.equal(history[1].status, "interrupted");
+  assert.deepEqual(saved, ["wf-two"]);
 });
