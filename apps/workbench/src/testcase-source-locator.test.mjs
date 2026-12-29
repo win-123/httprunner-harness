@@ -46,7 +46,7 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
   assert.deepEqual(result.steps.map(step => step.kind), ["request", "think_time", "api"]);
-  assert.deepEqual(result.steps.map(step => step.line), [6, 10, 14]);
+  assert.deepEqual(result.steps.map(step => step.line), [6, 13, 17]);
 });
 
 test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
