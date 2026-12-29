@@ -60,6 +60,38 @@ export function requiresUixtRiskConfirmation(toolName, description = "", confirm
   return classifyUixtRisk(toolName, description) === "high" && confirmed !== true;
 }
 
+export function applyUixtHistoryPersistenceFailure(run, error, { finishedAt = new Date().toISOString() } = {}) {
+  if (!run || typeof run !== "object" || !run.uixt || typeof run.uixt !== "object") {
+    throw new TypeError("A UIXT run is required.");
+  }
+  const message = String(error?.message || error || "UIXT operation history could not be saved.").slice(0, 1000);
+  const assessment = {
+    outcomeStatus: "verification_required",
+    requiresVerification: true,
+    message: "设备操作可能已经执行，但操作历史未能可靠保存。请检查设备实际状态与历史记录，不要直接重放操作。",
+  };
+  run.status = "failed";
+  run.uixt.error = message;
+  run.uixt.failureCategory = "history_persistence";
+  run.uixt.recoveryHint = "设备操作可能已经执行，但操作历史未能可靠保存。请先检查设备实际状态与历史记录，确认后再决定是否重试。";
+  run.uixt.outcomeAssessment = assessment;
+  run.uixt.historyPersistenceError = message;
+  run.uixt.verification = { status: "verification_required", requestedAt: finishedAt, note: "" };
+  run.finishedAt = finishedAt;
+  run.exitCode = 1;
+  run.signal = null;
+  if (run.startedAt) run.durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(run.startedAt));
+  if (run.uixt.audit) {
+    run.uixt.audit = finalizeUixtAudit(run.uixt.audit, {
+      outcome: "verification_required",
+      connection: run.uixt.audit.after ?? run.uixt.audit.before ?? null,
+      finishedAt,
+    });
+  }
+  if (error && typeof error === "object") error.uixtOutcomeAssessment = assessment;
+  return assessment;
+}
+
 export function getUixtAuditOutcome(assessment) {
   return assessment?.requiresVerification === true ? "verification_required" : "failed";
 }
