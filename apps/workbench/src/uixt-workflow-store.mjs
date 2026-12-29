@@ -22,7 +22,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
   }
   async function readPath(target) {
     const raw = await readFileImpl(target, "utf8");
-    return { raw, workflows: parseHistory(raw, target === filePath ? "primary file" : "backup file") };
+    return { raw, workflows: parseHistory(raw, target === filePath ? "primary file" : "backup file"), source: target };
   }
   async function readCurrent() {
     try { return await readPath(filePath); }
@@ -30,7 +30,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
       if (primaryError.code === "ENOENT") {
         try { return await readPath(backupPath); }
         catch (backupError) {
-          if (backupError.code === "ENOENT") return { raw: null, workflows: [] };
+          if (backupError.code === "ENOENT") return { raw: null, workflows: [], source: null };
           throw new Error("UIXT workflow history and backup are unavailable: " + backupError.message, { cause: backupError });
         }
       }
@@ -53,7 +53,18 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     }
   }
   return {
-    load() { return serialize(async () => (await readCurrent()).workflows); },
+    load() {
+      return serialize(async () => {
+        const current = await readCurrent();
+        if (current.source === backupPath && typeof current.raw === "string") {
+          // Repair a missing/corrupt primary file from the validated backup.
+          // Do not rewrite the backup here; it remains the recovery source.
+          await mkdirImpl(path.dirname(filePath), { recursive: true, mode: 0o700 });
+          await atomicWrite(filePath, current.raw);
+        }
+        return current.workflows;
+      });
+    },
     save(workflow) {
       return serialize(async () => {
         const current = await readCurrent();
