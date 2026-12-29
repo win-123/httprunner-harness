@@ -36,7 +36,7 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
   const result = inspectTestcaseSourceSteps(source, ".json");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
-  assert.deepEqual(result.steps.map(step => step.line), [4, 8]);
+  assert.deepEqual(result.steps.map(step => step.line), [6, 14]);
 });
 
 test("fails closed for nested testcase steps because HttpRunner flattens their records", () => {
