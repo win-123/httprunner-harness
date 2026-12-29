@@ -1131,7 +1131,6 @@ async function startCommand(input) {
   });
   runs.set(id, run);
   publish(run, "status", { status: "queued", command: run.command, args });
-  void persistRunsQueued();
   return run;
 }
 async function finishRun(run, code, signal) {
