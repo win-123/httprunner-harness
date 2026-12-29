@@ -769,10 +769,54 @@ async function refreshHistory(){
     updateWorkflowGuide();refreshRecoveryDiagnostics();
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
+async function renderExecutionResultLinks(runId){
+  const root=$("executionResultLinks");root.replaceChildren();root.hidden=false;
+  const addHistoryButton=(label)=>{
+    const button=document.createElement("button");button.type="button";button.textContent=label;
+    button.onclick=()=>{
+      document.querySelector('[data-workbench-target="workspace"]')?.click();
+      requestAnimationFrame(()=>document.getElementById("run-"+runId)?.scrollIntoView({behavior:"smooth",block:"start"}));
+    };
+    root.append(button);
+  };
+  try{
+    const response=await fetch("/api/runs",{cache:"no-store"});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"读取执行结果失败");
+    const run=(data.runs||[]).find(item=>item.id===runId);
+    if(!run){root.hidden=true;return;}
+    let reportCount=0;
+    for(const report of run.reports||[]){
+      const isArchived=report.archiveStatus==="archived"&&report.archiveSha256===report.sha256;
+      const link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";
+      link.href=isArchived
+        ?"/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/preview"
+        :"/api/reports/view?path="+encodeURIComponent(report.path);
+      const fileName=String(report.path||"执行报告").split(/[\\/]/).pop();
+      link.textContent=(/\.html?$/i.test(fileName)?"打开 HTML 报告：":"查看结果文件：")+fileName;
+      root.append(link);reportCount++;
+      if(isArchived){
+        const download=document.createElement("a");
+        download.href="/api/runs/"+encodeURIComponent(run.id)+"/reports/"+encodeURIComponent(report.archiveSha256)+"/download";
+        download.setAttribute("download","");download.textContent="下载 "+fileName;root.append(download);
+      }
+    }
+    if(["failed","error"].includes(run.status)|| (run.failedSteps||[]).length){
+      addHistoryButton("查看失败详情");
+    }else addHistoryButton("查看执行历史");
+    if(!reportCount){
+      const note=document.createElement("span");note.className="run-meta";
+      note.textContent=run.reportDiscovery==="scanning"?"报告仍在关联中，可稍后查看执行历史。":"本次未发现可直接打开的报告文件。";
+      root.prepend(note);
+    }
+  }catch(error){
+    const note=document.createElement("span");note.className="run-meta";note.textContent="结果快捷入口暂不可用："+error.message;root.append(note);
+    addHistoryButton("查看执行历史");
+  }
+}
 function watch(id, mode="api"){
   const watchStartedAt=Date.now();
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
-  source.onmessage=event=>{
+  source.onmessage=async event=>{
     const item=JSON.parse(event.data);
     if(item.type==="log") line((item.nodeId?`[${item.nodeId}] `:"")+item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="step-start") line(`[节点开始] ${item.title||item.nodeId} (${item.index+1}/${item.total})`,"info");
@@ -787,7 +831,8 @@ function watch(id, mode="api"){
       $("logSummary").textContent=outcome+" · "+(item.exitCode===undefined?"退出码未知":"exit "+item.exitCode)+" · 耗时 "+elapsedSeconds+" 秒";
       if(mode==="boom") $("boomStatus").textContent="Boomer 压测"+(item.status==="succeeded"?"已完成":"结束："+item.status)+" · exit "+item.exitCode;
       guideExecutionState="done";guideExecutionMessage=item.status;source.close();source=null;active=null;updateWorkflowGuide();
-      $("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;refreshHistory();
+      $("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;
+      await refreshHistory();await renderExecutionResultLinks(id);
     }
   };
   source.onerror=()=>{};
