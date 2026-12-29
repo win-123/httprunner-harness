@@ -462,3 +462,44 @@ test("restore rejects non-object workflow and step collections without throwing"
   assert.equal(await manager.restoreInterrupted({ id: "bad-steps", status: "interrupted", steps: {} }), null);
   assert.equal(await manager.restoreInterrupted({ id: "bad-workflow", status: "interrupted", steps: "not-an-array" }), null);
 });
+
+
+test("recovery persists the paused migration before registration and retries after a failed write", async () => {
+  let failFirstSave = true;
+  const persisted = [];
+  const calls = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { calls.push(current.id); return { ok: true }; },
+    persist: async workflow => {
+      if (failFirstSave) { failFirstSave = false; throw new Error("disk unavailable"); }
+      persisted.push(structuredClone(workflow));
+    },
+  });
+  const interrupted = {
+    id: "restore-persist-order", status: "interrupted", name: "Recovery audit",
+    steps: [
+      { ...step("already-succeeded"), status: "succeeded", result: { ok: true } },
+      { ...step("confirmed-not-applied"), status: "verified_not_applied",
+        verification: { decision: "confirmed_not_applied" } },
+      { ...step("not-started"), status: "pending" },
+    ],
+  };
+  await assert.rejects(manager.restoreInterrupted(interrupted), /disk unavailable/);
+  assert.equal(manager.get(interrupted.id), null);
+  assert.equal(persisted.length, 0);
+
+  const restored = await manager.restoreInterrupted(interrupted);
+  assert.equal(restored.status, "paused");
+  assert.deepEqual(restored.steps.map(item => item.status), ["succeeded", "pending", "pending"]);
+  assert.deepEqual(calls, [], "recovery must not execute device actions before explicit resume");
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].status, "paused");
+  assert.equal(persisted[0].steps[0].status, "succeeded");
+  assert.equal(persisted[0].steps[0].result.ok, true);
+  assert.equal(persisted[0].steps[1].verification.decision, "confirmed_not_applied");
+
+  await manager.resume(interrupted.id);
+  const result = await manager.wait(interrupted.id);
+  assert.deepEqual(calls, ["confirmed-not-applied", "not-started"]);
+  assert.equal(result.status, "succeeded");
+});
