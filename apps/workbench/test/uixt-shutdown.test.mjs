@@ -110,3 +110,42 @@ test("shutdown cancellation persistence failure still waits for an uncertain in-
   assert.equal(result.steps[0].status, "verification_required");
   assert.equal(executions, 1, "an uncertain device operation must never be replayed during shutdown");
 });
+
+
+test("shutdown gate prevents queued device work from starting when cancellation persistence fails", async () => {
+  let releaseFirst;
+  const executions = [];
+  const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
+  const manager = createUixtWorkflowManager({
+    maxConcurrentDevices: 1,
+    executeStep: async step => {
+      executions.push(step.id);
+      if (step.id === "first") await new Promise(resolve => { releaseFirst = resolve; });
+      return { ok: true };
+    },
+    persist: async workflow => {
+      if (workflow.id === second.id && workflow.status === "cancelled") throw new Error("history storage unavailable");
+    },
+  });
+  const device = { platform: "android", serial: "shared-device" };
+  const first = await manager.start({ steps: [{ id: "first", toolName: "tap", device }] });
+  for (let attempt = 0; attempt < 50 && !releaseFirst; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(typeof releaseFirst, "function", "the first workflow must hold the device lock");
+  const second = await manager.start({ steps: [{ id: "second", toolName: "tap", device }] });
+  for (let attempt = 0; attempt < 50 && manager.getCapacity().queuedDeviceOperations !== 1; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 1, "the second workflow must be waiting for the device lock");
+
+  const cancellation = await cancelUixtWorkflowsForShutdown(manager);
+  assert.deepEqual(cancellation.workflowIds.sort(), [first.id, second.id].sort());
+  assert.equal(cancellation.persistenceErrors.length, 1);
+  assert.equal(cancellation.persistenceErrors[0].workflowId, second.id);
+  assert.deepEqual(executions, ["first"], "shutdown must not dispatch the queued workflow");
+
+  const waiting = waitForUixtWorkflowsAfterShutdown(manager, cancellation.workflowIds);
+  releaseFirst();
+  assert.deepEqual(await waiting, []);
+  assert.deepEqual(executions, ["first"]);
+  assert.equal(manager.get(first.id).status, "cancelled");
+  assert.equal(manager.get(second.id).status, "cancelled");
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
+});
