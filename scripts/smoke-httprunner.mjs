@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +145,16 @@ teststeps:
   await writeFile(path.join(workspace, "smoke.yaml"), yaml);
   await writeFile(path.join(workspace, "smoke.json"), JSON.stringify(json, null, 2));
 
+  const appResources = path.join(workspace, "app-resources");
+  const runtimeDir = path.join(appResources, "runtime", "linux-x64");
+  await mkdir(runtimeDir, { recursive: true });
+  const sourceRuntimeDir = path.dirname(executable);
+  await Promise.all([
+    copyFile(executable, path.join(runtimeDir, "hrp")),
+    copyFile(path.join(sourceRuntimeDir, "runtime.json"), path.join(runtimeDir, "runtime.json")),
+    copyFile(path.join(sourceRuntimeDir, "SHA256SUMS"), path.join(runtimeDir, "SHA256SUMS"))
+  ]);
+
   const port = await reservePort();
   const workbenchURL = `http://127.0.0.1:${port}`;
   app = spawn(process.execPath, [workbenchEntry], {
@@ -153,7 +163,7 @@ teststeps:
       ...process.env,
       HTTPRUNNER_HARNESS_PORT: String(port),
       HTTPRUNNER_HARNESS_WORKSPACE: workspace,
-      HRP_BIN: executable,
+      APP_RESOURCES_DIR: appResources,
       NO_COLOR: "1"
     },
     shell: false,
