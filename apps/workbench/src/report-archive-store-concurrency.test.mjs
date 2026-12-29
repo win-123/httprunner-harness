@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -65,5 +65,23 @@ test("diagnostics and usage observe a consistent archive set after cross-instanc
     assert.deepEqual(diagnostics.missing, [sha256]);
     assert.equal(diagnostics.checkedFiles, 0);
     assert.equal((await second.getUsage()).usedBytes, 0);
+  });
+});
+
+test("a store reclaims a lock only after proving its recorded process is gone", async () => {
+  await withArchiveStores(64, async ({ root, first }) => {
+    const lockPath = path.join(root, ".archive.lock");
+    await writeFile(lockPath, JSON.stringify({
+      pid: 2_000_000_000,
+      token: "stale-owner",
+      createdAt: 1,
+    }), { mode: 0o600 });
+
+    const usage = await first.getUsage();
+    assert.equal(usage.usedBytes, 0);
+    await assert.rejects(
+      () => import("node:fs/promises").then(fs => fs.stat(lockPath)),
+      error => error.code === "ENOENT",
+    );
   });
 });
