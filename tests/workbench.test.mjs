@@ -3,15 +3,28 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, chmod, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { buildHrpArgs, validateTestcasePath, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
+
+async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
+  const digest=createHash("sha256").update(await (await import("node:fs/promises")).readFile(binaryPath)).digest("hex");
+  await writeFile(path.join(dir,"runtime.json"),JSON.stringify({
+    engine:"HttpRunner",
+    module:"github.com/httprunner/httprunner/v5",
+    sourceCommit:"47996ed22fb19dd911e382002cceb898a2897f06",
+    goos,goarch,binary:binaryName
+  }));
+  await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\\n");
+}
+
 
 test("accepts supported testcase extensions", () => { assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml"); assert.equal(validateTestcasePath("case.JSON"), "case.JSON"); });
 test("rejects absolute paths and traversal", () => { assert.throws(() => validateTestcasePath("../secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("/tmp/case.yaml"), /relative/); });
 test("rejects unsupported file extensions", () => { assert.throws(() => validateTestcasePath("script.sh"), /Only YAML and JSON/); });
 test("builds an argv array without shell interpolation", () => { assert.deepEqual(buildHrpArgs({ testcase:"cases/login.yaml", genHtmlReport:true, saveTests:true, continueOnFailure:false, httpStat:true }), ["run","cases/login.yaml","--log-json","--gen-html-report","--save-tests","--http-stat"]); });
 test("ignores unrecognized input flags", () => { assert.deepEqual(buildHrpArgs({ testcase:"case.json", arbitraryShell:"touch /tmp/pwned" }), ["run","case.json","--log-json"]); });
-test("resolves bundled macOS ARM64 runtime", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","darwin-arm64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp"); await writeFile(binary,"test"); await chmod(binary,0o755); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
-test("resolves bundled Windows executable name", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","win32-x64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp.exe"); await writeFile(binary,"test"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
+test("resolves bundled macOS ARM64 runtime", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","darwin-arm64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp"); await writeFile(binary,"test"); await chmod(binary,0o755); await writeRuntimeMetadata(dir,binary,"darwin","arm64","hrp"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
+test("resolves bundled Windows executable name", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","win32-x64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp.exe"); await writeFile(binary,"test"); await writeRuntimeMetadata(dir,binary,"windows","amd64","hrp.exe"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
 test("rejects bundled runtime with a missing or invalid integrity manifest", async () => {
   const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-"));
   try {
