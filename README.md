@@ -25,6 +25,10 @@ This repository is an evolving httprunner-harness engineering workspace. It defi
 
 See [NOTICE.md](NOTICE.md) for attribution and redistribution notes.
 
+## HttpRunner runtime build
+
+`runtime.lock.json` pins an immutable official HttpRunner v5 source commit. The GitHub Actions workflow `.github/workflows/build-httprunner-runtime.yml` cross-compiles `hrp` for macOS Apple Silicon, macOS Intel, Windows x64, and Linux x64, then publishes short-lived workflow artifacts for packaging and smoke validation. These artifacts are build outputs, not committed binaries. The desktop packaging pipeline must place each binary at `resources/runtime/<process.platform>-<process.arch>/hrp` (Windows uses `hrp.exe`). The application resolves only this bundled path; `HRP_BIN` is an explicit development override.
+
 ## Layout
 
 ```text
