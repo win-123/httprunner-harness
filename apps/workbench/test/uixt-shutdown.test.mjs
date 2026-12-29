@@ -75,3 +75,38 @@ test("shutdown reports workflow wait failures instead of rejecting the whole bar
   }, ["good", "bad"]);
   assert.deepEqual(errors, [{ workflowId: "bad", error: "workflow wait failed" }]);
 });
+
+
+test("shutdown cancellation persistence failure still waits for an uncertain in-flight step without replay", async () => {
+  let rejectStep;
+  let executions = 0;
+  const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {
+      executions += 1;
+      await new Promise((resolve, reject) => { rejectStep = reject; });
+    },
+    persist: async workflow => {
+      if (workflow.status === "cancelling") throw new Error("history storage unavailable");
+    },
+  });
+  const workflow = await manager.start({
+    steps: [{ id: "tap", toolName: "tap", arguments: {}, device: { platform: "android", serial: "device-1" } }],
+  });
+  for (let attempt = 0; attempt < 50 && !rejectStep; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(typeof rejectStep, "function");
+
+  const cancellation = await cancelUixtWorkflowsForShutdown(manager);
+  assert.deepEqual(cancellation.workflowIds, [workflow.id]);
+  assert.deepEqual(cancellation.persistenceErrors, [{ workflowId: workflow.id, error: "history storage unavailable" }]);
+  const waiting = waitForUixtWorkflowsAfterShutdown(manager, cancellation.workflowIds);
+  const error = new Error("MCP stopped while device action was in flight");
+  error.uixtOutcomeAssessment = { requiresVerification: true };
+  rejectStep(error);
+  assert.deepEqual(await waiting, []);
+
+  const result = manager.get(workflow.id);
+  assert.equal(result.status, "verification_required");
+  assert.equal(result.steps[0].status, "verification_required");
+  assert.equal(executions, 1, "an uncertain device operation must never be replayed during shutdown");
+});
