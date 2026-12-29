@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 
 const verifier = fileURLToPath(new URL("./verify-staged-runtimes.mjs", import.meta.url));
 const digest = value => crypto.createHash("sha256").update(value).digest("hex");
@@ -34,7 +34,7 @@ async function createStagedFixture(root, platform) {
   }
   for (const arch of spec.python) {
     const dir = path.join(root, "build/managed-python", arch);
-    await writeExecutable(path.join(dir, "python", executableName(platform === "win32" ? "python" : "python3", platform)), "python-fixture");
+    await writeExecutable(path.join(dir, "python", platform === "win32" ? "python.exe" : path.join("bin", "python3")), "python-fixture");
     await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, sha256: "a".repeat(64) });
   }
   for (const target of spec.wheelhouse) {
@@ -129,7 +129,7 @@ test("production runtime gate rejects missing per-wheel hash metadata", async ()
     const target = await createStagedFixture(root, process.platform);
     const wheelhouse = process.platform === "win32" ? "win32-x64" : "darwin-x64";
     const metadataPath = path.join(root, "build/python-wheelhouse", wheelhouse, "wheelhouse.json");
-    const metadata = JSON.parse(await (await import("node:fs/promises")).readFile(metadataPath, "utf8"));
+    const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
     delete metadata.wheelHashes["funppy-0.4.3-py3-none-any.whl"];
     await writeJson(metadataPath, metadata);
     const result = runVerifier(root, target);
