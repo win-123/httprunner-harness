@@ -69,3 +69,22 @@ test("sidebar activation preserves tab and panel accessibility semantics", () =>
   assert.match(workbench, /\["ArrowLeft","ArrowRight","Home","End"\]/);
   assert.match(workbench, /navigable\.length-1/);
 });
+
+test("project overview exposes live project, testcase and recent-run summaries with clear next actions", () => {
+  assert.match(html, /class="project-overview" aria-label="项目概览"/);
+  for (const id of ["overviewProjectState", "overviewProjectPath", "overviewCaseCount", "overviewLastRun", "overviewRun", "overviewCases", "overviewReports"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.match(workbench, /overviewCaseCount/);
+  assert.match(workbench, /overviewLastRunDetail/);
+  assert.match(workbench, /latestStatusLabels/);
+  assert.match(workbench, /activate\("execute"\);\$\("case"\)\.focus\(\)/);
+  assert.match(workbench, /activate\("workspace"\);\$\("workspaceFilePath"\)\.value="reports"/);
+});
+
+test("project overview shows explicit empty and error states without inventing metrics", () => {
+  assert.match(workbench, /尚未发现用例，可导入或新建/);
+  assert.match(workbench, /扫描失败，请刷新项目/);
+  assert.match(workbench, /当前项目还没有执行历史/);
+  assert.match(workbench, /overviewRun"\)\.disabled=scan\.files\.length===0/);
+});
