@@ -21,6 +21,10 @@ This package is the integration boundary between httprunner-harness and the appl
 - Redact credentials, authorization headers, and sensitive payloads.
 - Require approval for state-changing/destructive actions.
 
+## Pinned source
+
+The runtime build workflow compiles the official HttpRunner v5 Go CLI from the immutable source commit recorded in `runtime.lock.json`. It deliberately does not download or relabel the older v4.3.6 release assets.
+
 ## Status
 
 Design specification only. No executable adapter is implemented in this scaffold.
