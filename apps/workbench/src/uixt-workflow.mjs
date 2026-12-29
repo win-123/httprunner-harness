@@ -274,7 +274,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           || typeof step.toolName !== "string" || !step.toolName.trim()
           || !["pending", "succeeded", "verified_not_applied"].includes(step.status)
           || (step.arguments != null && (typeof step.arguments !== "object" || Array.isArray(step.arguments)))
-          || (step.device != null && (![ "android", "ios" ].includes(step.device.platform)
+          || (step.device != null && (!["android", "ios"].includes(step.device.platform)
             || typeof step.device.serial !== "string" || !step.device.serial.trim()))) return null;
         stepIds.add(step.id);
       }
