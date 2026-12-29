@@ -100,7 +100,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       active += 1;
       if (task.deviceKey === "global") globalLocked = true;
       else lockedDevices.add(task.deviceKey);
+      let released = false;
       task.resolve(() => {
+        if (released) return;
+        released = true;
         active -= 1;
         if (task.deviceKey === "global") globalLocked = false;
         else lockedDevices.delete(task.deviceKey);
@@ -147,8 +150,8 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       await waitUntilRunnable(workflow);
       if (workflow.cancelRequested) break;
       let release = await acquire(step.device, workflow);
-      release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
       try {
+        release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
         if (workflow.cancelRequested) break;
         workflow.currentStepId = step.id;
         workflow.status = "running";
