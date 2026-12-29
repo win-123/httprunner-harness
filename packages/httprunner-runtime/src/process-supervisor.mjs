@@ -39,13 +39,19 @@ async function stopChild(force=false){
  const childAlreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
  const closeJobGuard=async()=>{
   if(!jobGuard||!jobGuardReady)return false;
-  return new Promise(resolve=>{
+  const guard=jobGuard;
+  jobGuardReady=false;
+  const waitForGuardClose=timeoutMs=>new Promise(resolve=>{
    let settled=false;
    const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
-   const timer=setTimeout(()=>finish(false),5000);
-   jobGuard.once("close",code=>finish(code===0));
-   try{jobGuard.stdin.end();}catch{finish(false);}
+   const timer=setTimeout(()=>finish(false),timeoutMs);
+   guard.once("close",()=>finish(true));
   });
+  const closed=waitForGuardClose(5000);
+  try{guard.stdin.end();}catch{}
+  if(await closed)return true;
+  try{guard.kill();}catch{}
+  return await waitForGuardClose(2000);
  };
  const terminateTree=async hard=>{
   if(process.platform==="win32"){
