@@ -1181,7 +1181,7 @@ async function finishRunUnlocked(run, code, signal) {
   await persistRunCompletion(run, {
     code,
     signal,
-    persist: persistRuns,
+    persist: () => persistRuns({ strict: true }),
   });
   if (activeRunId === run.id) activeRunId = null;
   publish(run, "complete", { status: run.status, exitCode: code, signal, finishedAt: run.finishedAt, reports: run.reports ?? [], reportDiscovery: run.reportDiscovery ?? "not_applicable" });
