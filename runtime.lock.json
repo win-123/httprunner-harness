@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repository": "httprunner/httprunner",
+    "commit": "47996ed22fb19dd911e382002cceb898a2897f06",
+    "module": "github.com/httprunner/httprunner/v5",
+    "releaseStatus": "pinned-source-snapshot-not-a-published-v5.0-release"
+  },
+  "build": {
+    "goVersion": "1.23.7",
+    "package": "./cmd/cli",
+    "binary": "hrp",
+    "ldflags": "-s -w -buildid="
+  },
+  "targets": [
+    {
+      "runtime": "darwin-arm64",
+      "goos": "darwin",
+      "goarch": "arm64"
+    },
+    {
+      "runtime": "darwin-x64",
+      "goos": "darwin",
+      "goarch": "amd64"
+    },
+    {
+      "runtime": "win32-x64",
+      "goos": "windows",
+      "goarch": "amd64",
+      "binary": "hrp.exe"
+    },
+    {
+      "runtime": "linux-x64",
+      "goos": "linux",
+      "goarch": "amd64"
+    }
+  ]
+}
