@@ -236,3 +236,44 @@ test("different UIXT devices can execute concurrently", async () => {
   release[1].resolve();
   await Promise.all([manager.wait(one.id), manager.wait(two.id)]);
 });
+
+
+test("pausing a queued UIXT workflow removes it from the device queue immediately", async () => {
+  const entered = deferred();
+  const release = deferred();
+  const device = { platform: "android", serial: "busy-device" };
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => { entered.resolve(); await release.promise; },
+  });
+  const running = await manager.start({ steps: [{ id: "running", toolName: "tap", device }] });
+  await entered.promise;
+  const queued = await manager.start({ steps: [{ id: "queued", toolName: "tap", device }] });
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 1);
+  await manager.pause(queued.id);
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
+  assert.equal(manager.get(queued.id).status, "paused");
+  release.resolve();
+  await manager.wait(running.id);
+  await manager.resume(queued.id);
+  await manager.wait(queued.id);
+  assert.equal(manager.get(queued.id).status, "succeeded");
+});
+
+test("cancelling a queued UIXT workflow completes without waiting for the device lock", async () => {
+  const entered = deferred();
+  const release = deferred();
+  const device = { platform: "android", serial: "busy-device" };
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => { entered.resolve(); await release.promise; },
+  });
+  const running = await manager.start({ steps: [{ id: "running", toolName: "tap", device }] });
+  await entered.promise;
+  const queued = await manager.start({ steps: [{ id: "queued", toolName: "tap", device }] });
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 1);
+  await manager.cancel(queued.id);
+  const cancelled = await manager.wait(queued.id);
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
+  release.resolve();
+  await manager.wait(running.id);
+});
