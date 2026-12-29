@@ -1,4 +1,4 @@
-/** Platform-neutral contracts shared by AIDOS plugins and native hosts. */
+/** Platform-neutral contracts shared by httprunner-harness plugins and native hosts. */
 
 export type DesktopPlatform = "windows" | "darwin";
 export type CapabilityRisk = "read" | "write" | "control" | "sensitive";
