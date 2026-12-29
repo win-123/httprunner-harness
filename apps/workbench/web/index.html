@@ -270,6 +270,7 @@ teststeps:
 <label class="check"><input id="logRequestsOff" type="checkbox"> 关闭请求/响应明细日志（减少敏感数据输出）</label>
 <label class="check"><input id="logPlugin" type="checkbox"> 启用插件调试日志</label>
 <label class="check"><input id="autoPopupHandler" type="checkbox"> 启用自动弹窗处理器（UI 自动化）</label>
+<div><label for="logLevel">运行日志级别</label><select id="logLevel"><option value="">默认（INFO）</option><option value="DEBUG">DEBUG · 调试</option><option value="INFO">INFO · 常规</option><option value="WARNING">WARNING · 警告及以上</option><option value="ERROR">ERROR · 仅错误</option><option value="CRITICAL">CRITICAL · 严重错误</option></select></div>
 <div><label for="proxyUrl">HTTP 代理地址</label><input id="proxyUrl" type="url" maxlength="2048" placeholder="http://127.0.0.1:8080"></div>
 <div><label for="caseTimeout">用例超时（秒）</label><input id="caseTimeout" type="number" min="0.001" max="86400" step="any" placeholder="不限制"></div>
 <div><label for="mcpConfig">MCP 配置文件（项目内 JSON 路径）</label><input id="mcpConfig" maxlength="1024" placeholder="例如 config/mcp.json"></div>
