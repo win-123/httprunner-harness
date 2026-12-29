@@ -8,6 +8,8 @@ on:
       - '.github/workflows/build-httprunner-runtime.yml'
       - 'apps/workbench/src/server.mjs'
       - 'scripts/check-structure.mjs'
+      - 'scripts/smoke-httprunner.mjs'
+      - 'tests/**'
 
 permissions:
   contents: read
@@ -25,6 +27,7 @@ jobs:
         run: |
           npm test
           npm run check
+          node --check scripts/smoke-httprunner.mjs
 
   build:
     needs: validate-source
