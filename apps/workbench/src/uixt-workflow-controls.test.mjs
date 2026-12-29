@@ -36,7 +36,7 @@ test("pause snapshot failure after acquiring a UIXT lock releases it exactly onc
   await manager.pause(first.id);
   releaseStepSave.resolve();
   const failed = await manager.wait(first.id);
-  assert.equal(failed.status, "failed");
+  assert.equal(failed.status, "verification_required");
   assert.equal(manager.getCapacity().activeDeviceOperations, 0);
   assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
 
