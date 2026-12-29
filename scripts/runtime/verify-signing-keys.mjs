@@ -5,7 +5,7 @@ import { validatePublicKeys } from "./embed-public-key.mjs";
 
 
 export function validateNodeSigningKeyPair(env = process.env) {
-  const privatePem = env.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY?.replace(/\\\\n/g, "\\n");
+  const privatePem = env.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY;
   const publicPem = env.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY;
   if (!privatePem || !publicPem) {
     throw new Error("Configure HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY (Actions secret) and HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY (Actions variable) before publishing.");
@@ -16,7 +16,7 @@ export function validateNodeSigningKeyPair(env = process.env) {
   if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("Node runtime signing keys must both use Ed25519.");
   let configuredKey;
   try {
-    configuredKey = crypto.createPublicKey(publicPem.replace(/\\\\n/g, "\\n"));
+    configuredKey = crypto.createPublicKey(publicPem);
   } catch {
     throw new Error("Node runtime signing public key configuration is invalid.");
   }
