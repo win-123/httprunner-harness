@@ -11,6 +11,16 @@
 .shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
 aside{background:#10182b;border-right:1px solid #24304a;padding:22px 14px}
 .workbench-rail{position:sticky;top:0;height:100vh;min-height:620px;display:flex;flex-direction:column;overflow:auto}
+.rail-toggle{align-self:flex-end;width:32px;height:30px;padding:0;margin:0 2px 8px;background:#1a2943;color:#c5d3e8;border:1px solid #304666;border-radius:7px;font-size:16px}
+.shell.rail-collapsed{grid-template-columns:76px minmax(0,1fr)}
+.rail-collapsed aside{padding:14px 9px}
+.rail-collapsed .brand{justify-content:center}
+.rail-collapsed .brand span,.rail-collapsed .sub,.rail-collapsed .rail-project,.rail-collapsed .rail-section-label,.rail-collapsed .rail-footer{display:none}
+.rail-collapsed .rail-nav{margin-top:12px}
+.rail-collapsed .rail-nav button{justify-content:center;padding:11px 6px;font-size:0;gap:0}
+.rail-collapsed .rail-nav button span{width:auto;font-size:16px}
+.rail-collapsed .rail-toggle{align-self:center}
+.rail-collapsed main{min-width:0}
 .rail-project{display:grid;gap:7px;margin-top:26px;padding:13px;background:#17243a;border:1px solid #2b3d5a;border-radius:11px;min-width:0}
 .rail-section-label{margin:19px 0 8px;color:#8296b4;font-size:10px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
 .rail-project .rail-section-label{margin:0}
@@ -108,6 +118,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 <body>
 <div class="shell">
 <aside class="workbench-rail">
+  <button type="button" class="rail-toggle" id="railToggle" aria-label="收起左侧导航栏" aria-expanded="true" title="收起左侧导航栏">‹</button>
   <div class="brand"><img src="/logo.svg" alt="HttpRunner Harness 标志"><span>HttpRunner Harness</span></div>
   <div class="sub">AI Test Agent · 桌面测试工作台</div>
   <section class="rail-project" aria-label="当前项目">
@@ -130,6 +141,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
     <button type="button" data-workbench-target="workspace"><span>▤</span> 文件与报告</button>
     <div class="rail-section-label">智能助手</div>
     <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench"><span>✦</span> AI Test Agent</button>
+    <button type="button" data-workbench-target="plugins"><span>▦</span> 插件管理</button>
   </nav>
   <div class="rail-footer">本地工作区 · 应用托管运行时</div>
 </aside>
