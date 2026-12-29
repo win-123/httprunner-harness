@@ -132,4 +132,16 @@ jobs:
           for d in runtime-artifacts/httprunner-runtime-*; do
             test -s "$d/runtime.json"
             test -s "$d/SHA256SUMS"
+            (cd "$d" && sha256sum -c SHA256SUMS)
           done
+          file runtime-artifacts/httprunner-runtime-darwin-arm64/hrp | grep -q 'Mach-O 64-bit'
+          file runtime-artifacts/httprunner-runtime-darwin-x64/hrp | grep -q 'Mach-O 64-bit'
+          file runtime-artifacts/httprunner-runtime-win32-x64/hrp.exe | grep -q 'PE32+'
+          file runtime-artifacts/httprunner-runtime-linux-x64/hrp | grep -q 'ELF 64-bit'
+      - name: Publish a combined runtime bundle for desktop packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: httprunner-runtime-all-platforms
+          path: runtime-artifacts/
+          if-no-files-found: error
+          retention-days: 14
