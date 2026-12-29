@@ -292,7 +292,7 @@ async function refresh(){
     guideScanState="ready";guideScanCount=scan.files.length;
     $("overviewCaseCount").textContent=String(scan.files.length);
     $("overviewCaseDetail").textContent=scan.truncated?"达到扫描上限，当前为部分结果":scan.files.length?"可选择 YAML / JSON 用例执行":"尚未发现用例，可导入或新建";
-    $("overviewRun").disabled=scan.files.length===0;
+    $("overviewRun").disabled=!guideWorkspacePath||scan.files.length===0;
     updateWorkflowGuide();
     $("hint").textContent=`当前工作区：${scan.workspace}\n扫描到 ${scan.files.length} 个候选用例，检查 ${scan.visitedEntries} 个目录项，耗时 ${scan.durationMs} ms。${notes.length?"\n"+notes.join("\n"):""}${data.hrp.available?"":"\n应用内 HttpRunner 运行时仍在准备中；用例列表与运行时状态已分离。"}`;
   }catch(error){
