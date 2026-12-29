@@ -217,6 +217,23 @@ export class PythonRuntimeManager {
           JSON.stringify([...wheelhouseMetadata.wheels].sort()) !== JSON.stringify(wheels)) {
         throw new Error(`Bundled Python wheelhouse metadata does not match the current target (${expectedTarget}).`);
       }
+      if (!wheelhouseMetadata.wheelHashes || typeof wheelhouseMetadata.wheelHashes !== "object" ||
+          Array.isArray(wheelhouseMetadata.wheelHashes) ||
+          JSON.stringify(Object.keys(wheelhouseMetadata.wheelHashes).sort()) !== JSON.stringify(wheels)) {
+        throw new Error(`Bundled Python wheelhouse SHA-256 manifest is incomplete for ${expectedTarget}.`);
+      }
+      for (const wheel of wheels) {
+        const expectedHash = wheelhouseMetadata.wheelHashes[wheel];
+        if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
+          throw new Error(`Bundled Python wheelhouse has an invalid SHA-256 entry for ${wheel}.`);
+        }
+        const actualHash = crypto.createHash("sha256")
+          .update(await readFile(path.join(this.wheelhouseDir, wheel)))
+          .digest("hex");
+        if (actualHash !== expectedHash) {
+          throw new Error(`Bundled Python wheel SHA-256 verification failed for ${wheel}.`);
+        }
+      }
     }
     const version = await runProcess(installedPaths.executable, ["--version"], { cwd: this.runtimeDir }, this.spawnImpl);
     if (!version.stdout.includes("3.11.18") && !version.stderr.includes("3.11.18")) throw new Error(`Unexpected managed Python version: ${version.stdout || version.stderr}`);
