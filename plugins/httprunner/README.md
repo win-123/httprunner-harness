@@ -1,6 +1,6 @@
-# AIDOS HttpRunner plugin
+# httprunner-harness HttpRunner plugin
 
-This package is the integration boundary between AIDOS and the external HttpRunner v5 runtime. Use the supported `hrp` CLI and MCP server; do not copy or reimplement the HttpRunner execution engine.
+This package is the integration boundary between httprunner-harness and the application-managed HttpRunner 5.0 Go runtime. Bundle and supervise the official HttpRunner 5.0 Go executable inside the application runtime. Do not require a system-wide Go, Python, or hrp installation, and do not reimplement the HttpRunner execution engine.
 
 ## Required behavior
 
@@ -8,7 +8,7 @@ This package is the integration boundary between AIDOS and the external HttpRunn
 2. Supervise supported CLI/MCP processes.
 3. Discover MCP tools and JSON schemas dynamically.
 4. Preserve CLI workflows, testcase formats, plugins, and report artifacts.
-5. Validate tool arguments against schemas and AIDOS policy.
+5. Validate tool arguments against schemas and httprunner-harness policy.
 6. Stream progress/results and propagate cancellation where supported.
 7. Capture exit status and safe diagnostics.
 
