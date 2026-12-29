@@ -11,15 +11,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const workbenchEntry = path.join(repoRoot, "apps/workbench/src/server.mjs");
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-smoke-"));
 
-let requests = 0;
+const requestPaths = [];
 let app;
 let appOutput = "";
 const apiServer = http.createServer((req, res) => {
-  if (req.url !== "/health" && req.url !== "/health/") {
+  if (!["/health-yaml", "/health-yaml/", "/health-json", "/health-json/"].includes(req.url)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
-  requests += 1;
+  requestPaths.push(req.url);
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ status: "ok" }));
 });
@@ -135,7 +135,7 @@ teststeps:
     config: { name: "local API JSON smoke", base_url: baseURL },
     teststeps: [{
       name: "health endpoint",
-      request: { method: "GET", url: "/health" },
+      request: { method: "GET", url: "/health-json" },
       validate: [
         { check: "status_code", assert: "equals", expect: 200 },
         { check: "body.status", assert: "equals", expect: "ok" }
@@ -182,7 +182,10 @@ teststeps:
 
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
-  if (requests !== 2) throw new Error(`Expected 2 local API requests, received ${requests}`);
+  const normalizedPaths = requestPaths.map(value => value.replace(/\\/$/, ""));
+  if (!normalizedPaths.includes("/health-yaml") || !normalizedPaths.includes("/health-json")) {
+    throw new Error(`Expected both YAML and JSON cases to call their dedicated API endpoints; received: ${requestPaths.join(", ")}`);
+  }
   console.log("PASS end-to-end Workbench -> bundled Go hrp -> local API -> streamed completion for YAML and JSON.");
 } finally {
   if (app && app.exitCode === null) {
