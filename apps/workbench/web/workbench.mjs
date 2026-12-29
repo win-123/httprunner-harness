@@ -2057,7 +2057,7 @@ if (agentPanel && window.httprunnerAgent) {
         <p class="muted">不确定输出格式时，保持默认的 HttpRunner YAML 即可。</p></section>
       <section id="harSelection" class="card" aria-label="HAR 请求筛选" hidden style="margin:12px 0;padding:14px">
         <h3>3. 选择要生成用例的请求</h3><p id="harSelectionSummary" class="muted" role="status">点击“筛选 HAR 请求”后，在这里勾选需要的接口。</p>
-        <div class="actions"><button type="button" class="secondary" id="harSelectSuggested">选择推荐请求</button><button type="button" class="secondary" id="harSelectVisible">全选当前列表</button><button type="button" class="secondary" id="harDeselectVisible">清空当前选择</button></div>
+        <div class="actions"><button type="button" class="secondary" id="harSelectSuggested">恢复推荐选择</button><button type="button" class="secondary" id="harSelectVisible">全选当前列表</button><button type="button" class="secondary" id="harDeselectVisible">清空当前选择</button></div>
         <details style="margin:8px 0"><summary>高级筛选（网址、请求方法、资源类型）</summary>
           <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px">
             <div><label for="harFilterText">网址 / 域名</label><input id="harFilterText" placeholder="输入关键词"></div>
@@ -2243,7 +2243,7 @@ if (agentPanel && window.httprunnerAgent) {
   }
   function updateHarSelectionSummary(){
     if(!harInventory)return;
-    harSelectionSummary.textContent="共 "+harInventory.total+" 条，请求结构有效 "+harInventory.validCount+" 条；当前选择 "+harSelected.size+" 条。建议保留 "+harInventory.suggestedCount+" 条（仅供参考，不会自动排除）。";
+    harSelectionSummary.textContent="共 "+harInventory.total+" 条请求，已自动勾选 "+harSelected.size+" 条建议保留的请求。请检查列表，取消不需要的接口后开始转换。";
     convertStart.disabled=harSelected.size===0;
   }
   const convertInput=document.getElementById("convertInput");
@@ -2302,7 +2302,9 @@ if (agentPanel && window.httprunnerAgent) {
     if(!isHar){harInventory=null;harSelected.clear()}
     convertStatus.textContent=isHar?"HAR 文件需要先筛选请求，再开始转换。":"已选择 "+document.getElementById("convertFrom").selectedOptions[0].text+"，确认输入文件后即可开始转换。";
   });
-  harPreviewButton.hidden=document.getElementById("convertFrom").value!=="har";
+  const initialIsHar=document.getElementById("convertFrom").value==="har";
+  harPreviewButton.hidden=!initialIsHar;
+  convertStart.disabled=initialIsHar;
   document.getElementById("convertRefresh").addEventListener("click",async()=>{
     try{
       const response=await fetch("/api/testcases",{cache:"no-store"});
