@@ -103,7 +103,7 @@ test("maps coordinates from an actual HttpRunner v5 summary.json records payload
     "  - name: rendezvous marker",
     "    rendezvous: {number: 1}",
     "",
-  ].join("\\n");
+  ].join("\n");
   const rawSummary = {
     success: false,
     stat: {
@@ -136,7 +136,7 @@ test("maps coordinates from an actual HttpRunner v5 summary.json records payload
 });
 
 test("normalizes uppercase testcase extensions before mapping", () => {
-  const source = "config: {}\\nteststeps:\\n  - name: health\\n    request: {}\\n";
+  const source = "config: {}\nteststeps:\n  - name: health\n    request: {}\n";
   const result = mapHttpRunnerSummaryStepsToSource(details([{ name: "health", type: "request" }]), source, ".YAML");
   assert.equal(result.mappedCount, 1);
   assert.equal(result.details.cases[0].steps[0].sourceLine, 3);
