@@ -10,7 +10,7 @@ test("persists workflow snapshots atomically and reloads them", async () => {
   const filePath = path.join(root, "history.json");
   try {
     const store = createUixtWorkflowStore({ filePath });
-    await store.save({ id: "wf-1", status: "running", steps: [{ id: "a" }] });
+    await store.save({ id: "wf-1", status: "running", steps: [{ id: "a", status: "pending" }] });
     const loaded = await store.load();
     assert.equal(loaded.length, 1);
     assert.equal(loaded[0].steps[0].id, "a");
@@ -259,5 +259,27 @@ test("rejects unknown workflow and step statuses instead of treating them as ter
       { id: "wf-step-unknown", status: "running", steps: [{ id: "step-1", status: "skipped" }] },
     ] }), "utf8");
     await assert.rejects(store.load(), /unknown step status/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test("rejects invalid workflow snapshots before changing durable history", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await store.save({ id: "wf-stable", status: "succeeded", steps: [] });
+    const primaryBefore = await readFile(filePath, "utf8");
+    const backupBefore = await readFile(filePath + ".bak", "utf8");
+    await assert.rejects(
+      store.save({ id: "wf-invalid", status: "mystery", steps: [] }),
+      /unknown workflow status/
+    );
+    await assert.rejects(
+      store.save({ id: "wf-invalid-step", status: "running", steps: [{ id: "step-1" }] }),
+      /unknown step status/
+    );
+    assert.equal(await readFile(filePath, "utf8"), primaryBefore);
+    assert.equal(await readFile(filePath + ".bak", "utf8"), backupBefore);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
