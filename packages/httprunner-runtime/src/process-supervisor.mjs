@@ -122,7 +122,7 @@ process.on("message",async message=>{
      const timer=setTimeout(()=>finish(false),5000);
      jobGuard.stdout.on("data",chunk=>{
       guardOutput=(guardOutput+chunk.toString()).slice(-4096);
-      const line=guardOutput.split(/\\r?\\n/).find(Boolean);
+      const line=guardOutput.split(/\r?\n/).find(Boolean);
       if(!line)return;
       try{const response=JSON.parse(line);if(response.protocolVersion===1&&response.status==="ASSIGNED")finish(true);else if(response.status==="UNKNOWN")finish(false);}catch{}
      });
