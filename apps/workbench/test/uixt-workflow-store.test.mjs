@@ -142,6 +142,39 @@ test("keeps the full supported workflow history instead of truncating reloads to
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("rejects an oversized workflow without changing the durable primary or backup", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  const backupPath = filePath + ".bak";
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await store.save({ id: "wf-stable", status: "succeeded", steps: [] });
+    const primaryBefore = await readFile(filePath, "utf8");
+    const backupBefore = await readFile(backupPath, "utf8");
+    await assert.rejects(
+      store.save({ id: "wf-too-large", status: "running", steps: [], payload: "x".repeat(8 * 1024 * 1024) }),
+      /exceeds the storage limit/
+    );
+    assert.equal(await readFile(filePath, "utf8"), primaryBefore);
+    assert.equal(await readFile(backupPath, "utf8"), backupBefore);
+    assert.deepEqual((await store.load()).map(item => item.id), ["wf-stable"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("recovers an oversized primary snapshot from the last valid backup", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    await store.save({ id: "wf-1", status: "succeeded", steps: [] });
+    await store.save({ id: "wf-2", status: "succeeded", steps: [] });
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows: [], padding: "x".repeat(8 * 1024 * 1024) }), "utf8");
+    assert.deepEqual((await store.load()).map(item => item.id), ["wf-1", "wf-2"]);
+    const repaired = JSON.parse(await readFile(filePath, "utf8"));
+    assert.deepEqual(repaired.workflows.map(item => item.id), ["wf-1", "wf-2"]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("treats a durable primary snapshot as saved when backup refresh fails and retries backup later", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
   const filePath = path.join(root, "history.json");
