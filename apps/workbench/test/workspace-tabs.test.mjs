@@ -86,5 +86,5 @@ test("project overview shows explicit empty and error states without inventing m
   assert.match(workbench, /尚未发现用例，可导入或新建/);
   assert.match(workbench, /扫描失败，请刷新项目/);
   assert.match(workbench, /当前项目还没有执行历史/);
-  assert.match(workbench, /overviewRun"\)\.disabled=scan\.files\.length===0/);
+  assert.match(workbench, /overviewRun"\)\.disabled=!guideWorkspacePath\|\|scan\.files\.length===0/);
 });
