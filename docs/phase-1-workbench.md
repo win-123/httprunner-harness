@@ -20,12 +20,12 @@ npm install
 npm run workbench
 
 # Or set a project directory explicitly
-AIDOS_WORKSPACE=/path/to/your/httprunner-project npm run workbench
+httprunner-harness_WORKSPACE=/path/to/your/httprunner-project npm run workbench
 ```
 
 Open http://127.0.0.1:4317.
 
-If `hrp` is not on PATH, set `HRP_BIN` to its executable path.
+For development only, `HRP_BIN` may explicitly point to a local executable. Packaged builds resolve the platform/architecture-specific HttpRunner binary from application resources and must not fall back to a globally installed `hrp`.
 
 ## Important scope
 
