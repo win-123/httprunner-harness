@@ -190,8 +190,11 @@ finally {
 
 
 # The persistent Job Object guard must own the child process until its stdin
-# closes. Closing the guard pipe must terminate the assigned process.
-$guardTarget = Start-Process -PassThru -FilePath "$PSHOME\\pwsh.exe" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60")
+# closes. Closing the guard pipe must terminate the assigned process and its
+# descendants.
+$guardDescendantPidFile = Join-Path ([System.IO.Path]::GetTempPath()) ("httprunner-job-descendant-" + [guid]::NewGuid().ToString("N") + ".pid")
+$guardTargetScript = '$descendant = Start-Process -PassThru -FilePath "' + "$PSHOME\pwsh.exe" + '" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60"); Set-Content -LiteralPath "' + $guardDescendantPidFile + '" -Value $descendant.Id; Start-Sleep -Seconds 60'
+$guardTarget = Start-Process -PassThru -FilePath "$PSHOME\pwsh.exe" -ArgumentList @("-NoProfile", "-Command", $guardTargetScript)
 $guardInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $guardInfo.FileName = $helper
 $guardInfo.ArgumentList.Add("--contain-process-tree")
@@ -211,14 +214,26 @@ try {
   if ($guardResponse.protocolVersion -ne 1 -or $guardResponse.status -ne "ASSIGNED") {
     throw "Job Object guard could not assign the child process: $guardResponseLine"
   }
+  $descendantDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  while ([DateTime]::UtcNow -lt $descendantDeadline -and -not (Test-Path -LiteralPath $guardDescendantPidFile)) {
+    Start-Sleep -Milliseconds 50
+  }
+  if (-not (Test-Path -LiteralPath $guardDescendantPidFile)) {
+    throw "Assigned process did not create its descendant."
+  }
+  $guardDescendantPid = [int](Get-Content -LiteralPath $guardDescendantPidFile -Raw)
   $guard.StandardInput.Close()
   if (-not $guard.WaitForExit(5000) -or $guard.ExitCode -ne 0) {
     throw "Job Object guard did not exit cleanly after its owner pipe closed."
   }
-  $guardTarget.Refresh()
-  if (-not $guardTarget.HasExited) {
-    if (-not $guardTarget.WaitForExit(5000)) {
-      throw "Closing the Job Object guard did not terminate its assigned process."
+  foreach ($targetPid in @($guardTarget.Id, $guardDescendantPid)) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+      $stillRunning = $null -ne (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)
+      if ($stillRunning) { Start-Sleep -Milliseconds 50 }
+    } while ($stillRunning -and [DateTime]::UtcNow -lt $deadline)
+    if ($stillRunning) {
+      throw "Closing the Job Object guard did not terminate process $targetPid."
     }
   }
   Write-Host "Windows Job Object process-tree guard smoke test passed."
@@ -234,4 +249,5 @@ finally {
   }
   $guard.Dispose()
   $guardTarget.Dispose()
+  Remove-Item -LiteralPath $guardDescendantPidFile -Force -ErrorAction SilentlyContinue
 }
