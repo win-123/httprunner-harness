@@ -55,7 +55,11 @@ function retainRecoverableHistory(workflows) {
   const protectedItems = [];
   const terminalItems = [];
   for (const workflow of workflows) {
-    (TERMINAL_STATUSES.has(workflow.status) ? terminalItems : protectedItems).push(workflow);
+    const hasVerificationEvidence = workflow.steps.some(step => step.verification
+      && typeof step.verification === "object" && !Array.isArray(step.verification));
+    // Keep terminal workflows that carry a human verification decision: UIXT
+    // audit records reference these workflow/step IDs and must remain traceable.
+    (TERMINAL_STATUSES.has(workflow.status) && !hasVerificationEvidence ? terminalItems : protectedItems).push(workflow);
   }
   if (protectedItems.length > MAX_WORKFLOWS) {
     throw new Error(`UIXT workflow history contains ${protectedItems.length} non-terminal workflows; refusing to discard recoverable records (limit ${MAX_WORKFLOWS}).`);
