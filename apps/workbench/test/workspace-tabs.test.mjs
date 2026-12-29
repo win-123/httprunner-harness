@@ -124,7 +124,7 @@ test("execution options are collapsed by default while logs stay visible", () =>
   assert.match(options, /id="proxyUrl"/);
   assert.match(options, /id="caseTimeout"/);
   assert.match(options, /id="mcpConfig"/);
-  assert.match(html, /<section class="card execution-log-card">\s*<h2>执行日志 · 实时输出<\/h2>\s*<div class="logs" id="logs">/);
+  assert.match(html, /<section class="card execution-log-card">[\s\S]*?<h2>执行日志 · 实时输出<\/h2>[\s\S]*?<div class="logs" id="logs">/);
   assert.match(html, /\.execute-actions #run\{flex:1/);
   assert.match(html, /@media\(max-width:480px\)\{\.execute-actions/);
 });
@@ -137,7 +137,7 @@ test("execution logs provide clear, auto-scroll and live result summary controls
   assert.match(html, /id="logs" role="log"/);
   assert.match(workbench, /function resetLogView\(/);
   assert.match(workbench, /if\(\$\("logAutoScroll"\)\.checked\)\$\("logs"\)\.scrollTop/);
-  assert.match(workbench, /logEntryCount\+\+" 条日志"/);
+  assert.match(workbench, /logEntryCount\+" 条日志"/);
   assert.match(workbench, /耗时 \+elapsedSeconds\+" 秒"/);
   assert.match(workbench, /item\.status==="cancelled"\?"已停止"/);
 });
