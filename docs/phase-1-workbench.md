@@ -20,7 +20,7 @@ npm install
 npm run workbench
 
 # Or set a project directory explicitly
-httprunner-harness_WORKSPACE=/path/to/your/httprunner-project npm run workbench
+HTTPRUNNER_HARNESS_WORKSPACE=/path/to/your/httprunner-project npm run workbench
 ```
 
 Open http://127.0.0.1:4317.
