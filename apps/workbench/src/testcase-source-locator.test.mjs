@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
 
-test("extracts YAML source coordinates and marks non-request records as unsupported for mapping", () => {
+test("extracts only summary-producing YAML request and API steps", () => {
   const source = [
     "config:",
     "  name: smoke",
@@ -15,15 +15,19 @@ test("extracts YAML source coordinates and marks non-request records as unsuppor
     "    api: api/health.json",
     "  - name: wait",
     "    think_time: 0.1",
+    "  - name: transaction marker",
+    "    transaction:",
+    "      name: flow",
+    "      type: start",
     "",
   ].join("\n");
   const result = inspectTestcaseSourceSteps(source, ".yaml");
   assert.equal(result.valid, true);
-  assert.equal(result.supported, false);
-  assert.equal(result.reason, "step-record-mapping-not-verified");
-  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api", "think_time"]);
-  assert.deepEqual(result.steps.map(step => step.line), [4, 8, 10]);
-  assert.deepEqual(result.steps.map(step => step.recordCandidate), [true, false, false]);
+  assert.equal(result.supported, true);
+  assert.equal(result.reason, null);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
+  assert.deepEqual(result.steps.map(step => step.line), [4, 8]);
+  assert.deepEqual(result.steps.map(step => step.recordCandidate), [true, true]);
 });
 
 test("uses the same source-coordinate parser for strict JSON testcase files", () => {
@@ -31,12 +35,15 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
     config: { name: "json" },
     teststeps: [
       { name: "health", request: { method: "GET", url: "/health" } },
+      { name: "wait", think_time: 0.1 },
+      { name: "shared API", api: "api/health.json" },
     ],
   }, null, 2);
   const result = inspectTestcaseSourceSteps(source, ".json");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
-  assert.deepEqual(result.steps.map(step => step.line), [6]);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
+  assert.deepEqual(result.steps.map(step => step.line), [6, 10]);
 });
 
 test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
