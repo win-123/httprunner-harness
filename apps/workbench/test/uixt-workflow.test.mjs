@@ -503,3 +503,72 @@ test("recovery persists the paused migration before registration and retries aft
   assert.deepEqual(calls, ["confirmed-not-applied", "not-started"]);
   assert.equal(result.status, "succeeded");
 });
+
+
+test("concurrent resume calls persist and launch a paused workflow only once", async () => {
+  let releaseQueuedSave;
+  let queuedSaveEntered;
+  const queuedEntered = new Promise(resolve => { queuedSaveEntered = resolve; });
+  const queuedSaveGate = new Promise(resolve => { releaseQueuedSave = resolve; });
+  const calls = [];
+  let queuedWrites = 0;
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { calls.push(current.id); return { ok: true }; },
+    persist: async workflow => {
+      if (workflow.status === "queued") {
+        queuedWrites += 1;
+        queuedSaveEntered();
+        await queuedSaveGate;
+      }
+    },
+  });
+  await manager.restoreInterrupted({
+    id: "resume-race",
+    status: "interrupted",
+    steps: [{ ...step("only-step"), status: "pending" }],
+  });
+
+  const firstResume = manager.resume("resume-race");
+  await queuedEntered;
+  const secondResume = await manager.resume("resume-race");
+  assert.equal(secondResume, null);
+  assert.equal(queuedWrites, 1);
+  releaseQueuedSave();
+  const resumed = await firstResume;
+  assert.equal(resumed.status, "queued");
+  const completed = await manager.wait("resume-race");
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual(calls, ["only-step"]);
+});
+
+test("failed resume persistence rolls back to paused and can be retried safely", async () => {
+  let failQueuedSave = true;
+  const calls = [];
+  const persistedStatuses = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async current => { calls.push(current.id); return { ok: true }; },
+    persist: async workflow => {
+      if (workflow.status === "queued" && failQueuedSave) {
+        failQueuedSave = false;
+        throw new Error("disk unavailable");
+      }
+      persistedStatuses.push(workflow.status);
+    },
+  });
+  await manager.restoreInterrupted({
+    id: "resume-save-retry",
+    status: "interrupted",
+    steps: [{ ...step("only-step"), status: "pending" }],
+  });
+
+  await assert.rejects(manager.resume("resume-save-retry"), /disk unavailable/);
+  assert.equal(manager.get("resume-save-retry").status, "paused");
+  assert.deepEqual(calls, [], "a failed durable resume must not launch device actions");
+
+  const retried = await manager.resume("resume-save-retry");
+  assert.equal(retried.status, "queued");
+  const completed = await manager.wait("resume-save-retry");
+  assert.equal(completed.status, "succeeded");
+  assert.deepEqual(calls, ["only-step"]);
+  assert.deepEqual(persistedStatuses, ["paused", "queued", "running", "succeeded"]);
+});
