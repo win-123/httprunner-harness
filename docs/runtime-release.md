@@ -54,3 +54,27 @@ desktop packaging workflow separately requires the same public-key variable
 to embed the trust anchor into production installers. The upstream source
 commit is deliberately pinned; changing it requires compatibility review and
 a new runtime version.
+
+## Independent Node.js runtime signing key
+
+The bundled Agent sidecar also needs a managed Node.js runtime. Its manifest uses
+a separate Ed25519 trust root; do not reuse the HttpRunner signing key. Create a
+second Ed25519 key pair and configure the private key as the Actions secret
+`HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY` and the matching public PEM as
+the Actions variable `HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY`.
+
+The runtime signing-readiness job verifies both key pairs before any platform
+build begins. The runtime release workflow creates a signed Node.js 24.22.3
+manifest from the official Node.js release index and SHASUMS256 file, verifies
+the four official archives, and publishes `node-manifest.json` beside the
+HttpRunner manifest under `httprunner-runtime-latest`. The production desktop
+workflow verifies both manifests, embeds both public trust anchors and their
+immutable release URLs, and stages Node.js, CPython, the offline Python
+wheelhouse, and HttpRunner before invoking electron-builder.
+
+The Node.js manifest URL is:
+
+`https://github.com/<owner>/<repo>/releases/download/httprunner-runtime-latest/node-manifest.json`
+
+The desktop packaging workflow requires both public-key variables. If either
+is missing, source validation may run, but installer packaging remains deferred.
