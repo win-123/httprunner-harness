@@ -37,6 +37,32 @@ test("packaged HttpRunner runtime initializes offline from bundled files without
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test("Windows ARM64 emulation validates the bundled x64 HttpRunner target",async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),"harness-runtime-win-arm64-bundled-"));
+ try{
+  const runtimeDir=path.join(root,"resources","managed-httprunner","x64");
+  await mkdir(runtimeDir,{recursive:true});
+  const executable=path.join(runtimeDir,"hrp.exe");
+  await writeFile(executable,"bundled x64 hrp executable",{mode:0o700});
+  const sha256=crypto.createHash("sha256").update("bundled x64 hrp executable").digest("hex");
+  await writeFile(path.join(runtimeDir,"runtime.json"),JSON.stringify({
+   product:"httprunner-harness",engine:"HttpRunner",version:"5.0.0",
+   sourceCommit:commit,target:"win32-x64",sha256,
+  }));
+  let fetchCalls=0;
+  const manager=new HttpRunnerRuntimeManager({
+   appDataDir:root,bundledRuntimeDir:runtimeDir,platform:"win32",arch:"x64",
+   fetchImpl:async()=>{fetchCalls++;throw new Error("network must not be used");},
+   spawnImpl:(command,args)=>{assert.equal(command,executable);assert.ok(args.includes("-v"));const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();setImmediate(()=>{child.stdout.end("hrp version 5.0.0");child.emit("close",0,null);});return child;},
+  });
+  const result=await manager.initialize();
+  assert.equal(result.bundled,true);
+  assert.equal(result.version,"5.0.0");
+  assert.equal(result.executable,executable);
+  assert.equal(fetchCalls,0);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test("retries transient Windows directory rename locks but does not retry permanent errors",async()=>{
  let attempts=0;
  const result=await renameWithRetry("stage","install","win32",async(source,destination)=>{
