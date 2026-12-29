@@ -295,6 +295,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return snapshot(workflow);
     },
     async restoreInterrupted(storedWorkflow) {
+      if (shuttingDown) return null;
       if (!storedWorkflow || typeof storedWorkflow !== "object" || Array.isArray(storedWorkflow)
         || typeof storedWorkflow.id !== "string" || !storedWorkflow.id.trim()
         || storedWorkflow.status !== "interrupted" || !Array.isArray(storedWorkflow.steps)
@@ -351,6 +352,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return [...workflows.values()].map(snapshot).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async pause(id) {
+      if (shuttingDown) return null;
       const workflow = workflows.get(id);
       if (!workflow || !["running", "queued"].includes(workflow.status)) return null;
       const previous = { pauseRequested: workflow.pauseRequested, status: workflow.status };
@@ -369,6 +371,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return snapshot(workflow);
     },
     async resume(id) {
+      if (shuttingDown) return null;
       const workflow = workflows.get(id);
       if (!workflow || workflow.cancelRequested || !["paused", "failed"].includes(workflow.status)) return null;
       if (workflow.steps.some(step => step.status === "verification_required")) return null;
@@ -401,6 +404,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       return snapshot(workflow);
     },
     async verifyStep(id, stepId, decision, note = "") {
+      if (shuttingDown) return null;
       const current = workflows.get(id);
       const currentStep = current?.steps.find(item => item.id === stepId);
       if (!current || current.status !== "verification_required" || currentStep?.status !== "verification_required"
