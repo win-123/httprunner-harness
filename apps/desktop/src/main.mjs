@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { focusWorkbenchWindow, getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 import { BUILT_IN_RUNTIME_MANIFEST_URL } from "../../../packages/httprunner-runtime/src/trust-anchor.mjs";
 import { loadBundledNodeRuntime } from "./bundled-node-runtime.mjs";
+import { resolveBundledRuntimeLayout } from "./bundled-runtime-layout.mjs";
 import { prepareManagedNodeRuntime } from "./managed-node-runtime.mjs";
 import { createManagedToolPathEnvironment, prepareManagedPnpm } from "./managed-pnpm.mjs";
 import { createAgentSidecarSupervisor } from "./agent-sidecar-supervisor.mjs";
@@ -530,14 +531,13 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     process.env.HTTPRUNNER_NODE_RUNTIME_EXECUTABLE = managedNodeRuntime.executable;
     process.env.HTTPRUNNER_NODE_RUNTIME_VERSION = managedNodeRuntime.version;
     if (app.isPackaged) {
-      // Windows ARM64 uses the bundled x64 CPython build under Windows 11
-      // ARM64 emulation; its offline wheelhouse remains keyed to the native app.
-      const bundledPythonArch = process.platform === "win32" && process.arch === "arm64" ? "x64" : process.arch;
-      process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", bundledPythonArch);
-      process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse", `${process.platform}-${process.arch}`);
-      // Windows ARM64 runs the x64 HttpRunner CLI through Windows 11 ARM64 emulation.
-      const bundledHttpRunnerArch = process.platform === "win32" && process.arch === "arm64" ? "x64" : process.arch;
-      process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", bundledHttpRunnerArch);
+      const bundledLayout = resolveBundledRuntimeLayout(process.platform, process.arch);
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", bundledLayout.pythonArch);
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse", bundledLayout.pythonWheelhouseTarget);
+      process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", bundledLayout.httpRunnerArch);
+      // HttpRunner's embedded metadata must be checked against the actual binary
+      // architecture (x64 under Windows ARM64 emulation), not Electron's host arch.
+      process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_ARCH = bundledLayout.httpRunnerArch;
     }
 
     let savedAgentConfig = null;
