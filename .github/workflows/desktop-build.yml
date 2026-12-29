@@ -192,7 +192,7 @@ jobs:
         if: startsWith(matrix.platform, 'windows-')
         env:
           DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
-          DESKTOP_UNPACKED_DIR: release/win-unpacked/resources
+          DESKTOP_UNPACKED_DIR: release
         run: node scripts/verify-packaged-runtimes.mjs
       - name: Verify packaged macOS app and native helper architectures
         if: matrix.platform == 'macos-universal'
