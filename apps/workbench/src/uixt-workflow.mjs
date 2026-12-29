@@ -188,6 +188,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
         release();
       }
     }
+    // Honor a pause requested during the final device operation too.
+    // The step lock has already been released by the loop's finally block.
+    await waitUntilRunnable(workflow);
     workflow.currentStepId = null;
     workflow.finishedAt = new Date().toISOString();
     workflow.status = workflow.cancelRequested ? "cancelled" : "succeeded";
