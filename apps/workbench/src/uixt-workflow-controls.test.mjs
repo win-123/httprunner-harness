@@ -75,3 +75,31 @@ test("failed resume persistence restores the failed step and does not relaunch i
   assert.equal(after.steps[0].status, "failed");
   assert.equal(executions, 1);
 });
+
+test("interrupted workflow restoration persists the paused candidate before registering it", async () => {
+  const saved = [];
+  let failPersistence = false;
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => {},
+    persist: async workflow => {
+      if (failPersistence) throw new Error("restore snapshot failed");
+      saved.push(structuredClone(workflow));
+    },
+  });
+  const interrupted = {
+    id: "interrupted-workflow",
+    name: "recover me",
+    status: "interrupted",
+    createdAt: new Date().toISOString(),
+    steps: [{ id: "step", toolName: "tap", status: "verified_not_applied", arguments: {} }],
+  };
+  failPersistence = true;
+  await assert.rejects(manager.restoreInterrupted(interrupted), /restore snapshot failed/);
+  assert.deepEqual(manager.list(), []);
+  failPersistence = false;
+  const restored = await manager.restoreInterrupted(interrupted);
+  assert.equal(restored.status, "paused");
+  assert.equal(restored.steps[0].status, "pending");
+  assert.equal(saved.at(-1).status, "paused");
+  assert.equal(manager.get(interrupted.id).status, "paused");
+});
