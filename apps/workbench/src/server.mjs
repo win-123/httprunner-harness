@@ -11,6 +11,7 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
 import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
 import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
+import { summarizeReportArchiveMaintenance } from "./report-archive-maintenance.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
 import { createSerialTaskQueue } from "./serial-task-queue.mjs";
 import { createRunScheduler } from "./run-scheduler.mjs";
@@ -2079,7 +2080,9 @@ const server = http.createServer(async (req, res) => {
             Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
           return reportArchiveStore.quarantineCorrupt(referencedArchives);
         });
-        return json(res, 200, result);
+        const maintenance = summarizeReportArchiveMaintenance(result, { action: "quarantine" });
+        reportArchiveCleanupState = maintenance.cleanup;
+        return json(res, maintenance.httpStatus, { ...result, cleanup: maintenance.cleanup });
       } catch (error) {
         return json(res, 500, { error: "Corrupt report quarantine failed.", detail: error.message });
       }
@@ -2091,13 +2094,9 @@ const server = http.createServer(async (req, res) => {
             Array.isArray(item.reports) ? item.reports.map(report => report?.archiveSha256).filter(Boolean) : []);
           return reportArchiveStore.prune(referencedArchives);
         });
-        reportArchiveCleanupState = {
-          status: result.status,
-          lastError: result.failed.length ? `${result.failed.length} archive(s) could not be removed; retry maintenance to recover.` : null,
-          lastRunAt: new Date().toISOString(),
-          failedCount: result.failed.length,
-        };
-        return json(res, result.failed.length ? 207 : 200, { ...result, cleanup: reportArchiveCleanupState });
+        const maintenance = summarizeReportArchiveMaintenance(result, { action: "prune" });
+        reportArchiveCleanupState = maintenance.cleanup;
+        return json(res, maintenance.httpStatus, { ...result, cleanup: maintenance.cleanup });
       } catch (error) {
         reportArchiveCleanupState = { status: "failed", lastError: error.message, lastRunAt: new Date().toISOString() };
         return json(res, 500, { error: "Report archive cleanup failed.", cleanup: reportArchiveCleanupState });
