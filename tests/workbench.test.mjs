@@ -12,5 +12,17 @@ test("builds an argv array without shell interpolation", () => { assert.deepEqua
 test("ignores unrecognized input flags", () => { assert.deepEqual(buildHrpArgs({ testcase:"case.json", arbitraryShell:"touch /tmp/pwned" }), ["run","case.json","--log-json"]); });
 test("resolves bundled macOS ARM64 runtime", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","darwin-arm64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp"); await writeFile(binary,"test"); await chmod(binary,0o755); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
 test("resolves bundled Windows executable name", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","win32-x64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp.exe"); await writeFile(binary,"test"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
+test("rejects bundled runtime with a missing or invalid integrity manifest", async () => {
+  const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-"));
+  try {
+    const dir=path.join(root,"runtime","darwin-arm64");
+    await mkdir(dir,{recursive:true});
+    const binary=path.join(dir,"hrp");
+    await writeFile(binary,"test");
+    await chmod(binary,0o755);
+    assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null);
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
+
 test("does not fall back to global hrp", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null); } finally { await rm(root,{recursive:true,force:true}); } });
 test("allows an explicit development override", async () => { assert.equal(await resolveHrpExecutable({env:{HRP_BIN:"/custom/dev/hrp"},resourcesPath:"/missing",platform:"linux",arch:"x64"}),"/custom/dev/hrp"); });
