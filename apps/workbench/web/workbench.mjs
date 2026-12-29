@@ -484,7 +484,7 @@ function renderHistory(runs,archiveUsage=null){
         const sourceLink=item.querySelector('[data-action="view-testcase-source"]');
         if(sourceLink){
           const locate=document.createElement("button");locate.type="button";locate.className="secondary";locate.textContent="查看本次执行的用例源码";
-          locate.addEventListener("click",()=>{if(sourceLink.isConnected)sourceLink.click();requestAnimationFrame(()=>item.querySelector('[data-action="testcase-source-panel"]')?.scrollIntoView({behavior:"smooth",block:"center"}));});
+          locate.addEventListener("click",()=>{if(sourceLink.isConnected){sourceLink.dataset.sourceLine=Number.isSafeInteger(entry.sourceLine)&&entry.sourceLine>0?String(entry.sourceLine):"";sourceLink.click();}requestAnimationFrame(()=>item.querySelector('[data-action="testcase-source-panel"]')?.scrollIntoView({behavior:"smooth",block:"center"}));});
           step.append(locate);
         }else{
           const unavailable=document.createElement("div");unavailable.className="run-meta";unavailable.textContent="本次执行未保存可供查看的用例源码快照。";step.append(unavailable);
@@ -657,10 +657,12 @@ function renderHistory(runs,archiveUsage=null){
           const panel=document.createElement("details");panel.dataset.action="testcase-source-panel";panel.open=true;
           const heading=document.createElement("summary");heading.textContent="执行版本 "+data.executedSha256+" · "+(data.unchanged?"当前文件一致":"当前文件已变化或不可用");panel.append(heading);
           const source=document.createElement("pre");source.className="mcp-output";source.dataset.action="executed-testcase-source";
-          const lines=data.snapshot.split("\n");
-          source.textContent="【执行时源码】\n"+(Number.isSafeInteger(data.sourceLine)&&data.sourceLine>0&&data.sourceLine<=lines.length
-            ?lines.map((value,index)=>(index+1===data.sourceLine?"▶ ":"  ")+(index+1)+" | "+value).join("\n")
+          const lines=data.snapshot.split("\n"),requestedLine=Number(sourceButton.dataset.sourceLine);
+          const hasSourceLine=Number.isSafeInteger(requestedLine)&&requestedLine>0&&requestedLine<=lines.length;
+          source.textContent="【执行时源码】\n"+(hasSourceLine
+            ?lines.map((value,index)=>(index+1===requestedLine?"▶ ":"  ")+(index+1)+" | "+value).join("\n")
             :data.snapshot);
+          if(hasSourceLine){const location=document.createElement("div");location.className="run-meta";location.textContent="已定位到执行记录提供的第 "+requestedLine+" 行。";panel.append(location);requestAnimationFrame(()=>source.scrollIntoView({behavior:"smooth",block:"center"}));}
           panel.append(source);
           if(data.current!==null){
             const oldLines=data.snapshot.split("\n"),newLines=data.current.split("\n");
