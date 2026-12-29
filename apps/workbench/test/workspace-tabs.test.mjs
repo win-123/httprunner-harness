@@ -88,3 +88,13 @@ test("project overview shows explicit empty and error states without inventing m
   assert.match(workbench, /当前项目还没有执行历史/);
   assert.match(workbench, /overviewRun"\)\.disabled=!guideWorkspacePath\|\|scan\.files\.length===0/);
 });
+
+test("project setup area avoids duplicating the five-step guide and keeps a compact YAML example", () => {
+  assert.match(html, /id="guideFocusNext">前往下一步/);
+  assert.match(html, /查看最小 YAML 用例示例/);
+  assert.match(html, /testcases\/example\.yaml/);
+  assert.doesNotMatch(html, /第一次使用：从项目到执行结果/);
+  assert.doesNotMatch(html, /点击“打开项目目录”选择已有 HttpRunner 项目/);
+  assert.match(html, /id="workflowGuide"/);
+  assert.match(html, /查看完整五步上手说明/);
+});
