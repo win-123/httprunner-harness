@@ -12,9 +12,38 @@ function waitForClose(target,timeoutMs){
   target.once("close",onClose);
  });
 }
+async function taskkillTree(force=false){
+ if(!child?.pid)return false;
+ return new Promise(resolve=>{
+  let settled=false;
+  const killer=spawn("taskkill",["/PID",String(child.pid),"/T",...(force?["/F"]:[])],{
+   windowsHide:true,shell:false,stdio:"ignore",
+  });
+  const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
+  const timer=setTimeout(()=>{try{killer.kill();}catch{}finish(false);},5000);
+  killer.once("error",()=>finish(false));
+  killer.once("close",code=>finish(code===0));
+ });
+}
+function signalChildTree(signal){
+ if(!child?.pid)return false;
+ try{process.kill(-child.pid,signal);return true;}
+ catch(error){
+  if(error.code==="ESRCH")return true;
+  try{return child.kill(signal);}catch{return false;}
+ }
+}
 async function stopChild(force=false){
  if(!child||child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined)return true;
- if(force){try{child.kill("SIGKILL");}catch{}return waitForClose(child,2000);}
+ const terminateTree=async hard=>{
+  if(process.platform==="win32"){
+   const handled=await taskkillTree(hard);
+   if(!handled){try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}}
+  }else if(!signalChildTree(hard?"SIGKILL":"SIGTERM")){
+   try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}
+  }
+ };
+ if(force){await terminateTree(true);return waitForClose(child,2000);}
  if(gracefulStdinStop){
   try{
    process.stdin.unpipe(child.stdin);
@@ -23,9 +52,9 @@ async function stopChild(force=false){
   }catch{}
   if(await waitForClose(child,5000))return true;
  }
- try{child.kill("SIGTERM");}catch{}
+ await terminateTree(false);
  if(await waitForClose(child,2000))return true;
- try{child.kill("SIGKILL");}catch{}
+ await terminateTree(true);
  return waitForClose(child,2000);
 }
 function childExitCode(code,signal){
@@ -54,7 +83,7 @@ process.on("message",async message=>{
  leasePath=message.leasePath;
  gracefulStdinStop=Array.isArray(message.args)&&message.args[0]==="boom";
  try{
-  child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,windowsHide:true,stdio:["pipe","pipe","pipe"]});
+  child=spawn(message.executable,message.args,{cwd:message.cwd,env:message.env,shell:false,detached:process.platform!=="win32",windowsHide:true,stdio:["pipe","pipe","pipe"]});
   child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error",false,1);});
   child.once("close",(code,signal)=>{if(!startupComplete){pendingChildExit={code,signal};return;}send({type:"exit",code,signal});void shutdown("child-close",false,childExitCode(code,signal));});
   if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
