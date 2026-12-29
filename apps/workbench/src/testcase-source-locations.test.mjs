@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mapHttpRunnerSummaryStepsToSource } from "./testcase-source-locations.mjs";
+import { parseHttpRunnerSummary } from "../../../packages/result-model/src/index.mjs";
 
 function details(steps) {
   return { cases: [{ name: "smoke", steps }] };
@@ -83,4 +84,60 @@ test("does not map multiple testcase summaries", () => {
   const source = "config: {}\nteststeps:\n  - name: health\n    request: {}\n";
   const input = { cases: [{ steps: [{ name: "health", type: "request" }] }, { steps: [] }] };
   assert.equal(mapHttpRunnerSummaryStepsToSource(input, source, ".yaml").reason, "unsupported_shape");
+});
+
+
+test("maps coordinates from an actual HttpRunner v5 summary.json records payload", () => {
+  const source = [
+    "config:",
+    "  name: real summary fixture",
+    "teststeps:",
+    "  - name: health",
+    "    request: {method: GET, url: /health}",
+    "  - name: shared API",
+    "    api: api/health.json",
+    "  - name: wait",
+    "    think_time: 0.1",
+    "  - name: transaction marker",
+    "    transaction: {name: flow, type: start}",
+    "  - name: rendezvous marker",
+    "    rendezvous: {number: 1}",
+    "",
+  ].join("\\n");
+  const rawSummary = {
+    success: false,
+    stat: {
+      testcases: { total: 1, success: 0, fail: 1 },
+      teststeps: { total: 5, successes: 4, failures: 1, actions: { request: 1 } },
+    },
+    time: { start_at: "2026-12-29T10:00:00Z", duration: 0.25 },
+    platform: { httprunner_version: "5.0.0", platform: "darwin-arm64" },
+    details: [{
+      name: "real summary fixture",
+      success: false,
+      time: { start_at: "2026-12-29T10:00:00Z", duration: 0.25 },
+      stat: { total: 5, successes: 4, failures: 1 },
+      records: [
+        { name: "health", step_type: "request", success: false, elapsed_ms: 80, data: { req_resps: { request: { method: "GET", url: "/health" }, response: { status_code: 500 } }, validators: [{ check: "status_code", assert: "equals", expect: 200, msg: "expected 200", check_value: 500, check_result: "assertion failed" }] } },
+        { name: "shared API", step_type: "api", success: true, elapsed_ms: 30 },
+        { name: "wait", step_type: "thinktime", success: true, elapsed_ms: 10 },
+        { name: "transaction marker", step_type: "transaction", success: true, elapsed_ms: 0 },
+        { name: "rendezvous marker", step_type: "rendezvous", success: true, elapsed_ms: 0 },
+      ],
+    }],
+  };
+  const parsed = parseHttpRunnerSummary(rawSummary);
+  const mapped = mapHttpRunnerSummaryStepsToSource(parsed, source, ".yaml");
+  assert.equal(mapped.reason, "ordered_exact_name_and_type_match");
+  assert.equal(mapped.mappedCount, 5);
+  assert.deepEqual(mapped.details.cases[0].steps.map(step => step.sourceLine), [4, 6, 8, 10, 12]);
+  assert.equal(mapped.details.cases[0].steps[0].validations[0].status, "failed");
+  assert.equal(mapped.details.cases[0].steps[0].response.status_code, 500);
+});
+
+test("normalizes uppercase testcase extensions before mapping", () => {
+  const source = "config: {}\\nteststeps:\\n  - name: health\\n    request: {}\\n";
+  const result = mapHttpRunnerSummaryStepsToSource(details([{ name: "health", type: "request" }]), source, ".YAML");
+  assert.equal(result.mappedCount, 1);
+  assert.equal(result.details.cases[0].steps[0].sourceLine, 3);
 });
