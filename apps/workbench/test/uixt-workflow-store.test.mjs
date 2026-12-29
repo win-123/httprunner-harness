@@ -81,6 +81,58 @@ test("repairs a missing primary history file from the validated backup during lo
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("evicts the oldest terminal workflow before dropping newer history", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    for (let i = 0; i < 201; i++) {
+      await store.save({ id: "wf-" + i, status: "succeeded", steps: [] });
+    }
+    const ids = (await store.load()).map(item => item.id);
+    assert.equal(ids.length, 200);
+    assert.equal(ids.includes("wf-0"), false);
+    assert.equal(ids.includes("wf-200"), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("preserves non-terminal verification records when trimming terminal history", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    for (let i = 0; i < 199; i++) {
+      await store.save({ id: "wf-" + i, status: "succeeded", steps: [] });
+    }
+    await store.save({ id: "wf-needs-review", status: "verification_required", steps: [{ id: "step-1", status: "verification_required" }] });
+    await store.save({ id: "wf-newest", status: "succeeded", steps: [] });
+    const history = await store.load();
+    assert.equal(history.length, 200);
+    assert.equal(history.some(item => item.id === "wf-needs-review"), true);
+    assert.equal(history.some(item => item.id === "wf-0"), false);
+    assert.equal(history.some(item => item.id === "wf-newest"), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("refuses to discard non-terminal workflow records when protected history exceeds the limit", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
+  const filePath = path.join(root, "history.json");
+  try {
+    const store = createUixtWorkflowStore({ filePath });
+    const workflows = Array.from({ length: 200 }, (_, i) => ({
+      id: "wf-" + i, status: "verification_required", steps: [{ id: "step-1", status: "verification_required" }],
+    }));
+    await writeFile(filePath, JSON.stringify({ version: 1, workflows }), "utf8");
+    await assert.rejects(
+      store.save({ id: "wf-overflow", status: "interrupted", steps: [] }),
+      /refusing to discard recoverable records/
+    );
+    const unchanged = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(unchanged.workflows.length, 200);
+    assert.equal(unchanged.workflows[0].id, "wf-0");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("keeps the full supported workflow history instead of truncating reloads to twelve", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "uixt-workflows-"));
   try {
