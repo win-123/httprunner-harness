@@ -1,5 +1,5 @@
 {
-  "name": "@aidos/workbench",
+  "name": "@httprunner-harness/workbench",
   "version": "0.1.0",
   "private": true,
   "type": "module",
