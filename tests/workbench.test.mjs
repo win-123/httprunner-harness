@@ -37,5 +37,21 @@ test("rejects bundled runtime with a missing or invalid integrity manifest", asy
   } finally { await rm(root,{recursive:true,force:true}); }
 });
 
+test("rejects a checksum manifest naming a different binary", async () => {
+  const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-"));
+  try {
+    const dir=path.join(root,"runtime","darwin-arm64");
+    await mkdir(dir,{recursive:true});
+    const binary=path.join(dir,"hrp");
+    await writeFile(binary,"test");
+    await chmod(binary,0o755);
+    await writeRuntimeMetadata(dir,binary,"darwin","arm64","hrp");
+    const checksumPath=path.join(dir,"SHA256SUMS");
+    const checksum=(await (await import("node:fs/promises")).readFile(checksumPath,"utf8")).replace("  hrp\\n","  another-binary\\n");
+    await writeFile(checksumPath,checksum);
+    assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null);
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
+
 test("does not fall back to global hrp", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null); } finally { await rm(root,{recursive:true,force:true}); } });
 test("allows an explicit development override", async () => { assert.equal(await resolveHrpExecutable({env:{HRP_BIN:"/custom/dev/hrp"},resourcesPath:"/missing",platform:"linux",arch:"x64"}),"/custom/dev/hrp"); });
