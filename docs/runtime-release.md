@@ -81,3 +81,5 @@ The Node.js manifest URL is:
 
 The desktop packaging workflow requires both public-key variables. If either
 is missing, source validation may run, but installer packaging remains deferred.
+
+The offline Python wheelhouse also records a SHA-256 digest for every wheel. The production staging gate checks the wheel files and HttpRunner executable before packaging, and the application verifies every wheel again before creating or repairing its managed Python environment. This prevents a missing, replaced, or corrupted wheel from silently falling back to a network install.
