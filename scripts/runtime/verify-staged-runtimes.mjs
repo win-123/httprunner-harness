@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -69,7 +70,14 @@ for (const target of spec.wheelhouse) {
     if (typeof wheel !== "string" || !wheel.toLowerCase().endsWith(".whl") || path.basename(wheel) !== wheel) {
       throw new Error(`Python wheelhouse contains an invalid file entry for ${target}.`);
     }
-    await requireFile(path.join(directory, wheel), `Python wheel ${wheel}`);
+    const wheelPath = path.join(directory, wheel);
+    await requireFile(wheelPath, `Python wheel ${wheel}`);
+    const expectedHash = metadata.wheelHashes[wheel];
+    if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
+      throw new Error(`Python wheel SHA-256 entry is invalid for ${wheel}.`);
+    }
+    const actualHash = crypto.createHash("sha256").update(await readFile(wheelPath)).digest("hex");
+    if (actualHash !== expectedHash) throw new Error(`Python wheel SHA-256 mismatch for ${wheel}.`);
   }
   if (!metadata.wheels.some(wheel => /^funppy-0\.4\.3-/i.test(wheel))) {
     throw new Error(`Python wheelhouse is missing pinned funppy for ${target}.`);
@@ -81,9 +89,11 @@ for (const arch of spec.httprunner) {
   const executable = path.join(directory, process.platform === "win32" ? "hrp.exe" : "hrp");
   await requireFile(executable, `HttpRunner ${arch} executable`);
   const metadata = await readJson(path.join(directory, "runtime.json"), `HttpRunner ${arch}`);
-  if (typeof metadata.version !== "string" || !metadata.sha256) {
+  if (typeof metadata.version !== "string" || typeof metadata.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) {
     throw new Error(`HttpRunner ${arch} metadata is incomplete.`);
   }
+  const actualHash = crypto.createHash("sha256").update(await readFile(executable)).digest("hex");
+  if (actualHash !== metadata.sha256.toLowerCase()) throw new Error(`HttpRunner ${arch} executable SHA-256 mismatch.`);
 }
 
 console.log(`Verified staged Node.js, CPython, offline Python wheels, and HttpRunner resources for ${platform}.`);
