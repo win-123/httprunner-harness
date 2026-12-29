@@ -17,6 +17,7 @@ import { createRunScheduler } from "./run-scheduler.mjs";
 import { cleanupRunTemporaryAssets } from "./run-temporary-assets.mjs";
 import { executeRunCommandLifecycle } from "./run-command-lifecycle.mjs";
 import { persistRunCompletion } from "./run-finalization.mjs";
+import { archiveRunReportEntry } from "./run-report-archival.mjs";
 import { createWorkbenchHealthResponse } from "./workbench-health.mjs";
 import os from "node:os";
 import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload } from "./run-store.mjs";
@@ -1145,25 +1146,10 @@ async function finishRunUnlocked(run, code, signal) {
       }));
       run.reportDiscovery = "completed";
       for (const reportEntry of run.reports) {
-        try {
-          const reportContent = await readWorkspaceReport(reportEntry.path);
-          if (reportContent.sha256 !== reportEntry.sha256) {
-            reportEntry.archiveError = "Report changed after discovery; this revision was not archived.";
-            continue;
-          }
-          const archived = await reportArchiveStore.save(reportContent.content, reportEntry.sha256);
-          reportEntry.archiveStatus = archived.status;
-          if (archived.status === "archived") {
-            reportEntry.archiveSha256 = archived.sha256;
-            reportEntry.archiveSize = archived.size;
-            delete reportEntry.archiveError;
-          } else if (archived.status === "quota_exceeded") {
-            reportEntry.archiveError = "Report archive quota exceeded; original run history was retained.";
-          }
-        } catch (error) {
-          reportEntry.archiveStatus = "failed";
-          reportEntry.archiveError = "Report archive failed: " + error.message;
-        }
+        await archiveRunReportEntry(reportEntry, {
+          readReport: readWorkspaceReport,
+          saveArchive: reportArchiveStore.save,
+        });
       }
       const summaryReport = run.reports.find(report => /summary\.json$/i.test(report.path));
       if (summaryReport) {
