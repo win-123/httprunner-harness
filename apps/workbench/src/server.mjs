@@ -27,6 +27,7 @@ import { loadRunHistoryWithDiagnostics, saveRunHistory, sanitizeRunEventPayload 
 import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStoredWorkflow } from "./workflow-store.mjs";
 import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } from "./testcase-file.mjs";
 import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
+import { requiresPythonRuntimeForRun } from "./python-plugin-detection.mjs";
 import { mapHttpRunnerSummaryStepsToSource } from "./testcase-source-locations.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
@@ -178,18 +179,9 @@ function getEngineService() {
       const manager = await getProjectPythonEnvironmentManager();
       return manager.acquireUsageLease(cwd);
     },
-    // HttpRunner's Go engine does not need Python for normal API cases.
-    // A root-level debugtalk.py is the supported signal that this project
-    // uses Python custom functions and therefore needs the managed runtime.
-    requiresPythonRuntime: async cwd => {
-      if (typeof cwd !== "string" || !cwd) return false;
-      try {
-        return (await stat(path.join(cwd, "debugtalk.py"))).isFile();
-      } catch (error) {
-        if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
-        throw error;
-      }
-    },
+    // Match HttpRunner's plugin lookup from the selected testcase directory
+    // upward, while keeping ordinary YAML/JSON projects on the Go-only path.
+    requiresPythonRuntime: requiresPythonRuntimeForRun,
   });
   return engineService;
 }
