@@ -27,7 +27,7 @@ test("read-only project environment operations do not initialize managed Python"
     },
   });
 
-  const readManager = accessors.getForReadOnlyOperations();
+  const readManager = accessors.getWithoutPythonBootstrap();
   assert.equal(await readManager.resolve("/workspace"), null);
   assert.deepEqual(await readManager.list("/workspace"), { environments: [], currentSha256: null });
   assert.deepEqual(await readManager.cleanup("/workspace"), { removed: [], retained: [] });
@@ -60,7 +60,7 @@ test("Python-dependent operations initialize bundled Python once and share its m
   assert.equal(manager.pythonExecutable, "C:\\managed\\python.exe");
   assert.deepEqual(await manager.install(), { installed: true });
   assert.equal(await accessors.getForPythonExecution(), manager);
-  assert.equal(accessors.getForReadOnlyOperations(), manager);
+  assert.equal(accessors.getWithoutPythonBootstrap(), manager);
   assert.equal(initialized, 1);
   assert.equal(created.length, 1);
 });
