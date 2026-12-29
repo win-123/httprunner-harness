@@ -533,6 +533,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     if (app.isPackaged) {
       const bundledLayout = resolveBundledRuntimeLayout(process.platform, process.arch);
       process.env.HTTPRUNNER_BUNDLED_PYTHON_DIR = path.join(process.resourcesPath, "managed-python", bundledLayout.pythonArch);
+      process.env.HTTPRUNNER_BUNDLED_PYTHON_TARGET = bundledLayout.pythonTarget;
       process.env.HTTPRUNNER_BUNDLED_PYTHON_WHEELHOUSE = path.join(process.resourcesPath, "python-wheelhouse", bundledLayout.pythonWheelhouseTarget);
       process.env.HTTPRUNNER_BUNDLED_HTTPRUNNER_DIR = path.join(process.resourcesPath, "managed-httprunner", bundledLayout.httpRunnerArch);
       // HttpRunner's embedded metadata must be checked against the actual binary
