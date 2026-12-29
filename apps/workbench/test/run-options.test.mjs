@@ -68,5 +68,5 @@ test("Workbench exposes the log-level selector and submits its selected value", 
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   const script = await readFile(new URL("../web/workbench.mjs", import.meta.url), "utf8");
   assert.match(html, /<select id="logLevel">[\\s\\S]*?<option value="ERROR">/);
-  assert.match(script, /logLevel:\\$\\("logLevel"\\)\\.value/);
+  assert.match(script, /logLevel:\$\("logLevel"\)\.value/);
 });
