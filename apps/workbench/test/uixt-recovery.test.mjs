@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "../src/uixt-recovery.mjs";
 
 test("requires device-side verification after timeout, disconnect or unknown failure", () => {
-  for (const category of ["timeout", "device_disconnected", "unknown"]) {
+  for (const category of ["timeout", "device_disconnected", "unknown", "history_persistence"]) {
     const result = getUixtOutcomeAssessment(category);
     assert.equal(result.outcomeStatus, "verification_required");
     assert.equal(result.requiresVerification, true);
