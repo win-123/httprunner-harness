@@ -124,7 +124,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .workflow-guide-head{margin-bottom:8px}
 .workflow-guide-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .workflow-guide-step{padding:10px;min-height:0}
-.workflow-guide-step .guide-detail{display:none}
+.workflow-guide-details:not([open]) .workflow-guide-step .guide-detail{display:none}
+.workflow-guide-details[open] .workflow-guide-step .guide-detail{display:block}
 .workflow-guide-step strong{font-size:11px}
 .workflow-guide-step .guide-state{margin:7px 0 0}
 .workflow-guide-next{margin-top:8px}
@@ -153,24 +154,24 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
     <div class="rail-section-label">当前项目</div>
     <strong id="railProjectName">尚未选择项目</strong>
     <span id="railProjectPath">打开或新建一个 HttpRunner 项目</span>
-    <button type="button" class="secondary" data-workbench-target="project">项目管理</button>
+    <button type="button" class="secondary" data-workbench-target="project" aria-label="AI Test Agent" title="AI Test Agent">项目管理</button>
   </section>
   <nav class="rail-nav" aria-label="工作台快捷导航">
     <div class="rail-section-label">测试工作</div>
-    <button type="button" data-workbench-target="execute"><span>▶</span> 测试执行</button>
-    <button type="button" data-workbench-target="api"><span>⌘</span> API 编排</button>
-    <button type="button" data-workbench-target="convert"><span>⇄</span> 格式转换</button>
-    <button type="button" data-workbench-target="workspace"><span>▤</span> 文件与报告</button>
+    <button type="button" data-workbench-target="execute" aria-label="测试执行" title="测试执行"><span>▶</span> 测试执行</button>
+    <button type="button" data-workbench-target="api" aria-label="API 编排" title="API 编排"><span>⌘</span> API 编排</button>
+    <button type="button" data-workbench-target="convert" aria-label="格式转换" title="格式转换"><span>⇄</span> 格式转换</button>
+    <button type="button" data-workbench-target="workspace" aria-label="文件与报告" title="文件与报告"><span>▤</span> 文件与报告</button>
     <div class="rail-section-label">辅助工具</div>
-    <button type="button" data-workbench-target="browser"><span>◎</span> 内置浏览器</button>
-    <button type="button" data-workbench-target="workflow"><span>⑂</span> 可视化工作流</button>
-    <button type="button" data-workbench-target="services"><span>⚙</span> HttpRunner 服务</button>
-    <button type="button" data-workbench-target="uixt"><span>▣</span> UI 自动化</button>
-    <button type="button" data-workbench-target="python"><span>⌘</span> Python 环境</button>
+    <button type="button" data-workbench-target="browser" aria-label="内置浏览器" title="内置浏览器"><span>◎</span> 内置浏览器</button>
+    <button type="button" data-workbench-target="workflow" aria-label="可视化工作流" title="可视化工作流"><span>⑂</span> 可视化工作流</button>
+    <button type="button" data-workbench-target="services" aria-label="HttpRunner 服务" title="HttpRunner 服务"><span>⚙</span> HttpRunner 服务</button>
+    <button type="button" data-workbench-target="uixt" aria-label="UI 自动化" title="UI 自动化"><span>▣</span> UI 自动化</button>
+    <button type="button" data-workbench-target="python" aria-label="Python 环境" title="Python 环境"><span>⌘</span> Python 环境</button>
     <div class="rail-section-label">智能助手</div>
     <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench"><span>✦</span> AI Test Agent</button>
     <div class="rail-section-label">扩展管理</div>
-    <button type="button" data-workbench-target="plugins"><span>▦</span> 插件管理</button>
+    <button type="button" data-workbench-target="plugins" aria-label="插件管理" title="插件管理"><span>▦</span> 插件管理</button>
   </nav>
   <div class="rail-footer">本地工作区 · 应用托管运行时</div>
 </aside>
