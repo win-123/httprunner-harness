@@ -20,22 +20,24 @@ async function putJson(file, value) {
   await put(file, JSON.stringify(value));
 }
 
-async function fixture(root) {
-  const spec = host === "win32"
-    ? { node: ["x64"], python: ["x64"], wheelhouse: ["win32-x64"], hrp: ["x64"] }
-    : { node: ["x64", "arm64"], python: ["x64", "arm64"], wheelhouse: ["darwin-x64", "darwin-arm64"], hrp: ["x64", "arm64"] };
+async function fixture(root, fixtureHost = host, fixtureTarget = target) {
+  const spec = fixtureTarget === "windows-arm64"
+    ? { node: ["arm64"], python: ["x64"], wheelhouse: ["win32-arm64"], hrp: ["x64"] }
+    : fixtureHost === "win32"
+      ? { node: ["x64"], python: ["x64"], wheelhouse: ["win32-x64"], hrp: ["x64"] }
+      : { node: ["x64", "arm64"], python: ["x64", "arm64"], wheelhouse: ["darwin-x64", "darwin-arm64"], hrp: ["x64", "arm64"] };
 
   for (const arch of spec.node) {
     const bytes = "packaged-node-" + arch;
     const dir = path.join(root, "managed-node", arch);
-    await put(path.join(dir, exe("node")), bytes);
-    await putJson(path.join(dir, "runtime.json"), { target: host + "-" + arch, version: "24.22.3", sha256: digest(bytes) });
+    await put(path.join(dir, (fixtureHost === "win32" ? "node.exe" : "node")), bytes);
+    await putJson(path.join(dir, "runtime.json"), { target: fixtureHost + "-" + arch, version: "24.22.3", sha256: digest(bytes) });
   }
   for (const arch of spec.python) {
     const bytes = "packaged-python-" + arch;
     const dir = path.join(root, "managed-python", arch);
-    await put(path.join(dir, "python", host === "win32" ? "python.exe" : path.join("bin", "python3")), bytes);
-    await putJson(path.join(dir, "runtime.json"), { target: host + "-" + arch, version: "3.11.18", executableSha256: digest(bytes) });
+    await put(path.join(dir, "python", fixtureHost === "win32" ? "python.exe" : path.join("bin", "python3")), bytes);
+    await putJson(path.join(dir, "runtime.json"), { target: fixtureHost + "-" + arch, version: "3.11.18", executableSha256: digest(bytes) });
   }
   for (const wheelTarget of spec.wheelhouse) {
     const dir = path.join(root, "python-wheelhouse", wheelTarget);
@@ -51,8 +53,8 @@ async function fixture(root) {
   for (const arch of spec.hrp) {
     const bytes = "packaged-hrp-" + arch;
     const dir = path.join(root, "managed-httprunner", arch);
-    await put(path.join(dir, exe("hrp")), bytes);
-    await putJson(path.join(dir, "runtime.json"), { target: host + "-" + arch, version: "5.0.0", sha256: digest(bytes) });
+    await put(path.join(dir, (fixtureHost === "win32" ? "hrp.exe" : "hrp")), bytes);
+    await putJson(path.join(dir, "runtime.json"), { target: fixtureHost + "-" + arch, version: "5.0.0", sha256: digest(bytes) });
   }
 }
 
@@ -106,6 +108,17 @@ test("packaged runtime verifier rejects a modified offline wheel", async () => {
       verifyPackagedRuntimes({ directory: root, targetPlatform: target, hostPlatform: host }),
       /Packaged Python wheel funppy-0.4.3-py3-none-any.whl SHA-256 mismatch/,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("packaged runtime verifier accepts the Windows ARM64 emulation runtime layout", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-packaged-runtime-win-arm64-"));
+  try {
+    await fixture(root, "win32", "windows-arm64");
+    const result = await verifyPackagedRuntimes({ directory: root, targetPlatform: "windows-arm64", hostPlatform: "win32" });
+    assert.equal(result.checkedFiles, 5);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
