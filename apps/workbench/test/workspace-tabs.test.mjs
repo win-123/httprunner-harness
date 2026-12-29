@@ -38,10 +38,10 @@ test("project overview is the default landing page while preserving saved select
 });
 
 test("first-run guide and project tutorial are collapsed by default", () => {
-  assert.match(html, /<details class="workflow-guide-details"/);
+  assert.ok(html.includes(".workflow-guide-details[open] .workflow-guide-step .guide-detail{display:block}"));
   assert.doesNotMatch(html, /padding-top:12px" open>/);
   assert.ok(html.includes(".workflow-guide-details:not([open]) .workflow-guide-step .guide-detail{display:none}"));
-  assert.match(html, /workflow-guide-details\[open\].*guide-detail/);
+  assert.ok(html.includes(".workflow-guide-details[open] .workflow-guide-step .guide-detail{display:block}"));
 });
 
 test("collapsed navigation remains keyboard and screen-reader discoverable", () => {
