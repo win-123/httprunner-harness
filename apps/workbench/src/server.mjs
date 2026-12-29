@@ -9,7 +9,7 @@ import { listWorkspaceReports as scanWorkspaceReports } from "./report-inventory
 import { readWorkspaceReportContent } from "./report-content.mjs";
 import { listWorkspaceFiles, readWorkspaceFile } from "./workspace-files.mjs";
 import { createHarHttpRouteHandler } from "./har-http-routes.mjs";
-import { inspectProjectPythonRequirements, ProjectPythonEnvironmentManager } from "@httprunner-harness/runtime";
+import { inspectProjectPythonRequirements } from "@httprunner-harness/runtime";
 import { createReportArchiveStore } from "./report-archive-store.mjs";
 import { summarizeReportArchiveMaintenance } from "./report-archive-maintenance.mjs";
 import { deleteRunsTransactionally } from "./run-history-deletion.mjs";
