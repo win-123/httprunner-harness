@@ -56,7 +56,7 @@ async function stopChild(force=false){
    child.stdin.write("HTTPRUNNER_HARNESS_STOP\n");
    child.stdin.end();
   }catch{}
-  if(await waitForClose(child,5000))return true;
+  await waitForClose(child,5000);
  }
  const gracefulTreeStopped=await terminateTree(false);
  if(await waitForClose(child,2000)&&gracefulTreeStopped)return true;
