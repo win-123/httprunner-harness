@@ -45,28 +45,41 @@ function writeTestcaseDocument(document, format) {
   return format === "json" ? JSON.stringify(document, null, 2) + "\n" : YAML.stringify(document);
 }
 
-function queryPairs(url, params) {
-  const pairs = [...url.searchParams.entries()];
-  if (params !== undefined && params !== null) {
-    if (typeof params !== "object" || Array.isArray(params)) {
-      fail("HttpRunner 生成的 query params 结构无效，无法验证 HAR 请求身份。", "HAR_MULTIPART_STEP_MISMATCH");
-    }
-    for (const [name, value] of Object.entries(params)) {
-      if (Array.isArray(value)) {
-        for (const item of value) pairs.push([name, String(item)]);
-      } else if (value !== undefined && value !== null) {
-        pairs.push([name, String(value)]);
-      }
+function queryPairs(url) {
+  return [...url.searchParams.entries()]
+    .map(([name, value]) => JSON.stringify([name, value])).sort();
+}
+
+function paramsQueryPairs(params) {
+  if (params === undefined || params === null) return null;
+  if (typeof params !== "object" || Array.isArray(params)) {
+    fail("HttpRunner 生成的 query params 结构无效，无法验证 HAR 请求身份。", "HAR_MULTIPART_STEP_MISMATCH");
+  }
+  const pairs = [];
+  for (const [name, value] of Object.entries(params)) {
+    if (Array.isArray(value)) {
+      for (const item of value) pairs.push(JSON.stringify([name, String(item)]));
+    } else if (value !== undefined && value !== null) {
+      pairs.push(JSON.stringify([name, String(value)]));
     }
   }
-  return pairs.map(([name, value]) => JSON.stringify([name, value])).sort();
+  return pairs.sort();
+}
+
+function samePairs(left, right) {
+  return left.length === right.length && left.every((pair, index) => pair === right[index]);
 }
 
 function sameQuery(sourceUrl, generatedUrl, generatedParams) {
   const sourcePairs = queryPairs(sourceUrl);
-  const generatedPairs = queryPairs(generatedUrl, generatedParams);
-  return sourcePairs.length === generatedPairs.length
-    && sourcePairs.every((pair, index) => pair === generatedPairs[index]);
+  const urlPairs = queryPairs(generatedUrl);
+  const paramsPairs = paramsQueryPairs(generatedParams);
+  // HttpRunner's HAR converter retains the query in request.url and also
+  // copies it into request.params. Treat matching copies as one identity,
+  // never concatenate them and accidentally count every parameter twice.
+  if (paramsPairs !== null && urlPairs.length && !samePairs(urlPairs, paramsPairs)) return false;
+  const generatedPairs = paramsPairs !== null ? paramsPairs : urlPairs;
+  return samePairs(sourcePairs, generatedPairs);
 }
 
 /**
