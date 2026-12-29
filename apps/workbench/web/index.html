@@ -170,6 +170,27 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
   main{padding:16px 12px;min-width:0}
   .workflow-guide-steps{grid-template-columns:repeat(5,minmax(170px,1fr));overflow-x:auto}
 }
+
+/* Execution screen: keep the everyday path visible and advanced options quiet. */
+.execute-control-card{display:flex;flex-direction:column;gap:10px}
+.execute-control-card h2{margin-bottom:2px}
+.case-picker{padding:12px;border:1px solid #344765;border-radius:10px;background:#0d1729}
+.case-picker label{margin:0 0 8px;color:#dce7f8;font-weight:700}
+.case-picker select{min-height:44px;font-size:14px}
+.run-options{border:1px solid #263651;border-radius:9px;background:#0d1525}
+.run-options>summary{padding:11px 12px;cursor:pointer;color:#b9c9df;font-size:12px;font-weight:650}
+.run-options[open]>summary{border-bottom:1px solid #263651;color:#dce7f8}
+.run-options>.checks{padding:0 12px;margin:12px 0}
+.run-options>details{margin:0 12px 12px!important}
+.execute-actions{margin-top:2px}
+.execute-actions button{min-height:42px}
+.execute-actions #run{flex:1;min-width:150px;font-size:14px}
+.execute-actions #stop{min-width:112px}
+.execution-log-card{display:flex;flex-direction:column;min-height:430px}
+.execution-log-card h2{display:flex;align-items:center;gap:8px}
+.execution-log-card .logs{flex:1;min-height:300px;height:auto}
+@media(max-width:900px){.execution-log-card{min-height:0}.execution-log-card .logs{min-height:260px;height:300px}}
+@media(max-width:480px){.execute-actions{display:grid;grid-template-columns:1fr 1fr}.execute-actions #run{grid-column:1/-1}.execute-actions #stop{width:100%}.execute-actions #refresh{width:100%}}
 </style>
 </head>
 <body>
@@ -291,9 +312,11 @@ teststeps:
 </section>
 
 <div class="grid">
-<section class="card">
+<section class="card execute-control-card" aria-label="测试执行控制">
 <h2>运行 HttpRunner 用例</h2>
-<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>
+<div class="case-picker"><label for="case">第一步：选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select></div>
+<details class="run-options">
+<summary>执行选项与高级参数（默认设置可直接运行）</summary>
 <div class="checks">
 <label class="check"><input id="report" type="checkbox" checked> 生成 HTML 报告</label>
 <label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
@@ -313,7 +336,8 @@ teststeps:
 </div>
 <p class="muted">高级参数由内置 hrp 原生执行。MCP 配置路径必须位于当前项目目录内。</p>
 </details>
-<div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
+</details>
+<div class="actions execute-actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div><div class="actions"><button class="secondary" id="viewTestcase">打开用例编辑器</button><button class="secondary" id="validateTestcase" disabled>校验格式</button><button class="primary" id="saveTestcase" disabled>保存用例</button></div><div id="testcaseDiagnostics" class="status" hidden></div><textarea id="testcaseSource" hidden spellcheck="false" rows="18" style="width:100%;margin-top:12px;font-family:ui-monospace,SFMono-Regular,monospace;white-space:pre;tab-size:2"></textarea><div class="runtime-progress" id="runtimeProgress" hidden><div class="runtime-meta"><strong id="runtimePhase">正在准备 HttpRunner…</strong><span id="runtimePercent">0%</span></div><div class="runtime-track"><div class="runtime-fill" id="runtimeFill"></div></div><div class="muted" id="runtimeMessage">正在检查应用内置的 HttpRunner 运行环境。</div><button class="secondary" id="runtimeRetry" hidden>重试运行时初始化</button></div>
   <details id="boomerPanel" style="margin-top:16px;border-top:1px solid #263651;padding-top:12px">
     <summary style="cursor:pointer;color:#b9c9df;font-size:13px;font-weight:650">Boomer 性能测试（HttpRunner 原生压测）</summary>
@@ -335,8 +359,8 @@ teststeps:
     <div class="actions"><button type="button" class="primary" id="boomStart">启动 Boomer 压测</button><span class="status" id="boomStatus" role="status">请先选择 YAML / JSON 用例。性能测试会向目标服务发送真实请求，请确认拥有测试授权。</span></div>
   </details>
 </section>
-<section class="card">
-<h2>实时执行日志</h2>
+<section class="card execution-log-card">
+<h2>执行日志 · 实时输出</h2>
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。HttpRunner Harness 将调用应用管理的 HttpRunner 运行时，不会替换 HttpRunner 测试引擎。</span></div>
 </section>
 </div>
