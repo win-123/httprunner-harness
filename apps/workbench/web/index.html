@@ -113,6 +113,34 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
 .browser-empty{padding:10px 12px;background:#17243a;border-radius:8px;color:#aebed5;font-size:12px;line-height:1.6}
 @media(max-width:900px){.workspace-tabs{top:0;margin-left:-18px;margin-right:-18px;padding-left:18px;padding-right:18px}.workspace-tab{padding:9px 13px}}
 \n@media(min-width:901px) and (max-width:1150px){.shell{grid-template-columns:205px minmax(0,1fr)}aside{padding:18px 10px}main{padding:22px 18px}.rail-nav button{padding:8px;font-size:11px}}\n@media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
+
+/* Simplified workbench: use the left rail as the single primary navigation. */
+.workspace-tabs{display:none!important}
+.workbench-rail{min-height:100vh;max-height:100vh;overflow-y:auto;overscroll-behavior:contain}
+.rail-nav{gap:5px}
+.rail-nav .rail-section-label{margin-top:15px}
+.rail-project{margin-top:18px}
+.workflow-guide{padding:14px 16px;margin-bottom:16px}
+.workflow-guide-head{margin-bottom:8px}
+.workflow-guide-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.workflow-guide-step{padding:10px;min-height:0}
+.workflow-guide-step .guide-detail{display:none}
+.workflow-guide-step strong{font-size:11px}
+.workflow-guide-step .guide-state{margin:7px 0 0}
+.workflow-guide-next{margin-top:8px}
+@media(max-width:900px){
+  .shell{grid-template-columns:68px minmax(0,1fr)}
+  aside.workbench-rail{display:flex;flex-direction:column;gap:8px;padding:12px 7px;min-width:0}
+  .workbench-rail .brand{justify-content:center}
+  .workbench-rail .brand img{width:38px;height:38px}
+  .workbench-rail .brand span,.workbench-rail .sub,.workbench-rail .rail-project,.workbench-rail .rail-section-label,.workbench-rail .rail-footer{display:none}
+  .workbench-rail .rail-toggle{align-self:center}
+  .workbench-rail .rail-nav{margin-top:8px}
+  .workbench-rail .rail-nav button{justify-content:center;padding:11px 5px;font-size:0;gap:0}
+  .workbench-rail .rail-nav button span{width:auto;font-size:16px}
+  main{padding:16px 12px;min-width:0}
+  .workflow-guide-steps{grid-template-columns:repeat(5,minmax(170px,1fr));overflow-x:auto}
+}
 </style>
 </head>
 <body>
@@ -128,19 +156,20 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
     <button type="button" class="secondary" data-workbench-target="project">项目管理</button>
   </section>
   <nav class="rail-nav" aria-label="工作台快捷导航">
-    <div class="rail-section-label">测试工作区</div>
+    <div class="rail-section-label">测试工作</div>
     <button type="button" data-workbench-target="execute"><span>▶</span> 测试执行</button>
-    <button type="button" data-workbench-target="browser"><span>◎</span> 内置浏览器</button>
     <button type="button" data-workbench-target="api"><span>⌘</span> API 编排</button>
     <button type="button" data-workbench-target="convert"><span>⇄</span> 格式转换</button>
+    <button type="button" data-workbench-target="workspace"><span>▤</span> 文件与报告</button>
+    <div class="rail-section-label">辅助工具</div>
+    <button type="button" data-workbench-target="browser"><span>◎</span> 内置浏览器</button>
     <button type="button" data-workbench-target="workflow"><span>⑂</span> 可视化工作流</button>
-    <div class="rail-section-label">运行与结果</div>
     <button type="button" data-workbench-target="services"><span>⚙</span> HttpRunner 服务</button>
     <button type="button" data-workbench-target="uixt"><span>▣</span> UI 自动化</button>
     <button type="button" data-workbench-target="python"><span>⌘</span> Python 环境</button>
-    <button type="button" data-workbench-target="workspace"><span>▤</span> 文件与报告</button>
     <div class="rail-section-label">智能助手</div>
     <button type="button" data-workbench-target="project" data-workbench-focus="agentWorkbench"><span>✦</span> AI Test Agent</button>
+    <div class="rail-section-label">扩展管理</div>
     <button type="button" data-workbench-target="plugins"><span>▦</span> 插件管理</button>
   </nav>
   <div class="rail-footer">本地工作区 · 应用托管运行时</div>
@@ -173,7 +202,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}.about{margin-top:10px;color
   </div>
   <label for="recentProject">最近打开的项目</label><div class="actions" style="margin-top:0"><select id="recentProject" style="flex:1;min-width:220px"><option value="">暂无最近项目</option></select><button class="secondary" id="projectOpenRecent">打开所选项目</button></div>
   <div class="status" id="projectStatus" role="status">项目切换前会检查是否仍有测试任务运行；DeepSeek Harness Agent 会同步切换到新项目。</div>
-  <details style="margin-top:14px;border-top:1px solid #263651;padding-top:12px" open>
+  <details style="margin-top:14px;border-top:1px solid #263651;padding-top:12px">
     <summary style="cursor:pointer;color:#b9c9df;font-size:13px;font-weight:650">第一次使用：从项目到执行结果</summary>
     <ol class="muted" style="line-height:1.9;padding-left:22px">
       <li>点击“打开项目目录”选择已有 HttpRunner 项目；没有项目时点击“新建项目”，输入名称并选择存放位置。</li>
