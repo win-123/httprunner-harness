@@ -99,6 +99,8 @@ test("keeps the real HttpRunner execution path Python-free for ordinary YAML/JSO
     await spawned;
     assert.deepEqual(receivedArgs, ["run", "cases/case.yaml"]);
     assert.equal(initialized, 0);
+    child.stdout.end();
+    child.stderr.end();
     child.emit("close", 0, null);
     assert.equal((await execution).status, "succeeded");
   } finally {
@@ -128,7 +130,7 @@ test("connects debugtalk.py detection to bundled Python initialization and HttpR
     await writeFile(path.join(root, "cases", "case.yaml"), "teststeps: []\\n");
     const engine = new HttpRunnerEngineService({
       runtimeManager: {
-        spawnHrp: async args => { receivedArgs = args; return child; },
+        spawnHrp: async args => { receivedArgs = args; markSpawned(); return child; },
       },
       pythonRuntimeManager: {
         initialize: async () => {
