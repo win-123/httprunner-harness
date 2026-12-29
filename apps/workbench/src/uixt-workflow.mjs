@@ -75,15 +75,19 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
   }
 
   function drain() {
+    // Prune stale entries across the entire queue before applying lock and
+    // global-barrier rules, so an earlier blocked task cannot hide them.
     for (let index = 0; index < queue.length;) {
       const task = queue[index];
-      // Drop queued work as soon as its workflow is paused or cancelled.
       if (task.workflow.pauseRequested || task.workflow.cancelRequested) {
         queue.splice(index, 1);
         task.resolve(() => {});
-        continue;
+      } else {
+        index += 1;
       }
-      if (active >= maxConcurrentDevices) break;
+    }
+    for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
+      const task = queue[index];
       if (globalLocked) break;
       if (task.deviceKey === "global") {
         if (active > 0) break;
