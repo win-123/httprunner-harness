@@ -47,7 +47,7 @@ test("executes HttpRunner Boomer load tests through the managed Go runtime witho
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
 });
 
-test("forwards HttpRunner run CLI flags and values without rewriting or dropping arguments", async () => {
+test("runs ordinary YAML/JSON cases through the Go runtime without a Python venv", async () => {
   const child = fakeChild(); let received;
   const engine = new HttpRunnerEngineService({
     runtimeManager: {
@@ -68,14 +68,38 @@ test("forwards HttpRunner run CLI flags and values without rewriting or dropping
   ];
   const promise = engine.executeCommand("run", args, { cwd: "/workspace/project" });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(received[0], ["--venv", "/app-data/runtime/python-venv", "run", ...args],
-    "the managed Python venv prefix must not mutate upstream run flags or their values");
+  assert.deepEqual(received[0], ["run", ...args],
+    "ordinary API testcase execution must not initialize or select Python");
   assert.equal(received[1].cwd, "/workspace/project");
   child.emit("close", 0, null);
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
 });
 
-test("passes the application-managed Python venv to Python plugin commands", async () => {
+test("initializes Python for run only when the project declares a Python plugin", async () => {
+  const child = fakeChild(); let received; let initialized = 0; let inspected;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: { spawnHrp: async (...args) => { received = args; return child; } },
+    pythonRuntimeManager: {
+      initialize: async () => {
+        initialized++;
+        return { executable: "/app/python/bin/python3", binDir: "/app/python/bin", venvDir: "/app/python-venv" };
+      },
+    },
+    requiresPythonRuntime: async (cwd, args) => {
+      inspected = { cwd, args };
+      return true;
+    },
+  });
+  const promise = engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace/project" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(inspected, { cwd: "/workspace/project", args: ["case.yaml"] });
+  assert.equal(initialized, 1);
+  assert.deepEqual(received[0], ["--venv", "/app/python-venv", "run", "case.yaml"]);
+  child.emit("close", 0, null);
+  assert.equal((await promise).status, "succeeded");
+});
+
+test("passes the application-managed Python venv to Python build commands", async () => {
   const child = fakeChild(); let received;
   const pythonVenvPath = "/app-data/runtime/python-venv";
   const engine = new HttpRunnerEngineService({
@@ -84,9 +108,9 @@ test("passes the application-managed Python venv to Python plugin commands", asy
       spawnHrp: async (...args) => { received = args; return child; },
     },
   });
-  const promise = engine.executeCommand("run", ["case.yaml"]);
+  const promise = engine.executeCommand("build", ["case.yaml"]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(received[0], ["--venv", pythonVenvPath, "run", "case.yaml"]);
+  assert.deepEqual(received[0], ["--venv", pythonVenvPath, "build", "case.yaml"]);
   child.emit("close", 0, null);
   assert.equal((await promise).status, "succeeded");
 });
@@ -103,10 +127,10 @@ test("initializes bundled Python and injects its PATH and venv for plugin comman
       },
     },
   });
-  const promise = engine.executeCommand("run", ["case.yaml"], { env: { PATH: "/custom/bin", EXISTING: "yes" } });
+  const promise = engine.executeCommand("build", ["case.yaml"], { env: { PATH: "/custom/bin", EXISTING: "yes" } });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(initialized, 1);
-  assert.deepEqual(received[0], ["--venv", "/app/python-venv", "run", "case.yaml"]);
+  assert.deepEqual(received[0], ["--venv", "/app/python-venv", "build", "case.yaml"]);
   assert.equal(received[1].env.PATH, ["/app/python/bin", "/custom/bin"].join(path.delimiter));
   assert.equal(received[1].env.HTTPRUNNER_MANAGED_PYTHON, "/app/python/bin/python3");
   assert.equal(received[1].env.EXISTING, "yes");
@@ -163,7 +187,7 @@ test("rejects invalid project Python environment resolver paths", async () => {
     },
     resolveProjectPythonEnvironment: async () => "../outside",
   });
-  await assert.rejects(engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace" }), /invalid virtual environment path/i);
+  await assert.rejects(engine.executeCommand("pytest", ["tests"], { cwd: "/workspace" }), /invalid virtual environment path/i);
 });
 
 test("does not add Python venv flags to commands that do not need Python plugins", async () => {
