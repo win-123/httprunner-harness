@@ -1,9 +1,9 @@
 import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
 
 /**
- * Attach coordinates only for a single testcase whose top-level source steps
- * are all direct request steps and whose summary records match one-to-one by
- * count, order, exact name, and native step_type. Unsupported shapes fail closed.
+ * Attach coordinates only for a single testcase whose top-level supported
+ * steps match summary records one-to-one by count, order, exact name and type.
+ * Nested testcase and unknown record shapes fail closed.
  */
 export function mapHttpRunnerSummaryStepsToSource(details, content, extension) {
   if (!details || !Array.isArray(details.cases) || details.cases.length !== 1
@@ -27,7 +27,8 @@ export function mapHttpRunnerSummaryStepsToSource(details, content, extension) {
     if (summary?.name !== source.name) {
       return { details, mappedCount: 0, reason: "step_order_or_name_mismatch" };
     }
-    if (String(summary?.type || "").toLowerCase() !== "request") {
+    const expectedTypes = source.kind === "think_time" ? ["thinktime"] : [source.kind];
+    if (!expectedTypes.includes(String(summary?.type || "").toLowerCase())) {
       return { details, mappedCount: 0, reason: "summary_step_type_mismatch" };
     }
   }
