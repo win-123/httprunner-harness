@@ -32,6 +32,10 @@ The exact feature set depends on the pinned HttpRunner version and installed opt
 - This is a pinned v5 Go source snapshot, not a published v5.0 release. The public Releases page currently lists v4.3.6 as the latest formal release.
 - The Go-based API/UI execution, conversion, and MCP commands do not require end users to install Go or Python. The optional `pytest` compatibility command invokes the Python ecosystem; it is not a prerequisite for the Go execution path.
 
+## Runtime integrity
+
+At startup the workbench validates the bundled executable against its runtime manifest and SHA-256 checksum. A missing, mismatched, or modified binary is treated as unavailable; it is never silently replaced by a global `hrp` command. `HRP_BIN` remains an explicit development-only override.
+
 ## Adapter rules
 
 - Invoke `hrp` using process APIs with an argument array, never shell-string interpolation.
