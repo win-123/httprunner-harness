@@ -40,11 +40,16 @@ async function stopChild(force=false){
   if(process.platform==="win32"){
    const handled=await taskkillTree(hard);
    if(!handled){try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}}
-  }else if(!signalChildTree(hard?"SIGKILL":"SIGTERM")){
-   try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}
+   return handled;
   }
+  if(signalChildTree(hard?"SIGKILL":"SIGTERM"))return true;
+  try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}
+  return false;
  };
- if(force){await terminateTree(true);return waitForClose(child,2000);}
+ if(force){
+  const treeStopped=await terminateTree(true);
+  return (await waitForClose(child,2000))&&treeStopped;
+ }
  if(!childAlreadyExited&&gracefulStdinStop){
   try{
    process.stdin.unpipe(child.stdin);
@@ -53,10 +58,10 @@ async function stopChild(force=false){
   }catch{}
   if(await waitForClose(child,5000))return true;
  }
- await terminateTree(false);
- if(await waitForClose(child,2000))return true;
- await terminateTree(true);
- return waitForClose(child,2000);
+ const gracefulTreeStopped=await terminateTree(false);
+ if(await waitForClose(child,2000)&&gracefulTreeStopped)return true;
+ const forcedTreeStopped=await terminateTree(true);
+ return (await waitForClose(child,2000))&&forcedTreeStopped;
 }
 function childExitCode(code,signal){
  if(Number.isInteger(code))return code;
