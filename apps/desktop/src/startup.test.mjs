@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import http from "node:http";
 import test from "node:test";
-import { getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
+import { focusWorkbenchWindow, getListeningPort, getWorkbenchWindowOpenDecision, isAllowedReportPreviewNavigation, restoreWindow, waitForListening } from "./startup.mjs";
 
 test("allows only the local report preview route to open in a child window", () => {
   assert.deepEqual(
@@ -149,4 +149,23 @@ test("reports restoration cancelled when shutdown begins during window creation"
     canRestore: () => allowed,
   });
   assert.equal(restored, false);
+});
+
+
+test("focuses the existing workbench window when a second desktop instance starts", () => {
+  const calls = [];
+  const window = {
+    isDestroyed: () => false,
+    isMinimized: () => true,
+    restore: () => calls.push("restore"),
+    show: () => calls.push("show"),
+    focus: () => calls.push("focus"),
+  };
+  assert.equal(focusWorkbenchWindow(window), true);
+  assert.deepEqual(calls, ["restore", "show", "focus"]);
+});
+
+test("does not focus a missing or destroyed workbench window", () => {
+  assert.equal(focusWorkbenchWindow(null), false);
+  assert.equal(focusWorkbenchWindow({ isDestroyed: () => true }), false);
 });
