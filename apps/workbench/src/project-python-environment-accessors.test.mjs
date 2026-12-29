@@ -9,6 +9,7 @@ test("read-only project environment operations do not initialize managed Python"
   const created = [];
   const accessors = createProjectPythonEnvironmentAccessors({
     appDataDir: path.join(os.tmpdir(), "httprunner-python-provider"),
+    wheelhouseDir: path.join(os.tmpdir(), "httprunner-python-wheelhouse"),
     getPythonRuntimeManager: () => ({
       initialize: async () => {
         initialized += 1;
@@ -33,6 +34,7 @@ test("read-only project environment operations do not initialize managed Python"
   assert.deepEqual(await readManager.cleanup("/workspace"), { removed: [], retained: [] });
   assert.equal(initialized, 0);
   assert.equal(created.length, 1);
+  assert.equal(created[0].wheelhouseDir, path.join(os.tmpdir(), "httprunner-python-wheelhouse"));
   assert.match(created[0].pythonExecutable, /runtime[\\/]python-runtime[\\/]3\.11\.18/);
 });
 
