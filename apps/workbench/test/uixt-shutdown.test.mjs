@@ -193,3 +193,33 @@ test("shutdown cancels workflow steps waiting in the shared device queue without
   await Promise.all([active, idle]);
   assert.equal(runDeviceOperation.getCapacity().activeDeviceOperations, 0);
 });
+
+
+test("shutdown barrier rejects new workflow, recovery, pause, resume, and verification mutations", async () => {
+  let finishStep;
+  const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => new Promise(resolve => { finishStep = resolve; }),
+  });
+  const workflow = await manager.start({
+    steps: [{ id: "in-flight", toolName: "tap", device: { platform: "android", serial: "device-1" } }],
+  });
+  for (let attempt = 0; attempt < 50 && !finishStep; attempt += 1) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(typeof finishStep, "function");
+  await manager.pause(workflow.id);
+
+  manager.beginShutdown();
+  await assert.rejects(manager.start({ steps: [{ id: "late", toolName: "tap" }] }), error => error.statusCode === 503);
+  assert.equal(await manager.restoreInterrupted({
+    id: "recovery-late",
+    status: "interrupted",
+    steps: [{ id: "step", toolName: "tap", status: "pending", device: null }],
+  }), null);
+  assert.equal(await manager.pause(workflow.id), null);
+  assert.equal(await manager.resume(workflow.id), null);
+  assert.equal(await manager.verifyStep(workflow.id, "in-flight", "confirmed_succeeded"), null);
+
+  finishStep({ ok: true });
+  await manager.wait(workflow.id);
+  assert.equal(manager.get(workflow.id).status, "cancelled");
+});
