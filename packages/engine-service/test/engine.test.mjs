@@ -103,6 +103,21 @@ test("initializes Python for run only when the project declares a Python plugin"
   assert.equal((await promise).status, "succeeded");
 });
 
+test("fails closed when a detected debugtalk.py plugin has no Python runtime", async () => {
+  let spawned = false;
+  const engine = new HttpRunnerEngineService({
+    runtimeManager: {
+      spawnHrp: async () => { spawned = true; throw new Error("must not spawn without Python plugin support"); },
+    },
+    requiresPythonRuntime: async () => true,
+  });
+  await assert.rejects(
+    engine.executeCommand("run", ["case.yaml"], { cwd: "/workspace/project" }),
+    /contains debugtalk\.py, but the managed Python runtime is unavailable/i,
+  );
+  assert.equal(spawned, false);
+});
+
 test("passes the application-managed Python venv to Python build commands", async () => {
   const child = fakeChild(); let received;
   const pythonVenvPath = "/app-data/runtime/python-venv";
