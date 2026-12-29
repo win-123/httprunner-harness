@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
 import { constants as osConstants } from "node:os";
 import { readFile, rm, writeFile } from "node:fs/promises";
 let child=null,jobGuard=null,jobGuardReady=false,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null,gracefulStdinStop=false;
@@ -36,8 +37,22 @@ function signalChildTree(signal){
 async function stopChild(force=false){
  if(!child)return true;
  const childAlreadyExited=child.exitCode!==null&&child.exitCode!==undefined||child.signalCode!==null&&child.signalCode!==undefined;
+ const closeJobGuard=async()=>{
+  if(!jobGuard||!jobGuardReady)return false;
+  return new Promise(resolve=>{
+   let settled=false;
+   const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
+   const timer=setTimeout(()=>finish(false),5000);
+   jobGuard.once("close",code=>finish(code===0));
+   try{jobGuard.stdin.end();}catch{finish(false);}
+  });
+ };
  const terminateTree=async hard=>{
   if(process.platform==="win32"){
+   if(jobGuardReady){
+    const guarded=await closeJobGuard();
+    if(guarded)return await waitForClose(child,5000);
+   }
    const handled=await taskkillTree(hard);
    if(!handled){try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}}
    return handled;
@@ -46,17 +61,21 @@ async function stopChild(force=false){
   try{child.kill(hard?"SIGKILL":"SIGTERM");}catch{}
   return false;
  };
- if(force){
-  const treeStopped=await terminateTree(true);
-  return (await waitForClose(child,2000))&&treeStopped;
- }
- if(!childAlreadyExited&&gracefulStdinStop){
+ if(!force&&!childAlreadyExited&&gracefulStdinStop){
   try{
    process.stdin.unpipe(child.stdin);
    child.stdin.write("HTTPRUNNER_HARNESS_STOP\n");
    child.stdin.end();
   }catch{}
   await waitForClose(child,5000);
+ }
+ if(process.platform==="win32"&&jobGuardReady){
+  const guarded=await closeJobGuard();
+  if(guarded)return await waitForClose(child,5000);
+ }
+ if(force){
+  const treeStopped=await terminateTree(true);
+  return (await waitForClose(child,2000))&&treeStopped;
  }
  const gracefulTreeStopped=await terminateTree(false);
  if(await waitForClose(child,2000)&&gracefulTreeStopped)return true;
@@ -110,7 +129,7 @@ process.on("message",async message=>{
      jobGuard.once("error",()=>finish(false));
      jobGuard.once("close",()=>finish(false));
     });
-    jobGuard.stdin.write(String(child.pid)+"\\n");
+    jobGuard.stdin.write(String(child.pid)+"\n");
     jobGuardReady=await guardResult;
     if(!jobGuardReady){try{jobGuard.stdin.end();}catch{};jobGuard=null;}
    }catch{jobGuard=null;jobGuardReady=false;}
