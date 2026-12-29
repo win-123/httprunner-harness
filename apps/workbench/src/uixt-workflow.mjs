@@ -290,6 +290,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
         if (workflow.status === "paused") workflow.status = previous.status;
         throw error;
       }
+      drain();
       return snapshot(workflow);
     },
     async resume(id) {
@@ -382,6 +383,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
         }
         throw error;
       }
+      drain();
       const resume = resumeWaiters.get(workflow.id);
       if (resume) resume();
       return snapshot(workflow);
