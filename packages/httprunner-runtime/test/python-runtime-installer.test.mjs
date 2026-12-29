@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { EventEmitter } from "node:events";
@@ -70,6 +71,7 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
     wheelHashes: { [wheelName]: "f36b78f6b00e4ffc0ca0ae15c97cc8653705681563fe446176452b3464f11b33" },
   }));
   await writeFile(python, "bundled-python");
+  await writeFile(path.join(bundled, "runtime.json"), JSON.stringify({ runtime: "CPython", version: "3.11.18", target: "darwin-arm64", executableSha256: crypto.createHash("sha256").update("bundled-python").digest("hex") }));
   const spawnImpl = (executable, args) => {
     calls.push({ executable, args });
     const child = new EventEmitter();
@@ -119,6 +121,74 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("rejects a modified bundled CPython executable before starting Python", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-tampered-runtime-"));
+  const bundled = path.join(root, "resources", "managed-python", "arm64");
+  const wheelhouse = path.join(root, "resources", "python-wheelhouse");
+  const python = path.join(bundled, "python", "bin", "python3");
+  await mkdir(path.dirname(python), { recursive: true });
+  await mkdir(wheelhouse, { recursive: true });
+  await writeFile(python, "tampered-python");
+  await writeFile(path.join(bundled, "runtime.json"), JSON.stringify({
+    runtime: "CPython", version: "3.11.18", target: "darwin-arm64",
+    executableSha256: crypto.createHash("sha256").update("original-python").digest("hex"),
+  }));
+  try {
+    const manager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, wheelhouseDir: wheelhouse,
+      spawnImpl: () => { throw new Error("Python must not start with a modified executable"); },
+    });
+    await assert.rejects(manager.initialize(), /Bundled CPython executable SHA-256 verification failed/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("accepts a bundled CPython target override while retaining the native wheelhouse target", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-runtime-target-"));
+  const bundled = path.join(root, "resources", "managed-python", "x64");
+  const wheelhouse = path.join(root, "resources", "python-wheelhouse");
+  const python = path.join(bundled, "python", "bin", "python3");
+  await mkdir(path.dirname(python), { recursive: true });
+  await mkdir(wheelhouse, { recursive: true });
+  await writeFile(python, "bundled-x64-python");
+  await writeFile(path.join(bundled, "runtime.json"), JSON.stringify({
+    runtime: "CPython", version: "3.11.18", target: "darwin-x64",
+    executableSha256: crypto.createHash("sha256").update("bundled-x64-python").digest("hex"),
+  }));
+  const wheelName = "funppy-0.4.3-py3-none-any.whl";
+  const wheelBytes = "fixture-wheel";
+  await writeFile(path.join(wheelhouse, wheelName), wheelBytes);
+  await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
+    product: "httprunner-harness", python: "3.11.18", target: "darwin-arm64",
+    package: "funppy==0.4.3", wheelCount: 1, wheels: [wheelName],
+    wheelHashes: { [wheelName]: crypto.createHash("sha256").update(wheelBytes).digest("hex") },
+  }));
+  const spawnImpl = (executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (args[0] === "--version") child.stdout.emit("data", "Python 3.11.18");
+      if (args[0] === "-m" && args[1] === "venv") {
+        const venvPython = path.join(args[2], "bin", "python");
+        await mkdir(path.dirname(venvPython), { recursive: true });
+        await writeFile(venvPython, "venv-python");
+      }
+      child.emit("close", 0, null);
+    });
+    return child;
+  };
+  try {
+    const manager = new PythonRuntimeManager({
+      appDataDir: path.join(root, "user-data"), platform: "darwin", arch: "arm64",
+      bundledRuntimeDir: bundled, bundledRuntimeTarget: "darwin-x64",
+      wheelhouseDir: wheelhouse, spawnImpl,
+    });
+    const result = await manager.initialize();
+    assert.equal(result.executable, python);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("rejects offline wheelhouse metadata for a different architecture", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-python-wrong-wheelhouse-"));
   const bundled = path.join(root, "resources", "managed-python", "arm64");
@@ -126,6 +196,7 @@ test("rejects offline wheelhouse metadata for a different architecture", async (
   await mkdir(path.join(bundled, "python", "bin"), { recursive: true });
   await mkdir(wheelhouse, { recursive: true });
   await writeFile(path.join(bundled, "python", "bin", "python3"), "bundled-python");
+  await writeFile(path.join(bundled, "runtime.json"), JSON.stringify({ runtime: "CPython", version: "3.11.18", target: "darwin-arm64", executableSha256: crypto.createHash("sha256").update("bundled-python").digest("hex") }));
   await writeFile(path.join(wheelhouse, "funppy-0.4.3-py3-none-any.whl"), "fixture-wheel");
   await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
     product: "httprunner-harness", python: "3.11.18", target: "darwin-x64",
