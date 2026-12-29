@@ -1,4 +1,4 @@
-# AIDOS roadmap
+# httprunner-harness roadmap
 
 ## Phase 0 — foundation
 - Establish repository and workspace conventions.
@@ -7,14 +7,14 @@
 
 ## Phase 1 — integration spike
 - Launch DeepSeek Harness host locally.
-- Register AIDOS plugin/adapter using documented Cordis extension points.
-- Detect configured `hrp` executable and version.
-- Start HttpRunner MCP server and dynamically discover tools.
+- Register httprunner-harness plugin/adapter using documented Cordis extension points.
+- Bundle official HttpRunner 5.0 Go binaries per OS/architecture; detect the app-managed runtime and version.
+- Start the app-managed HttpRunner MCP server and dynamically discover tools; no global hrp/Go/Python installation.
 - Invoke one safe tool; surface progress, structured result, errors, and cancellation.
 - Verify on Windows and macOS.
 
 ## Phase 2 — useful desktop MVP
-- Desktop shell and first-run runtime setup.
+- Desktop shell and first-run verification/repair of bundled HttpRunner runtime.
 - Project import and environment management.
 - API request editor and testcase list.
 - YAML/JSON source view with fidelity safeguards.
