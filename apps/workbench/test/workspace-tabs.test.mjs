@@ -17,7 +17,11 @@ test("left sidebar is the primary navigation and groups common tasks first", () 
   const nav = html.slice(start, html.indexOf("</nav>", start));
   assert.ok(nav.indexOf('data-workbench-target="execute"') < nav.indexOf('data-workbench-target="browser"'));
   assert.ok(nav.indexOf('data-workbench-target="workspace"') < nav.indexOf('data-workbench-target="plugins"'));
-  for (const id of navIds) assert.match(nav, new RegExp('data-workbench-target="' + id + '"'));
+  for (const id of navIds) {
+    assert.match(nav, new RegExp('data-workbench-target="' + id + '"'));
+    if (id !== "project") assert.match(nav, new RegExp('data-workbench-target="' + id + '" aria-label="[^"]+" title="[^"]+"'));
+  }
+  assert.match(nav, /data-workbench-focus="agentWorkbench" aria-label="AI Test Agent" title="AI Test Agent"/);
   assert.match(html, /rail-toggle/);
   assert.match(workbench, /httprunner-workbench-rail-collapsed/);
 });
