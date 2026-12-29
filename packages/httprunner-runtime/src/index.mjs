@@ -495,7 +495,7 @@ export class HttpRunnerRuntimeManager{
      };
      const onClose=(code,signal)=>finish(new Error("HttpRunner process supervisor exited during startup (code "+code+", signal "+signal+")."));
      child.on("message",onMessage);child.once("close",onClose);
-     child.send({type:"start",executable:runtime.executable,args,cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},leasePath});
+     child.send({type:"start",executable:runtime.executable,args,cwd:options.cwd||runtime.installDir,env:{...process.env,NO_COLOR:"1",...(options.env||{})},leasePath,processTreeGuardPath:this.platform==="win32"&&typeof process.resourcesPath==="string"?path.join(process.resourcesPath,"process-identity-helper","process-identity-helper.exe"):null});
     });
    }else{
     leasePath=path.join(this.runtimeRoot,`.lease-${runtime.version}-${process.pid}-${crypto.randomUUID()}`);
