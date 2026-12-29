@@ -59,7 +59,10 @@ for (const target of spec.wheelhouse) {
   const metadata = await readJson(path.join(directory, "wheelhouse.json"), `Python wheelhouse ${target}`);
   if (metadata.target !== target || metadata.package !== "funppy==0.4.3" ||
       !Number.isInteger(metadata.wheelCount) || metadata.wheelCount < 2 ||
-      !Array.isArray(metadata.wheels) || metadata.wheels.length !== metadata.wheelCount) {
+      !Array.isArray(metadata.wheels) || metadata.wheels.length !== metadata.wheelCount ||
+      !metadata.wheelHashes || typeof metadata.wheelHashes !== "object" ||
+      Array.isArray(metadata.wheelHashes) ||
+      JSON.stringify(Object.keys(metadata.wheelHashes).sort()) !== JSON.stringify([...metadata.wheels].sort())) {
     throw new Error(`Python wheelhouse metadata is incomplete for ${target}.`);
   }
   for (const wheel of metadata.wheels) {
