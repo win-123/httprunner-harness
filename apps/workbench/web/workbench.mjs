@@ -3,7 +3,17 @@ import { buildApiTestStep, parseApiExtract, parseApiValidate } from "./api-case-
 import { createWorkflowGuideNavigator, deriveWorkflowGuide } from "./workflow-guide-navigation.mjs";
 const $ = id => document.getElementById(id);
 let active = null, source = null, failedOnly = false, pendingUixtRequestId = null;
-function line(text, cls="") { const el=document.createElement("div"); el.className="logline "+cls; el.textContent=text; $("logs").append(el); $("logs").scrollTop=$("logs").scrollHeight; }
+let logEntryCount=0;
+function updateLogCount(){ $("logCount").textContent=logEntryCount+" 条日志"; }
+function resetLogView(message="等待执行任务。启动后会在这里显示结果摘要。"){
+  $("logs").replaceChildren();logEntryCount=0;updateLogCount();$("logSummary").textContent=message;
+}
+function line(text, cls="") {
+  const el=document.createElement("div");el.className="logline "+cls;el.textContent=text;$("logs").append(el);
+  logEntryCount++;updateLogCount();
+  if($("logAutoScroll").checked)$("logs").scrollTop=$("logs").scrollHeight;
+}
+$("clearLogs").addEventListener("click",()=>resetLogView("日志已清空；当前任务（如有）仍会继续输出。"));
 async function browseWorkspaceDirectory(directory="."){
   const params=new URLSearchParams({path:directory});
   const response=await fetch("/api/workspace/files?"+params);
@@ -760,6 +770,7 @@ async function refreshHistory(){
   }catch(e){$("history").textContent="无法读取执行历史："+e.message}
 }
 function watch(id, mode="api"){
+  const watchStartedAt=Date.now();
   source?.close(); source=new EventSource(`/api/runs/${id}/events`);
   source.onmessage=event=>{
     const item=JSON.parse(event.data);
@@ -770,7 +781,10 @@ function watch(id, mode="api"){
     else if(item.type==="status") { line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info"); if(item.python) line(`[Python 环境] ${item.python.source==="project"?"项目独立环境":"应用内置环境"} · ${item.python.executable}`,"info"); }
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
     else if(item.type==="complete"){
-      line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");
+      line(`[完成] ${item.status} · exit ${item.exitCode}`,item.status==="succeeded"?"info":"err");
+      const elapsedSeconds=Math.max(0,Math.round((Date.now()-watchStartedAt)/1000));
+      const outcome=item.status==="succeeded"?"执行成功":item.status==="cancelled"?"已停止":"执行未成功";
+      $("logSummary").textContent=outcome+" · "+(item.exitCode===undefined?"退出码未知":"exit "+item.exitCode)+" · 耗时 "+elapsedSeconds+" 秒";
       if(mode==="boom") $("boomStatus").textContent="Boomer 压测"+(item.status==="succeeded"?"已完成":"结束："+item.status)+" · exit "+item.exitCode;
       guideExecutionState="done";guideExecutionMessage=item.status;source.close();source=null;active=null;updateWorkflowGuide();
       $("run").disabled=false;$("workflowRun").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;refreshHistory();
@@ -782,7 +796,7 @@ $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
   if(testcaseIsDirty()){$("hint").textContent="当前用例有未保存修改，请先保存或放弃修改，再执行。";return}
   const expectedSha256=testcasePath===testcase?testcaseRevision:undefined;
-  $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;
+  resetLogView("正在启动用例："+testcase);line(`准备执行：${testcase}`,"info");$("run").disabled=true;$("workflowRun").disabled=true;$("boomStart").disabled=true;
   try{
     const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,expectedSha256,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked,logRequestsOff:$("logRequestsOff").checked,logPlugin:$("logPlugin").checked,enableAutoPopupHandler:$("autoPopupHandler").checked,logLevel:$("logLevel").value,proxyUrl:$("proxyUrl").value.trim(),caseTimeout:$("caseTimeout").value.trim(),mcpConfig:$("mcpConfig").value.trim()})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
@@ -807,7 +821,7 @@ $("boomStart").onclick=async()=>{
   }
   if(!window.confirm("即将对所选用例发起真实性能测试。请确认目标系统属于你有权测试的环境，并确认并发数和时长合适。继续启动？"))return;
   const button=$("boomStart");button.disabled=true;$("run").disabled=true;$("workflowRun").disabled=true;
-  $("logs").replaceChildren();line("准备启动 HttpRunner Boomer："+testcase,"info");
+  resetLogView("正在启动 Boomer 压测："+testcase);line("准备启动 HttpRunner Boomer："+testcase,"info");
   $("boomStatus").textContent="正在提交压测任务…";
   try{
     const response=await fetch("/api/performance/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
