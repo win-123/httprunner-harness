@@ -93,7 +93,7 @@ jobs:
             "binary": "$BINARY"
           }
           EOF
-          sha256sum "$output/$BINARY" > "$output/SHA256SUMS"
+          (cd "$output" && sha256sum "$BINARY" > SHA256SUMS)
           test -s "$output/$BINARY"
 
       - name: Smoke test native Linux binary
