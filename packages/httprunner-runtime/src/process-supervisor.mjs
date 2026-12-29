@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import { readFile, rm, writeFile } from "node:fs/promises";
-let child=null,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null,gracefulStdinStop=false;
+let child=null,jobGuard=null,jobGuardReady=false,leasePath=null,stopping=false,closePromise=null,startupComplete=false,pendingChildExit=null,gracefulStdinStop=false;
 function send(message){try{if(process.connected)process.send(message);}catch{}}
 function waitForClose(target,timeoutMs){
  if(target.exitCode!==null&&target.exitCode!==undefined||target.signalCode!==null&&target.signalCode!==undefined)return Promise.resolve(true);
@@ -93,13 +93,35 @@ process.on("message",async message=>{
   child.once("error",error=>{send({type:"error",message:error.message});void shutdown("child-error",false,1);});
   child.once("close",(code,signal)=>{if(!startupComplete){pendingChildExit={code,signal};return;}send({type:"exit",code,signal});void shutdown("child-close",false,childExitCode(code,signal));});
   if(!Number.isSafeInteger(child.pid)||child.pid<1)throw new Error("HttpRunner child process did not receive a valid PID.");
+  if(process.platform==="win32"&&typeof message.processTreeGuardPath==="string"&&path.isAbsolute(message.processTreeGuardPath)){
+   try{
+    jobGuard=spawn(message.processTreeGuardPath,["--contain-process-tree"],{cwd:path.dirname(message.processTreeGuardPath),env:{},shell:false,windowsHide:true,stdio:["pipe","pipe","ignore"]});
+    let guardOutput="";
+    const guardResult=new Promise(resolve=>{
+     let settled=false;
+     const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
+     const timer=setTimeout(()=>finish(false),5000);
+     jobGuard.stdout.on("data",chunk=>{
+      guardOutput=(guardOutput+chunk.toString()).slice(-4096);
+      const line=guardOutput.split(/\\r?\\n/).find(Boolean);
+      if(!line)return;
+      try{const response=JSON.parse(line);if(response.protocolVersion===1&&response.status==="ASSIGNED")finish(true);else if(response.status==="UNKNOWN")finish(false);}catch{}
+     });
+     jobGuard.once("error",()=>finish(false));
+     jobGuard.once("close",()=>finish(false));
+    });
+    jobGuard.stdin.write(String(child.pid)+"\\n");
+    jobGuardReady=await guardResult;
+    if(!jobGuardReady){try{jobGuard.stdin.end();}catch{};jobGuard=null;}
+   }catch{jobGuard=null;jobGuardReady=false;}
+  }
   const lease=JSON.parse(await readFile(leasePath,"utf8"));
   await writeFile(leasePath,JSON.stringify({...lease,childPid:child.pid,state:"running",childStartedAt:new Date().toISOString()}),{mode:0o600});
   if(stopping){await rm(leasePath,{force:true}).catch(()=>{});return;}
   process.stdin.pipe(child.stdin);
   process.stdin.on("end",()=>{try{child.stdin.end();}catch{}});
   child.stdout?.pipe(process.stdout,{end:false});child.stderr?.pipe(process.stderr,{end:false});
-  send({type:"started",pid:child.pid});startupComplete=true;if(pendingChildExit){const result=pendingChildExit;pendingChildExit=null;send({type:"exit",code:result.code,signal:result.signal});void shutdown("child-close",false,childExitCode(result.code,result.signal));}
+  send({type:"started",pid:child.pid,processTreeGuard:jobGuardReady?"windows-job-object":"platform-default"});startupComplete=true;if(pendingChildExit){const result=pendingChildExit;pendingChildExit=null;send({type:"exit",code:result.code,signal:result.signal});void shutdown("child-close",false,childExitCode(result.code,result.signal));}
  }catch(error){send({type:"error",message:error.message});void shutdown("spawn-error",false,1);}
 });
 process.on("message",message=>{if(message?.type==="shutdown")void shutdown(message.reason||"parent-requested-stop",message.force===true);});
