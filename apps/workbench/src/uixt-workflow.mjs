@@ -168,7 +168,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     return snapshot(workflow);
   }
 
-  function handleRunFailure(workflow, error) {
+  async function handleRunFailure(workflow, error) {
     if (error?.uixtWorkflowPersistenceFailure === true) {
       const affected = workflow.steps.find(step => step.id === workflow.currentStepId)
         || [...workflow.steps].reverse().find(step => step.status === "succeeded");
@@ -192,13 +192,19 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     }
     workflow.error = String(error?.message || error);
     workflow.finishedAt = new Date().toISOString();
-    void save(workflow).catch(() => {});
+    try {
+      // Keep wait() and the workflow promise pending until the conservative
+      // failure/verification snapshot has either persisted or definitively failed.
+      await save(workflow);
+    } catch (persistenceError) {
+      workflow.recoveryPersistenceError = String(persistenceError?.message || persistenceError).slice(0, 2000);
+    }
   }
 
   function launch(workflow) {
     if (promises.has(workflow.id)) return promises.get(workflow.id);
-    const promise = run(workflow).catch(error => {
-      handleRunFailure(workflow, error);
+    const promise = run(workflow).catch(async error => {
+      await handleRunFailure(workflow, error);
       return snapshot(workflow);
     }).finally(() => { promises.delete(workflow.id); });
     promises.set(workflow.id, promise);
