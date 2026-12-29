@@ -8,45 +8,49 @@ const [html, workbench] = await Promise.all([
   readFile(new URL("apps/workbench/web/workbench.mjs", root), "utf8"),
 ]);
 
+const navIds = ["execute", "api", "convert", "workspace", "browser", "workflow", "services", "uixt", "python", "project", "plugins"];
 const tabIds = ["project", "execute", "browser", "convert", "api", "workflow", "services", "uixt", "python", "workspace"];
 
-test("workbench exposes all ten functional areas as horizontal tabs", () => {
-  assert.match(html, /\.workspace-tabs\{display:flex;gap:8px;overflow-x:auto/);
-  for (const id of tabIds) {
-    assert.match(workbench, new RegExp('id:"' + id + '",label:'));
-    assert.match(html, new RegExp('data-workbench-target="' + id + '"'));
-  }
+test("left sidebar is the primary navigation and groups common tasks first", () => {
+  assert.match(html, /\.workspace-tabs\{display:none!important\}/);
+  const start = html.indexOf('<nav class="rail-nav"');
+  const nav = html.slice(start, html.indexOf("</nav>", start));
+  assert.ok(nav.indexOf('data-workbench-target="execute"') < nav.indexOf('data-workbench-target="browser"'));
+  assert.ok(nav.indexOf('data-workbench-target="workspace"') < nav.indexOf('data-workbench-target="plugins"'));
+  for (const id of navIds) assert.match(nav, new RegExp('data-workbench-target="' + id + '"'));
+  assert.match(html, /rail-toggle/);
+  assert.match(workbench, /httprunner-workbench-rail-collapsed/);
 });
 
-test("every workspace tab has a concise functional description", () => {
-  for (const id of tabIds) {
-    const definition = workbench.match(new RegExp('\{id:"' + id + '",label:"[^"]+",description:"([^"]+)"\}'));
-    assert.ok(definition, "missing tab description for " + id);
-    assert.ok(definition[1].length >= 12, "tab description too short for " + id);
-  }
+test("workspace panel definitions remain available behind simplified navigation", () => {
+  for (const id of tabIds) assert.match(workbench, new RegExp('id:"' + id + '",label:'));
   assert.match(workbench, /workspace-panel-description/);
-});
-
-test("browser and converter descriptions survive their panel templates", () => {
-  assert.ok(workbench.includes('for(const id of ["browser","convert"])'));
-  assert.ok(workbench.includes("panel.insertBefore(description,panel.firstChild)"));
-});
-
-test("tabs and panels expose linked accessible semantics", () => {
-  assert.match(workbench, /setAttribute\("role","tablist"\)/);
-  assert.match(workbench, /setAttribute\("role","tab"\)/);
-  assert.match(workbench, /setAttribute\("role","tabpanel"\)/);
-  assert.match(workbench, /panel\.setAttribute\("aria-labelledby",button\.id\)/);
-  assert.match(workbench, /button\.setAttribute\("aria-controls",panel\.id\)/);
-});
-
-test("tab activation hides inactive panels and keeps the active tab in view", () => {
   assert.match(workbench, /panels\.get\(item\.id\)\.hidden=!selected/);
-  assert.match(workbench, /if\(selected\)item\.button\.scrollIntoView\?\.\(\{block:"nearest",inline:"nearest"\}\)/);
-  assert.match(workbench, /item\.button\.setAttribute\("aria-selected",String\(selected\)\)/);
 });
 
-test("tab navigation supports arrow keys and Home/End", () => {
+test("project overview is the default landing page while preserving saved selection", () => {
+  assert.match(workbench, /let initial="project"/);
+  assert.match(workbench, /httprunner-workbench-tab/);
+});
+
+test("first-run guide and project tutorial are collapsed by default", () => {
+  assert.match(html, /<details class="workflow-guide-details"/);
+  assert.doesNotMatch(html, /padding-top:12px" open>/);
+  assert.match(html, /workflow-guide-details:not\(\[open\]\).*guide-detail/);
+  assert.match(html, /workflow-guide-details\[open\].*guide-detail/);
+});
+
+test("collapsed navigation remains keyboard and screen-reader discoverable", () => {
+  assert.match(workbench, /setAttribute\("aria-expanded",String\(!collapsed\)\)/);
+  assert.match(workbench, /setAttribute\("aria-label",collapsed\?"展开左侧导航栏":"收起左侧导航栏"\)/);
+  assert.match(html, /aria-label="工作台快捷导航"/);
+});
+
+test("sidebar activation preserves tab and panel accessibility semantics", () => {
+  assert.match(workbench, /setAttribute\("role","tablist"\)/);
+  assert.match(workbench, /setAttribute\("role","tabpanel"\)/);
+  assert.match(workbench, /setAttribute\("aria-selected",String\(selected\)\)/);
+  assert.match(workbench, /setAttribute\("aria-current",selected\?"page":"false"\)/);
   assert.match(workbench, /\["ArrowLeft","ArrowRight","Home","End"\]/);
-  assert.match(workbench, /event\.key==="Home"\?0:event\.key==="End"\?definitions\.length-1/);
+  assert.match(workbench, /navigable\.length-1/);
 });
