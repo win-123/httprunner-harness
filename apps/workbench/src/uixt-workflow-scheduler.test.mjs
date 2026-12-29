@@ -10,6 +10,14 @@ function deferred() {
 
 const device = serial => ({ platform: "android", serial });
 
+async function waitForQueuedOperations(manager, expected) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (manager.getCapacity().queuedDeviceOperations === expected) return;
+    await Promise.resolve();
+  }
+  assert.equal(manager.getCapacity().queuedDeviceOperations, expected, "scheduler queue did not reach the expected size");
+}
+
 test("workflow scheduler serializes operations targeting the same device", async () => {
   const firstEntered = deferred();
   const releaseFirst = deferred();
@@ -31,7 +39,7 @@ test("workflow scheduler serializes operations targeting the same device", async
   const first = await manager.start({ steps: [{ id: "one", toolName: "tap", device: device("emulator-1") }] });
   await firstEntered.promise;
   const second = await manager.start({ steps: [{ id: "two", toolName: "tap", device: device("emulator-1") }] });
-  await Promise.resolve();
+  await waitForQueuedOperations(manager, 1);
   assert.equal(calls, 1, "second operation must wait for the first device lock");
 
   releaseFirst.resolve();
@@ -91,10 +99,11 @@ test("workflow scheduler treats a global operation as a barrier for later device
   await deviceOneEntered.promise;
   const global = await manager.start({ steps: [{ id: "global", toolName: "inspect" }] });
   const later = await manager.start({ steps: [{ id: "device-two", toolName: "tap", device: device("emulator-2") }] });
+  await waitForQueuedOperations(manager, 2);
 
   releaseDeviceOne.resolve();
   await globalEntered.promise;
-  await Promise.resolve();
+  await waitForQueuedOperations(manager, 1);
   assert.deepEqual(entered, ["device-one", "global"], "later device work must not pass the queued global barrier");
 
   releaseGlobal.resolve();
