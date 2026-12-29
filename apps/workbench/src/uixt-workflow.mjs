@@ -178,6 +178,18 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
           step.durationMs = Math.max(0, Date.parse(step.finishedAt) - Date.parse(step.startedAt));
           await save(workflow);
         } catch (error) {
+          if (shuttingDown && error?.uixtShutdownCancellation === true) {
+            // The shared device queue rejected work that had not started.
+            // It is safe to leave this step pending and finish the workflow as cancelled.
+            step.status = "pending";
+            step.startedAt = null;
+            step.finishedAt = null;
+            step.durationMs = null;
+            step.result = null;
+            step.error = null;
+            workflow.currentStepId = null;
+            break;
+          }
           // A failed workflow snapshot is not a device-operation failure. Let the
           // outer handler preserve the conservative verification-required state.
           if (error?.uixtWorkflowPersistenceFailure === true) throw error;
@@ -258,6 +270,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       shuttingDown = true;
       for (const wake of resumeWaiters.values()) wake();
       drain();
+    },
+    reopen() {
+      shuttingDown = false;
     },
     async start(input) {
       if (shuttingDown) {
