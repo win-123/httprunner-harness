@@ -45,7 +45,7 @@ import { summarizeUixtQuality } from "./uixt-quality.mjs";
 import { summarizeUixtDeviceLab } from "./uixt-device-lab.mjs";
 import { summarizeUixtDeviceReport } from "./uixt-device-report.mjs";
 import { getUixtOutcomeAssessment, validateUixtVerification } from "./uixt-recovery.mjs";
-import { createUixtAuditRecord, createUixtVerificationSnapshot, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory } from "./uixt-audit.mjs";
+import { applyUixtHistoryPersistenceFailure, createUixtAuditRecord, createUixtVerificationSnapshot, finalizeUixtAudit, getUixtAuditOutcome, persistUixtRunHistory } from "./uixt-audit.mjs";
 import { queryUixtAuditRecords, renderUixtAuditCsv } from "./uixt-audit-query.mjs";
 import { createUixtPolicy, evaluateUixtPreconditions, validateUixtArgumentSize } from "./uixt-policy.mjs";
 import { createUixtWorkflowManager } from "./uixt-workflow.mjs";
@@ -300,7 +300,12 @@ async function persistRuns({ strict = false, items = [...runs.values()] } = {}) 
     }
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
-    if (strict) throw error;
+    if (strict) {
+      const persistenceError = new Error(error?.message || "Could not persist run history.", { cause: error });
+      persistenceError.statusCode = 500;
+      persistenceError.uixtHistoryPersistenceFailure = true;
+      throw persistenceError;
+    }
   }
 }
 
@@ -490,25 +495,38 @@ async function executeUixtToolInternal(name, args, device = selectedDevice, opti
     run.clients.clear();
     return result;
   } catch (error) {
-    run.status = "failed";
-    run.uixt.error = sanitizeUixtData(error.message);
-    run.uixt.failureCategory = classifyUixtFailure(error);
-    run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
-    run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
-    run.finishedAt = new Date().toISOString();
-    if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, {
-      outcome: getUixtAuditOutcome(run.uixt.outcomeAssessment),
-      connection: options.getAuditConnection?.() ?? null,
-      finishedAt: run.finishedAt,
-    });
-    if (error && typeof error === "object") error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
-    if (run.uixt.outcomeAssessment.requiresVerification) {
-      run.uixt.verification = { status: "verification_required", requestedAt: run.finishedAt, note: "" };
+    if (error?.uixtHistoryPersistenceFailure === true) {
+      applyUixtHistoryPersistenceFailure(run, error);
+    } else {
+      run.status = "failed";
+      run.uixt.error = sanitizeUixtData(error.message);
+      run.uixt.failureCategory = classifyUixtFailure(error);
+      run.uixt.recoveryHint = getUixtRecoveryHint(run.uixt.failureCategory);
+      run.uixt.outcomeAssessment = getUixtOutcomeAssessment(run.uixt.failureCategory);
+      run.finishedAt = new Date().toISOString();
+      if (run.uixt.audit) run.uixt.audit = finalizeUixtAudit(run.uixt.audit, {
+        outcome: getUixtAuditOutcome(run.uixt.outcomeAssessment),
+        connection: options.getAuditConnection?.() ?? null,
+        finishedAt: run.finishedAt,
+      });
+      if (error && typeof error === "object") error.uixtOutcomeAssessment = run.uixt.outcomeAssessment;
+      if (run.uixt.outcomeAssessment.requiresVerification) {
+        run.uixt.verification = { status: "verification_required", requestedAt: run.finishedAt, note: "" };
+      }
+      run.exitCode = 1;
+      run.signal = null;
+      run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
     }
-    run.exitCode = 1;
-    run.signal = null;
-    run.durationMs = Math.max(0, Date.parse(run.finishedAt) - Date.parse(startedAt));
-    await persistRunsQueued({ strict: true });
+    // A terminal history write can fail after the MCP action has already run.
+    // Preserve the result in memory, downgrade to verification-required, and
+    // never let a second storage failure erase the response/error notification.
+    try {
+      await persistRunsQueued({ strict: true });
+    } catch (persistenceError) {
+      const assessment = applyUixtHistoryPersistenceFailure(run, persistenceError);
+      if (error && typeof error === "object") error.uixtOutcomeAssessment = assessment;
+      console.error("[UIXT] Terminal operation history remains unsaved; outcome requires verification:", persistenceError.message);
+    }
     publish(run, "error", { message: error.message, code: "UIXT_TOOL_FAILED", failureCategory: run.uixt.failureCategory, recoveryHint: run.uixt.recoveryHint });
     publish(run, "complete", { status: run.status, toolName: name, finishedAt: run.finishedAt, durationMs: run.durationMs });
     for (const client of run.clients) client.end();
