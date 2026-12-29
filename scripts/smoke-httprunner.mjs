@@ -48,7 +48,7 @@ async function waitForWorkbench(url) {
     }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\\n${appOutput}`);
+  throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\n${appOutput}`);
 }
 
 async function runThroughWorkbench(baseURL, testcase) {
@@ -80,10 +80,10 @@ async function runThroughWorkbench(baseURL, testcase) {
       if (next.done) break;
     buffer += decoder.decode(next.value, { stream: true });
     let boundary;
-    while ((boundary = buffer.indexOf("\\n\\n")) >= 0) {
+    while ((boundary = buffer.indexOf("\n\n")) >= 0) {
       const frame = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      const line = frame.split("\\n").find(value => value.startsWith("data: "));
+      const line = frame.split("\n").find(value => value.startsWith("data: "));
       if (!line) continue;
       const event = JSON.parse(line.slice(6));
       events.push(event);
@@ -91,12 +91,13 @@ async function runThroughWorkbench(baseURL, testcase) {
         await reader.cancel();
         if (event.status !== "succeeded" || event.exitCode !== 0) {
           const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
-          throw new Error(`Workbench run failed for ${testcase}: ${event.status} / ${event.exitCode}\\n${logs}\\n${appOutput}`);
+          throw new Error(`Workbench run failed for ${testcase}: ${event.status} / ${event.exitCode}\n${logs}\n${appOutput}`);
         }
         console.log(`PASS Workbench executed ${testcase} (exit 0)`);
         completed = true;
         break;
       }
+    }
     }
   } finally {
     clearTimeout(timeout);
@@ -104,7 +105,7 @@ async function runThroughWorkbench(baseURL, testcase) {
   }
   if (completed) return;
   const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
-  throw new Error(`Workbench stream ended before completion for ${testcase}\\n${logs}\\n${appOutput}`);
+  throw new Error(`Workbench stream ended before completion for ${testcase}\n${logs}\n${appOutput}`);
 }
 
 try {
@@ -163,7 +164,7 @@ teststeps:
   app.stderr.on("data", chunk => appOutput += chunk.toString());
 
   const status = await waitForWorkbench(`${workbenchURL}/api/status`);
-  if (!status.hrp?.available) throw new Error(`Workbench reports hrp unavailable: ${status.hrp?.message || "unknown"}\\n${appOutput}`);
+  if (!status.hrp?.available) throw new Error(`Workbench reports hrp unavailable: ${status.hrp?.message || "unknown"}\n${appOutput}`);
   if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json")) {
     throw new Error("Workbench did not discover both YAML and JSON smoke cases");
   }
