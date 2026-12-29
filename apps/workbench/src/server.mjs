@@ -170,8 +170,8 @@ async function getProjectPythonEnvironmentManager() {
   projectPythonEnvironmentManager = await projectPythonEnvironmentAccessors.getForPythonExecution();
   return projectPythonEnvironmentManager;
 }
-function getProjectPythonEnvironmentReadManager() {
-  return projectPythonEnvironmentAccessors.getForReadOnlyOperations();
+function getProjectPythonEnvironmentManagerWithoutPythonBootstrap() {
+  return projectPythonEnvironmentAccessors.getWithoutPythonBootstrap();
 }
 function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({
@@ -2039,7 +2039,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environment") {
       try {
-        const manager = getProjectPythonEnvironmentReadManager();
+        const manager = getProjectPythonEnvironmentManagerWithoutPythonBootstrap();
         const environment = await manager.resolve(WORKSPACE);
         return json(res, 200, environment
           ? { source: "project", ...environment }
@@ -2050,7 +2050,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/workspace/python-dependencies/environments") {
       try {
-        const manager = getProjectPythonEnvironmentReadManager();
+        const manager = getProjectPythonEnvironmentManagerWithoutPythonBootstrap();
         return json(res, 200, await manager.list(WORKSPACE, url.searchParams.get("path") || "requirements.txt"));
       } catch (error) {
         return json(res, error.code === "ENOENT" ? 404 : 400, { error: error.message });
@@ -2064,7 +2064,7 @@ const server = http.createServer(async (req, res) => {
           activeRunCount: activeRuns.length,
         });
         const body = await readJson(req);
-        const manager = getProjectPythonEnvironmentReadManager();
+        const manager = getProjectPythonEnvironmentManagerWithoutPythonBootstrap();
         const result = await manager.cleanup(WORKSPACE, {
           keep: body.keep ?? 2,
           relativePath: body.path || "requirements.txt",
