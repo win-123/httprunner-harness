@@ -89,9 +89,11 @@ test("real HttpRunner child keeps its project Python environment until process e
     const first = await manager.install(project, { expectedSha256: firstInspection.sha256 });
     let childStarted;
     const started = new Promise(resolve => { childStarted = resolve; });
+    let receivedArgs;
     const engine = new HttpRunnerEngineService({
       runtimeManager: {
         async spawnHrp(args, options) {
+          receivedArgs = args;
           const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(0), 1200)"], options);
           child.once("spawn", childStarted);
           return child;
@@ -115,6 +117,8 @@ test("real HttpRunner child keeps its project Python environment until process e
 
     const execution = engine.executeCommand("run", [], { cwd: project, timeoutMs: 10000 });
     await started;
+    assert.deepEqual(receivedArgs, ["--venv", first.venvDir, "run"],
+      "HttpRunner must receive the leased project environment through --venv");
     await writeFile(path.join(project, "requirements.txt"), "requests==2.32.2\n");
     const secondInspection = await manager.inspect(project);
     await manager.install(project, { expectedSha256: secondInspection.sha256 });
