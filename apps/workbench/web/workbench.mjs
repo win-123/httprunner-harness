@@ -2046,7 +2046,7 @@ if (agentPanel && window.httprunnerAgent) {
       <h2>HttpRunner 格式转换</h2>
       <p class="muted">调用应用内置的原生 hrp convert，不需要安装或运行外部命令。转换结果默认保存到当前项目的 testcases/converted/。</p>
       <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
-        <div><label for="convertInput">项目内输入文件路径</label><input id="convertInput" maxlength="1024" placeholder="例如：recordings/login.har"></div>
+        <div><label for="convertInput">项目内输入文件路径</label><div style="display:flex;gap:8px;align-items:stretch"><input id="convertInput" maxlength="1024" placeholder="例如：recordings/login.har" style="min-width:0;flex:1"><button type="button" class="secondary" id="convertBrowse" title="从当前项目目录中选择输入文件">选择文件</button></div></div>
         <div><label for="convertFrom">输入格式</label><select id="convertFrom"><option value="har">HAR</option><option value="postman">Postman Collection</option><option value="curl">cURL（.txt / .curl）</option><option value="json">HttpRunner JSON</option><option value="yaml">HttpRunner YAML</option></select></div>
         <div><label for="convertTo">输出格式</label><select id="convertTo"><option value="yaml">HttpRunner YAML</option><option value="json">HttpRunner JSON</option><option value="pytest">Pytest</option></select></div>
         <div><label>输出目录</label><div class="status">testcases/converted/（自动创建）</div></div>
@@ -2249,6 +2249,22 @@ if (agentPanel && window.httprunnerAgent) {
     convertStart.disabled=harSelected.size===0;
   }
   const convertInput=document.getElementById("convertInput");
+  const convertBrowse=document.getElementById("convertBrowse");
+  convertBrowse.addEventListener("click",async()=>{
+    if(!window.httprunnerProjects||typeof window.httprunnerProjects.chooseInputFile!=="function"){
+      convertStatus.textContent="文件选择器仅在 Windows/macOS 桌面版中可用，请手动填写项目内相对路径。";return;
+    }
+    convertBrowse.disabled=true;
+    try{
+      const selected=await window.httprunnerProjects.chooseInputFile();
+      if(selected?.canceled)return;
+      if(!selected?.inputPath)throw new Error("未返回有效的项目内文件路径。");
+      convertInput.value=selected.inputPath;
+      convertInput.dispatchEvent(new Event("input",{bubbles:true}));
+      convertStatus.textContent="已选择输入文件："+selected.inputPath+(selected.extension?"（"+selected.extension+"）":"");
+    }catch(error){convertStatus.textContent="选择文件失败："+error.message}
+    finally{convertBrowse.disabled=false}
+  });
   convertInput.addEventListener("input",()=>{
     if(harInventory&&harInventory.inputPath!==convertInput.value.trim()){
       harInventory=null;harSelected.clear();harSelection.hidden=true;harRequestList.replaceChildren();
