@@ -99,6 +99,31 @@ jobs:
           node scripts/runtime/verify-published-manifest.mjs
           node scripts/runtime/verify-node-manifest.mjs
 
+  verify-windows-arm64-runtime-launch:
+    name: Launch packaged Windows ARM64 runtimes on native hardware
+    needs: package
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+      - name: Download packaged Windows ARM64 application
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-arm64-installer
+          path: release
+      - name: Launch all packaged Windows ARM64 runtime components
+        env:
+          DESKTOP_TARGET_PLATFORM: windows-arm64
+          DESKTOP_UNPACKED_DIR: release
+        run: node scripts/smoke-packaged-runtimes.mjs
+
   package:
     name: Package ${{ matrix.platform }}
     if: ${{ vars.HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY != '' && vars.HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY != '' }}
@@ -196,6 +221,12 @@ jobs:
           DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
           DESKTOP_UNPACKED_DIR: release
         run: node scripts/verify-packaged-runtimes.mjs
+      - name: Launch packaged runtimes on the Windows packaging host
+        if: startsWith(matrix.platform, 'windows-')
+        env:
+          DESKTOP_TARGET_PLATFORM: ${{ matrix.platform }}
+          DESKTOP_UNPACKED_DIR: release
+        run: node scripts/smoke-packaged-runtimes.mjs
       - name: Verify packaged macOS app and native helper architectures
         if: matrix.platform == 'macos-universal'
         shell: bash
@@ -215,6 +246,7 @@ jobs:
             test -x "$executable"
             test -x "$helper"
             DESKTOP_TARGET_PLATFORM=macos-universal DESKTOP_UNPACKED_DIR="$app_dir/Contents/Resources" node scripts/verify-packaged-runtimes.mjs
+            DESKTOP_TARGET_PLATFORM=macos-universal DESKTOP_UNPACKED_DIR="$app_dir/Contents/Resources" node scripts/smoke-packaged-runtimes.mjs
             for binary in "$executable" "$helper"; do
               architectures="$(lipo -archs "$binary")"
               echo "$binary: $architectures"
