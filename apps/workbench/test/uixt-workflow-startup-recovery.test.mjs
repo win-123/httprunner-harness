@@ -79,3 +79,33 @@ test("re-registers a retained paused historical workflow before explicit resume"
   assert.equal(completed.status, "succeeded");
   assert.deepEqual(calls, ["pending-step"]);
 });
+
+test("concurrent historical recovery registration reserves the workflow before persistence", async () => {
+  let releaseSave;
+  let enteredSave;
+  const saveEntered = new Promise(resolve => { enteredSave = resolve; });
+  const blockedSave = new Promise(resolve => { releaseSave = resolve; });
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => ({ ok: true }),
+    persist: async workflow => {
+      enteredSave();
+      await blockedSave;
+      persisted.push(structuredClone(workflow));
+    },
+  });
+  const historical = {
+    id: "wf-concurrent-register",
+    status: "paused",
+    steps: [{ id: "safe-step", toolName: "tap", arguments: {}, status: "pending" }],
+  };
+  const first = registerHistoricalUixtWorkflowForRecovery(manager, historical);
+  await saveEntered;
+  const second = await registerHistoricalUixtWorkflowForRecovery(manager, historical);
+  assert.equal(second, null, "the second request must not register while the first save is pending");
+  releaseSave();
+  const restored = await first;
+  assert.equal(restored.status, "paused");
+  assert.equal(persisted.length, 1);
+  assert.equal(manager.list().length, 1);
+});
