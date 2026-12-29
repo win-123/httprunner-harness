@@ -28,6 +28,7 @@ import { listStoredWorkflows, readStoredWorkflow, saveStoredWorkflow, deleteStor
 import { readWorkspaceTestcase, saveWorkspaceTestcase, inspectTestcaseContent } from "./testcase-file.mjs";
 import { createTestcaseSnapshotStore } from "./testcase-snapshot-store.mjs";
 import { requiresPythonRuntimeForRun } from "./python-plugin-detection.mjs";
+import { createProjectPythonEnvironmentAccessors } from "./project-python-environment-accessors.mjs";
 import { mapHttpRunnerSummaryStepsToSource } from "./testcase-source-locations.mjs";
 import { inspectWorkflowExecution, listWorkflowExecutionCapabilities } from "../../../packages/workflow-model/src/execution.mjs";
 import { executeWorkflowSequence } from "./workflow-runner.mjs";
@@ -161,27 +162,16 @@ function getPythonRuntimeManager() {
   });
   return pythonRuntimeManager;
 }
-function createProjectPythonEnvironmentManager(pythonExecutable) {
-  return new ProjectPythonEnvironmentManager({
-    appDataDir: USER_DATA_ROOT,
-    pythonExecutable,
-  });
-}
+const projectPythonEnvironmentAccessors = createProjectPythonEnvironmentAccessors({
+  appDataDir: USER_DATA_ROOT,
+  getPythonRuntimeManager,
+});
 async function getProjectPythonEnvironmentManager() {
-  if (projectPythonEnvironmentManager) return projectPythonEnvironmentManager;
-  const python = await getPythonRuntimeManager().initialize();
-  projectPythonEnvironmentManager = createProjectPythonEnvironmentManager(python.executable);
+  projectPythonEnvironmentManager = await projectPythonEnvironmentAccessors.getForPythonExecution();
   return projectPythonEnvironmentManager;
 }
 function getProjectPythonEnvironmentReadManager() {
-  // resolve/list/cleanup operate only on already-installed metadata and files.
-  // They must not bootstrap CPython just because the dependency panel is opened.
-  if (projectPythonEnvironmentManager) return projectPythonEnvironmentManager;
-  const pythonRelative = process.platform === "win32"
-    ? path.join("python", "python.exe")
-    : path.join("python", "bin", "python3");
-  const deferredExecutable = path.join(USER_DATA_ROOT, "runtime", "python-runtime", "3.11.18", pythonRelative);
-  return createProjectPythonEnvironmentManager(deferredExecutable);
+  return projectPythonEnvironmentAccessors.getForReadOnlyOperations();
 }
 function getEngineService() {
   if (!engineService) engineService = new HttpRunnerEngineService({
