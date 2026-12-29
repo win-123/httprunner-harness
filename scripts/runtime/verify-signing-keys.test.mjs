@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { validateSigningKeyPair } from "./verify-signing-keys.mjs";
+import { validateNodeSigningKeyPair, validateSigningKeyPair } from "./verify-signing-keys.mjs";
 
 function keyPair() {
   const pair = crypto.generateKeyPairSync("ed25519");
@@ -65,4 +65,25 @@ test("accepts a signing private key matching any key in a rotation trust set", (
     HTTPRUNNER_MANIFEST_PRIVATE_KEY: next.privatePem,
     HTTPRUNNER_RUNTIME_MANIFEST_PUBLIC_KEY: JSON.stringify([active.publicPem, next.publicPem]),
   }), true);
+});
+
+test("accepts a matching independent Node runtime Ed25519 key pair", () => {
+  const pair = keyPair();
+  assert.equal(validateNodeSigningKeyPair({
+    HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY: pair.privatePem,
+    HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: pair.publicPem,
+  }), true);
+});
+
+test("rejects a mismatched Node runtime signing key pair", () => {
+  const privatePair = keyPair();
+  const otherPair = keyPair();
+  assert.throws(() => validateNodeSigningKeyPair({
+    HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY: privatePair.privatePem,
+    HTTPRUNNER_NODE_RUNTIME_MANIFEST_PUBLIC_KEY: otherPair.publicPem,
+  }), /does not match/);
+});
+
+test("rejects missing Node runtime signing configuration", () => {
+  assert.throws(() => validateNodeSigningKeyPair({}), /HTTPRUNNER_NODE_RUNTIME_MANIFEST_PRIVATE_KEY/);
 });
