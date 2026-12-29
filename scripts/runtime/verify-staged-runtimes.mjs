@@ -40,9 +40,12 @@ for (const arch of spec.node) {
   const executable = path.join(directory, process.platform === "win32" ? "node.exe" : "node");
   await requireFile(executable, `Node.js ${arch} executable`);
   const metadata = await readJson(path.join(directory, "runtime.json"), `Node.js ${arch}`);
-  if (metadata.target !== `${process.platform}-${arch}` || typeof metadata.version !== "string") {
-    throw new Error(`Node.js ${arch} metadata does not match its target.`);
+  if (metadata.target !== `${process.platform}-${arch}` || typeof metadata.version !== "string" ||
+      typeof metadata.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) {
+    throw new Error(`Node.js ${arch} metadata does not match its target or lacks an executable SHA-256.`);
   }
+  const actualHash = crypto.createHash("sha256").update(await readFile(executable)).digest("hex");
+  if (actualHash !== metadata.sha256.toLowerCase()) throw new Error(`Node.js ${arch} executable SHA-256 mismatch.`);
 }
 
 for (const arch of spec.python) {
@@ -50,9 +53,13 @@ for (const arch of spec.python) {
   const executable = path.join(directory, "python", process.platform === "win32" ? "python.exe" : "bin/python3");
   await requireFile(executable, `CPython ${arch} executable`);
   const metadata = await readJson(path.join(directory, "runtime.json"), `CPython ${arch}`);
-  if (metadata.target !== `${process.platform}-${arch}` || typeof metadata.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(metadata.sha256)) {
-    throw new Error(`CPython ${arch} metadata is invalid.`);
+  if (metadata.target !== `${process.platform}-${arch}` || typeof metadata.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(metadata.sha256) || typeof metadata.executableSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(metadata.executableSha256)) {
+    throw new Error(`CPython ${arch} metadata is invalid or lacks an executable SHA-256.`);
   }
+  const actualHash = crypto.createHash("sha256").update(await readFile(executable)).digest("hex");
+  if (actualHash !== metadata.executableSha256.toLowerCase()) throw new Error(`CPython ${arch} executable SHA-256 mismatch.`);
 }
 
 for (const target of spec.wheelhouse) {
