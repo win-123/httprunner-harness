@@ -284,9 +284,16 @@ async function pruneTestcaseSnapshots(items = [...runs.values()]) {
 
 async function persistRuns({ strict = false, items = [...runs.values()] } = {}) {
   try {
-    if (strict) await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), items);
-    else await saveRunHistory(RUN_HISTORY_FILE, items);
-    await pruneTestcaseSnapshots(items);
+    if (strict) {
+      // Complete fallible snapshot maintenance before writing the terminal
+      // run-history state. Otherwise a prune failure could leave disk marked
+      // finished while persistRunCompletion rolls the in-memory marker back.
+      await pruneTestcaseSnapshots(items);
+      await persistUixtRunHistory(snapshot => saveRunHistory(RUN_HISTORY_FILE, snapshot), items);
+    } else {
+      await saveRunHistory(RUN_HISTORY_FILE, items);
+      await pruneTestcaseSnapshots(items);
+    }
   } catch (error) {
     console.error("[HttpRunner Harness] Could not persist run history:", error.message);
     if (strict) throw error;
