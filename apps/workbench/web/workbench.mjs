@@ -2374,7 +2374,7 @@ if (agentPanel && window.httprunnerAgent) {
     }
     try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
     for(const shortcut of document.querySelectorAll("[data-workbench-target]")){
-      const selected=shortcut.dataset.workbenchTarget===id;
+      const selected=shortcut.dataset.workbenchTarget===id&&(!shortcut.dataset.workbenchFocus||shortcut===document.activeElement);
       shortcut.setAttribute("aria-current",selected?"page":"false");
     }
     if(id==="project"){
