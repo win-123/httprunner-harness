@@ -3173,6 +3173,23 @@ teststeps:
   await assert.rejects(access(invalidPostmanOutput), { code: "ENOENT" },
     "malformed Postman input must not leave a generated testcase despite the zero exit status");
 
+  const invalidCurlPath = path.join(workspace, "invalid-curl-command.curl");
+  const invalidCurlOutput = path.join(workspace, "invalid-curl-command_test.yaml");
+  await writeFile(invalidCurlPath, "this is not a valid cURL command\\n");
+  let invalidCurlOutputText = "";
+  const invalidCurlConversion = await engine.executeCommand("convert", [
+    "--from-curl", "--to-yaml", "--output-dir", workspace, invalidCurlPath,
+  ], {
+    cwd: workspace, timeoutMs: 30000,
+    onOutput: event => { invalidCurlOutputText = (invalidCurlOutputText + event.text).slice(-32768); },
+  });
+  assert.equal(invalidCurlConversion.status, "failed",
+    "invalid cURL input must produce a non-zero conversion result");
+  assert.ok(invalidCurlOutputText.trim().length > 0,
+    "invalid cURL input must produce a diagnostic");
+  await assert.rejects(access(invalidCurlOutput), { code: "ENOENT" },
+    "invalid cURL input must not leave a partial testcase");
+
   // Malformed native testcase documents must fail conversion just like malformed recording imports.
   // These cases exercise the pinned JSON/YAML decoders and the CLI error-propagation patch.
   const invalidJsonTestcasePath = path.join(workspace, "invalid-native-testcase.json");
