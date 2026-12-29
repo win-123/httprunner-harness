@@ -456,7 +456,20 @@ function renderHistory(runs,archiveUsage=null){
       const failed=document.createElement("details"),title=document.createElement("summary");
       failed.className="failure-location";failed.open=true;
       title.textContent="失败步骤与断言详情（"+run.failedSteps.length+"）";failed.append(title);
-      const note=document.createElement("div");note.className="run-meta";note.textContent="信息来自 HttpRunner summary.json。下方展示失败步骤、断言期望值与实际值；只有执行结果明确提供源码行号时才显示行级定位。"+(run.testcase?.path?" 用例文件："+run.testcase.path:"");failed.append(note);
+      const mappingMessages={
+        ordered_exact_name_and_type_match:"源码行号已通过执行快照中的步骤顺序、名称和类型进行匹配。",
+        "nested-testcase-flattens-execution-records":"该用例包含嵌套 testcase，子用例记录可能被展开合并；为避免定位错位，已关闭自动行号映射。",
+        "websocket-record-shape-not-mapped":"包含 WebSocket 步骤，当前尚未建立可靠的报告记录映射，因此不显示自动行号。",
+        step_count_mismatch:"源码步骤数与报告记录数不一致，未提供自动行号。",
+        step_order_or_name_mismatch:"源码步骤顺序或名称与报告不一致，未提供自动行号。",
+        summary_step_type_mismatch:"源码步骤类型与报告记录类型不一致，未提供自动行号。",
+        unsupported_shape:"当前报告包含多个用例或不支持的源码格式，未提供自动行号。",
+        snapshot_unavailable:"执行时的用例源码快照不可用，未提供自动行号。",
+        source_not_mappable:"当前用例结构暂不支持安全的源码定位。",
+      };
+      const mappingReason=run.sourceLocationMapping?.reason;
+      const mappingMessage=mappingMessages[mappingReason]||"仅在源码和报告记录可以一一确认时提供自动行号；未匹配的步骤不会猜测位置。";
+      const note=document.createElement("div");note.className="run-meta";note.textContent="信息来自 HttpRunner summary.json。"+mappingMessage+(run.testcase?.path?" 用例文件："+run.testcase.path:"");failed.append(note);
       const formatFailureValue=value=>value===undefined?"（未提供）":value===null?"null":typeof value==="string"?value:JSON.stringify(value,null,2);
       for(const [index,entry] of run.failedSteps.entries()){
         const step=document.createElement("details");step.className="failure-step";step.open=index===0;
