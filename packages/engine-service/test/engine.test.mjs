@@ -47,12 +47,15 @@ test("executes HttpRunner Boomer load tests through the managed Go runtime witho
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
 });
 
-test("runs ordinary YAML/JSON cases through the Go runtime without a Python venv", async () => {
-  const child = fakeChild(); let received;
+test("runs ordinary YAML/JSON cases through the Go runtime without initializing Python", async () => {
+  const child = fakeChild(); let received; let pythonInitialized = 0;
   const engine = new HttpRunnerEngineService({
     runtimeManager: {
       pythonVenvPath: "/app-data/runtime/python-venv",
       spawnHrp: async (...args) => { received = args; return child; },
+    },
+    pythonRuntimeManager: {
+      initialize: async () => { pythonInitialized++; throw new Error("plain Go testcase must not initialize Python"); },
     },
   });
   const args = [
@@ -71,6 +74,7 @@ test("runs ordinary YAML/JSON cases through the Go runtime without a Python venv
   assert.deepEqual(received[0], ["run", ...args],
     "ordinary API testcase execution must not initialize or select Python");
   assert.equal(received[1].cwd, "/workspace/project");
+  assert.equal(pythonInitialized, 0);
   child.emit("close", 0, null);
   assert.deepEqual(await promise, { status: "succeeded", exitCode: 0, signal: null });
 });
