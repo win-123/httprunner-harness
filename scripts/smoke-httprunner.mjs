@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -154,6 +154,7 @@ teststeps:
     copyFile(path.join(sourceRuntimeDir, "runtime.json"), path.join(runtimeDir, "runtime.json")),
     copyFile(path.join(sourceRuntimeDir, "SHA256SUMS"), path.join(runtimeDir, "SHA256SUMS"))
   ]);
+  await chmod(path.join(runtimeDir, "hrp"), 0o755);
 
   const port = await reservePort();
   const workbenchURL = `http://127.0.0.1:${port}`;
