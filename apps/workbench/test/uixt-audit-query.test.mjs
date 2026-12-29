@@ -122,3 +122,72 @@ test("ignores array-shaped malformed audit records and tolerates non-array run i
   assert.equal(result.total, 1);
   assert.equal(queryUixtAuditRecords({ malformed: true }).total, 0);
 });
+
+
+test("joins historical workflow verification to its operation audit record", () => {
+  const workflowRuns = [{
+    id: "workflow-operation",
+    kind: "uixt",
+    status: "succeeded",
+    startedAt: "2026-12-29T10:00:00.000Z",
+    uixt: { audit: {
+      operationId: "workflow-operation",
+      action: "tap",
+      riskLevel: "normal",
+      outcome: "succeeded",
+      requestedAt: "2026-12-29T10:00:00.000Z",
+      before: { workflowId: "wf-1", workflowStepId: "step-1" },
+    } },
+  }];
+  const workflows = [{
+    id: "wf-1",
+    status: "interrupted",
+    steps: [
+      {
+        id: "step-1",
+        status: "succeeded",
+        verification: {
+          decision: "confirmed_succeeded",
+          note: "Observed completed state.",
+          verifiedAt: "2026-12-29T10:05:00.000Z",
+        },
+      },
+      {
+        id: "step-2",
+        status: "pending",
+      },
+    ],
+  }];
+
+  const result = queryUixtAuditRecords(workflowRuns, { workflows });
+  assert.equal(result.total, 1);
+  assert.equal(result.records[0].workflowId, "wf-1");
+  assert.equal(result.records[0].workflowStepId, "step-1");
+  assert.equal(result.records[0].workflowStepStatus, "succeeded");
+  assert.deepEqual(result.records[0].verification, {
+    decision: "confirmed_succeeded",
+    note: "Observed completed state.",
+    verifiedAt: "2026-12-29T10:05:00.000Z",
+  });
+
+  const csv = renderUixtAuditCsv(result.records);
+  assert.match(csv, /workflowStepId/);
+  assert.match(csv, /confirmed_succeeded/);
+  assert.match(csv, /Observed completed state/);
+});
+
+test("does not attach a verification from a different workflow or step", () => {
+  const workflowRuns = [{
+    id: "operation-unmatched",
+    kind: "uixt",
+    uixt: { audit: { operationId: "operation-unmatched", before: { workflowId: "wf-1", workflowStepId: "step-9" } } },
+  }];
+  const workflows = [{
+    id: "wf-1",
+    status: "interrupted",
+    steps: [{ id: "step-1", status: "succeeded", verification: { decision: "confirmed_succeeded", note: "other step" } }],
+  }];
+  const [record] = queryUixtAuditRecords(workflowRuns, { workflows }).records;
+  assert.equal(record.verification, null);
+  assert.equal(record.workflowStepStatus, null);
+});
