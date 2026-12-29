@@ -17,7 +17,7 @@ function retainRecoverableHistory(workflows) {
     throw new Error(`UIXT workflow history contains ${protectedItems.length} non-terminal workflows; refusing to discard recoverable records (limit ${MAX_WORKFLOWS}).`);
   }
   const terminalCapacity = MAX_WORKFLOWS - protectedItems.length;
-  const retainedTerminal = terminalItems.slice(-terminalCapacity);
+  const retainedTerminal = terminalCapacity === 0 ? [] : terminalItems.slice(-terminalCapacity);
   const retained = new Set([...protectedItems, ...retainedTerminal]);
   return workflows.filter(item => retained.has(item));
 }
