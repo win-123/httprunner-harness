@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import { createProjectPythonEnvironmentAccessors } from "./project-python-environment-accessors.mjs";
+
+test("read-only project environment operations do not initialize managed Python", async () => {
+  let initialized = 0;
+  const created = [];
+  const accessors = createProjectPythonEnvironmentAccessors({
+    appDataDir: path.join(os.tmpdir(), "httprunner-python-provider"),
+    getPythonRuntimeManager: () => ({
+      initialize: async () => {
+        initialized += 1;
+        return { executable: "/managed/python" };
+      },
+    }),
+    createManager: options => {
+      const manager = {
+        ...options,
+        resolve: async () => null,
+        list: async () => ({ environments: [], currentSha256: null }),
+        cleanup: async () => ({ removed: [], retained: [] }),
+      };
+      created.push(manager);
+      return manager;
+    },
+  });
+
+  const readManager = accessors.getForReadOnlyOperations();
+  assert.equal(await readManager.resolve("/workspace"), null);
+  assert.deepEqual(await readManager.list("/workspace"), { environments: [], currentSha256: null });
+  assert.deepEqual(await readManager.cleanup("/workspace"), { removed: [], retained: [] });
+  assert.equal(initialized, 0);
+  assert.equal(created.length, 1);
+  assert.match(created[0].pythonExecutable, /runtime[\\/]python-runtime[\\/]3\.11\.18/);
+});
+
+test("Python-dependent operations initialize bundled Python once and share its manager", async () => {
+  let initialized = 0;
+  const created = [];
+  const accessors = createProjectPythonEnvironmentAccessors({
+    appDataDir: path.join(os.tmpdir(), "httprunner-python-provider"),
+    platform: "win32",
+    getPythonRuntimeManager: () => ({
+      initialize: async () => {
+        initialized += 1;
+        return { executable: "C:\\managed\\python.exe" };
+      },
+    }),
+    createManager: options => {
+      const manager = { ...options, install: async () => ({ installed: true }) };
+      created.push(manager);
+      return manager;
+    },
+  });
+
+  const manager = await accessors.getForPythonExecution();
+  assert.equal(initialized, 1);
+  assert.equal(manager.pythonExecutable, "C:\\managed\\python.exe");
+  assert.equal(await manager.install(), { installed: true });
+  assert.equal(await accessors.getForPythonExecution(), manager);
+  assert.equal(accessors.getForReadOnlyOperations(), manager);
+  assert.equal(initialized, 1);
+  assert.equal(created.length, 1);
+});
