@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -40,6 +40,26 @@ async function regularFile(file, label) {
   return readFile(file);
 }
 
+async function regularFileWithin(rootDirectory, file, label) {
+  let resolvedRoot, resolvedFile;
+  try {
+    [resolvedRoot, resolvedFile] = await Promise.all([realpath(rootDirectory), realpath(file)]);
+  } catch (error) {
+    throw new Error(`Packaged ${label} is missing or unreadable: ${file} (${error.message}).`);
+  }
+  const relative = path.relative(resolvedRoot, resolvedFile);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`Packaged ${label} resolves outside its managed runtime directory: ${file}.`);
+  }
+  let info;
+  try { info = await lstat(resolvedFile); }
+  catch (error) { throw new Error(`Packaged ${label} is missing or unreadable: ${file} (${error.message}).`); }
+  if (!info.isFile() || info.isSymbolicLink() || info.size <= 0) {
+    throw new Error(`Packaged ${label} target is not a non-empty regular file: ${file}.`);
+  }
+  return readFile(resolvedFile);
+}
+
 async function metadata(file, label) {
   try { return JSON.parse(await readFile(file, "utf8")); }
   catch (error) { throw new Error(`Packaged ${label} metadata is missing or invalid: ${error.message}.`); }
@@ -72,7 +92,7 @@ export async function verifyPackagedRuntimes({ directory = process.env.DESKTOP_U
   for (const arch of spec.python) {
     const base = path.join(root, "managed-python", arch);
     const pythonPath = hostPlatform === "win32" ? path.join(base, "python", "python.exe") : path.join(base, "python", "bin", "python3");
-    const bytes = await regularFile(pythonPath, `CPython ${arch} executable`);
+    const bytes = await regularFileWithin(base, pythonPath, `CPython ${arch} executable`);
     const info = await metadata(path.join(base, "runtime.json"), `CPython ${arch}`);
     if (info.target !== `${hostPlatform}-${arch}` || typeof info.version !== "string") throw new Error(`Packaged CPython ${arch} metadata target/version is invalid.`);
     assertHash(bytes, info.executableSha256, `CPython ${arch} executable`);
