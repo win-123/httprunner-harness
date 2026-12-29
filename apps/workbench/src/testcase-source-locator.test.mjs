@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
 
-test("extracts YAML request and API step source coordinates without guessing record indexes", () => {
+test("extracts YAML source coordinates and marks non-request records as unsupported for mapping", () => {
   const source = [
     "config:",
     "  name: smoke",
@@ -19,10 +19,11 @@ test("extracts YAML request and API step source coordinates without guessing rec
   ].join("\n");
   const result = inspectTestcaseSourceSteps(source, ".yaml");
   assert.equal(result.valid, true);
-  assert.equal(result.supported, true);
+  assert.equal(result.supported, false);
+  assert.equal(result.reason, "step-record-mapping-not-verified");
   assert.deepEqual(result.steps.map(step => step.kind), ["request", "api", "think_time"]);
   assert.deepEqual(result.steps.map(step => step.line), [4, 8, 10]);
-  assert.deepEqual(result.steps.map(step => step.recordCandidate), [true, true, false]);
+  assert.deepEqual(result.steps.map(step => step.recordCandidate), [true, false, false]);
 });
 
 test("uses the same source-coordinate parser for strict JSON testcase files", () => {
@@ -30,13 +31,19 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
     config: { name: "json" },
     teststeps: [
       { name: "health", request: { method: "GET", url: "/health" } },
-      { name: "api", api: "api/health.json" },
     ],
   }, null, 2);
   const result = inspectTestcaseSourceSteps(source, ".json");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
-  assert.deepEqual(result.steps.map(step => step.line), [6, 14]);
+  assert.deepEqual(result.steps.map(step => step.line), [6]);
+});
+
+test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
+  const result = inspectTestcaseSourceSteps("{}\n", ".yaml");
+  assert.equal(result.valid, true);
+  assert.equal(result.supported, true);
+  assert.deepEqual(result.steps, []);
 });
 
 test("fails closed for nested testcase steps because HttpRunner flattens their records", () => {
