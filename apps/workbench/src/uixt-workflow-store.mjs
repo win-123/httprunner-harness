@@ -4,6 +4,23 @@ import crypto from "node:crypto";
 
 const VERSION = 1;
 const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_WORKFLOWS = 200;
+const TERMINAL_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+
+function retainRecoverableHistory(workflows) {
+  const protectedItems = [];
+  const terminalItems = [];
+  for (const workflow of workflows) {
+    (TERMINAL_STATUSES.has(workflow.status) ? terminalItems : protectedItems).push(workflow);
+  }
+  if (protectedItems.length > MAX_WORKFLOWS) {
+    throw new Error(`UIXT workflow history contains ${protectedItems.length} non-terminal workflows; refusing to discard recoverable records (limit ${MAX_WORKFLOWS}).`);
+  }
+  const terminalCapacity = MAX_WORKFLOWS - protectedItems.length;
+  const retainedTerminal = terminalItems.slice(-terminalCapacity);
+  const retained = new Set([...protectedItems, ...retainedTerminal]);
+  return workflows.filter(item => retained.has(item));
+}
 
 export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkdirImpl = mkdir, writeFileImpl = writeFile, renameImpl = rename, unlinkImpl = unlink, onBackupError = () => {} } = {}) {
   if (typeof filePath !== "string" || !filePath) throw new TypeError("filePath is required.");
@@ -18,7 +35,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) throw new Error(`UIXT workflow history ${source} exceeds the storage limit.`);
     const parsed = JSON.parse(raw);
     if (parsed?.version !== VERSION || !Array.isArray(parsed.workflows)) throw new Error(`Unsupported UIXT workflow history format in ${source}.`);
-    return parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)).slice(-200);
+    return retainRecoverableHistory(parsed.workflows.filter(item => item && typeof item.id === "string" && Array.isArray(item.steps)));
   }
   async function readPath(target) {
     const raw = await readFileImpl(target, "utf8");
@@ -68,7 +85,7 @@ export function createUixtWorkflowStore({ filePath, readFileImpl = readFile, mkd
     save(workflow) {
       return serialize(async () => {
         const current = await readCurrent();
-        const next = [...current.workflows.filter(item => item.id !== workflow.id), structuredClone(workflow)].slice(-200);
+        const next = retainRecoverableHistory([...current.workflows.filter(item => item.id !== workflow.id), structuredClone(workflow)]);
         const serialized = JSON.stringify({ version: VERSION, workflows: next }, null, 2) + "\n";
         if (Buffer.byteLength(serialized, "utf8") > MAX_BYTES) throw new Error("UIXT workflow history exceeds the storage limit.");
         await mkdirImpl(path.dirname(filePath), { recursive: true, mode: 0o700 });
