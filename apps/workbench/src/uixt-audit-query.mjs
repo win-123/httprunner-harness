@@ -62,6 +62,11 @@ export function queryUixtAuditRecords(runs, params = {}) {
   const risk = typeof params.risk === "string" ? params.risk.trim().toLowerCase() : "";
   const outcome = typeof params.outcome === "string" ? params.outcome.trim().toLowerCase() : "";
   const serial = typeof params.serial === "string" ? params.serial.trim().toLowerCase() : "";
+  const workflowById = new Map(
+    (Array.isArray(params.workflows) ? params.workflows : [])
+      .filter(workflow => workflow && typeof workflow.id === "string")
+      .map(workflow => [workflow.id, workflow]),
+  );
   const records = [];
   for (const run of Array.isArray(runs) ? runs : []) {
     const audit = run?.kind === "uixt" ? run.uixt?.audit : null;
@@ -75,6 +80,11 @@ export function queryUixtAuditRecords(runs, params = {}) {
     if (risk && String(audit.riskLevel || "").toLowerCase() !== risk) continue;
     if (outcome && String(audit.outcome || run.status || "").toLowerCase() !== outcome) continue;
     if (serial && !String(audit.device?.serial || run.device?.serial || "").toLowerCase().includes(serial)) continue;
+    const workflowId = audit.before?.workflowId ?? null;
+    const workflowStepId = audit.before?.workflowStepId ?? null;
+    const workflowStep = workflowId && workflowStepId
+      ? workflowById.get(workflowId)?.steps?.find(step => step.id === workflowStepId)
+      : null;
     records.push({
       ...safeAudit,
       operationId: audit.operationId || run.id,
@@ -83,6 +93,10 @@ export function queryUixtAuditRecords(runs, params = {}) {
       outcome: audit.outcome || run.status || "running",
       requestedAt,
       finishedAt: audit.finishedAt || run.finishedAt || null,
+      workflowId,
+      workflowStepId,
+      workflowStepStatus: workflowStep?.status ?? null,
+      verification: workflowStep?.verification ? sanitizeAuditValue(workflowStep.verification) : null,
     });
   }
   records.sort((a, b) => {
@@ -95,13 +109,14 @@ export function queryUixtAuditRecords(runs, params = {}) {
 }
 
 export function renderUixtAuditCsv(records) {
-  const columns = ["operationId", "requestId", "action", "riskLevel", "outcome", "requestedAt", "finishedAt", "platform", "serial", "arguments", "before", "after"];
+  const columns = ["operationId", "requestId", "action", "riskLevel", "outcome", "requestedAt", "finishedAt", "platform", "serial", "workflowId", "workflowStepId", "workflowStepStatus", "verification", "arguments", "before", "after"];
   const rows = [columns.map(safeCell).join(",")];
   for (const input of Array.isArray(records) ? records : []) {
     const record = sanitizeAuditValue(input);
     const values = [
       record.operationId, record.requestId, record.action, record.riskLevel, record.outcome,
       record.requestedAt, record.finishedAt, record.device?.platform, record.device?.serial,
+      record.workflowId, record.workflowStepId, record.workflowStepStatus, record.verification,
       record.arguments, record.before, record.after,
     ];
     rows.push(values.map(safeCell).join(","));
