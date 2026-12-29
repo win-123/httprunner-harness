@@ -130,3 +130,33 @@ test("stress-simulates many devices without same-device overlap or capacity over
   assert.equal(peakTotal, 3);
   assert.ok([...activeByDevice.values()].every(value => value === 0));
 });
+
+
+test("shutdown rejects queued and new device operations, waits for active work, and can reopen", async () => {
+  const run = createDeviceOperationQueue({ maxConcurrentDevices: 1 });
+  let releaseActive;
+  let queuedStarted = false;
+  const active = run(async () => new Promise(resolve => { releaseActive = resolve; }), { platform: "android", serial: "A" });
+  const queued = run(async () => { queuedStarted = true; }, { platform: "android", serial: "A" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.getCapacity().activeDeviceOperations, 1);
+  assert.equal(run.getCapacity().queuedDeviceOperations, 1);
+
+  run.close();
+  await assert.rejects(queued, error => error.code === "DEVICE_OPERATION_QUEUE_CLOSED" && error.statusCode === 503);
+  await assert.rejects(run(async () => "late"), error => error.code === "DEVICE_OPERATION_QUEUE_CLOSED");
+  assert.equal(queuedStarted, false);
+  assert.equal(run.getCapacity().queuedDeviceOperations, 0);
+
+  let idle = false;
+  const waiting = run.waitForIdle().then(() => { idle = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(idle, false, "active device work must be allowed to settle");
+  releaseActive();
+  await Promise.all([active, waiting]);
+  assert.equal(idle, true);
+  assert.equal(queuedStarted, false);
+
+  run.reopen();
+  assert.equal(await run(async () => "reopened"), "reopened");
+});
