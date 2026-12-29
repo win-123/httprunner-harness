@@ -221,7 +221,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
     },
-    restoreInterrupted(storedWorkflow) {
+    async restoreInterrupted(storedWorkflow) {
       if (!storedWorkflow || typeof storedWorkflow.id !== "string" || storedWorkflow.status !== "interrupted"
         || !Array.isArray(storedWorkflow.steps) || workflows.has(storedWorkflow.id)) return null;
       if (storedWorkflow.steps.some(step => !["pending", "succeeded", "verified_not_applied"].includes(step.status))) return null;
@@ -242,6 +242,9 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       workflow.currentStepId = null;
       workflow.finishedAt = null;
       workflow.error = null;
+      // Make the safe, paused recovery candidate durable before exposing it.
+      // If this write fails, the original interrupted record remains retryable.
+      await save(workflow);
       workflows.set(workflow.id, workflow);
       return snapshot(workflow);
     },
