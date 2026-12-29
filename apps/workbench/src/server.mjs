@@ -36,7 +36,7 @@ export async function resolveHrpExecutable({
       readFile(path.join(runtimeDir, "SHA256SUMS"), "utf8"),
     ]);
     const manifest = JSON.parse(manifestText);
-    const expectedHash = checksumText.trim().split(/\\s+/)[0];
+    const expectedHash = checksumText.trim().split(/\s+/)[0];
     const actualHash = crypto.createHash("sha256").update(await readFile(bundled)).digest("hex");
     if (manifest.engine !== "HttpRunner" ||
         manifest.module !== "github.com/httprunner/httprunner/v5" ||
