@@ -1416,8 +1416,15 @@ const server = http.createServer(async (req, res) => {
         .map(key => [key, url.searchParams.get(key)]).filter(([, value]) => value != null));
       try {
         const isExport = url.pathname.endsWith(".csv");
+        const activeWorkflows = uixtWorkflowManager.list();
+        const activeWorkflowIds = new Set(activeWorkflows.map(workflow => workflow.id));
+        const workflowsForAudit = [
+          ...activeWorkflows,
+          ...uixtWorkflowHistory.filter(workflow => !activeWorkflowIds.has(workflow.id)),
+        ];
         const result = queryUixtAuditRecords([...runs.values()], {
           ...params,
+          workflows: workflowsForAudit,
           limit: isExport ? 5000 : params.limit,
           offset: isExport ? 0 : params.offset,
         });
