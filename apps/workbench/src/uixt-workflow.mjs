@@ -121,7 +121,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       release();
       await waitUntilRunnable(workflow);
       if (workflow.cancelRequested) return () => {};
-      release = await acquire(device);
+      release = await acquire(device, workflow);
     }
     return release;
   }
@@ -135,7 +135,7 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       if (step.status === "succeeded") continue;
       await waitUntilRunnable(workflow);
       if (workflow.cancelRequested) break;
-      let release = await acquire(step.device);
+      let release = await acquire(step.device, workflow);
       release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
       try {
         if (workflow.cancelRequested) break;
