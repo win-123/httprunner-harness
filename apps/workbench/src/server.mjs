@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { access, readdir, realpath } from "node:fs/promises";
+import { access, readFile, readdir, realpath } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,6 +31,19 @@ export async function resolveHrpExecutable({
   const bundled = path.join(runtimeDir, binaryName);
   try {
     await access(bundled, platform === "win32" ? undefined : constants.X_OK);
+    const [manifestText, checksumText] = await Promise.all([
+      readFile(path.join(runtimeDir, "runtime.json"), "utf8"),
+      readFile(path.join(runtimeDir, "SHA256SUMS"), "utf8"),
+    ]);
+    const manifest = JSON.parse(manifestText);
+    const expectedHash = checksumText.trim().split(/\\s+/)[0];
+    const actualHash = crypto.createHash("sha256").update(await readFile(bundled)).digest("hex");
+    if (manifest.engine !== "HttpRunner" ||
+        manifest.module !== "github.com/httprunner/httprunner/v5" ||
+        manifest.sourceCommit !== "47996ed22fb19dd911e382002cceb898a2897f06" ||
+        manifest.goos !== platform || manifest.goarch !== (arch === "x64" ? "amd64" : arch) ||
+        manifest.binary !== binaryName || !/^[a-f0-9]{64}$/.test(expectedHash) ||
+        actualHash !== expectedHash) return null;
     return bundled;
   } catch {
     return null;
