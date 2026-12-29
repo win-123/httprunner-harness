@@ -46,4 +46,5 @@ contextBridge.exposeInMainWorld("httprunnerProjects", Object.freeze({
   create: name => ipcRenderer.invoke("httprunner-project:create", name),
   listRecent: () => ipcRenderer.invoke("httprunner-project:recent:list"),
   openRecent: workspace => ipcRenderer.invoke("httprunner-project:recent:open", workspace),
+  chooseInputFile: () => ipcRenderer.invoke("httprunner-project:input-file:choose"),
 }));
