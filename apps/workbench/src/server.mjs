@@ -813,6 +813,7 @@ export function summarizeRun(run) {
     ...(run.testcase ? { testcase: run.testcase } : {}),
     reports: run.reports ?? [],
     reportDiscovery: run.reportDiscovery ?? "not_applicable",
+    ...(run.sourceLocationMapping ? { sourceLocationMapping: run.sourceLocationMapping } : {}),
     durationMs: Number.isFinite(run.durationMs) ? run.durationMs : null,
     error: run.error ?? run.uixt?.error ?? null,
     ...(run.kind === "uixt" ? { uixt: run.uixt ?? null } : {}),
