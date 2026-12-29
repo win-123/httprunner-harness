@@ -117,6 +117,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout httprunner-harness smoke tests
+        uses: actions/checkout@v4
       - name: Download all platform runtimes
         uses: actions/download-artifact@v4
         with:
