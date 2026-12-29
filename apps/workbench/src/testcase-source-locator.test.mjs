@@ -50,6 +50,15 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
   assert.deepEqual(result.steps.map(step => step.line), [6, 17]);
 });
 
+test("ignores non-record coordination steps even when they have no display name", () => {
+  const result = inspectTestcaseSourceSteps(
+    "config: {}\\nteststeps:\\n  - name: health\\n    request: {}\\n  - think_time: 0.1\\n  - transaction: {name: flow, type: start}\\n  - rendezvous: {number: 1}\\n",
+    ".yaml",
+  );
+  assert.equal(result.supported, true);
+  assert.deepEqual(result.steps.map(step => step.name), ["health"]);
+});
+
 test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
   const result = inspectTestcaseSourceSteps("{}\n", ".yaml");
   assert.equal(result.valid, true);
