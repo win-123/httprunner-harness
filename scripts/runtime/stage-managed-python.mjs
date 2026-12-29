@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, chmod, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, chmod, writeFile, readFile } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { spawn } from "node:child_process";
@@ -52,6 +52,7 @@ try {
     await writeFile(path.join(destination, "runtime.json"), JSON.stringify({
       runtime: "CPython", version: artifact.version, target: artifact.target,
       archive: artifact.fileName, sha256: artifact.sha256, size: artifact.size,
+      executableSha256: crypto.createHash("sha256").update(await readFile(executable)).digest("hex"),
     }, null, 2) + "\n", { mode: 0o644 });
     console.log("Staged verified CPython", artifact.version, artifact.target, "at", executable);
   }
