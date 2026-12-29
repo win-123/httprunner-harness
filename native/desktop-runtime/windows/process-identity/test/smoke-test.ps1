@@ -187,3 +187,51 @@ try {
 finally {
   $exit259Process.Dispose()
 }
+
+
+# The persistent Job Object guard must own the child process until its stdin
+# closes. Closing the guard pipe must terminate the assigned process.
+$guardTarget = Start-Process -PassThru -FilePath "$PSHOME\\pwsh.exe" -ArgumentList @("-NoProfile", "-Command", "Start-Sleep -Seconds 60")
+$guardInfo = [System.Diagnostics.ProcessStartInfo]::new()
+$guardInfo.FileName = $helper
+$guardInfo.ArgumentList.Add("--contain-process-tree")
+$guardInfo.UseShellExecute = $false
+$guardInfo.CreateNoWindow = $true
+$guardInfo.RedirectStandardInput = $true
+$guardInfo.RedirectStandardOutput = $true
+$guard = [System.Diagnostics.Process]::Start($guardInfo)
+try {
+  $guard.StandardInput.WriteLine([string]$guardTarget.Id)
+  $guard.StandardInput.Flush()
+  $guardResponseLine = $guard.StandardOutput.ReadLine()
+  if ([string]::IsNullOrWhiteSpace($guardResponseLine)) {
+    throw "Job Object guard did not return an assignment result."
+  }
+  $guardResponse = $guardResponseLine | ConvertFrom-Json
+  if ($guardResponse.protocolVersion -ne 1 -or $guardResponse.status -ne "ASSIGNED") {
+    throw "Job Object guard could not assign the child process: $guardResponseLine"
+  }
+  $guard.StandardInput.Close()
+  if (-not $guard.WaitForExit(5000) -or $guard.ExitCode -ne 0) {
+    throw "Job Object guard did not exit cleanly after its owner pipe closed."
+  }
+  $guardTarget.Refresh()
+  if (-not $guardTarget.HasExited) {
+    if (-not $guardTarget.WaitForExit(5000)) {
+      throw "Closing the Job Object guard did not terminate its assigned process."
+    }
+  }
+  Write-Host "Windows Job Object process-tree guard smoke test passed."
+}
+finally {
+  if (-not $guard.HasExited) {
+    $guard.Kill()
+    $guard.WaitForExit()
+  }
+  if (-not $guardTarget.HasExited) {
+    $guardTarget.Kill()
+    $guardTarget.WaitForExit()
+  }
+  $guard.Dispose()
+  $guardTarget.Dispose()
+}
