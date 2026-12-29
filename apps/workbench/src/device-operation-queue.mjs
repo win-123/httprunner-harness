@@ -8,8 +8,30 @@ export function createDeviceOperationQueue({ maxConcurrentDevices = 2 } = {}) {
   const lockedDevices = new Set();
   let globalLocked = false;
   let active = 0;
+  let closed = false;
+  let shutdownError = null;
+  const idleWaiters = new Set();
+
+  function createShutdownError() {
+    const error = new Error("Device operation queue is shutting down.");
+    error.statusCode = 503;
+    error.code = "DEVICE_OPERATION_QUEUE_CLOSED";
+    error.uixtShutdownCancellation = true;
+    return error;
+  }
+
+  function notifyIdle() {
+    if (active !== 0 || queue.length !== 0) return;
+    for (const resolve of idleWaiters) resolve();
+    idleWaiters.clear();
+  }
 
   function drain() {
+    if (closed) {
+      while (queue.length) queue.shift().reject(shutdownError || createShutdownError());
+      notifyIdle();
+      return;
+    }
     for (let index = 0; index < queue.length && active < maxConcurrentDevices;) {
       const task = queue[index];
       if (globalLocked) break;
@@ -29,6 +51,7 @@ export function createDeviceOperationQueue({ maxConcurrentDevices = 2 } = {}) {
         if (task.deviceKey === "global") globalLocked = false;
         else lockedDevices.delete(task.deviceKey);
         drain();
+        notifyIdle();
       });
     }
   }
@@ -36,11 +59,27 @@ export function createDeviceOperationQueue({ maxConcurrentDevices = 2 } = {}) {
   function runDeviceOperation(operation, device = null) {
     if (typeof operation !== "function") throw new TypeError("Device operation must be a function.");
     return new Promise((resolve, reject) => {
+      if (closed) { reject(shutdownError || createShutdownError()); return; }
       queue.push({ deviceKey: deviceKey(device), operation, resolve, reject });
       drain();
     });
   }
 
+  runDeviceOperation.close = () => {
+    if (closed) return;
+    closed = true;
+    shutdownError = createShutdownError();
+    drain();
+  };
+  runDeviceOperation.reopen = () => {
+    closed = false;
+    shutdownError = null;
+    drain();
+  };
+  runDeviceOperation.waitForIdle = () => {
+    if (active === 0 && queue.length === 0) return Promise.resolve();
+    return new Promise(resolve => idleWaiters.add(resolve));
+  };
   runDeviceOperation.getCapacity = () => ({
     activeDeviceOperations: active,
     maxConcurrentDevices,
