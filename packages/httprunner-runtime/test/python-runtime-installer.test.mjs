@@ -106,6 +106,9 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
     });
     const result = await manager.initialize();
     assert.equal(result.executable, python);
+    // A packaged interpreter lives under read-only resources; subprocess cwd
+    // must instead exist under the writable per-user application data folder.
+    assert.deepEqual(await readdir(manager.runtimeDir), []);
     assert.ok(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip"));
     assert.equal(calls.some(call => call.args[0] === "-m" && call.args[1] === "pip" && call.args.includes("--index-url")), false);
     await writeFile(path.join(wheelhouse, wheelName), "tampered-wheel");
