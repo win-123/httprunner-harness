@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectTestcaseSourceSteps } from "./testcase-source-locator.mjs";
 
-test("extracts source coordinates for direct request, API, timing and coordination steps", () => {
+test("selects only request-like steps that HttpRunner writes to summary records", () => {
   const source = [
     "config:",
     "  name: smoke",
@@ -28,8 +28,9 @@ test("extracts source coordinates for direct request, API, timing and coordinati
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
   assert.equal(result.reason, null);
-  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api", "think_time", "transaction", "rendezvous"]);
-  assert.deepEqual(result.steps.map(step => step.line), [4, 8, 10, 12, 16]);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
+  assert.deepEqual(result.steps.map(step => step.line), [4, 8]);
+  assert.deepEqual(result.steps.map(step => step.index), [0, 1]);
   assert.deepEqual(result.steps.every(step => step.recordCandidate), true);
 });
 
@@ -45,8 +46,8 @@ test("uses the same source-coordinate parser for strict JSON testcase files", ()
   const result = inspectTestcaseSourceSteps(source, ".json");
   assert.equal(result.valid, true);
   assert.equal(result.supported, true);
-  assert.deepEqual(result.steps.map(step => step.kind), ["request", "think_time", "api"]);
-  assert.deepEqual(result.steps.map(step => step.line), [6, 13, 17]);
+  assert.deepEqual(result.steps.map(step => step.kind), ["request", "api"]);
+  assert.deepEqual(result.steps.map(step => step.line), [6, 17]);
 });
 
 test("accepts an empty YAML mapping as an object but not as a testcase with steps", () => {
