@@ -182,7 +182,7 @@ teststeps:
 
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
-  const normalizedPaths = requestPaths.map(value => value.replace(/\\/$/, ""));
+  const normalizedPaths = requestPaths.map(value => value.replace(/\/$/, ""));
   if (!normalizedPaths.includes("/health-yaml") || !normalizedPaths.includes("/health-json")) {
     throw new Error(`Expected both YAML and JSON cases to call their dedicated API endpoints; received: ${requestPaths.join(", ")}`);
   }
