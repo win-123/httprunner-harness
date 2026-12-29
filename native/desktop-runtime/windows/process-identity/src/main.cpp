@@ -130,7 +130,7 @@ int contain_process_tree() {
     write_response("UNKNOWN");
     return 2;
   }
-  if (!input.empty() && input.back() == '\\n') input.pop_back();
+  if (!input.empty() && input.back() == '\n') input.pop_back();
   std::uint64_t parsed_pid = 0;
   const auto result = std::from_chars(input.data(), input.data() + input.size(), parsed_pid);
   if (result.ec != std::errc{} || result.ptr != input.data() + input.size() ||
@@ -167,7 +167,7 @@ int contain_process_tree() {
     write_response("UNKNOWN");
     return 0;
   }
-  std::cout << "{\\"protocolVersion\\":1,\\"status\\":\\"ASSIGNED\\"}\\n";
+  std::cout << "{\"protocolVersion\":1,\"status\":\"ASSIGNED\"}\n";
   std::cout.flush();
   // Keep the Job Object handle alive until the supervisor closes this pipe.
   // Closing the final job handle terminates the root process and all descendants.
@@ -178,7 +178,8 @@ int contain_process_tree() {
 }
 
 int main(int argc, char** argv) {
-  if (argc == 2 && std::string_view(argv[1]) == "--contain-process-tree") return contain_process_tree();\n  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test(true);
+  if (argc == 2 && std::string_view(argv[1]) == "--contain-process-tree") return contain_process_tree();
+  if (argc == 2 && std::string_view(argv[1]) == "--self-test") return self_test(true);
   if (argc == 2 && std::string_view(argv[1]) == "--self-test-exit-259") return self_test(false);
   if (argc != 1) {
     write_response("UNKNOWN");
