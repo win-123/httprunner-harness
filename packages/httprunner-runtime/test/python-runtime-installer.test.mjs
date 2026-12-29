@@ -67,6 +67,7 @@ test("uses bundled Python and installs funppy only from the offline wheelhouse",
   await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
     product: "httprunner-harness", python: "3.11.18", target: "darwin-arm64",
     package: "funppy==0.4.3", wheelCount: 1, wheels: [wheelName],
+    wheelHashes: { [wheelName]: "f36b78f6b00e4ffc0ca0ae15c97cc8653705681563fe446176452b3464f11b33" },
   }));
   await writeFile(python, "bundled-python");
   const spawnImpl = (executable, args) => {
@@ -119,6 +120,7 @@ test("rejects offline wheelhouse metadata for a different architecture", async (
   await writeFile(path.join(wheelhouse, "wheelhouse.json"), JSON.stringify({
     product: "httprunner-harness", python: "3.11.18", target: "darwin-x64",
     package: "funppy==0.4.3", wheelCount: 1, wheels: ["funppy-0.4.3-py3-none-any.whl"],
+    wheelHashes: { "funppy-0.4.3-py3-none-any.whl": "f36b78f6b00e4ffc0ca0ae15c97cc8653705681563fe446176452b3464f11b33" },
   }));
   try {
     const manager = new PythonRuntimeManager({
