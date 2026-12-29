@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cancelUixtWorkflowsForShutdown, waitForUixtWorkflowsAfterShutdown } from "../src/uixt-shutdown.mjs";
+import { createDeviceOperationQueue } from "../src/device-operation-queue.mjs";
 
 test("shutdown cancels queued and active workflows before waiting for their in-flight steps", async () => {
   const events = [];
@@ -154,4 +155,41 @@ test("shutdown gate prevents queued device work from starting when cancellation 
   assert.equal(manager.get(first.id).status, "cancelled");
   assert.equal(manager.get(second.id).status, "cancelled");
   assert.equal(manager.getCapacity().queuedDeviceOperations, 0);
+});
+
+
+test("shutdown cancels workflow steps waiting in the shared device queue without starting them", async () => {
+  const runDeviceOperation = createDeviceOperationQueue({ maxConcurrentDevices: 1 });
+  let releaseActive;
+  let workflowDeviceActionStarted = false;
+  const active = runDeviceOperation(async () => new Promise(resolve => { releaseActive = resolve; }), { platform: "android", serial: "shared" });
+  await new Promise(resolve => setImmediate(resolve));
+  const { createUixtWorkflowManager } = await import("../src/uixt-workflow.mjs");
+  const manager = createUixtWorkflowManager({
+    executeStep: step => runDeviceOperation(async () => {
+      workflowDeviceActionStarted = true;
+      return { ok: true };
+    }, step.device),
+  });
+  const workflow = await manager.start({
+    steps: [{ id: "queued-step", toolName: "tap", device: { platform: "android", serial: "shared" } }],
+  });
+  for (let attempt = 0; attempt < 50 && runDeviceOperation.getCapacity().queuedDeviceOperations !== 1; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.equal(runDeviceOperation.getCapacity().queuedDeviceOperations, 1);
+
+  manager.beginShutdown();
+  runDeviceOperation.close();
+  const cancellation = await cancelUixtWorkflowsForShutdown(manager);
+  const waiting = waitForUixtWorkflowsAfterShutdown(manager, cancellation.workflowIds);
+  assert.deepEqual(await waiting, []);
+  assert.equal(workflowDeviceActionStarted, false);
+  assert.equal(manager.get(workflow.id).status, "cancelled");
+  assert.equal(manager.get(workflow.id).steps[0].status, "pending");
+
+  const idle = runDeviceOperation.waitForIdle();
+  releaseActive();
+  await Promise.all([active, idle]);
+  assert.equal(runDeviceOperation.getCapacity().activeDeviceOperations, 0);
 });
