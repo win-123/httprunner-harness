@@ -214,8 +214,10 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
         throw error;
       }
       const workflow = validated.workflow;
-      workflows.set(workflow.id, workflow);
+      // Do not expose or launch a workflow until its initial queued snapshot
+      // is durable. A failed first write must leave no ghost entry in memory.
       await save(workflow);
+      workflows.set(workflow.id, workflow);
       void launch(workflow).catch(error => handleRunFailure(workflow, error));
       return snapshot(workflow);
     },
