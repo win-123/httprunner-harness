@@ -64,3 +64,28 @@ test("Python-dependent operations initialize bundled Python once and share its m
   assert.equal(initialized, 1);
   assert.equal(created.length, 1);
 });
+
+
+test("builds a Windows deferred interpreter path without initializing Python", () => {
+  let initialized = 0;
+  let options;
+  const accessors = createProjectPythonEnvironmentAccessors({
+    appDataDir: "C:\\Temp\\HttpRunner Harness",
+    platform: "win32",
+    getPythonRuntimeManager: () => ({
+      initialize: async () => {
+        initialized += 1;
+        return { executable: "C:\\managed\\python.exe" };
+      },
+    }),
+    createManager: value => {
+      options = value;
+      return value;
+    },
+  });
+
+  const manager = accessors.getWithoutPythonBootstrap();
+  assert.equal(manager.pythonExecutable, "C:\\Temp\\HttpRunner Harness\\runtime\\python-runtime\\3.11.18\\python\\python.exe");
+  assert.equal(initialized, 0);
+  assert.equal(options.platform, "win32");
+});
