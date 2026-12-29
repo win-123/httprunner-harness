@@ -29,13 +29,15 @@ async function createStagedFixture(root, platform) {
 
   for (const arch of spec.node) {
     const dir = path.join(root, "build/managed-node", arch);
-    await writeExecutable(path.join(dir, executableName("node", platform)), "node-fixture");
-    await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, version: "24.22.3" });
+    const nodeBytes = "node-fixture";
+    await writeExecutable(path.join(dir, executableName("node", platform)), nodeBytes);
+    await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, version: "24.22.3", sha256: digest(nodeBytes) });
   }
   for (const arch of spec.python) {
     const dir = path.join(root, "build/managed-python", arch);
-    await writeExecutable(path.join(dir, "python", platform === "win32" ? "python.exe" : path.join("bin", "python3")), "python-fixture");
-    await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, sha256: "a".repeat(64) });
+    const pythonBytes = "python-fixture";
+    await writeExecutable(path.join(dir, "python", platform === "win32" ? "python.exe" : path.join("bin", "python3")), pythonBytes);
+    await writeJson(path.join(dir, "runtime.json"), { target: `${platform}-${arch}`, sha256: "a".repeat(64), executableSha256: digest(pythonBytes) });
   }
   for (const target of spec.wheelhouse) {
     const dir = path.join(root, "build/python-wheelhouse", target);
@@ -90,6 +92,34 @@ test("production runtime gate rejects a missing staged runtime executable", asyn
     const result = runVerifier(root, target);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /Node.js x64 executable is missing or empty/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("production runtime gate rejects a modified Node.js executable", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-staged-runtime-node-"));
+  try {
+    const target = await createStagedFixture(root, process.platform);
+    const nodePath = path.join(root, "build/managed-node/x64", executableName("node", process.platform));
+    await writeFile(nodePath, "tampered");
+    const result = runVerifier(root, target);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Node.js x64 executable SHA-256 mismatch/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("production runtime gate rejects a modified CPython executable", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "httprunner-staged-runtime-python-"));
+  try {
+    const target = await createStagedFixture(root, process.platform);
+    const pythonPath = path.join(root, "build/managed-python/x64", "python", process.platform === "win32" ? "python.exe" : path.join("bin", "python3"));
+    await writeFile(pythonPath, "tampered");
+    const result = runVerifier(root, target);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /CPython x64 executable SHA-256 mismatch/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
