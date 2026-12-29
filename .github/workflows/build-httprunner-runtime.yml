@@ -1,0 +1,119 @@
+name: Build bundled HttpRunner runtime
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'runtime.lock.json'
+      - '.github/workflows/build-httprunner-runtime.yml'
+      - 'apps/workbench/src/server.mjs'
+      - 'scripts/check-structure.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build hrp for ${{ matrix.runtime }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: darwin-arm64
+            goos: darwin
+            goarch: arm64
+            binary: hrp
+          - runtime: darwin-x64
+            goos: darwin
+            goarch: amd64
+            binary: hrp
+          - runtime: win32-x64
+            goos: windows
+            goarch: amd64
+            binary: hrp.exe
+          - runtime: linux-x64
+            goos: linux
+            goarch: amd64
+            binary: hrp
+    steps:
+      - name: Checkout httprunner-harness
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned official HttpRunner source
+        uses: actions/checkout@v4
+        with:
+          repository: httprunner/httprunner
+          ref: 47996ed22fb19dd911e382002cceb898a2897f06
+          path: upstream-httprunner
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.7'
+          cache: false
+
+      - name: Build hrp
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          BINARY: ${{ matrix.binary }}
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          set -euo pipefail
+          output="$GITHUB_WORKSPACE/resources/runtime/$RUNTIME"
+          mkdir -p "$output"
+          cd "$GITHUB_WORKSPACE/upstream-httprunner"
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$output/$BINARY" ./cmd/cli
+          cd "$GITHUB_WORKSPACE"
+          cat > "$output/runtime.json" <<EOF
+          {
+            "engine": "HttpRunner",
+            "module": "github.com/httprunner/httprunner/v5",
+            "sourceCommit": "47996ed22fb19dd911e382002cceb898a2897f06",
+            "goos": "$GOOS",
+            "goarch": "$GOARCH",
+            "binary": "$BINARY"
+          }
+          EOF
+          sha256sum "$output/$BINARY" > "$output/SHA256SUMS"
+          test -s "$output/$BINARY"
+
+      - name: Smoke test native Linux binary
+        if: matrix.runtime == 'linux-x64'
+        run: |
+          resources/runtime/linux-x64/hrp --help
+
+      - name: Upload platform runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: httprunner-runtime-${{ matrix.runtime }}
+          path: resources/runtime/${{ matrix.runtime }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    name: Verify runtime artifacts
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform runtimes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: httprunner-runtime-*
+          path: runtime-artifacts
+          merge-multiple: false
+      - name: Check expected binaries and manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          find runtime-artifacts -maxdepth 3 -type f -print
+          test -s runtime-artifacts/httprunner-runtime-darwin-arm64/hrp
+          test -s runtime-artifacts/httprunner-runtime-darwin-x64/hrp
+          test -s runtime-artifacts/httprunner-runtime-win32-x64/hrp.exe
+          test -s runtime-artifacts/httprunner-runtime-linux-x64/hrp
+          for d in runtime-artifacts/httprunner-runtime-*; do
+            test -s "$d/runtime.json"
+            test -s "$d/SHA256SUMS"
+          done
