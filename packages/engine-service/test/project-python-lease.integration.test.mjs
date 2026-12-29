@@ -97,6 +97,7 @@ test("real HttpRunner child keeps its project Python environment until process e
           return child;
         },
       },
+      requiresPythonRuntime: async () => true,
       pythonRuntimeManager: {
         async initialize() {
           return {
