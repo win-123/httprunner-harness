@@ -899,6 +899,15 @@ function validateCaseTimeout(input) {
   return value;
 }
 
+function validateLogLevel(input) {
+  if (input === undefined || input === null || input === "") return null;
+  const value = String(input).trim().toUpperCase();
+  if (!["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"].includes(value)) {
+    throw new Error("日志级别仅支持 DEBUG、INFO、WARNING、ERROR 或 CRITICAL。");
+  }
+  return value;
+}
+
 export function buildRetryRunInput(run) {
   if (!run || !run.finishedAt || !["failed", "error"].includes(run.status)) throw new Error("Only completed failed runs can be retried.");
   if ((run.retryAttempt ?? 0) >= 3) throw new Error("Retry limit reached (3 attempts per original run).");
@@ -908,6 +917,7 @@ export function buildRetryRunInput(run) {
   const valueAfter = flag => { const index = args.indexOf(flag); return index >= 0 ? args[index + 1] : undefined; };
   return {
     testcase: validateTestcasePath(args[1]),
+    logLevel: valueAfter("--log-level") || "",
     genHtmlReport: flags.has("--gen-html-report"),
     saveTests: flags.has("--save-tests"),
     continueOnFailure: flags.has("--continue-on-failure"),
@@ -924,6 +934,8 @@ export function buildRetryRunInput(run) {
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const args = ["run", testcase, "--log-json"];
+  const logLevel = validateLogLevel(input.logLevel);
+  if (logLevel) args.push("--log-level", logLevel);
   if (input.genHtmlReport === true) args.push("--gen-html-report");
   if (input.saveTests === true) args.push("--save-tests");
   if (input.continueOnFailure === true) args.push("--continue-on-failure");
