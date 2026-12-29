@@ -114,6 +114,18 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
     }
   }
 
+  async function waitUntilRunnableWithDeviceLock(workflow, release, device) {
+    while (workflow.pauseRequested && !workflow.cancelRequested) {
+      // A paused workflow must not retain a device/global lock while waiting
+      // for a user resume action; otherwise it can block unrelated workflows.
+      release();
+      await waitUntilRunnable(workflow);
+      if (workflow.cancelRequested) return () => {};
+      release = await acquire(device);
+    }
+    return release;
+  }
+
   async function run(workflow) {
     workflow.status = "running";
     workflow.startedAt ||= new Date().toISOString();
@@ -123,15 +135,17 @@ export function createUixtWorkflowManager({ executeStep, persist = async () => {
       if (step.status === "succeeded") continue;
       await waitUntilRunnable(workflow);
       if (workflow.cancelRequested) break;
-      const release = await acquire(step.device);
+      let release = await acquire(step.device);
+      release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
       try {
-        await waitUntilRunnable(workflow);
         if (workflow.cancelRequested) break;
         workflow.currentStepId = step.id;
         workflow.status = "running";
         step.status = "running";
         step.startedAt = new Date().toISOString();
         await save(workflow);
+        release = await waitUntilRunnableWithDeviceLock(workflow, release, step.device);
+        if (workflow.cancelRequested) break;
         try {
           const result = await executeStep(structuredClone(step), structuredClone(workflow));
           step.result = result == null ? null : result;
