@@ -430,3 +430,35 @@ test("MCP timeout keeps the same-device queue locked until process exit and requ
   assert.equal(queuedManualStarted, true);
   assert.equal(service.getStatus().state, "stopped");
 });
+
+
+test("rejects malformed interrupted snapshots before persistence or registration", async () => {
+  const persisted = [];
+  const manager = createUixtWorkflowManager({
+    executeStep: async () => ({ ok: true }),
+    persist: async workflow => persisted.push(workflow),
+  });
+  const validStep = { ...step("safe"), status: "pending" };
+  const invalidSnapshots = [
+    { id: "blank-id", status: "interrupted", steps: [null] },
+    { id: "missing-step-id", status: "interrupted", steps: [{ ...validStep, id: "" }] },
+    { id: "duplicate-step-id", status: "interrupted", steps: [validStep, { ...validStep }] },
+    { id: "missing-tool", status: "interrupted", steps: [{ ...validStep, toolName: "" }] },
+    { id: "invalid-arguments", status: "interrupted", steps: [{ ...validStep, arguments: [] }] },
+    { id: "invalid-device", status: "interrupted", steps: [{ ...validStep, device: { platform: "windows", serial: "x" } }] },
+    { id: "unsafe-status", status: "interrupted", steps: [{ ...validStep, status: "running" }] },
+  ];
+  for (const snapshot of invalidSnapshots) {
+    assert.equal(await manager.restoreInterrupted(snapshot), null, snapshot.id);
+    assert.equal(manager.get(snapshot.id), null);
+  }
+  assert.equal(persisted.length, 0);
+  assert.equal(await manager.restoreInterrupted({ id: "   ", status: "interrupted", steps: [validStep] }), null);
+});
+
+test("restore rejects non-object workflow and step collections without throwing", async () => {
+  const manager = createUixtWorkflowManager({ executeStep: async () => ({ ok: true }) });
+  assert.equal(await manager.restoreInterrupted(null), null);
+  assert.equal(await manager.restoreInterrupted({ id: "bad-steps", status: "interrupted", steps: {} }), null);
+  assert.equal(await manager.restoreInterrupted({ id: "bad-workflow", status: "interrupted", steps: "not-an-array" }), null);
+});
