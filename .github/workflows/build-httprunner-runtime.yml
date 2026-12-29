@@ -154,6 +154,9 @@ jobs:
             mkdir -p "desktop-resources/runtime/$target"
             cp -a "runtime-artifacts/httprunner-runtime-$target/." "desktop-resources/runtime/$target/"
           done
+          chmod +x desktop-resources/runtime/darwin-arm64/hrp
+          chmod +x desktop-resources/runtime/darwin-x64/hrp
+          chmod +x desktop-resources/runtime/linux-x64/hrp
           find desktop-resources -maxdepth 4 -type f -print
       - name: Publish ready-to-stage desktop runtime resources
         uses: actions/upload-artifact@v4
