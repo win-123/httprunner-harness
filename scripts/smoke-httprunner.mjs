@@ -3,12 +3,18 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const executable = process.argv[2];
 if (!executable) throw new Error("Usage: node scripts/smoke-httprunner.mjs <hrp-binary>");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const workbenchEntry = path.join(repoRoot, "apps/workbench/src/server.mjs");
+const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-smoke-"));
 
 let requests = 0;
-const server = http.createServer((req, res) => {
+let app;
+let appOutput = "";
+const apiServer = http.createServer((req, res) => {
   if (req.url !== "/health") {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
@@ -18,14 +24,92 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ status: "ok" }));
 });
 
-const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-smoke-"));
+async function reservePort() {
+  const probe = http.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  return port;
+}
+
+async function waitForWorkbench(url) {
+  const deadline = Date.now() + 30000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return await response.json();
+      lastError = new Error(`Workbench returned HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\\n${appOutput}`);
+}
+
+async function runThroughWorkbench(baseURL, testcase) {
+  const started = await fetch(`${baseURL}/api/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      testcase,
+      genHtmlReport: false,
+      saveTests: false,
+      continueOnFailure: false,
+      httpStat: false
+    })
+  });
+  const payload = await started.json();
+  if (!started.ok) throw new Error(`Workbench rejected ${testcase}: ${payload.error || started.status}`);
+
+  const stream = await fetch(`${baseURL}/api/runs/${payload.id}/events`);
+  if (!stream.ok || !stream.body) throw new Error(`Cannot subscribe to ${testcase} run events`);
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events = [];
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const next = await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`Timed out waiting for ${testcase}`)), Math.max(1, deadline - Date.now())))
+    ]);
+    if (next.done) break;
+    buffer += decoder.decode(next.value, { stream: true });
+    let boundary;
+    while ((boundary = buffer.indexOf("\\n\\n")) >= 0) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const line = frame.split("\\n").find(value => value.startsWith("data: "));
+      if (!line) continue;
+      const event = JSON.parse(line.slice(6));
+      events.push(event);
+      if (event.type === "complete") {
+        await reader.cancel();
+        if (event.status !== "succeeded" || event.exitCode !== 0) {
+          const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+          throw new Error(`Workbench run failed for ${testcase}: ${event.status} / ${event.exitCode}\\n${logs}\\n${appOutput}`);
+        }
+        console.log(`PASS Workbench executed ${testcase} (exit 0)`);
+        return;
+      }
+    }
+  }
+  const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+  throw new Error(`Workbench stream ended before completion for ${testcase}\\n${logs}\\n${appOutput}`);
+}
+
 try {
   await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
+    apiServer.once("error", reject);
+    apiServer.listen(0, "127.0.0.1", resolve);
   });
-  const address = server.address();
-  const baseURL = `http://127.0.0.1:${address.port}`;
+  const apiPort = apiServer.address().port;
+  const baseURL = `http://127.0.0.1:${apiPort}`;
   const yaml = `config:
   name: local API YAML smoke
   base_url: ${baseURL}
@@ -53,41 +137,45 @@ teststeps:
       ]
     }]
   };
-  const cases = [
-    ["smoke.yaml", yaml],
-    ["smoke.json", JSON.stringify(json, null, 2)]
-  ];
+  await writeFile(path.join(workspace, "smoke.yaml"), yaml);
+  await writeFile(path.join(workspace, "smoke.json"), JSON.stringify(json, null, 2));
 
-  for (const [filename, content] of cases) {
-    const testcase = path.join(workspace, filename);
-    await writeFile(testcase, content);
-    const result = await new Promise((resolve, reject) => {
-      const child = spawn(executable, ["run", testcase, "--log-json"], {
-        cwd: workspace,
-        env: { ...process.env, NO_COLOR: "1" },
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"]
-      });
-      let output = "";
-      const timer = setTimeout(() => {
-        child.kill("SIGKILL");
-        reject(new Error(`HttpRunner timed out running ${filename}`));
-      }, 30000);
-      child.stdout.on("data", chunk => output += chunk.toString());
-      child.stderr.on("data", chunk => output += chunk.toString());
-      child.on("error", error => { clearTimeout(timer); reject(error); });
-      child.on("close", code => { clearTimeout(timer); resolve({ code, output }); });
-    });
-    if (result.code !== 0) {
-      throw new Error(`HttpRunner failed ${filename} (exit ${result.code}):\\n${result.output}`);
-    }
-    console.log(`PASS ${filename}: ${result.output.slice(-1200)}`);
+  const port = await reservePort();
+  const workbenchURL = `http://127.0.0.1:${port}`;
+  app = spawn(process.execPath, [workbenchEntry], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      HTTPRUNNER_HARNESS_PORT: String(port),
+      HTTPRUNNER_HARNESS_WORKSPACE: workspace,
+      HRP_BIN: executable,
+      NO_COLOR: "1"
+    },
+    shell: false,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  app.stdout.on("data", chunk => appOutput += chunk.toString());
+  app.stderr.on("data", chunk => appOutput += chunk.toString());
+
+  const status = await waitForWorkbench(`${workbenchURL}/api/status`);
+  if (!status.hrp?.available) throw new Error(`Workbench reports hrp unavailable: ${status.hrp?.message || "unknown"}\\n${appOutput}`);
+  if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json")) {
+    throw new Error("Workbench did not discover both YAML and JSON smoke cases");
   }
 
+  await runThroughWorkbench(workbenchURL, "smoke.yaml");
+  await runThroughWorkbench(workbenchURL, "smoke.json");
   if (requests !== 2) throw new Error(`Expected 2 local API requests, received ${requests}`);
-  console.log("PASS HttpRunner Go runtime executed both YAML and JSON API testcases against a local HTTP server.");
+  console.log("PASS end-to-end Workbench -> bundled Go hrp -> local API -> streamed completion for YAML and JSON.");
 } finally {
-  await new Promise(resolve => server.close(resolve));
+  if (app && app.exitCode === null) {
+    app.kill("SIGTERM");
+    await new Promise(resolve => {
+      const timer = setTimeout(() => { app.kill("SIGKILL"); resolve(); }, 3000);
+      app.once("exit", () => { clearTimeout(timer); resolve(); });
+    });
+  }
+  await new Promise(resolve => apiServer.close(resolve));
   await rm(workspace, { recursive: true, force: true });
 }
