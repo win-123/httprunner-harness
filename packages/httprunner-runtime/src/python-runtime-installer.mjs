@@ -211,7 +211,8 @@ export class PythonRuntimeManager {
       } catch (error) {
         throw new Error(`Bundled CPython runtime metadata or executable is missing at ${this.bundledRuntimeDir}.`, { cause: error });
       }
-      if (!executableInfo.isFile() || executableInfo.isSymbolicLink() ||
+      if (!runtimeMetadata || typeof runtimeMetadata !== "object" || Array.isArray(runtimeMetadata) ||
+          !executableInfo.isFile() || executableInfo.isSymbolicLink() ||
           runtimeMetadata.runtime !== "CPython" ||
           runtimeMetadata.version !== artifact.version ||
           runtimeMetadata.target !== this.bundledRuntimeTarget ||
