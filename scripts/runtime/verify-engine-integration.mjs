@@ -3175,7 +3175,7 @@ teststeps:
 
   const invalidCurlPath = path.join(workspace, "invalid-curl-command.curl");
   const invalidCurlOutput = path.join(workspace, "invalid-curl-command_test.yaml");
-  await writeFile(invalidCurlPath, "this is not a valid cURL command\\n");
+  await writeFile(invalidCurlPath, "this is not a valid cURL command\n");
   let invalidCurlOutputText = "";
   const invalidCurlConversion = await engine.executeCommand("convert", [
     "--from-curl", "--to-yaml", "--output-dir", workspace, invalidCurlPath,
