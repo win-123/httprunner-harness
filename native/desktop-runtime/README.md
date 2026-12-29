@@ -1,6 +1,6 @@
 # Native desktop runtime
 
-OS-specific implementations will live here behind `@aidos/contracts`.
+OS-specific implementations will live here behind `@httprunner-harness/contracts`.
 
 ```text
 native/desktop-runtime/
