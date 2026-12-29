@@ -1814,7 +1814,7 @@ if (agentPanel && window.httprunnerAgent) {
     {id:"uixt",label:"UI 自动化",description:"管理设备、调用 UIXT 工具、编排操作，并查看截图、审计和恢复诊断。"},
     {id:"python",label:"Python 环境",description:"检查项目依赖，并管理隔离的 Python 执行环境。"},
     {id:"workspace",label:"文件与报告",description:"浏览项目文件，查看执行历史、关联报告与质量数据。"},
-    {id:"plugins",label:"插件管理",description:"查看内置集成插件的兼容性、能力范围和启停状态。"}
+    {id:"plugins",label:"插件管理",description:"查看内置集成插件的兼容性、能力范围和启停状态。",sidebarOnly:true}
   ];
   const tabs=document.createElement("nav");
   tabs.className="workspace-tabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","工作台功能区");
@@ -1830,13 +1830,15 @@ if (agentPanel && window.httprunnerAgent) {
     description.append(heading,document.createTextNode(item.description));
     panel.append(description);
     panels.set(item.id,panel);
-    const button=document.createElement("button");
-    button.type="button";button.className="workspace-tab";button.id="workspace-tab-"+item.id;button.textContent=item.label;
-    button.setAttribute("role","tab");button.setAttribute("aria-controls",panel.id);
-    button.setAttribute("aria-selected","false");button.setAttribute("aria-label",item.label);button.tabIndex=-1;
-    panel.setAttribute("aria-labelledby",button.id);
-    button.addEventListener("click",()=>activate(item.id));
-    tabs.append(button);item.button=button;
+    if(!item.sidebarOnly){
+      const button=document.createElement("button");
+      button.type="button";button.className="workspace-tab";button.id="workspace-tab-"+item.id;button.textContent=item.label;
+      button.setAttribute("role","tab");button.setAttribute("aria-controls",panel.id);
+      button.setAttribute("aria-selected","false");button.setAttribute("aria-label",item.label);button.tabIndex=-1;
+      panel.setAttribute("aria-labelledby",button.id);
+      button.addEventListener("click",()=>activate(item.id));
+      tabs.append(button);item.button=button;
+    }
   }
   const pluginPanel=panels.get("plugins");
   pluginPanel.innerHTML=`
@@ -2340,10 +2342,12 @@ if (agentPanel && window.httprunnerAgent) {
   function activate(id){
     for(const item of definitions){
       const selected=item.id===id;
-      item.button.setAttribute("aria-selected",String(selected));
-      item.button.tabIndex=selected?0:-1;
+      if(item.button){
+        item.button.setAttribute("aria-selected",String(selected));
+        item.button.tabIndex=selected?0:-1;
+        if(selected)item.button.scrollIntoView?.({block:"nearest",inline:"nearest"});
+      }
       panels.get(item.id).hidden=!selected;
-      if(selected)item.button.scrollIntoView?.({block:"nearest",inline:"nearest"});
     }
     try{sessionStorage.setItem("httprunner-workbench-tab",id)}catch{}
     for(const shortcut of document.querySelectorAll("[data-workbench-target]")){
@@ -2380,13 +2384,29 @@ if (agentPanel && window.httprunnerAgent) {
   tabs.addEventListener("keydown",event=>{
     if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
     event.preventDefault();
-    const current=definitions.findIndex(item=>item.button===document.activeElement);
-    const next=event.key==="Home"?0:event.key==="End"?definitions.length-1:
-      (current+(event.key==="ArrowRight"?1:-1)+definitions.length)%definitions.length;
-    definitions[next].button.focus();activate(definitions[next].id);
+    const navigable=definitions.filter(item=>item.button);
+    const current=navigable.findIndex(item=>item.button===document.activeElement);
+    const next=event.key==="Home"?0:event.key==="End"?navigable.length-1:
+      (current+(event.key==="ArrowRight"?1:-1)+navigable.length)%navigable.length;
+    navigable[next].button.focus();activate(navigable[next].id);
   });
   let initial="execute";
   try{const saved=sessionStorage.getItem("httprunner-workbench-tab");if(definitions.some(item=>item.id===saved))initial=saved}catch{}
   activate(initial);
+  const shell=document.querySelector(".shell");
+  const railToggle=document.getElementById("railToggle");
+  const setRailCollapsed=collapsed=>{
+    shell.classList.toggle("rail-collapsed",collapsed);
+    railToggle.textContent=collapsed?"›":"‹";
+    railToggle.setAttribute("aria-expanded",String(!collapsed));
+    railToggle.setAttribute("aria-label",collapsed?"展开左侧导航栏":"收起左侧导航栏");
+    railToggle.title=collapsed?"展开左侧导航栏":"收起左侧导航栏";
+    try{sessionStorage.setItem("httprunner-workbench-rail-collapsed",String(collapsed))}catch{}
+    if(browserAvailable)scheduleBrowserBounds();
+  };
+  let railCollapsed=false;
+  try{railCollapsed=sessionStorage.getItem("httprunner-workbench-rail-collapsed")==="true"}catch{}
+  setRailCollapsed(railCollapsed);
+  railToggle.addEventListener("click",()=>setRailCollapsed(!shell.classList.contains("rail-collapsed")));
 })();
 
