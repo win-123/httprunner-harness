@@ -1,5 +1,4 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from "electron";
-import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -7,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let windowRef;
-let workbench;
+let workbenchServer;
+let workbenchModuleCounter = 0;
 let workspace = path.join(app.getPath("documents"), "httprunner-harness");
 let port = 4317;
 let stopping = false;
@@ -40,35 +40,33 @@ async function reservePort() {
 }
 
 async function stopWorkbench() {
-  if (!workbench || workbench.killed) return;
-  const child = workbench;
-  workbench = null;
+  if (!workbenchServer) return;
+  const server = workbenchServer;
+  workbenchServer = null;
   await new Promise(resolve => {
-    const timer = setTimeout(() => { child.kill(); resolve(); }, 2500);
-    child.once("exit", () => { clearTimeout(timer); resolve(); });
-    child.kill("SIGTERM");
+    try {
+      server.close(resolve);
+      server.closeAllConnections?.();
+    } catch {
+      resolve();
+    }
   });
 }
 
 async function startWorkbench() {
   await mkdir(workspace, { recursive: true });
   port = await reservePort();
+  process.env.HTTPRUNNER_HARNESS_PORT = String(port);
+  process.env.HTTPRUNNER_HARNESS_WORKSPACE = workspace;
+  process.env.APP_RESOURCES_DIR = process.resourcesPath;
   const entry = path.join(app.getAppPath(), "apps/workbench/src/server.mjs");
-  workbench = spawn(process.execPath, [entry], {
-    cwd: workspace,
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      HTTPRUNNER_HARNESS_PORT: String(port),
-      HTTPRUNNER_HARNESS_WORKSPACE: workspace,
-      APP_RESOURCES_DIR: process.resourcesPath
-    },
-    stdio: "ignore",
-    windowsHide: true
-  });
-  workbench.once("error", error => dialog.showErrorBox("工作台启动失败", error.message));
-  workbench.once("exit", (code, signal) => {
-    if (!stopping && code !== 0) console.error("Workbench exited", { code, signal });
+  const moduleUrl = `${pathToFileURL(entry).href}?desktopInstance=${++workbenchModuleCounter}`;
+  const { listen } = await import(moduleUrl);
+  workbenchServer = listen();
+  await new Promise((resolve, reject) => {
+    if (workbenchServer.listening) return resolve();
+    workbenchServer.once("listening", resolve);
+    workbenchServer.once("error", reject);
   });
   const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
