@@ -47,6 +47,8 @@ jobs:
         run: |
           npm test
           npm run check
+          node --check apps/desktop/main.mjs
+          node --check apps/desktop/preload.cjs
       - name: Package desktop application
         run: npm run desktop:dist -- ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
