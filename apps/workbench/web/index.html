@@ -49,7 +49,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <label class="check"><input id="continue" type="checkbox"> 失败后继续</label>
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
 </div>
-<div class="actions"><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
+<div class="actions"><button class="secondary" id="workspace">选择工作目录</button><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div>
 </section>
 <section class="card">
@@ -100,6 +100,14 @@ $("stop").onclick=async()=>{
   if(!active)return;
   try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
 };
-$("refresh").onclick=refresh;refresh();
+$("refresh").onclick=refresh;
+if (window.desktopBridge) {
+  $("workspace").hidden = false;
+  $("workspace").onclick = async () => {
+    try { await window.desktopBridge.chooseWorkspace(); await refresh(); }
+    catch (e) { $("hint").textContent = "切换工作目录失败：" + e.message; }
+  };
+} else { $("workspace").hidden = true; }
+refresh();
 </script>
 </body></html>
