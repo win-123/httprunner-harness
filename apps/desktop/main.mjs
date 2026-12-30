@@ -8,7 +8,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 let windowRef;
 let workbenchServer;
 let workbenchModuleCounter = 0;
-let workspace = path.join(app.getPath("documents"), "httprunner-harness");
+let workspace = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "httprunner-harness"));
 let port = 4317;
 let stopping = false;
 
@@ -55,7 +55,7 @@ async function stopWorkbench() {
 
 async function startWorkbench() {
   await mkdir(workspace, { recursive: true });
-  port = await reservePort();
+  port = Number(process.env.HTTPRUNNER_HARNESS_PORT) || await reservePort();
   process.env.HTTPRUNNER_HARNESS_PORT = String(port);
   process.env.HTTPRUNNER_HARNESS_WORKSPACE = workspace;
   process.env.APP_RESOURCES_DIR = process.resourcesPath;
