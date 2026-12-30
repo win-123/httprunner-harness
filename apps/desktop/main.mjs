@@ -101,7 +101,16 @@ function createWindow() {
       sandbox: true
     }
   });
-  windowRef.loadURL(`http://127.0.0.1:${port}`);
+  const appOrigin = `http://127.0.0.1:${port}`;
+  windowRef.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  windowRef.webContents.on("will-navigate", (event, target) => {
+    try {
+      if (new URL(target).origin !== appOrigin) event.preventDefault();
+    } catch {
+      event.preventDefault();
+    }
+  });
+  windowRef.loadURL(appOrigin);
   windowRef.on("closed", () => { windowRef = null; });
 }
 
