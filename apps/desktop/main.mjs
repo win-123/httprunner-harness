@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { configureWorkbench, listen as listenWorkbench } from "../workbench/src/server.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let windowRef;
