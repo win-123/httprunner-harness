@@ -29,12 +29,18 @@ const child = spawn(appBinary, [], {
     HTTPRUNNER_HARNESS_WORKSPACE: workspace,
     ELECTRON_DISABLE_GPU: "1"
   },
-  stdio: "ignore",
+  stdio: ["ignore", "pipe", "pipe"],
   windowsHide: true,
   detached: process.platform !== "win32"
 });
 let exited = false;
-child.once("exit", () => { exited = true; });
+let exitCode = null;
+let exitSignal = null;
+const output = [];
+child.stdout.on("data", chunk => output.push(chunk.toString("utf8")));
+child.stderr.on("data", chunk => output.push(chunk.toString("utf8")));
+child.once("error", error => { exited = true; output.push(error.stack || error.message); });
+child.once("exit", (code, signal) => { exited = true; exitCode = code; exitSignal = signal; });
 
 try {
   const deadline = Date.now() + 30000;
@@ -49,7 +55,7 @@ try {
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  assert.ok(status, "packaged desktop app did not start its local Workbench API");
+  assert.ok(status, `packaged desktop app did not start its local Workbench API; exit=${exitCode}/${exitSignal}; output=${output.join("").slice(-5000)}`);
   assert.equal(status.hrp.available, true, status.hrp.message || "bundled hrp is unavailable");
   assert.equal(status.hrp.bundled, true);
   assert.equal(path.resolve(status.workspace), path.resolve(workspace));
