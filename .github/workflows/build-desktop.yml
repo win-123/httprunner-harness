@@ -1,36 +1,36 @@
 name: Build httprunner-harness desktop installers
 
 on:
-  workflow_dispatch:
-  push:
-    paths:
-      - 'apps/desktop/**'
-      - 'apps/workbench/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/build-desktop.yml'
+  workflow_run:
+    workflows: ["Build bundled HttpRunner runtime"]
+    types: [completed]
+    branches: [main]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   package:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-14
             runtime: darwin-arm64
-            target: mac-arm64
+            args: "--mac dmg zip --arm64"
           - os: macos-13
             runtime: darwin-x64
-            target: mac-x64
+            args: "--mac dmg zip --x64"
           - os: windows-latest
             runtime: win32-x64
-            target: win
+            args: "--win nsis --x64"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -41,7 +41,7 @@ jobs:
           path: desktop-resources
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.run_id }}
+          run-id: ${{ github.event.workflow_run.id }}
       - name: Install dependencies
         run: npm install
       - name: Validate source
@@ -49,7 +49,7 @@ jobs:
           npm test
           npm run check
       - name: Package desktop application
-        run: npm run desktop:dist -- --${{ matrix.target }}
+        run: npm run desktop:dist -- ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
           name: httprunner-harness-${{ matrix.runtime }}-installer
