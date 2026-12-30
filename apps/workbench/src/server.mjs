@@ -83,9 +83,12 @@ async function readJson(req, limit = 32 * 1024) {
 
 export function validateTestcasePath(input) {
   if (typeof input !== "string" || !input.trim()) throw new Error("Choose a testcase file.");
-  if (input.includes("\0") || path.isAbsolute(input)) throw new Error("Use a relative testcase path inside the workspace.");
-  const normalized = path.normalize(input);
-  if (normalized === ".." || normalized.startsWith(`..${path.sep}`)) throw new Error("Path escapes the workspace.");
+  const portable = input.replace(/\\/g, "/");
+  if (input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(portable)) {
+    throw new Error("Use a relative testcase path inside the workspace.");
+  }
+  const normalized = path.posix.normalize(portable);
+  if (normalized === ".." || normalized.startsWith("../")) throw new Error("Path escapes the workspace.");
   if (![".yaml", ".yml", ".json"].includes(path.extname(normalized).toLowerCase())) {
     throw new Error("Only YAML and JSON HttpRunner testcase files can be run from this workspace.");
   }
