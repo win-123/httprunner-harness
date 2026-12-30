@@ -122,7 +122,7 @@ teststeps:
   - name: health endpoint
     request:
       method: GET
-      url: /health
+      url: /health-yaml
     validate:
       - check: status_code
         assert: equals
