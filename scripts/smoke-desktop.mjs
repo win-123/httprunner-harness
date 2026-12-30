@@ -160,7 +160,7 @@ teststeps:
 
   await runCase(baseURL, "smoke.yaml");
   await runCase(baseURL, "smoke.json");
-  const normalizedFixturePaths = fixturePaths.map(value => value.replace(/\\/$/, ""));
+  const normalizedFixturePaths = fixturePaths.map(value => value.replace(/\/$/, ""));
   assert.ok(normalizedFixturePaths.includes("/health-yaml") && normalizedFixturePaths.includes("/health-json"),
     `both packaged testcases must call their dedicated API endpoints; received: ${fixturePaths.join(", ")}`);
   process.stdout.write(`PASS packaged ${process.platform}-${process.arch} desktop startup and bundled hrp ${status.hrp.version}\n`);
