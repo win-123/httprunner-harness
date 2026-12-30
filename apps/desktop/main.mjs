@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let windowRef;
 let workbenchServer;
-let workbenchModuleCounter = 0;
 let workspace = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || path.join(app.getPath("documents"), "httprunner-harness"));
 let port = 4317;
 let stopping = false;
@@ -59,10 +58,8 @@ async function startWorkbench() {
   process.env.HTTPRUNNER_HARNESS_PORT = String(port);
   process.env.HTTPRUNNER_HARNESS_WORKSPACE = workspace;
   process.env.APP_RESOURCES_DIR = process.resourcesPath;
-  const entry = path.join(app.getAppPath(), "apps/workbench/src/server.mjs");
-  const moduleUrl = `${pathToFileURL(entry).href}?desktopInstance=${++workbenchModuleCounter}`;
-  const { listen } = await import(moduleUrl);
-  workbenchServer = listen();
+  configureWorkbench({ port, workspace });
+  workbenchServer = listenWorkbench();
   await new Promise((resolve, reject) => {
     if (workbenchServer.listening) return resolve();
     workbenchServer.once("listening", resolve);
@@ -130,6 +127,7 @@ app.whenReady().then(async () => {
     ]));
     createWindow();
   } catch (error) {
+    console.error("httprunner-harness desktop startup failed", error);
     dialog.showErrorBox("httprunner-harness 启动失败", error.message);
     app.quit();
   }
