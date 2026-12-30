@@ -95,7 +95,7 @@ function createWindow() {
     minHeight: 620,
     title: "httprunner-harness",
     webPreferences: {
-      preload: path.join(HERE, "preload.mjs"),
+      preload: path.join(HERE, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -128,6 +128,13 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on("before-quit", () => { stopping = true; void stopWorkbench(); });
+let quitting = false;
+app.on("before-quit", event => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  stopping = true;
+  void stopWorkbench().finally(() => app.exit(0));
+});
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0 && port) createWindow(); });
