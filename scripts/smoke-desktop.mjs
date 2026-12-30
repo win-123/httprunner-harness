@@ -70,7 +70,7 @@ const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-harness-deskt
 const port = await reservePort();
 const fixturePaths = [];
 const fixture = http.createServer((req, res) => {
-  if (!["/health-yaml", "/health-json"].includes(req.url)) {
+  if (!["/health-yaml", "/health-yaml/", "/health-json", "/health-json/"].includes(req.url)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
@@ -160,7 +160,8 @@ teststeps:
 
   await runCase(baseURL, "smoke.yaml");
   await runCase(baseURL, "smoke.json");
-  assert.ok(fixturePaths.includes("/health-yaml") && fixturePaths.includes("/health-json"),
+  const normalizedFixturePaths = fixturePaths.map(value => value.replace(/\\/$/, ""));
+  assert.ok(normalizedFixturePaths.includes("/health-yaml") && normalizedFixturePaths.includes("/health-json"),
     `both packaged testcases must call their dedicated API endpoints; received: ${fixturePaths.join(", ")}`);
   process.stdout.write(`PASS packaged ${process.platform}-${process.arch} desktop startup and bundled hrp ${status.hrp.version}\n`);
 } finally {
