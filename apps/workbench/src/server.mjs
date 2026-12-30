@@ -8,9 +8,9 @@ import crypto from "node:crypto";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
-const PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
+let PORT = Number(process.env.HTTPRUNNER_HARNESS_PORT || 4317);
 const HOST = "127.0.0.1";
-const WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
+let WORKSPACE = path.resolve(process.env.HTTPRUNNER_HARNESS_WORKSPACE || process.cwd());
 // Packaged builds ship HttpRunner inside application resources. HRP_BIN is an
 // explicit development override; do not silently depend on a global PATH install.
 const RESOURCE_ROOT = process.resourcesPath || process.env.APP_RESOURCES_DIR || path.resolve(HERE, "../../../resources");
@@ -254,6 +254,12 @@ const server = http.createServer(async (req, res) => {
     return json(res, 400, { error: error.message || "Request failed." });
   }
 });
+
+export function configureWorkbench({ port, workspace } = {}) {
+  if (server.listening) throw new Error("Stop the Workbench server before reconfiguring it.");
+  if (port !== undefined) PORT = Number(port);
+  if (workspace) WORKSPACE = path.resolve(workspace);
+}
 
 export function listen() {
   server.listen(PORT, HOST, () => {
