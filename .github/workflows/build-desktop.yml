@@ -41,6 +41,12 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
+      - name: Restore and verify macOS HttpRunner executable permissions
+        if: runner.os == 'macOS'
+        run: |
+          runtime_dir="desktop-resources/runtime/${{ matrix.runtime }}"
+          chmod 755 "$runtime_dir/hrp"
+          (cd "$runtime_dir" && shasum -a 256 -c SHA256SUMS)
       - name: Install dependencies
         run: npm install
       - name: Validate source
