@@ -1,0 +1,62 @@
+name: Build httprunner-harness desktop installers
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/workbench/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-desktop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            runtime: darwin-arm64
+            target: mac-arm64
+          - os: macos-13
+            runtime: darwin-x64
+            target: mac-x64
+          - os: windows-latest
+            runtime: win32-x64
+            target: win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: httprunner-runtime-resources
+          path: desktop-resources
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+      - name: Install dependencies
+        run: npm install
+      - name: Validate source
+        run: |
+          npm test
+          npm run check
+      - name: Package desktop application
+        run: npm run desktop:dist -- --${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: httprunner-harness-${{ matrix.runtime }}-installer
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 14
