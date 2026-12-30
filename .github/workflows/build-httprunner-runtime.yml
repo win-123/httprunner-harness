@@ -6,6 +6,7 @@ on:
     paths:
       - 'runtime.lock.json'
       - '.github/workflows/build-httprunner-runtime.yml'
+      - '.github/workflows/build-desktop.yml'
       - 'apps/workbench/src/server.mjs'
       - 'scripts/check-structure.mjs'
       - 'scripts/smoke-httprunner.mjs'
