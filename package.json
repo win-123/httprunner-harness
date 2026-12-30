@@ -30,7 +30,8 @@
       "output": "release"
     },
     "files": [
-      "apps/desktop/**/*",
+      "apps/desktop/main.mjs",
+      "apps/desktop/preload.cjs",
       "apps/workbench/**/*",
       "package.json"
     ],
