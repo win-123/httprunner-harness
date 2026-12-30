@@ -20,7 +20,7 @@ jobs:
           - os: macos-14
             runtime: darwin-arm64
             args: "--mac dmg zip --arm64"
-          - os: macos-13
+          - os: macos-15-intel
             runtime: darwin-x64
             args: "--mac dmg zip --x64"
           - os: windows-latest
@@ -34,7 +34,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
       - uses: actions/download-artifact@v4
         with:
           name: httprunner-runtime-resources
