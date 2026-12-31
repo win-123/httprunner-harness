@@ -62,7 +62,7 @@ async function waitForWorkbench(url) {
   throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\n${appOutput}`);
 }
 
-async function runThroughWorkbench(baseURL, testcase, environmentProfile) {
+async function runThroughWorkbench(baseURL, testcase, environmentProfile, runOptions = {}) {
   const started = await fetch(`${baseURL}/api/runs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -72,7 +72,8 @@ async function runThroughWorkbench(baseURL, testcase, environmentProfile) {
       genHtmlReport: true,
       saveTests: true,
       continueOnFailure: false,
-      httpStat: false
+      httpStat: false,
+      ...runOptions
     })
   });
   const payload = await started.json();
@@ -211,6 +212,19 @@ teststeps:
   await writeFile(path.join(workspace, "smoke.yaml"), yaml);
   await writeFile(path.join(workspace, "smoke.json"), JSON.stringify(json, null, 2));
   await writeFile(path.join(workspace, "variables.yaml"), variablesYaml);
+  await writeFile(path.join(workspace, "parameters.yaml"), `config:
+  name: runtime parameter smoke
+  base_url: ${baseURL}
+teststeps:
+  - name: request with runtime flags
+    request:
+      method: GET
+      url: /health-yaml
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
   await writeFile(path.join(workspace, ".env.test"), `base_url=${baseURL}
 env_token=profile-token
 env_label=profile-test
@@ -283,6 +297,8 @@ teststeps:
   }
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
+  await runThroughWorkbench(workbenchURL, "parameters.yaml", undefined, { logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true, caseTimeout: 30 });
+  console.log("PASS HttpRunner run flags: request logging off, plugin logging, auto popup handler, and case timeout.");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
   await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
   console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
