@@ -49,7 +49,8 @@ async function collectArtifacts(runDir, relative = "", depth = 0, output = []) {
   let entries = [];
   try { entries = await readdir(path.join(runDir, relative), { withFileTypes: true }); } catch { return output; }
   for (const entry of entries) {
-    if (output.length >= MAX_ARTIFACTS_PER_RUN || entry.name.startsWith(".")) break;
+    if (output.length >= MAX_ARTIFACTS_PER_RUN) break;
+    if (entry.name.startsWith(".")) continue;
     const rel = relative ? relative + "/" + entry.name : entry.name;
     if (entry.isSymbolicLink()) continue;
     if (entry.isDirectory()) {
