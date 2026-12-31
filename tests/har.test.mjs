@@ -55,3 +55,16 @@ test("Workbench HAR browser script has valid JavaScript syntax", async () => {
   assert.ok(scripts.length > 0, "expected a Workbench script block");
   for (const script of scripts) new vm.Script(script);
 });
+
+test("does not silently discard multipart or binary request bodies", () => {
+  const multipart = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/upload",postData:{mimeType:"multipart/form-data",params:[{name:"file",value:"x"}]}}}]}};
+  const binary = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/blob",postData:{mimeType:"application/octet-stream",text:"AAECAw=="}}}]}};
+  assert.throws(() => buildHarTestcase(multipart, [0]), /multipart-form-data/);
+  assert.throws(() => buildHarTestcase(binary, [0]), /binary body/);
+});
+
+test("preserves url-encoded form parameters", () => {
+  const form = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/form",postData:{mimeType:"application/x-www-form-urlencoded",params:[{name:"q",value:"hello world"},{name:"tag",value:"one"},{name:"tag",value:"two"}]}}}]}};
+  const result = buildHarTestcase(form,[0]);
+  assert.equal(result.testcase.teststeps[0].request.data,"q=hello+world&tag=one&tag=two");
+});

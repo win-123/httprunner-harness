@@ -63,13 +63,29 @@ export function buildHarTestcase(document, selectedIndices, { format = "yaml", n
     const req = { method: String(request.method || "GET").toUpperCase(), url: request.url };
     if (Object.keys(headers).length) req.headers = headers;
     const postData = request.postData;
-    if (postData && typeof postData.text === "string" && postData.text.length) {
+    if (postData) {
       const mime = String(postData.mimeType || "").toLowerCase();
-      if (mime.includes("application/json")) {
-        try { req.json = JSON.parse(postData.text); }
-        catch { req.data = postData.text; }
+      if (mime.includes("multipart/form-data")) {
+        throw new Error("Request " + (index + 1) + " uses multipart/form-data; file and boundary data cannot yet be reconstructed safely.");
+      }
+      if (/^(application\\/octet-stream|application\\/pdf|image\\/|audio\\/|video\\/)/.test(mime)) {
+        throw new Error("Request " + (index + 1) + " has a binary body that cannot yet be reconstructed safely.");
+      }
+      if (typeof postData.text === "string" && postData.text.length) {
+        if (mime.includes("application/json")) {
+          try { req.json = JSON.parse(postData.text); }
+          catch { req.data = postData.text; }
+        } else {
+          req.data = postData.text;
+        }
+      } else if (Array.isArray(postData.params) && postData.params.length) {
+        const form = new URLSearchParams();
+        for (const param of postData.params) {
+          if (param?.name != null) form.append(String(param.name), String(param.value ?? ""));
+        }
+        req.data = form.toString();
       } else {
-        req.data = postData.text;
+        throw new Error("Request " + (index + 1) + " has a body without usable text content.");
       }
     }
     return {
@@ -78,7 +94,7 @@ export function buildHarTestcase(document, selectedIndices, { format = "yaml", n
     };
   });
   const testcase = {
-    config: { name, base_url: "" },
+    config: { name },
     teststeps: steps
   };
   // JSON is a valid YAML 1.2 document, so this dependency-free representation
