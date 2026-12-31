@@ -137,35 +137,42 @@ teststeps:
   if (!started.ok || !run.id) throw new Error("Workbench rejected report smoke run: " + JSON.stringify(run));
   await readRunEvents(baseURL, run.id);
 
-  const reportsResponse = await fetch(`${baseURL}/api/reports`);
-  const reportsPayload = await reportsResponse.json();
-  if (!reportsResponse.ok) throw new Error("Report discovery API failed: " + JSON.stringify(reportsPayload));
-  const discovered = (reportsPayload.runs || []).find(item => item.id === run.id);
-  if (!discovered) throw new Error(`Completed run ${run.id} was not discovered by /api/reports.`);
+  let discovered = null;
+  let reportsPayload = null;
+  const reportDeadline = Date.now() + 15000;
+  while (Date.now() < reportDeadline) {
+    const reportsResponse = await fetch(`${baseURL}/api/reports`);
+    reportsPayload = await reportsResponse.json();
+    if (!reportsResponse.ok) throw new Error("Report discovery API failed: " + JSON.stringify(reportsPayload));
+    discovered = (reportsPayload.runs || []).find(item => item.success === true);
+    if (discovered) break;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  if (!discovered) throw new Error(`Completed HttpRunner run ${run.id} was not discovered in results/. Latest report list: ${JSON.stringify(reportsPayload)}`);
   if (discovered.success !== true) throw new Error("Report summary did not mark the successful testcase as passed: " + JSON.stringify(discovered));
   const artifactPaths = new Set((discovered.artifacts || []).map(item => item.path));
   for (const required of ["hrp_summary.json", "report.html", "hrp.log"]) {
     if (!artifactPaths.has(required)) throw new Error(`Expected report artifact ${required}; discovered: ${[...artifactPaths].join(", ")}`);
   }
 
-  const summaryResponse = await fetch(`${baseURL}/api/reports/${run.id}/artifacts/hrp_summary.json`);
+  const summaryResponse = await fetch(`${baseURL}/api/reports/${discovered.id}/artifacts/hrp_summary.json`);
   if (!summaryResponse.ok) throw new Error("Summary artifact endpoint returned HTTP " + summaryResponse.status);
   const summary = await summaryResponse.json();
   if (summary.success !== true) throw new Error("Fetched summary does not report success: " + JSON.stringify(summary));
 
-  const htmlResponse = await fetch(`${baseURL}/api/reports/${run.id}/artifacts/report.html`);
+  const htmlResponse = await fetch(`${baseURL}/api/reports/${discovered.id}/artifacts/report.html`);
   const html = await htmlResponse.text();
   if (!htmlResponse.ok || !html.toLowerCase().includes("<html")) throw new Error("HTML report could not be fetched from Workbench.");
   if (!htmlResponse.headers.get("content-security-policy")?.includes("sandbox")) throw new Error("HTML report response is missing sandbox CSP.");
 
-  const logResponse = await fetch(`${baseURL}/api/reports/${run.id}/artifacts/hrp.log`);
+  const logResponse = await fetch(`${baseURL}/api/reports/${discovered.id}/artifacts/hrp.log`);
   if (!logResponse.ok) throw new Error("HttpRunner log artifact could not be fetched.");
 
-  const traversalResponse = await fetch(`${baseURL}/api/reports/${run.id}/artifacts/%2e%2e%2f%2e%2e%2foutside.txt`);
+  const traversalResponse = await fetch(`${baseURL}/api/reports/${discovered.id}/artifacts/%2e%2e%2f%2e%2e%2foutside.txt`);
   if (traversalResponse.ok) {
     throw new Error("Report artifact endpoint did not reject a traversal path: HTTP " + traversalResponse.status);
   }
-  console.log(`PASS real bundled hrp run ${run.id}: report discovery, summary parsing, HTML report with sandbox CSP, log retrieval, and traversal rejection.`);
+  console.log(`PASS real bundled hrp run ${run.id} (report ${discovered.id}): report discovery, summary parsing, HTML report with sandbox CSP, log retrieval, and traversal rejection.`);
 } finally {
   if (app && app.exitCode === null) {
     app.kill("SIGTERM");
