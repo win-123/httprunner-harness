@@ -125,7 +125,7 @@ test("rejects a repeated tools/list pagination cursor instead of looping forever
   const child = fakeSpawn();
   child.stdin.removeAllListeners("data");
   child.stdin.on("data", chunk => {
-    for (const line of chunk.split("\\n").filter(Boolean)) {
+    for (const line of chunk.split("\n").filter(Boolean)) {
       const request = JSON.parse(line);
       if (request.id === undefined) continue;
       let result = {};
@@ -134,13 +134,13 @@ test("rejects a repeated tools/list pagination cursor instead of looping forever
         serverInfo: { name: "fake-httprunner", version: "test" }
       };
       if (request.method === "tools/list") result = { tools: [], nextCursor: "repeat-me" };
-      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     }
   });
   const client = new McpStdioClient({
     executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
     requestTimeoutMs: 1000
   });
-  await assert.rejects(() => client.start(), /repeated a tools\\/list pagination cursor/);
+  await assert.rejects(() => client.start(), /repeated.*pagination cursor/);
   assert.equal(client.status.running, false);
 });
