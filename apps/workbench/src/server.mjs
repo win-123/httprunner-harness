@@ -36,14 +36,24 @@ export async function resolveHrpExecutable({
       readFile(path.join(runtimeDir, "SHA256SUMS"), "utf8"),
     ]);
     const manifest = JSON.parse(manifestText);
-    const [expectedHash, checksumName] = checksumText.trim().split(/\s+/, 2);
+    const checksums = new Map(checksumText.trim().split(/\r?\n/).map(line => {
+      const match = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/);
+      return match ? [match[2].trim(), match[1]] : ["", ""];
+    }));
     const actualHash = crypto.createHash("sha256").update(await readFile(bundled)).digest("hex");
+    const expectedHash = checksums.get(binaryName);
     if (manifest.engine !== "HttpRunner" ||
         manifest.module !== "github.com/httprunner/httprunner/v5" ||
         manifest.sourceCommit !== "47996ed22fb19dd911e382002cceb898a2897f06" ||
         manifest.goos !== (platform === "win32" ? "windows" : platform) || manifest.goarch !== (arch === "x64" ? "amd64" : arch) ||
-        manifest.binary !== binaryName || checksumName !== binaryName ||
+        manifest.binary !== binaryName ||
         !/^[a-f0-9]{64}$/.test(expectedHash) || actualHash !== expectedHash) return null;
+    if (manifest.timezoneData) {
+      const zoneinfoPath = path.join(runtimeDir, manifest.timezoneData);
+      const zoneinfoHash = checksums.get(manifest.timezoneData);
+      const actualZoneinfoHash = crypto.createHash("sha256").update(await readFile(zoneinfoPath)).digest("hex");
+      if (!/^[a-f0-9]{64}$/.test(zoneinfoHash || "") || actualZoneinfoHash !== zoneinfoHash) return null;
+    }
     return bundled;
   } catch {
     return null;
@@ -150,9 +160,12 @@ function startRun(input) {
     if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
+    const childEnv = { ...process.env, NO_COLOR: "1" };
+    const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+    try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
     const child = spawn(executable, [...args.slice(0, 2), relative, ...args.slice(2)], {
       cwd: WORKSPACE,
-      env: { ...process.env, NO_COLOR: "1" },
+      env: childEnv,
       shell: false,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -200,7 +213,10 @@ async function getHrpStatus() {
     message: "应用内置 HttpRunner 运行时未就绪；请修复或重新安装应用。无需单独安装 Python 或全局 hrp。"
   };
   return await new Promise(resolve => {
-    const child = spawn(executable, ["--version"], { cwd: WORKSPACE, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const childEnv = { ...process.env };
+    const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+    try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
+    const child = spawn(executable, ["--version"], { cwd: WORKSPACE, env: childEnv, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const timer = setTimeout(() => { child.kill(); resolve({ available: false, bundled: true, executable, message: "HttpRunner 版本检查超时" }); }, 4000);
     child.stdout.on("data", c => output += c.toString());
