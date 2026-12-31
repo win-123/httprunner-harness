@@ -152,7 +152,7 @@ export function validateRunOptions(input = {}) {
 
 export function validateMcpConfigPath(input) {
   if (input === undefined || input === null || input === "") return "";
-  if (typeof input !== "string" || input.length > 512 || input.includes("\\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replace(/\\\\/g, "/"))) {
+  if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replace(/\\\\/g, "/"))) {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
   const normalized = path.posix.normalize(input.replace(/\\\\/g, "/"));
@@ -169,8 +169,8 @@ export async function resolveMcpConfigPath(input, workspace = WORKSPACE) {
   const candidate = path.resolve(rootReal, relative);
   const fileReal = await realpath(candidate);
   if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("MCP config resolves outside the workspace.");
-  const { isFile } = await import("node:fs/promises").then(fs => fs.stat(fileReal));
-  if (!isFile) throw new Error("MCP config must be a regular JSON file.");
+  const fileStat = await import("node:fs/promises").then(fs => fs.stat(fileReal));
+  if (!fileStat.isFile()) throw new Error("MCP config must be a regular JSON file.");
   return relative;
 }
 
