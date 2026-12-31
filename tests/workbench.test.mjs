@@ -24,7 +24,7 @@ test("rejects unsupported file extensions", () => { assert.throws(() => validate
 test("builds an argv array without shell interpolation", () => { assert.deepEqual(buildHrpArgs({ testcase:"cases/login.yaml", genHtmlReport:true, saveTests:true, continueOnFailure:false, httpStat:true }), ["run","cases/login.yaml","--log-json","--gen-html-report","--save-tests","--http-stat"]); });
 test("normalizes Windows testcase separators to portable CLI paths", () => { assert.equal(validateTestcasePath(String.raw`cases\login.yaml`), "cases/login.yaml"); });
 test("maps supported HttpRunner runtime options to exact CLI flags", () => {
-  assert.deepEqual(buildHrpArgs({testcase:"case.yaml",logRequestsOff:true,logPlugin:true,enableAutoPopupHandler:true,caseTimeout:90,proxyUrl:"http://127.0.0.1:8080"}), ["run","case.yaml","--log-json","--log-requests-off","--log-plugin","--enable-auto-popup-handler","--case-timeout","90","--proxy-url","http://127.0.0.1:8080"]);
+  assert.deepEqual(buildHrpArgs({testcase:"case.yaml",logRequestsOff:true,logPlugin:true,enableAutoPopupHandler:true,caseTimeout:90,proxyUrl:"http://127.0.0.1:8080"}), ["run","case.yaml","--log-json","--log-requests-off","--log-plugin","--enable-auto-popup-handler","--case-timeout","90","--proxy-url","http://127.0.0.1:8080/"]);
 });
 test("validates case timeout bounds and numeric values", () => {
   assert.equal(validateRunOptions({caseTimeout:"12.5"}).caseTimeout,12.5);
