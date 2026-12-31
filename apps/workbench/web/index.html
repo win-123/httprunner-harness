@@ -87,6 +87,23 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="status" id="harHint">HAR 可能包含 Cookie、Authorization 等敏感信息；转换前请检查导入内容及目标文件。</div>
 </section>
 <section class="card har-card">
+<h2>从 Postman / cURL 导入用例</h2>
+<div class="muted">调用应用内置的 HttpRunner 5.0 原生转换器，支持 Postman Collection JSON 和 cURL 命令，输出 YAML 或 JSON。转换内容不会自动执行。</div>
+<div class="har-toolbar">
+<div><label for="sourceConvertType">导入类型</label><select id="sourceConvertType"><option value="postman">Postman Collection</option><option value="curl">cURL 命令</option></select></div>
+<div><label for="sourceConvertFormat">输出格式</label><select id="sourceConvertFormat"><option value="yaml">YAML</option><option value="json">JSON</option></select></div>
+<div><label for="sourceConvertName">输出文件名</label><input id="sourceConvertName" value="imported_api_cases" maxlength="64"></div>
+</div>
+<div id="postmanSource">
+<label for="postmanFile">Postman Collection 文件（JSON）</label><input id="postmanFile" type="file" accept=".json,application/json">
+</div>
+<div id="curlSource" hidden>
+<label for="curlCommands">cURL 命令（每行一条完整命令，不支持反斜杠续行）</label><textarea id="curlCommands" rows="5" spellcheck="false" placeholder='curl -X GET "https://api.example.com/health"'></textarea>
+</div>
+<div class="actions"><button class="primary" id="sourceConvert">转换并下载</button><span class="har-count" id="sourceConvertStatus">选择 Postman 文件或粘贴 cURL 命令后转换。</span></div>
+<div class="status">安全提示：导入内容可能包含 Cookie、Authorization、Token 等凭据。转换前请检查源文件；生成的用例仅下载到本机，不会自动发起请求。</div>
+</section>
+<section class="card har-card">
 <h2>HttpRunner MCP 工具</h2>
 <div class="muted">由应用内部启动内置 hrp mcp-server，通过 stdio 建立 MCP 连接并动态发现工具。UI 自动化工具可能需要已连接的设备、浏览器或相应系统权限。</div>
 <div class="actions"><button class="primary" id="mcpStart">启动 MCP 服务并发现工具</button><button class="danger" id="mcpStop" disabled>停止 MCP 服务</button><span class="har-count" id="mcpStatus">尚未启动</span></div>
@@ -305,6 +322,38 @@ $("harConvert").onclick=async()=>{
   const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download=data.filename;link.click();URL.revokeObjectURL(link.href);
   $("harHint").textContent="转换完成：仅转换 "+data.count+" 条已选请求，已生成 "+data.filename+"。";
  }catch(e){$("harHint").textContent="转换失败："+e.message}
+};
+
+function updateSourceConvertInput(){
+ const isPostman=$("sourceConvertType").value==="postman";
+ $("postmanSource").hidden=!isPostman;
+ $("curlSource").hidden=isPostman;
+}
+$("sourceConvertType").onchange=updateSourceConvertInput;
+updateSourceConvertInput();
+$("sourceConvert").onclick=async()=>{
+ const type=$("sourceConvertType").value;
+ try{
+  let content="",name=$("sourceConvertName").value.trim();
+  if(type==="postman"){
+   const file=$("postmanFile").files?.[0];
+   if(!file)throw new Error("请选择 Postman Collection JSON 文件。");
+   if(file.size>5*1024*1024)throw new Error("Postman 文件超过 5 MiB 限制。");
+   content=await file.text();
+   if(!name)name=file.name;
+  }else{
+   content=$("curlCommands").value;
+   if(!content.trim())throw new Error("请粘贴至少一条 cURL 命令。");
+  }
+  $("sourceConvert").disabled=true;
+  $("sourceConvertStatus").textContent="正在调用内置 HttpRunner 转换器…";
+  const r=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceType:type,format:$("sourceConvertFormat").value,name,content})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"转换失败");
+  const blob=new Blob([data.content],{type:data.format==="json"?"application/json":"application/yaml"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=data.filename;link.click();URL.revokeObjectURL(url);
+  $("sourceConvertStatus").textContent="转换完成："+data.filename+"（请检查生成用例后再执行）。";
+ }catch(e){$("sourceConvertStatus").textContent="转换失败："+e.message}
+ finally{$("sourceConvert").disabled=false}
 };
 
 </script>
