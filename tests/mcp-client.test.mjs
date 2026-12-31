@@ -342,3 +342,66 @@ test("validates nested object const and enum values independent of key order", (
     name: "constant_object", arguments: { payload: { nested: { first: 2, second: [true, { value: "ok" }] } } }
   }, tools), /declared constant/);
 });
+
+
+test("validates nested object const and enum values independent of key order", () => {
+  const expected = { nested: { first: 1, second: [true, { value: "ok" }] } };
+  const reordered = { nested: { second: [true, { value: "ok" }], first: 1 } };
+  const tools = [
+    { name: "constant_object", inputSchema: { type: "object", properties: { payload: { const: expected } }, required: ["payload"] } },
+    { name: "enum_object", inputSchema: { type: "object", properties: { payload: { enum: [expected] } }, required: ["payload"] } }
+  ];
+  assert.deepEqual(validateMcpToolCall({ name: "constant_object", arguments: { payload: reordered } }, tools).arguments.payload, reordered);
+  assert.deepEqual(validateMcpToolCall({ name: "enum_object", arguments: { payload: reordered } }, tools).arguments.payload, reordered);
+  assert.throws(() => validateMcpToolCall({
+    name: "constant_object", arguments: { payload: { nested: { first: 2, second: [true, { value: "ok" }] } } }
+  }, tools), /declared constant/);
+});
+
+test("rejects malformed MCP inputSchema definitions during discovery", async () => {
+  const invalidSchemas = [
+    { type: "object", properties: { optional: { type: "string", pattern: "^safe" } } },
+    { type: "object", properties: { optional: { type: "string", minLength: -1 } } },
+    { type: "object", properties: [] },
+    { type: "object", required: ["name", "name"] },
+    { type: "object", items: { type: "not-a-json-schema-type" } },
+    { type: "object", additionalProperties: "yes" }
+  ];
+  for (const inputSchema of invalidSchemas) {
+    const child = bareMcpChild((request, child) => {
+      if (request.id === undefined) return;
+      let result = {};
+      if (request.method === "initialize") result = {
+        protocolVersion: "2024-11-05", capabilities: { tools: {} },
+        serverInfo: { name: "malformed-schema-server", version: "test" }
+      };
+      if (request.method === "tools/list") result = { tools: [{ name: "bad_schema", inputSchema }] };
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+    });
+    const client = new McpStdioClient({
+      executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+      requestTimeoutMs: 1000
+    });
+    await assert.rejects(() => client.start(), /inputSchema|unsupported/);
+    assert.equal(client.status.running, false);
+  }
+});
+
+test("rejects MCP tools without an inputSchema instead of silently substituting an empty schema", async () => {
+  const child = bareMcpChild((request, child) => {
+    if (request.id === undefined) return;
+    let result = {};
+    if (request.method === "initialize") result = {
+      protocolVersion: "2024-11-05", capabilities: { tools: {} },
+      serverInfo: { name: "missing-schema-server", version: "test" }
+    };
+    if (request.method === "tools/list") result = { tools: [{ name: "missing_schema" }] };
+    child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000
+  });
+  await assert.rejects(() => client.start(), /missing or invalid inputSchema/);
+  assert.equal(client.status.running, false);
+});
