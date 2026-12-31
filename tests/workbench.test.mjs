@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, chmod, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, validateTestcasePath, validateEnvironmentProfile, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   const digest=createHash("sha256").update(await (await import("node:fs/promises")).readFile(binaryPath)).digest("hex");
@@ -89,5 +89,24 @@ test("maps default and named environment profiles to project-local env files", (
 test("rejects unsafe environment profile names", () => {
   for (const value of ["../secret", ".env", "a/b", "a\\\\b", "profile name", "-bad"]) {
     assert.throws(() => validateEnvironmentProfile(value), /valid environment profile/);
+  }
+});
+
+test("discovers only valid workspace-root environment profiles", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "hrp-env-profiles-"));
+  try {
+    for (const name of [".env", ".env.dev", ".env.test", ".env.qa_stage-2", ".env.bad name", ".env.", ".env.nested"]) {
+      await writeFile(path.join(root, name), "");
+    }
+    await mkdir(path.join(root, "nested"));
+    await writeFile(path.join(root, "nested", ".env.nested"), "");
+    assert.deepEqual(await listEnvironmentProfiles(root), [
+      { id: "default", label: "默认环境 (.env)" },
+      { id: "dev", label: "dev" },
+      { id: "qa_stage-2", label: "qa_stage-2" },
+      { id: "test", label: "test" }
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
