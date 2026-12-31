@@ -19,13 +19,19 @@ const apiServer = http.createServer((req, res) => {
   // hrp normalizes request paths with a trailing slash; compare normalized
   // paths so the smoke fixture verifies the request rather than rejecting it.
   const requestPath = (req.url || "/").replace(/\/$/, "");
-  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form"];
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo"];
   if (!expectedPaths.includes(requestPath)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
   requestPaths.push(requestPath);
   res.writeHead(200, { "content-type": "application/json" });
+  if (requestPath === "/variables") {
+    return res.end(JSON.stringify({ account: "qa", token: "token-from-response", headers: req.headers }));
+  }
+  if (requestPath === "/echo") {
+    return res.end(JSON.stringify({ headers: req.headers }));
+  }
   res.end(JSON.stringify({ status: "ok" }));
 });
 
@@ -158,8 +164,52 @@ teststeps:
       ]
     }]
   };
+  const variablesYaml = `config:
+  name: variables and extraction acceptance
+  base_url: ${baseURL}
+  variables:
+    env_token: configured-token
+    env_label: qa
+teststeps:
+  - name: read API token and verify step variable
+    variables:
+      step_only: step-value
+    request:
+      method: GET
+      url: /variables
+      headers:
+        XStepValue: $step_only
+    extract:
+      session_token: body.token
+    validate:
+      - check: body.account
+        assert: equals
+        expect: qa
+      - check: body.headers.xstepvalue
+        assert: equals
+        expect: step-value
+  - name: reuse config and extracted variables in next step
+    request:
+      method: GET
+      url: /echo
+      headers:
+        XConfigToken: $env_token
+        XConfigEnv: $env_label
+        XSessionToken: $session_token
+    validate:
+      - check: body.headers.xconfigtoken
+        assert: equals
+        expect: configured-token
+      - check: body.headers.xconfigenv
+        assert: equals
+        expect: qa
+      - check: body.headers.xsessiontoken
+        assert: equals
+        expect: token-from-response
+`;
   await writeFile(path.join(workspace, "smoke.yaml"), yaml);
   await writeFile(path.join(workspace, "smoke.json"), JSON.stringify(json, null, 2));
+  await writeFile(path.join(workspace, "variables.yaml"), variablesYaml);
 
   const appResources = path.join(workspace, "app-resources");
   const runtimeDir = path.join(appResources, "runtime", "linux-x64");
@@ -192,12 +242,14 @@ teststeps:
 
   const status = await waitForWorkbench(`${workbenchURL}/api/status`);
   if (!status.hrp?.available) throw new Error(`Workbench reports hrp unavailable: ${status.hrp?.message || "unknown"}\n${appOutput}`);
-  if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json")) {
-    throw new Error("Workbench did not discover both YAML and JSON smoke cases");
+  if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json") || !status.files.includes("variables.yaml")) {
+    throw new Error("Workbench did not discover native YAML/JSON and variables acceptance cases");
   }
 
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
+  await runThroughWorkbench(workbenchURL, "variables.yaml");
+  console.log("PASS config variables, step variables, JMESPath extraction, and cross-step variable reuse.");
 
   const har = { log: { entries: [
     { request: { method: "GET", url: `${baseURL}/har-get`, headers: [{ name: "accept", value: "application/json" }] } },
@@ -211,7 +263,7 @@ teststeps:
   }
 
   const normalizedPaths = requestPaths.map(value => value.replace(/\/$/, ""));
-  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form"];
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo"];
   const missingPaths = expectedPaths.filter(value => !normalizedPaths.includes(value));
   if (missingPaths.length) {
     throw new Error(`Expected generated HAR YAML and JSON cases to call every API endpoint; missing: ${missingPaths.join(", ")}; received: ${requestPaths.join(", ")}`);
