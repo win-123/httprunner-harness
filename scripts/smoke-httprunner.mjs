@@ -329,6 +329,32 @@ teststeps:
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
 
+  const yamlRoundTrip = await fetch(`${workbenchURL}/api/convert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceType: "yaml", format: "json", testcase: "smoke.yaml" })
+  });
+  const yamlRoundTripResult = await yamlRoundTrip.json();
+  if (!yamlRoundTrip.ok || yamlRoundTripResult.filename !== "smoke_test.json" || !yamlRoundTripResult.content.includes("teststeps")) {
+    throw new Error(`HttpRunner YAML-to-JSON conversion failed: ${JSON.stringify(yamlRoundTripResult)}`);
+  }
+  await writeFile(path.join(workspace, yamlRoundTripResult.filename), yamlRoundTripResult.content);
+  await runThroughWorkbench(workbenchURL, yamlRoundTripResult.filename);
+  console.log("PASS native hrp convert transformed an existing YAML testcase to executable JSON.");
+
+  const jsonRoundTrip = await fetch(`${workbenchURL}/api/convert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceType: "json", format: "yaml", testcase: "smoke.json" })
+  });
+  const jsonRoundTripResult = await jsonRoundTrip.json();
+  if (!jsonRoundTrip.ok || jsonRoundTripResult.filename !== "smoke_test.yaml" || !jsonRoundTripResult.content.includes("teststeps")) {
+    throw new Error(`HttpRunner JSON-to-YAML conversion failed: ${JSON.stringify(jsonRoundTripResult)}`);
+  }
+  await writeFile(path.join(workspace, jsonRoundTripResult.filename), jsonRoundTripResult.content);
+  await runThroughWorkbench(workbenchURL, jsonRoundTripResult.filename);
+  console.log("PASS native hrp convert transformed an existing JSON testcase to executable YAML.");
+
   const postmanCollection = {
     info: { name: "Workbench Postman conversion smoke", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
     item: [{
