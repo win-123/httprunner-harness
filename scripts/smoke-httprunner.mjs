@@ -68,6 +68,7 @@ async function runThroughWorkbench(baseURL, testcase, environmentProfile) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       testcase,
+      environmentProfile: environmentProfile ?? "default",
       genHtmlReport: true,
       saveTests: true,
       continueOnFailure: false,
