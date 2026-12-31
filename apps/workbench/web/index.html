@@ -73,6 +73,19 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 
 </div>
 <section class="card har-card">
+<h2>HttpRunner 性能测试</h2>
+<div class="muted">使用现有 YAML / JSON 接口用例，通过 hrp boom 启动压测。请仅对你有权限测试的目标环境发压；默认限制为 60 秒，避免意外无限运行。</div>
+<label for="boomSpawnCount">并发用户数</label><input id="boomSpawnCount" type="number" min="1" max="100000" step="1" value="10">
+<label for="boomSpawnRate">每秒增加用户数</label><input id="boomSpawnRate" type="number" min="0.01" max="10000" step="0.1" value="2">
+<label for="boomRunTime">运行时长（秒；与循环次数二选一）</label><input id="boomRunTime" type="number" min="1" max="86400" step="1" value="60">
+<label for="boomLoopCount">循环次数（填写后请清空运行时长）</label><input id="boomLoopCount" type="number" min="1" max="100000000" step="1" placeholder="留空则按运行时长结束">
+<label for="boomMaxRps">最大 RPS（可选）</label><input id="boomMaxRps" type="number" min="1" max="10000000" step="1" placeholder="不填写表示不限制">
+<label for="boomIncreaseRate">请求增长速率（可选，例如 100 或 100/1s）</label><input id="boomIncreaseRate" type="text" maxlength="32" placeholder="不填写表示不限制">
+<label for="boomPrometheus">Prometheus Pushgateway（可选）</label><input id="boomPrometheus" type="url" maxlength="2048" placeholder="http://127.0.0.1:9091">
+<div class="actions"><button class="primary" id="boomStart">▶ 开始性能测试</button></div>
+<div class="status" id="boomHint">运行期间可在右侧实时日志查看 HttpRunner 指标；点击“停止任务”可提前终止。性能测试使用 hrp boom，不会调用 Python。</div>
+</section>
+<section class="card har-card">
 <h2>从 HAR 导入接口用例</h2>
 <div class="muted">选择浏览器导出的 HAR 文件，先筛选并勾选请求，再转换为 HttpRunner YAML / JSON。不会自动导入全部请求。</div>
 <label for="harFile">HAR 文件</label><input id="harFile" type="file" accept=".har,application/json">
@@ -138,7 +151,7 @@ function watch(id){
     if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;refreshReports();}
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;refreshReports();}
   };
   source.onerror=()=>{};
 }
@@ -150,6 +163,27 @@ $("run").onclick=async()=>{
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
+};
+$("boomStart").onclick=async()=>{
+  const testcase=$("case").value;
+  if(!testcase){$("boomHint").textContent="请先在上方选择一个 YAML / JSON 用例。";return}
+  if($("boomRunTime").value.trim() && $("boomLoopCount").value.trim()){
+    $("boomHint").textContent="运行时长和循环次数只能填写一个。";return
+  }
+  $("logs").replaceChildren();line("准备启动 HttpRunner 性能测试："+testcase,"info");
+  $("run").disabled=true;$("boomStart").disabled=true;
+  try{
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
+      mode:"boom",testcase,environmentProfile:$("environment").value||undefined,
+      spawnCount:$("boomSpawnCount").value,spawnRate:$("boomSpawnRate").value,
+      runTime:$("boomRunTime").value.trim()||undefined,loopCount:$("boomLoopCount").value.trim()||undefined,
+      maxRps:$("boomMaxRps").value.trim()||undefined,requestIncreaseRate:$("boomIncreaseRate").value.trim()||undefined,
+      prometheusGateway:$("boomPrometheus").value.trim()||undefined
+    })});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||"性能测试启动失败");
+    active=data.id;$("stop").disabled=false;watch(active);
+    $("boomHint").textContent="性能测试已启动。并发用户："+$("boomSpawnCount").value+"；结束条件："+($("boomRunTime").value.trim()?$("boomRunTime").value+" 秒":$("boomLoopCount").value+" 次循环")+"。";
+  }catch(e){line(e.message,"err");$("run").disabled=false;$("boomStart").disabled=false;$("boomHint").textContent="启动失败："+e.message}
 };
 $("stop").onclick=async()=>{
   if(!active)return;
