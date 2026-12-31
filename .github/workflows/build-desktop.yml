@@ -57,7 +57,7 @@ jobs:
           node --check apps/desktop/preload.cjs
           node --check scripts/smoke-desktop.mjs
       - name: Package desktop application
-        run: npm run desktop:dist -- ${{ matrix.args }} --publish never
+        run: npx electron-builder ${{ matrix.args }} --publish never
       - name: Smoke test packaged desktop application
         run: node scripts/smoke-desktop.mjs
       - uses: actions/upload-artifact@v4
