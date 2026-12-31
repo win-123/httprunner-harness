@@ -126,7 +126,7 @@ test("discovers only valid workspace-root environment profiles", async () => {
   }
 });
 
-test("validates MCP config as a workspace-relative JSON path", () => {
+test("maps MCP config to the pinned HttpRunner CLI flag without shell interpolation", () => {\n  assert.deepEqual(buildHrpArgs({testcase:"case.yaml",mcpConfig:"config/mcp.json"}), ["run","case.yaml","--log-json","--mcp-config","config/mcp.json"]);\n});\ntest("validates MCP config as a workspace-relative JSON path", () => {
   assert.equal(validateMcpConfigPath("config/mcp.json"), "config/mcp.json");
   assert.equal(validateMcpConfigPath(""), "");
   for (const value of ["../secret.json", "/tmp/mcp.json", "C:\\\\temp\\\\mcp.json", "config/mcp.yaml", "folder name/mcp.json"]) {
