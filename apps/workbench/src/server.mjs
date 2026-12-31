@@ -122,7 +122,7 @@ async function listEnvironmentProfiles() {
     if (!entry.isFile()) continue;
     if (entry.name === ".env") profiles.push({ id: "default", label: "默认环境 (.env)" });
     else {
-      const match = entry.name.match(/^\\.env\\.([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})$/);
+      const match = entry.name.match(/^\.env\.([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})$/);
       if (match) profiles.push({ id: match[1], label: match[1] });
     }
   }
@@ -267,8 +267,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
     if (req.method === "GET" && url.pathname === "/api/status") {
-      const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
-      return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
+      const [hrp, files, environmentProfiles] = await Promise.all([getHrpStatus(), listTestcases(), listEnvironmentProfiles()]);
+      return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, environmentProfiles, activeRunId });
     }
     if (req.method === "POST" && url.pathname === "/api/har/preview") {
       const body = await readJson(req, 128 * 1024 * 1024);
