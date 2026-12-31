@@ -9,12 +9,16 @@ httprunner-harness preserves HttpRunner's existing automation capabilities and a
 - Preserve HttpRunner API testing, browser automation, mobile UI automation, performance testing, CLI workflows, testcase formats, reports, and plugin extensibility.
 - Integrate HttpRunner 5.0 as an application-managed Go runtime; users must not install Python, Go, Node.js, or HttpRunner globally.
 - Keep the agent/plugin foundation extensible for DeepSeek Harness-compatible integrations.
-- Make common tasks discoverable through a visual workspace, testcase editor, workflow builder, live run monitor, screenshots, and reports.
+- Make common tasks discoverable through a visual workspace, testcase editor, live run monitor, and reports.
 - Keep Windows/macOS native automation behind a permission-gated, platform-neutral contract.
 
-## Current status
+## Current status (2026-12-31)
 
-The repository now contains a local HttpRunner Workbench prototype: a localhost-only service, YAML/JSON testcase discovery, controlled `hrp run` invocation, live stdout/stderr streaming, cancellation, and bundled-runtime integrity checks. CI builds the pinned Go runtime for four targets. A real desktop shell/installer that embeds these runtime artifacts is not present yet; native OS automation, HAR pre-conversion selection, MCP UI integration, and full cross-platform acceptance remain open.
+The repository includes a localhost-only HttpRunner Workbench and an Electron desktop shell. The Workbench supports YAML/JSON testcase discovery and execution, live stdout/stderr streaming, cancellation, environment profiles, run options, HTTP proxy configuration, HAR preview/filter/select/convert, and workspace-scoped MCP JSON config selection. The application resolves an app-managed HttpRunner Go binary and validates its manifest and SHA-256 checksum; it does not silently fall back to a globally installed `hrp`.
+
+GitHub Actions has built the pinned runtime for macOS Apple Silicon, macOS Intel, Windows x64, and Linux x64. The merged MCP config change passed source checks, all four runtime builds, artifact/manifest checks, and real Linux YAML/JSON API testcase smoke tests (workflow run [52892798005](https://github.com/win-123/httprunner-harness/actions/runs/52892798005)). Desktop packaging builds are also configured in CI.
+
+**Not yet fully accepted:** live MCP server startup, dynamic MCP tool discovery and invocation through the Workbench; complete Windows/macOS runtime execution acceptance on physical or virtual hosts; full browser/mobile/performance UI workflows; and full HttpRunner v5 compatibility across all supported formats and optional dependencies. The pinned upstream input is a v5 source snapshot, not a published v5.0 release.
 
 ## Upstream projects
 
@@ -27,12 +31,13 @@ See [NOTICE.md](NOTICE.md) for attribution and redistribution notes.
 
 ## HttpRunner runtime build
 
-`runtime.lock.json` pins an immutable official HttpRunner v5 source commit. The GitHub Actions workflow `.github/workflows/build-httprunner-runtime.yml` cross-compiles `hrp` for macOS Apple Silicon, macOS Intel, Windows x64, and Linux x64, then publishes short-lived workflow artifacts for packaging and smoke validation. These artifacts are build outputs, not committed binaries. The desktop packaging pipeline must place each binary at `resources/runtime/<process.platform>-<process.arch>/hrp` (Windows uses `hrp.exe`). The application resolves only this bundled path; `HRP_BIN` is an explicit development override. Before execution, it validates `runtime.json`, the pinned source commit, target OS/architecture, and the binary SHA-256 in `SHA256SUMS`. The verify job checks the file format of every cross-compiled binary and publishes a `httprunner-runtime-resources` artifact already arranged as `runtime/<platform>-<arch>/hrp` (Windows uses `hrp.exe`), ready to copy into the desktop app's resources directory.
+`runtime.lock.json` pins an immutable HttpRunner v5 source commit. The GitHub Actions workflow `.github/workflows/build-httprunner-runtime.yml` cross-compiles `hrp` for macOS Apple Silicon, macOS Intel, Windows x64, and Linux x64, then publishes workflow artifacts for packaging and smoke validation. These artifacts are build outputs, not committed binaries. The desktop packaging pipeline places each binary at `resources/runtime/<process.platform>-<process.arch>/hrp` (Windows uses `hrp.exe`). The application resolves only this bundled path; `HRP_BIN` is an explicit development override. Before execution, it validates `runtime.json`, the pinned source commit, target OS/architecture, and the binary SHA-256 in `SHA256SUMS`.
 
 ## Layout
 
 ```text
 apps/workbench/             Local HttpRunner execution workbench
+apps/desktop/               Electron desktop shell
 docs/                       Architecture, UX, compatibility, roadmap
 packages/contracts/         Shared platform-neutral TypeScript contracts
 plugins/httprunner/         HttpRunner integration boundary
