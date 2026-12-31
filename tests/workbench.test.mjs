@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, chmod, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   const digest=createHash("sha256").update(await (await import("node:fs/promises")).readFile(binaryPath)).digest("hex");
@@ -123,5 +123,28 @@ test("discovers only valid workspace-root environment profiles", async () => {
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("validates MCP config as a workspace-relative JSON path", () => {
+  assert.equal(validateMcpConfigPath("config/mcp.json"), "config/mcp.json");
+  assert.equal(validateMcpConfigPath(""), "");
+  for (const value of ["../secret.json", "/tmp/mcp.json", "C:\\\\temp\\\\mcp.json", "config/mcp.yaml", "folder name/mcp.json"]) {
+    assert.throws(() => validateMcpConfigPath(value), /MCP config/);
+  }
+});
+test("rejects MCP config symlinks that escape the workspace", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "hrp-mcp-config-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "hrp-mcp-outside-"));
+  try {
+    await mkdir(path.join(root, "config"));
+    await writeFile(path.join(outside, "mcp.json"), "{}");
+    await (await import("node:fs/promises")).symlink(path.join(outside, "mcp.json"), path.join(root, "config", "mcp.json"));
+    await assert.rejects(() => resolveMcpConfigPath("config/mcp.json", root), /outside the workspace/);
+    await writeFile(path.join(root, "config", "local.json"), "{}");
+    assert.equal(await resolveMcpConfigPath("config/local.json", root), "config/local.json");
+  } finally {
+    await rm(root, {recursive:true,force:true});
+    await rm(outside, {recursive:true,force:true});
   }
 });
