@@ -100,8 +100,8 @@ async function readJson(req, limit = 32 * 1024) {
 }
 
 export function buildConvertArgs({ sourceType, sourcePath, outputDir, format }) {
-  const fromFlag = sourceType === "postman" ? "--from-postman" : sourceType === "curl" ? "--from-curl" : null;
-  if (!fromFlag) throw new Error("Source type must be postman or curl.");
+  const fromFlag = sourceType === "postman" ? "--from-postman" : sourceType === "curl" ? "--from-curl" : sourceType === "json" ? "--from-json" : sourceType === "yaml" ? "--from-yaml" : null;
+  if (!fromFlag) throw new Error("Source type must be postman, curl, json, or yaml.");
   const toFlag = format === "yaml" ? "--to-yaml" : format === "json" ? "--to-json" : null;
   if (!toFlag) throw new Error("Output format must be yaml or json.");
   if (typeof sourcePath !== "string" || !sourcePath || typeof outputDir !== "string" || !outputDir) {
@@ -113,8 +113,19 @@ export function buildConvertArgs({ sourceType, sourcePath, outputDir, format }) 
 async function convertSourceWithHrp(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid conversion request.");
   const { sourceType, format } = input;
-  if (!["postman", "curl"].includes(sourceType)) throw new Error("Only Postman Collection and cURL sources are supported.");
+  if (!["postman", "curl", "json", "yaml"].includes(sourceType)) throw new Error("Source type must be Postman, cURL, HttpRunner JSON, or HttpRunner YAML.");
   if (!["yaml", "json"].includes(format)) throw new Error("Output format must be yaml or json.");
+  if (sourceType === "json" || sourceType === "yaml") {
+    if (typeof input.testcase !== "string" || !input.testcase.trim()) throw new Error("Choose an existing HttpRunner testcase in the workspace.");
+    const resolved = await workspaceFile(input.testcase);
+    const extension = path.extname(resolved.safe).toLowerCase();
+    if ((sourceType === "json" && extension !== ".json") || (sourceType === "yaml" && ![".yaml", ".yml"].includes(extension))) {
+      throw new Error("The selected testcase extension does not match its source format.");
+    }
+    const stat = await import("node:fs/promises").then(fs => fs.stat(resolved.absolute));
+    if (stat.size > 5 * 1024 * 1024) throw new Error("Source testcase exceeds the 5 MiB limit.");
+    input = { ...input, content: await readFile(resolved.absolute, "utf8"), name: path.basename(resolved.safe, extension) };
+  }
   if (typeof input.content !== "string" || !input.content.trim()) throw new Error("Provide source content to convert.");
   if (Buffer.byteLength(input.content, "utf8") > 5 * 1024 * 1024) throw new Error("Source content exceeds the 5 MiB limit.");
   if (sourceType === "postman") {
@@ -136,8 +147,8 @@ async function convertSourceWithHrp(input) {
   const executable = await resolveHrpExecutable();
   if (!executable) throw new Error("应用内置 HttpRunner 运行时未就绪，无法转换。");
   const rawName = typeof input.name === "string" ? input.name : "";
-  const name = rawName.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64) || (sourceType === "postman" ? "postman_collection" : "curl_commands");
-  const extension = sourceType === "postman" ? ".json" : ".curl";
+  const name = rawName.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64) || ({ postman: "postman_collection", curl: "curl_commands", json: "httprunner_json", yaml: "httprunner_yaml" }[sourceType]);
+  const extension = sourceType === "postman" || sourceType === "json" ? ".json" : sourceType === "yaml" ? ".yaml" : ".curl";
   const directory = await mkdtemp(path.join(tmpdir(), "httprunner-convert-"));
   try {
     const outputDir = path.join(directory, "out");
