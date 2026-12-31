@@ -13,6 +13,7 @@ on:
       - 'scripts/smoke-desktop.mjs'
       - 'scripts/check-structure.mjs'
       - 'scripts/smoke-httprunner.mjs'
+      - 'scripts/patch-httprunner-env-profile.mjs'
       - 'tests/**'
 
 concurrency:
@@ -78,6 +79,9 @@ jobs:
           grep -q 'gopkg.in/yaml.v2' upstream-httprunner/loader.go
           sed -i 's|gopkg.in/yaml.v2|gopkg.in/yaml.v3|' upstream-httprunner/loader.go
           grep -q 'gopkg.in/yaml.v3' upstream-httprunner/loader.go
+
+      - name: Apply environment profile compatibility patch
+        run: node scripts/patch-httprunner-env-profile.mjs upstream-httprunner
 
       - name: Set up Go
         uses: actions/setup-go@v5
