@@ -351,6 +351,9 @@ teststeps:
   if (!jsonRoundTrip.ok || jsonRoundTripResult.filename !== "smoke_test.yaml" || !jsonRoundTripResult.content.includes("teststeps")) {
     throw new Error(`HttpRunner JSON-to-YAML conversion failed: ${JSON.stringify(jsonRoundTripResult)}`);
   }
+  if (!/expect:\s*200(?:\s|$)/m.test(jsonRoundTripResult.content) || /expect:\s*["']200["']/.test(jsonRoundTripResult.content)) {
+    throw new Error(`JSON-to-YAML conversion did not preserve numeric status_code expectation:\n${jsonRoundTripResult.content}`);
+  }
   await writeFile(path.join(workspace, jsonRoundTripResult.filename), jsonRoundTripResult.content);
   try {
     await runThroughWorkbench(workbenchURL, jsonRoundTripResult.filename);
