@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, chmod, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable } from "../apps/workbench/src/server.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   const digest=createHash("sha256").update(await (await import("node:fs/promises")).readFile(binaryPath)).digest("hex");
@@ -23,6 +23,21 @@ test("rejects absolute paths and traversal on every platform", () => { assert.th
 test("rejects unsupported file extensions", () => { assert.throws(() => validateTestcasePath("script.sh"), /Only YAML and JSON/); });
 test("builds an argv array without shell interpolation", () => { assert.deepEqual(buildHrpArgs({ testcase:"cases/login.yaml", genHtmlReport:true, saveTests:true, continueOnFailure:false, httpStat:true }), ["run","cases/login.yaml","--log-json","--gen-html-report","--save-tests","--http-stat"]); });
 test("normalizes Windows testcase separators to portable CLI paths", () => { assert.equal(validateTestcasePath(String.raw`cases\login.yaml`), "cases/login.yaml"); });
+test("maps supported HttpRunner runtime options to exact CLI flags", () => {
+  assert.deepEqual(buildHrpArgs({testcase:"case.yaml",logRequestsOff:true,logPlugin:true,enableAutoPopupHandler:true,caseTimeout:90,proxyUrl:"http://127.0.0.1:8080"}), ["run","case.yaml","--log-json","--log-requests-off","--log-plugin","--enable-auto-popup-handler","--case-timeout","90","--proxy-url","http://127.0.0.1:8080"]);
+});
+test("validates case timeout bounds and numeric values", () => {
+  assert.equal(validateRunOptions({caseTimeout:"12.5"}).caseTimeout,12.5);
+  for (const value of [0,-1,86401,"abc",Infinity]) assert.throws(() => validateRunOptions({caseTimeout:value}),/Case timeout/);
+});
+test("accepts only credential-free HTTP proxy URLs", () => {
+  assert.equal(validateRunOptions({proxyUrl:"https://proxy.example:8443"}).proxyUrl,"https://proxy.example:8443/");
+  for (const value of ["file:///tmp/proxy","socks5://127.0.0.1:1080","http://user:pass@proxy.example","not-a-url"]) assert.throws(() => validateRunOptions({proxyUrl:value}),/Proxy URL/);
+});
+test("does not allow untrusted values to inject extra CLI flags", () => {
+  assert.throws(() => buildHrpArgs({testcase:"case.yaml",caseTimeout:"1 --log-json"}),/Case timeout/);
+  assert.throws(() => buildHrpArgs({testcase:"case.yaml",proxyUrl:"http://proxy.example --log-plugin"}),/Proxy URL/);
+});
 test("ignores unrecognized input flags", () => { assert.deepEqual(buildHrpArgs({ testcase:"case.json", arbitraryShell:"touch /tmp/pwned" }), ["run","case.json","--log-json"]); });
 test("resolves bundled macOS ARM64 runtime", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","darwin-arm64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp"); await writeFile(binary,"test"); await chmod(binary,0o755); await writeRuntimeMetadata(dir,binary,"darwin","arm64","hrp"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
 test("resolves bundled Windows executable name", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { const dir=path.join(root,"runtime","win32-x64"); await mkdir(dir,{recursive:true}); const binary=path.join(dir,"hrp.exe"); await writeFile(binary,"test"); await writeRuntimeMetadata(dir,binary,"windows","amd64","hrp.exe"); assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary); } finally { await rm(root,{recursive:true,force:true}); } });
