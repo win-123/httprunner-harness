@@ -201,6 +201,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Native runners use Node.js for checksum validation to avoid host-specific sha256sum dependencies.
   native-smoke:
     name: Native HttpRunner E2E on ${{ matrix.runtime }}
     needs: verify
