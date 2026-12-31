@@ -376,7 +376,7 @@ test("rejects malformed MCP inputSchema definitions during discovery", async () 
         serverInfo: { name: "malformed-schema-server", version: "test" }
       };
       if (request.method === "tools/list") result = { tools: [{ name: "bad_schema", inputSchema }] };
-      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
     });
     const client = new McpStdioClient({
       executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
@@ -396,7 +396,7 @@ test("rejects MCP tools without an inputSchema instead of silently substituting 
       serverInfo: { name: "missing-schema-server", version: "test" }
     };
     if (request.method === "tools/list") result = { tools: [{ name: "missing_schema" }] };
-    child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+    child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
   });
   const client = new McpStdioClient({
     executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
