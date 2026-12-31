@@ -30,6 +30,13 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .logs{background:#080d18;border:1px solid #25334c;border-radius:9px;padding:13px;height:390px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c5d3e8}
 .logline.err{color:#ff9da8}.logline.info{color:#8eb8ff}
 .empty{color:#61738f}
+.har-card{margin-top:18px}.har-toolbar{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.har-list{margin-top:12px;max-height:320px;overflow:auto;border:1px solid #263651;border-radius:9px}
+.har-row{display:grid;grid-template-columns:24px 72px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #202d43;font-size:12px}
+.har-row:last-child{border-bottom:0}.har-url{overflow-wrap:anywhere;color:#c8d7ec}.har-meta{color:#91a4c0}
+.har-row input{width:auto}.har-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.har-actions select{width:auto;min-width:110px}.har-count{color:#9fb0c8;font-size:12px}
+@media(max-width:700px){.har-toolbar{grid-template-columns:1fr}.har-row{grid-template-columns:24px 60px minmax(0,1fr)}}
 footer{margin-top:18px;color:#647895;font-size:11px}
 @media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
 </style>
@@ -56,7 +63,22 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <h2>实时执行日志</h2>
 <div class="logs" id="logs"><span class="empty">选择一个已有用例，然后点击“开始执行”。httprunner-harness 将调用应用内置的 HttpRunner 运行时，不需要单独安装 hrp。</span></div>
 </section>
+
 </div>
+<section class="card har-card">
+<h2>从 HAR 导入接口用例</h2>
+<div class="muted">选择浏览器导出的 HAR 文件，先筛选并勾选请求，再转换为 HttpRunner YAML / JSON。不会自动导入全部请求。</div>
+<label for="harFile">HAR 文件</label><input id="harFile" type="file" accept=".har,application/json">
+<div class="har-toolbar">
+<div><label for="harDomain">域名筛选</label><input id="harDomain" placeholder="例如 api.example.com"></div>
+<div><label for="harMethod">请求方法</label><select id="harMethod"><option>ALL</option><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>OPTIONS</option><option>HEAD</option></select></div>
+<div><label for="harKeyword">URL / 类型关键字</label><input id="harKeyword" placeholder="输入关键字"></div>
+</div>
+<div class="har-actions"><button class="secondary" id="harSelectVisible" disabled>全选当前筛选</button><button class="secondary" id="harClear" disabled>清空选择</button><span class="har-count" id="harCount">尚未载入 HAR 文件</span></div>
+<div class="har-list" id="harList"><div class="har-row empty">选择 HAR 文件后显示请求清单</div></div>
+<div class="har-actions"><label for="harFormat">输出格式</label><select id="harFormat"><option value="yaml">YAML</option><option value="json">JSON</option></select><button class="primary" id="harConvert" disabled>转换已选请求并下载</button></div>
+<div class="status" id="harHint">HAR 可能包含 Cookie、Authorization 等敏感信息；转换前请检查导入内容及目标文件。</div>
+</section>
 <footer>本地服务仅绑定 127.0.0.1 · HttpRunner 5.0 由应用内置运行时提供；Browser/MCP 可视化控制按 Stage 1 计划推进。</footer>
 </main>
 </div>
@@ -109,5 +131,55 @@ if (window.desktopBridge) {
   };
 } else { $("workspace").hidden = true; }
 refresh();
+
+let currentHar = null, harEntries = [], selectedHar = new Set();
+function visibleHarEntries(){
+ const domain=$("harDomain").value.trim().toLowerCase(), method=$("harMethod").value, keyword=$("harKeyword").value.trim().toLowerCase();
+ return harEntries.filter(e=>e.valid && (!domain||e.domain.toLowerCase().includes(domain)) && (method==="ALL"||e.method===method) && (!keyword||(e.url+" "+e.resourceType).toLowerCase().includes(keyword)));
+}
+function updateHarCount(visible){
+ const valid=harEntries.filter(e=>e.valid).length;
+ $("harCount").textContent="共 "+harEntries.length+" 条 · 可导入 "+valid+" 条 · 当前显示 "+visible+" 条 · 已选 "+selectedHar.size+" 条";
+ $("harConvert").disabled=!currentHar||selectedHar.size===0;
+ $("harSelectVisible").disabled=!currentHar;$("harClear").disabled=!currentHar||selectedHar.size===0;
+}
+function renderHarList(){
+ const visible=visibleHarEntries(),list=$("harList");list.replaceChildren();
+ for(const entry of visible){
+  const row=document.createElement("label");row.className="har-row";
+  const check=document.createElement("input");check.type="checkbox";check.checked=selectedHar.has(entry.index);
+  check.onchange=()=>{if(check.checked)selectedHar.add(entry.index);else selectedHar.delete(entry.index);updateHarCount(visible.length)};
+  const method=document.createElement("strong");method.textContent=entry.method;
+  const url=document.createElement("span");url.className="har-url";url.textContent=entry.url;
+  const meta=document.createElement("span");meta.className="har-meta";meta.textContent=(entry.status||"—")+" · "+entry.resourceType+" · "+entry.time+"ms";
+  row.append(check,method,url,meta);list.append(row);
+ }
+ if(!visible.length){const empty=document.createElement("div");empty.className="har-row empty";empty.textContent="当前筛选条件下没有可导入的 HTTP 请求。";list.append(empty)}
+ updateHarCount(visible.length);
+}
+["harDomain","harMethod","harKeyword"].forEach(id=>$(id).addEventListener(id==="harMethod"?"change":"input",renderHarList));
+$("harFile").onchange=async()=>{
+ const file=$("harFile").files?.[0];if(!file)return;
+ if(file.size>20*1024*1024){$("harHint").textContent="HAR 文件超过 20 MB 限制。";return}
+ try{
+  const har=JSON.parse(await file.text());
+  const r=await fetch("/api/har/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({har})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"HAR 解析失败");
+  currentHar=har;harEntries=data.entries;selectedHar=new Set();renderHarList();
+  $("harHint").textContent="已载入 "+file.name+"。请检查请求和敏感认证信息，再勾选需要转换的接口。";
+ }catch(e){currentHar=null;harEntries=[];selectedHar=new Set();renderHarList();$("harHint").textContent="载入失败："+e.message}
+};
+$("harSelectVisible").onclick=()=>{for(const entry of visibleHarEntries())selectedHar.add(entry.index);renderHarList()};
+$("harClear").onclick=()=>{selectedHar.clear();renderHarList()};
+$("harConvert").onclick=async()=>{
+ try{
+  const r=await fetch("/api/har/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({har:currentHar,selectedIndices:[...selectedHar],format:$("harFormat").value})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"转换失败");
+  const blob=new Blob([data.content],{type:data.format==="json"?"application/json":"application/yaml"});
+  const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download=data.filename;link.click();URL.revokeObjectURL(link.href);
+  $("harHint").textContent="转换完成：仅转换 "+data.count+" 条已选请求，已生成 "+data.filename+"。";
+ }catch(e){$("harHint").textContent="转换失败："+e.message}
+};
+
 </script>
 </body></html>

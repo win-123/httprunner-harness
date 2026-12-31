@@ -5,6 +5,7 @@ import { constants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
+import { parseHarDocument, buildHarTestcase } from "./har.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -233,6 +234,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files] = await Promise.all([getHrpStatus(), listTestcases()]);
       return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
+    }
+    if (req.method === "POST" && url.pathname === "/api/har/preview") {
+      const body = await readJson(req, 128 * 1024 * 1024);
+      const entries = parseHarDocument(body.har);
+      return json(res, 200, { entries, count: entries.length });
+    }
+    if (req.method === "POST" && url.pathname === "/api/har/convert") {
+      const body = await readJson(req, 128 * 1024 * 1024);
+      const result = buildHarTestcase(body.har, body.selectedIndices, { format: body.format, name: body.name || "HAR imported testcases" });
+      return json(res, 200, result);
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
