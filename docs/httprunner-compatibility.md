@@ -12,7 +12,7 @@ httprunner-harness must preserve HttpRunner as the authoritative execution engin
 | Android/iOS/Harmony automation | Preserve upstream capability where supported by runtime/device; Workbench UI remains open |
 | Load/performance execution | Preserve upstream capability; dedicated UI and acceptance remain open |
 | Plugin/custom functions | Preserve upstream plugin mechanism; app-level management remains open |
-| MCP server and MCP tools | Workspace-scoped JSON config path validation and CLI argument mapping implemented; live server/tool integration remains open |
+| MCP server and MCP tools | Real stdio JSON-RPC server integration, initialization, paginated tool discovery, schema display, tool invocation, screenshot image rendering, destructive-operation confirmation, and shutdown cleanup implemented; target-host/device acceptance remains open |
 | CLI commands and CI usage | Keep CLI available; Workbench invokes the bundled runtime with argument arrays |
 | HTML/JSON logs and reports | JSON log mode, HTML report option, and API smoke checks implemented; complete artifact browser remains open |
 
@@ -36,13 +36,19 @@ At startup the Workbench validates the bundled executable against its runtime ma
 - Run testcases with controlled options, environment profiles, optional HTTP proxy, live stdout/stderr streaming, and cancellation.
 - Preserve original testcase files; HAR conversion previews requests, supports filtering and selection, and converts only selected requests to YAML or JSON.
 - Validate optional MCP config paths as workspace-relative JSON files; reject traversal, absolute paths, symlink escapes, invalid JSON, non-object JSON, and files larger than 1 MiB; pass the validated relative path through `--mcp-config`.
+- Start the pinned HttpRunner MCP server as a managed stdio child process and perform the MCP initialize/initialized handshake.
+- Expose paginated `tools/list` discovery, tool schemas, and `tools/call` invocation through the Workbench integration.
+- Render validated PNG/JPEG/WebP image content returned by MCP tools; cap image payload size and safely render accompanying text.
+- Require explicit confirmation for destructive MCP operations (`app_install`, `app_uninstall`, `app_clear`, and `app_terminate`).
+- Stop the MCP child on Workbench server close, standalone SIGINT/SIGTERM, and Electron shutdown/restart; concurrent shutdown calls share cleanup.
 - Keep CLI and CI flows independent of the desktop app.
 
 ## Current implementation and acceptance status
 
-- **Accepted by CI:** unit/structure checks; four-target Go runtime builds (macOS arm64, macOS x64, Windows x64, Linux x64); runtime manifest/artifact verification; real Linux execution of YAML and JSON API testcases against the bundled Go binary. The MCP config PR's merge workflow is [52892798005](https://github.com/win-123/httprunner-harness/actions/runs/52892798005), with all jobs successful.
-- **Implemented but not fully accepted:** Electron packaging workflows; HAR preview/filter/select/convert; environment profiles, run options and HTTP proxy; workspace-scoped MCP config selection and CLI argument mapping.
-- **Still open:** launching an MCP server from the Workbench, dynamic tool/schema discovery and safe tool invocation; physical/virtual Windows and macOS runtime execution; full browser/mobile/performance workflows; broad format and optional-dependency compatibility matrix; complete report/artifact discovery.
+- **Accepted by CI:** unit/structure checks; four-target Go runtime builds (macOS arm64, macOS x64, Windows x64, Linux x64); runtime manifest/artifact verification; real Linux execution of YAML and JSON API testcases against the bundled Go binary.
+- **MCP integration implemented and CI-validated:** server lifecycle, JSON-RPC handshake, tool discovery/invocation, destructive-operation confirmation, screenshot image handling, and shutdown cleanup. Relevant merged changes: [PR #11](https://github.com/win-123/httprunner-harness/pull/11), [PR #12](https://github.com/win-123/httprunner-harness/pull/12), [PR #13](https://github.com/win-123/httprunner-harness/pull/13), [PR #14](https://github.com/win-123/httprunner-harness/pull/14). The latest lifecycle workflow [52902218001](https://github.com/win-123/httprunner-harness/actions/runs/52902218001) passed source validation, all four platform runtime builds, and runtime artifact verification.
+- **Implemented but not fully accepted:** Electron packaging workflows; HAR preview/filter/select/convert; environment profiles, run options and HTTP proxy; MCP end-to-end operation on physical Windows/macOS hosts and real target devices.
+- **Still open:** physical/virtual Windows and macOS runtime execution on those hosts; complete browser/mobile/performance workflows; broad format and optional-dependency compatibility matrix; complete report/artifact discovery; end-to-end lifecycle/error/timeout/cancellation acceptance on each target host.
 
 ## Compatibility test matrix
 
@@ -52,7 +58,8 @@ For each supported HttpRunner source snapshot:
 - Run safe API smoke testcases through the bundled CLI.
 - Start the MCP server and dynamically enumerate tools.
 - Invoke one safe MCP tool and validate structured output.
-- Verify error, timeout, cancellation, and process-exit behavior.
+- Verify image payload validation and destructive-operation confirmation.
+- Verify error, timeout, cancellation, shutdown, and process-exit behavior.
 - Verify report/artifact discovery.
 - Execute platform-specific tests on Windows and macOS hosts, not only cross-compilation.
 
