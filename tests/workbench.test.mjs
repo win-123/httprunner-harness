@@ -56,3 +56,26 @@ test("rejects a checksum manifest naming a different binary", async () => {
 
 test("does not fall back to global hrp", async () => { const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-")); try { assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"darwin",arch:"arm64"}),null); } finally { await rm(root,{recursive:true,force:true}); } });
 test("allows an explicit development override", async () => { assert.equal(await resolveHrpExecutable({env:{HRP_BIN:"/custom/dev/hrp"},resourcesPath:"/missing",platform:"linux",arch:"x64"}),"/custom/dev/hrp"); });
+
+test("verifies bundled Windows timezone database integrity", async () => {
+  const root=await mkdtemp(path.join(os.tmpdir(),"hrp-runtime-"));
+  try {
+    const dir=path.join(root,"runtime","win32-x64");
+    await mkdir(dir,{recursive:true});
+    const binary=path.join(dir,"hrp.exe");
+    const zoneinfo=path.join(dir,"zoneinfo.zip");
+    await writeFile(binary,"test-binary");
+    await writeFile(zoneinfo,"test-zoneinfo");
+    const binaryHash=createHash("sha256").update("test-binary").digest("hex");
+    const zoneHash=createHash("sha256").update("test-zoneinfo").digest("hex");
+    await writeFile(path.join(dir,"runtime.json"),JSON.stringify({
+      engine:"HttpRunner",module:"github.com/httprunner/httprunner/v5",
+      sourceCommit:"47996ed22fb19dd911e382002cceb898a2897f06",
+      goos:"windows",goarch:"amd64",binary:"hrp.exe",timezoneData:"zoneinfo.zip"
+    }));
+    await writeFile(path.join(dir,"SHA256SUMS"),binaryHash+"  hrp.exe\\n"+zoneHash+"  zoneinfo.zip\\n");
+    assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary);
+    await writeFile(zoneinfo,"tampered-zoneinfo");
+    assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),null);
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
