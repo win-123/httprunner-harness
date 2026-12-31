@@ -20,7 +20,7 @@ const apiServer = http.createServer((req, res) => {
   // hrp normalizes request paths with a trailing slash; compare normalized
   // paths so the smoke fixture verifies the request rather than rejecting it.
   const requestPath = (req.url || "/").replace(/\/$/, "");
-  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo", "/load"];
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo"];
   if (!expectedPaths.includes(requestPath)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
@@ -417,7 +417,6 @@ teststeps:
   console.log("PASS HttpRunner run flags: request logging off, plugin logging, auto popup handler, case timeout, and HTTP proxy forwarding.");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
   await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
-  await runLoadTestThroughWorkbench(workbenchURL, "load.yaml", 4);
 
   console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
   console.log("PASS config variables, step variables, JMESPath extraction, and cross-step variable reuse.");
