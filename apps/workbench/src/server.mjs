@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { parseHarDocument, buildHarTestcase } from "./har.mjs";
+import { McpStdioClient, validateMcpToolCall } from "./mcp-client.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -62,6 +63,9 @@ export async function resolveHrpExecutable({
 }
 const runs = new Map();
 let activeRunId = null;
+let mcpClient = null;
+let mcpStarting = null;
+let mcpStderr = "";
 
 function json(res, status, value) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -306,6 +310,39 @@ function finishRun(run, code, signal) {
   run.clients.clear();
 }
 
+async function startMcpService() {
+  if (mcpClient?.status.running) return { ...mcpClient.status, tools: mcpClient.tools };
+  if (mcpStarting) return mcpStarting;
+  mcpStarting = (async () => {
+    const executable = await resolveHrpExecutable();
+    if (!executable) throw new Error("应用内置 HttpRunner 运行时未就绪，无法启动 MCP 服务。");
+    const childEnv = { ...process.env, NO_COLOR: "1" };
+    const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+    try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
+    mcpStderr = "";
+    const client = new McpStdioClient({
+      executable, cwd: WORKSPACE, env: childEnv,
+      onStderr: chunk => { mcpStderr = (mcpStderr + chunk).slice(-32768); }
+    });
+    mcpClient = client;
+    try {
+      const result = await client.start();
+      return { ...client.status, serverInfo: result.serverInfo, tools: result.tools, stderr: mcpStderr };
+    } catch (error) {
+      mcpClient = null;
+      throw new Error(error.message + (mcpStderr ? "\\n" + mcpStderr.slice(-2000) : ""));
+    }
+  })();
+  try { return await mcpStarting; } finally { mcpStarting = null; }
+}
+
+async function stopMcpService() {
+  const client = mcpClient;
+  mcpClient = null;
+  if (client) await client.stop();
+  return { running: false };
+}
+
 async function getHrpStatus() {
   const executable = await resolveHrpExecutable();
   if (!executable) return {
@@ -333,6 +370,27 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files, environmentProfiles] = await Promise.all([getHrpStatus(), listTestcases(), listEnvironmentProfiles()]);
       return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, environmentProfiles, activeRunId });
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/status") {
+      return json(res, 200, { ...(mcpClient?.status || { running: false, toolCount: 0 }), stderr: mcpStderr });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/start") {
+      const result = await startMcpService();
+      return json(res, 200, result);
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/stop") {
+      return json(res, 200, await stopMcpService());
+    }
+    if (req.method === "GET" && url.pathname === "/api/mcp/tools") {
+      if (!mcpClient?.status.running) return json(res, 409, { error: "MCP 服务尚未启动。" });
+      return json(res, 200, { tools: mcpClient.tools, serverInfo: mcpClient.serverInfo });
+    }
+    if (req.method === "POST" && url.pathname === "/api/mcp/tools/call") {
+      if (!mcpClient?.status.running) return json(res, 409, { error: "MCP 服务尚未启动。" });
+      const body = await readJson(req, 1024 * 1024 + 4096);
+      const call = validateMcpToolCall(body, mcpClient.tools);
+      const result = await mcpClient.callTool(call);
+      return json(res, 200, { result });
     }
     if (req.method === "POST" && url.pathname === "/api/har/preview") {
       const body = await readJson(req, 128 * 1024 * 1024);

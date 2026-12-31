@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { McpStdioClient, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
+
+function fakeSpawn({ invalidOutput = false } = {}) {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = signal => {
+    setImmediate(() => child.emit("close", 0, signal || "SIGTERM"));
+    return true;
+  };
+  child.stdin.setEncoding("utf8");
+  child.stdin.on("data", chunk => {
+    for (const line of chunk.split("\n").filter(Boolean)) {
+      const request = JSON.parse(line);
+      if (request.id === undefined) continue;
+      if (invalidOutput && request.method === "initialize") {
+        child.stdout.write("this is not json\n");
+        continue;
+      }
+      let result = {};
+      if (request.method === "initialize") result = {
+        protocolVersion: "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "fake-httprunner", version: "test" }
+      };
+      if (request.method === "tools/list") result = {
+        tools: [{ name: "list_available_devices", description: "List connected devices", inputSchema: { type: "object", properties: {} } }]
+      };
+      if (request.method === "tools/call") result = {
+        content: [{ type: "text", text: JSON.stringify({ success: true, platform: request.params.arguments.platform }) }],
+        isError: false
+      };
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+    }
+  });
+  return child;
+}
+
+test("validates MCP calls against dynamically discovered tools and bounded JSON arguments", () => {
+  const tools = [{ name: "tap_xy" }];
+  assert.deepEqual(validateMcpToolCall({ name: "tap_xy", arguments: { x: 0.2, y: 0.4 } }, tools), {
+    name: "tap_xy", arguments: { x: 0.2, y: 0.4 }
+  });
+  assert.throws(() => validateMcpToolCall({ name: "not_discovered", arguments: {} }, tools), /not in the discovered/);
+  assert.throws(() => validateMcpToolCall({ name: "tap_xy", arguments: [] }, tools), /JSON object/);
+  assert.throws(() => validateMcpToolCall({ name: "tap_xy", arguments: { data: "x".repeat(1024 * 1024) } }, tools), /exceed 1 MiB/);
+});
+
+test("starts stdio MCP server, initializes, discovers tools and invokes a tool", async () => {
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => fakeSpawn(),
+    requestTimeoutMs: 1000, toolTimeoutMs: 1000
+  });
+  const initialized = await client.start();
+  assert.equal(initialized.serverInfo.name, "fake-httprunner");
+  assert.equal(initialized.tools.length, 1);
+  assert.equal(initialized.tools[0].name, "list_available_devices");
+  const result = await client.callTool({ name: "list_available_devices", arguments: { platform: "android" } });
+  assert.equal(result.content[0].type, "text");
+  assert.match(result.content[0].text, /android/);
+  assert.equal(client.status.running, true);
+  await client.stop();
+  assert.equal(client.status.running, false);
+});
+
+test("rejects invalid JSON-RPC stdout instead of treating it as logs", async () => {
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace",
+    spawnImpl: () => fakeSpawn({ invalidOutput: true }),
+    requestTimeoutMs: 100
+  });
+  await assert.rejects(() => client.start(), /invalid JSON-RPC/);
+});
