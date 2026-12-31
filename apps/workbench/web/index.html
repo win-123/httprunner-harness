@@ -99,8 +99,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <div class="har-actions"><button class="secondary" id="harSelectVisible" disabled>全选当前筛选</button><button class="secondary" id="harClear" disabled>清空选择</button><span class="har-count" id="harCount">尚未载入 HAR 文件</span></div>
 <div class="har-list" id="harList"><div class="har-row empty">选择 HAR 文件后显示请求清单</div></div>
-<div class="har-actions"><label for="harFormat">输出格式</label><select id="harFormat"><option value="yaml">YAML</option><option value="json">JSON</option></select><button class="primary" id="harConvert" disabled>转换已选请求并下载</button></div>
-<div class="status" id="harHint">HAR 可能包含 Cookie、Authorization 等敏感信息；转换前请检查导入内容及目标文件。</div>
+<div class="har-actions"><label for="harFormat">输出格式</label><select id="harFormat"><option value="yaml">YAML</option><option value="json">JSON</option></select><label style="display:flex;align-items:center;gap:8px;margin:0"><input id="harRedactSecrets" type="checkbox" checked style="width:auto">默认脱敏 Authorization / Cookie / API Key 等敏感请求头</label><button class="primary" id="harConvert" disabled>转换已选请求并下载</button></div>
+<div class="status" id="harHint">默认脱敏凭据；如确需复用认证信息，可取消勾选。生成文件仅下载到本机，不会自动执行。</div>
 </section>
 <section class="card har-card">
 <h2>从 Postman / cURL 导入用例</h2>
@@ -332,7 +332,7 @@ $("harSelectVisible").onclick=()=>{for(const entry of visibleHarEntries())select
 $("harClear").onclick=()=>{selectedHar.clear();renderHarList()};
 $("harConvert").onclick=async()=>{
  try{
-  const r=await fetch("/api/har/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({har:currentHar,selectedIndices:[...selectedHar],format:$("harFormat").value})});
+  const r=await fetch("/api/har/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({har:currentHar,selectedIndices:[...selectedHar],format:$("harFormat").value,redactSensitiveHeaders:$("harRedactSecrets").checked})});
   const data=await r.json();if(!r.ok)throw new Error(data.error||"转换失败");
   const blob=new Blob([data.content],{type:data.format==="json"?"application/json":"application/yaml"});
   const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download=data.filename;link.click();URL.revokeObjectURL(link.href);
