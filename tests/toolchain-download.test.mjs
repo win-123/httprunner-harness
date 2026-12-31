@@ -95,6 +95,10 @@ test("rejects checksum mismatches and oversized downloads without caching them",
     }), /SHA-256 verification failed/);
     await assert.rejects(downloadLockedToolchain("go", "linux-x64", {
       cacheRoot: root, lockPath, maxBytes: 1024,
+      fetchImpl: async () => new Response(Buffer.alloc(2048, 0x61), { status: 200 }),
+    }), /size limit/);
+    await assert.rejects(downloadLockedToolchain("go", "linux-x64", {
+      cacheRoot: root, lockPath, maxBytes: 1024,
       fetchImpl: async () => new Response(fixtureBytes, {
         status: 200, headers: { "content-length": "2048" },
       }),
