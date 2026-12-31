@@ -72,3 +72,32 @@ For each supported HttpRunner source snapshot:
 - Exercise browser, mobile, and performance workflows separately; API/Workbench smoke success must not be treated as acceptance of these capabilities.
 
 Do not claim full compatibility until the matrix is executed and recorded for each supported platform and capability.
+
+## Registered CLI command inventory (pinned source audit)
+
+The command inventory below is taken from `cmd/cli/main.go` at the exact source commit above. It records command registration, not a claim that every command has a complete Workbench UI.
+
+| Registered command | Current Workbench treatment | Acceptance / dependency status |
+|---|---|---|
+| `hrp run` | Native API testcase execution with managed runtime, workspace, environment, run options, proxy, streaming and cancellation | Core YAML/JSON execution accepted in four-host native E2E |
+| `hrp convert` | HAR, Postman, cURL and HttpRunner YAML/JSON conversion | HAR/Postman/cURL and bidirectional YAML/JSON conversion implemented; generated cases have native execution coverage |
+| `hrp report` | Report/artifact discovery and browser | Summary/HTML/log/artifact browser implemented; broader representative project acceptance remains open |
+| `hrp mcp-server` | Managed stdio MCP child process | Initialize, paginated discovery, tool calls and lifecycle implemented; extended error/timeout/pagination regression suite is in progress |
+| `hrp mcp-host` | No complete host orchestration UI claimed | Not accepted as a user-facing workflow; requires a separate host/client workflow assessment |
+| `hrp build` | No general-purpose build UI claimed | Plugin/debugtalk build dependencies and cross-platform toolchain management remain open |
+| `hrp pytest` | Not exposed as a default execution path | Python ecosystem / virtual-environment dependency; only consider after app-managed Python runtime and isolation are designed |
+| `hrp scaffold` | Not exposed as a complete project-generation workflow | Template variants and generated project build dependencies need separate acceptance |
+| `hrp server` | Workbench has its own localhost API service | Avoid launching a duplicate server; assess whether upstream server capabilities need explicit proxying or replacement |
+| `hrp wiki` | Documentation reference only | Not a test execution capability; no dedicated UI integration required |
+| `hrp android` / `hrp adb` | No complete device workflow claimed | Device discovery, ADB lifecycle, permissions and real-device E2E remain open |
+| `hrp ios` | No complete device workflow claimed | macOS/Xcode/device dependency and real-device E2E remain open |
+
+The pinned CLI source registers the commands above. It does **not** register `boom`; generated or stale documentation mentioning `hrp boom` must not be treated as executable support. Workbench rejects the unsupported mode rather than invoking a nonexistent command.
+
+### CLI acceptance rules
+
+- Every UI action must map to a command actually registered by the pinned source and supported by the bundled runtime for the target platform.
+- Commands with external toolchain or device dependencies (`pytest`, `build`, Android/iOS) must not silently require users to install global tools. They remain unavailable in the default workflow until dependencies are app-managed or a clearly isolated optional setup is accepted.
+- `mcp-host`, `server`, `scaffold`, and `wiki` need explicit product decisions before being presented as completed Workbench features.
+- A command being registered upstream is not equivalent to being integrated, tested, or accepted in httprunner-harness.
+
