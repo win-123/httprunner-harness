@@ -129,13 +129,40 @@ export async function listEnvironmentProfiles(workspace = WORKSPACE) {
   return profiles.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+export function validateRunOptions(input = {}) {
+  const options = {};
+  if (input.caseTimeout !== undefined && input.caseTimeout !== null && input.caseTimeout !== "") {
+    const timeout = Number(input.caseTimeout);
+    if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 86400) {
+      throw new Error("Case timeout must be a number greater than 0 and no more than 86400 seconds.");
+    }
+    options.caseTimeout = timeout;
+  }
+  if (input.proxyUrl !== undefined && input.proxyUrl !== null && input.proxyUrl !== "") {
+    if (typeof input.proxyUrl !== "string" || input.proxyUrl.length > 2048) throw new Error("Proxy URL is invalid.");
+    let parsed;
+    try { parsed = new URL(input.proxyUrl); } catch { throw new Error("Proxy URL must be a valid http:// or https:// URL."); }
+    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+      throw new Error("Proxy URL must use http:// or https:// and must not embed credentials.");
+    }
+    options.proxyUrl = parsed.toString();
+  }
+  return options;
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
+  const options = validateRunOptions(input);
   const args = ["run", testcase, "--log-json"];
   if (input.genHtmlReport === true) args.push("--gen-html-report");
   if (input.saveTests === true) args.push("--save-tests");
   if (input.continueOnFailure === true) args.push("--continue-on-failure");
   if (input.httpStat === true) args.push("--http-stat");
+  if (input.logRequestsOff === true) args.push("--log-requests-off");
+  if (input.logPlugin === true) args.push("--log-plugin");
+  if (input.enableAutoPopupHandler === true) args.push("--enable-auto-popup-handler");
+  if (options.caseTimeout !== undefined) args.push("--case-timeout", String(options.caseTimeout));
+  if (options.proxyUrl) args.push("--proxy-url", options.proxyUrl);
   return args;
 }
 
