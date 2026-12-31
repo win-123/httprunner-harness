@@ -23,13 +23,13 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
 
 test("builds bounded HttpRunner boom arguments with duration and optional rate limits", () => {
   assert.deepEqual(buildBoomArgs({testcase:"load/case.yaml",spawnCount:"50",spawnRate:"5",runTime:"120",maxRps:"800",requestIncreaseRate:"100/1s"}), [
-    "boom","load/case.yaml","--autostart","--spawn-count","50","--spawn-rate","5","--run-time","120","--max-rps","800","--request-increase-rate","100/1s"
+    "boom","load/case.yaml","--spawn-count","50","--spawn-rate","5","--run-time","120","--max-rps","800","--request-increase-rate","100/1s"
   ]);
 });
 
 test("supports loop-count load tests and Prometheus Pushgateway", () => {
   assert.deepEqual(buildBoomArgs({testcase:"case.json",loopCount:"25",prometheusGateway:"http://127.0.0.1:9091"}), [
-    "boom","case.json","--autostart","--spawn-count","1","--spawn-rate","1","--loop-count","25","--prometheus-gateway","http://127.0.0.1:9091/"
+    "boom","case.json","--spawn-count","1","--spawn-rate","1","--loop-count","25","--prometheus-gateway","http://127.0.0.1:9091/"
   ]);
 });
 
