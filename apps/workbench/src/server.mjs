@@ -106,6 +106,29 @@ export function validateTestcasePath(input) {
   return normalized;
 }
 
+export function validateEnvironmentProfile(input) {
+  if (input === undefined || input === null || input === "" || input === "default") return ".env";
+  if (typeof input !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(input)) {
+    throw new Error("Choose a valid environment profile name.");
+  }
+  return `.env.${input}`;
+}
+
+async function listEnvironmentProfiles() {
+  let entries = [];
+  try { entries = await readdir(WORKSPACE, { withFileTypes: true }); } catch {}
+  const profiles = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (entry.name === ".env") profiles.push({ id: "default", label: "默认环境 (.env)" });
+    else {
+      const match = entry.name.match(/^\\.env\\.([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})$/);
+      if (match) profiles.push({ id: match[1], label: match[1] });
+    }
+  }
+  return profiles.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const args = ["run", testcase, "--log-json"];
@@ -157,11 +180,20 @@ function startRun(input) {
   runs.set(id, run);
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
-  Promise.all([workspaceFile(input.testcase), resolveHrpExecutable()]).then(async ([{ absolute }, executable]) => {
+  Promise.all([
+    workspaceFile(input.testcase),
+    resolveHrpExecutable(),
+    access(path.join(WORKSPACE, envFile)).then(() => envFile).catch(() => {
+      if (input.environmentProfile && input.environmentProfile !== "default") {
+        throw new Error(`Environment profile not found: ${envFile}`);
+      }
+      return "";
+    })
+  ]).then(async ([{ absolute }, executable, selectedEnvFile]) => {
     if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
-    const childEnv = { ...process.env, NO_COLOR: "1" };
+    const childEnv = { ...process.env, NO_COLOR: "1" };\n    if (selectedEnvFile) childEnv.HRP_ENV_FILE = selectedEnvFile;\n    else delete childEnv.HRP_ENV_FILE;
     const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
     try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
     const child = spawn(executable, [...args.slice(0, 2), relative, ...args.slice(2)], {
