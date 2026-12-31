@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, buildBoomArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
 import { inspectBrowserAgent } from "../apps/workbench/src/browser-runtime.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
@@ -19,6 +19,31 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\n");
 }
 
+
+
+test("builds bounded HttpRunner boom arguments with duration and optional rate limits", () => {
+  assert.deepEqual(buildBoomArgs({testcase:"load/case.yaml",spawnCount:"50",spawnRate:"5",runTime:"120",maxRps:"800",requestIncreaseRate:"100/1s"}), [
+    "boom","load/case.yaml","--log-json","--auto-start","--spawn-count","50","--spawn-rate","5","--run-time","120","--max-rps","800","--request-increase-rate","100/1s"
+  ]);
+});
+
+test("supports loop-count load tests and Prometheus Pushgateway", () => {
+  assert.deepEqual(buildBoomArgs({testcase:"case.json",loopCount:"25",prometheusGateway:"http://127.0.0.1:9091"}), [
+    "boom","case.json","--log-json","--auto-start","--spawn-count","1","--spawn-rate","1","--loop-count","25","--prometheus-gateway","http://127.0.0.1:9091/"
+  ]);
+});
+
+test("rejects unbounded or ambiguous load tests", () => {
+  assert.throws(() => buildBoomArgs({testcase:"case.yaml"}), /二选一/);
+  assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60",loopCount:"10"}), /二选一/);
+});
+
+test("validates load test concurrency, duration, RPS and rate values", () => {
+  const base={testcase:"case.yaml",runTime:"60"};
+  for (const patch of [{spawnCount:"0"},{spawnCount:"100001"},{spawnRate:"0"},{spawnRate:"10001"},{runTime:"0"},{runTime:"86401"},{maxRps:"0"},{requestIncreaseRate:"../../x"},{prometheusGateway:"file:///tmp"}]) {
+    assert.throws(() => buildBoomArgs({...base,...patch}));
+  }
+});
 
 test("accepts supported testcase extensions", () => { assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml"); assert.equal(validateTestcasePath("case.JSON"), "case.JSON"); });
 test("rejects absolute paths and traversal on every platform", () => { assert.throws(() => validateTestcasePath("../secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("..\\secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("/tmp/case.yaml"), /relative/); assert.throws(() => validateTestcasePath("C:\\temp\\case.yaml"), /relative/); });

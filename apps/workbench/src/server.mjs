@@ -190,6 +190,61 @@ export async function resolveMcpConfigPath(input, workspace = WORKSPACE) {
   return relative;
 }
 
+export function buildBoomArgs(input) {
+  const testcase = validateTestcasePath(input.testcase);
+  const spawnCount = Number(input.spawnCount ?? 1);
+  const spawnRate = Number(input.spawnRate ?? 1);
+  if (!Number.isInteger(spawnCount) || spawnCount < 1 || spawnCount > 100000) {
+    throw new Error("并发用户数必须是 1 到 100000 之间的整数。");
+  }
+  if (!Number.isFinite(spawnRate) || spawnRate <= 0 || spawnRate > 10000) {
+    throw new Error("用户增长速率必须大于 0 且不超过 10000。");
+  }
+  const hasLoopCount = input.loopCount !== undefined && input.loopCount !== null && input.loopCount !== "";
+  const hasRunTime = input.runTime !== undefined && input.runTime !== null && input.runTime !== "";
+  if (hasLoopCount === hasRunTime) {
+    throw new Error("请且仅选择一种压测结束条件：循环次数或运行时长。");
+  }
+  const args = ["boom", testcase, "--log-json", "--auto-start", "--spawn-count", String(spawnCount), "--spawn-rate", String(spawnRate)];
+  if (hasLoopCount) {
+    const loopCount = Number(input.loopCount);
+    if (!Number.isInteger(loopCount) || loopCount < 1 || loopCount > 100000000) {
+      throw new Error("循环次数必须是 1 到 100000000 之间的整数。");
+    }
+    args.push("--loop-count", String(loopCount));
+  }
+  if (hasRunTime) {
+    const runTime = Number(input.runTime);
+    if (!Number.isInteger(runTime) || runTime < 1 || runTime > 86400) {
+      throw new Error("压测时长必须是 1 到 86400 秒之间的整数。");
+    }
+    args.push("--run-time", String(runTime));
+  }
+  if (input.maxRps !== undefined && input.maxRps !== null && input.maxRps !== "") {
+    const maxRps = Number(input.maxRps);
+    if (!Number.isInteger(maxRps) || maxRps < 1 || maxRps > 10000000) {
+      throw new Error("最大 RPS 必须是 1 到 10000000 之间的整数。");
+    }
+    args.push("--max-rps", String(maxRps));
+  }
+  if (input.requestIncreaseRate !== undefined && input.requestIncreaseRate !== null && input.requestIncreaseRate !== "") {
+    const rate = String(input.requestIncreaseRate).trim();
+    if (!/^(?:\\d+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\/1s)$/.test(rate) || rate.length > 32) {
+      throw new Error("请求增长速率格式应为数字或数字/1s，例如 100 或 100/1s。");
+    }
+    args.push("--request-increase-rate", rate);
+  }
+  if (input.prometheusGateway) {
+    let gateway;
+    try { gateway = new URL(input.prometheusGateway); } catch { throw new Error("Prometheus Pushgateway 地址无效。"); }
+    if (!["http:", "https:"].includes(gateway.protocol) || !gateway.hostname || gateway.username || gateway.password) {
+      throw new Error("Prometheus Pushgateway 必须是无凭据的 HTTP/HTTPS 地址。");
+    }
+    args.push("--prometheus-gateway", gateway.toString());
+  }
+  return args;
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const options = validateRunOptions(input);
@@ -243,7 +298,7 @@ function publish(run, type, payload = {}) {
 
 function startRun(input) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
-  const args = buildHrpArgs(input);
+  const args = input.mode === "boom" ? buildBoomArgs(input) : buildHrpArgs(input);
   const envFile = validateEnvironmentProfile(input.environmentProfile);
   const id = crypto.randomUUID();
   const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), process: null };
