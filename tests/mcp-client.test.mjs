@@ -119,3 +119,28 @@ test("shares an in-flight MCP shutdown across concurrent callers", async () => {
   await Promise.all([first, second]);
   assert.equal(stopCount, 1);
 });
+
+
+test("rejects a repeated tools/list pagination cursor instead of looping forever", async () => {
+  const child = fakeSpawn();
+  child.stdin.removeAllListeners("data");
+  child.stdin.on("data", chunk => {
+    for (const line of chunk.split("\\n").filter(Boolean)) {
+      const request = JSON.parse(line);
+      if (request.id === undefined) continue;
+      let result = {};
+      if (request.method === "initialize") result = {
+        protocolVersion: "2024-11-05", capabilities: { tools: {} },
+        serverInfo: { name: "fake-httprunner", version: "test" }
+      };
+      if (request.method === "tools/list") result = { tools: [], nextCursor: "repeat-me" };
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
+    }
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000
+  });
+  await assert.rejects(() => client.start(), /repeated a tools\\/list pagination cursor/);
+  assert.equal(client.status.running, false);
+});
