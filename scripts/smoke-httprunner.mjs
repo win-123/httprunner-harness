@@ -328,6 +328,40 @@ teststeps:
   }
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
+
+  const postmanCollection = {
+    info: { name: "Workbench Postman conversion smoke", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+    item: [{
+      name: "Postman health check",
+      request: { method: "GET", header: [], url: { raw: `${baseURL}/health-json` } }
+    }]
+  };
+  const postmanConversion = await fetch(`${workbenchURL}/api/convert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceType: "postman", format: "yaml", name: "postman_smoke", content: JSON.stringify(postmanCollection) })
+  });
+  const postmanResult = await postmanConversion.json();
+  if (!postmanConversion.ok || postmanResult.filename !== "postman_smoke_test.yaml" || !postmanResult.content.includes("/health-json")) {
+    throw new Error(`Postman conversion failed: ${JSON.stringify(postmanResult)}`);
+  }
+  await writeFile(path.join(workspace, "postman-converted.yaml"), postmanResult.content);
+  await runThroughWorkbench(workbenchURL, "postman-converted.yaml");
+  console.log("PASS native hrp convert imported Postman Collection JSON to executable YAML.");
+
+  const curlConversion = await fetch(`${workbenchURL}/api/convert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceType: "curl", format: "json", name: "curl_smoke", content: `curl -X GET "${baseURL}/health-json"` })
+  });
+  const curlResult = await curlConversion.json();
+  if (!curlConversion.ok || curlResult.filename !== "curl_smoke_test.json" || !curlResult.content.includes("/health-json")) {
+    throw new Error(`cURL conversion failed: ${JSON.stringify(curlResult)}`);
+  }
+  await writeFile(path.join(workspace, "curl-converted.json"), curlResult.content);
+  await runThroughWorkbench(workbenchURL, "curl-converted.json");
+  console.log("PASS native hrp convert imported cURL command to executable JSON.");
+
   await runThroughWorkbench(workbenchURL, "parameters.yaml", undefined, { logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true, caseTimeout: 30, proxyUrl: proxyURL });
   if (!proxyRequests.some(value => value.includes("/health-yaml"))) {
     throw new Error(`Expected HttpRunner request to pass through configured proxy ${proxyURL}; observed: ${proxyRequests.join(", ")}`);

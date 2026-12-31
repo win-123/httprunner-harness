@@ -1,6 +1,7 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { access, readFile, readdir, realpath } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { constants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -96,6 +97,81 @@ async function readJson(req, limit = 32 * 1024) {
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+export function buildConvertArgs({ sourceType, sourcePath, outputDir, format }) {
+  const fromFlag = sourceType === "postman" ? "--from-postman" : sourceType === "curl" ? "--from-curl" : null;
+  if (!fromFlag) throw new Error("Source type must be postman or curl.");
+  const toFlag = format === "yaml" ? "--to-yaml" : format === "json" ? "--to-json" : null;
+  if (!toFlag) throw new Error("Output format must be yaml or json.");
+  if (typeof sourcePath !== "string" || !sourcePath || typeof outputDir !== "string" || !outputDir) {
+    throw new Error("Conversion input and output paths are required.");
+  }
+  return ["convert", fromFlag, toFlag, "--output-dir", outputDir, sourcePath];
+}
+
+async function convertSourceWithHrp(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid conversion request.");
+  const { sourceType, format } = input;
+  if (!["postman", "curl"].includes(sourceType)) throw new Error("Only Postman Collection and cURL sources are supported.");
+  if (!["yaml", "json"].includes(format)) throw new Error("Output format must be yaml or json.");
+  if (typeof input.content !== "string" || !input.content.trim()) throw new Error("Provide source content to convert.");
+  if (Buffer.byteLength(input.content, "utf8") > 5 * 1024 * 1024) throw new Error("Source content exceeds the 5 MiB limit.");
+  if (sourceType === "postman") {
+    let collection;
+    try { collection = JSON.parse(input.content); } catch { throw new Error("Postman Collection must be valid JSON."); }
+    if (!collection || typeof collection !== "object" || !Array.isArray(collection.item) || collection.item.length === 0) {
+      throw new Error("Postman Collection must contain a non-empty item array.");
+    }
+  } else {
+    if (input.content.includes("\\\n") || input.content.includes("\\\r\n")) {
+      throw new Error("Use one complete cURL command per line; shell continuation lines are not supported.");
+    }
+    const commands = input.content.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!commands.length || commands.some(line => !/^curl(?:\s|$)/i.test(line))) {
+      throw new Error("Each non-empty line must be a complete cURL command beginning with curl.");
+    }
+  }
+
+  const executable = await resolveHrpExecutable();
+  if (!executable) throw new Error("应用内置 HttpRunner 运行时未就绪，无法转换。");
+  const rawName = typeof input.name === "string" ? input.name : "";
+  const name = rawName.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64) || (sourceType === "postman" ? "postman_collection" : "curl_commands");
+  const extension = sourceType === "postman" ? ".json" : ".curl";
+  const directory = await mkdtemp(path.join(tmpdir(), "httprunner-convert-"));
+  try {
+    const outputDir = path.join(directory, "out");
+    await mkdir(outputDir, { recursive: true });
+    const sourcePath = path.join(directory, name + extension);
+    await writeFile(sourcePath, input.content, { encoding: "utf8", flag: "wx" });
+    const args = buildConvertArgs({ sourceType, sourcePath, outputDir, format });
+    const childEnv = { ...process.env, NO_COLOR: "1" };
+    const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+    try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
+    let stdout = "", stderr = "";
+    await new Promise((resolve, reject) => {
+      const child = spawn(executable, args, { cwd: directory, env: childEnv, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; child.kill(); }, 30000);
+      const append = (current, chunk) => (current + chunk.toString("utf8")).slice(-16000);
+      child.stdout.on("data", chunk => { stdout = append(stdout, chunk); });
+      child.stderr.on("data", chunk => { stderr = append(stderr, chunk); });
+      child.once("error", error => { clearTimeout(timer); reject(error); });
+      child.once("close", code => {
+        clearTimeout(timer);
+        if (timedOut) return reject(new Error("HttpRunner conversion timed out after 30 seconds."));
+        if (code !== 0) return reject(new Error("HttpRunner conversion failed: " + (stderr || stdout || `exit code ${code}`)));
+        resolve();
+      });
+    });
+    const filename = name + "_test." + format;
+    const outputPath = path.join(outputDir, filename);
+    const result = await readFile(outputPath, "utf8");
+    if (Buffer.byteLength(result, "utf8") > 5 * 1024 * 1024) throw new Error("Converted testcase exceeds the 5 MiB response limit.");
+    return { sourceType, format, filename, content: result };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 export function validateTestcasePath(input) {
@@ -453,6 +529,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 128 * 1024 * 1024);
       const result = buildHarTestcase(body.har, body.selectedIndices, { format: body.format, name: body.name || "HAR imported testcases" });
       return json(res, 200, result);
+    }
+    if (req.method === "POST" && url.pathname === "/api/convert") {
+      const body = await readJson(req, 12 * 1024 * 1024);
+      return json(res, 200, await convertSourceWithHrp(body));
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
