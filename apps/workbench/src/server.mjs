@@ -310,6 +310,24 @@ function finishRun(run, code, signal) {
   run.clients.clear();
 }
 
+const MCP_CONFIRMATION_REQUIRED = new Set([
+  "app_install",
+  "app_uninstall",
+  "app_clear",
+  "app_terminate",
+]);
+
+export function requiresMcpConfirmation(toolName) {
+  return MCP_CONFIRMATION_REQUIRED.has(toolName);
+}
+
+export function validateMcpConfirmation(toolName, confirmed) {
+  if (requiresMcpConfirmation(toolName) && confirmed !== true) {
+    throw new Error(`MCP tool "${toolName}" requires explicit user confirmation.`);
+  }
+  return true;
+}
+
 async function startMcpService() {
   if (mcpClient?.status.running) return { ...mcpClient.status, tools: mcpClient.tools };
   if (mcpStarting) return mcpStarting;
@@ -389,6 +407,7 @@ const server = http.createServer(async (req, res) => {
       if (!mcpClient?.status.running) return json(res, 409, { error: "MCP 服务尚未启动。" });
       const body = await readJson(req, 1024 * 1024 + 4096);
       const call = validateMcpToolCall(body, mcpClient.tools);
+      validateMcpConfirmation(call.name, body.confirmed);
       const result = await mcpClient.callTool(call);
       return json(res, 200, { result });
     }

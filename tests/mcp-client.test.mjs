@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { McpStdioClient, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
+import { requiresMcpConfirmation, validateMcpConfirmation } from "../apps/workbench/src/server.mjs";
 
 function fakeSpawn({ invalidOutput = false } = {}) {
   const child = new EventEmitter();
@@ -75,4 +76,18 @@ test("rejects invalid JSON-RPC stdout instead of treating it as logs", async () 
     requestTimeoutMs: 100
   });
   await assert.rejects(() => client.start(), /invalid JSON-RPC/);
+});
+
+
+test("requires explicit confirmation for destructive MCP tools", () => {
+  for (const name of ["app_install", "app_uninstall", "app_clear", "app_terminate"]) {
+    assert.equal(requiresMcpConfirmation(name), true);
+    assert.throws(() => validateMcpConfirmation(name, false), /requires explicit user confirmation/);
+    assert.throws(() => validateMcpConfirmation(name, undefined), /requires explicit user confirmation/);
+    assert.equal(validateMcpConfirmation(name, true), true);
+  }
+  for (const name of ["list_available_devices", "screenshot", "tap_xy"]) {
+    assert.equal(requiresMcpConfirmation(name), false);
+    assert.equal(validateMcpConfirmation(name, false), true);
+  }
 });
