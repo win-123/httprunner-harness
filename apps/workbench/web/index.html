@@ -35,7 +35,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .har-row{display:grid;grid-template-columns:24px 72px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #202d43;font-size:12px}
 .har-row:last-child{border-bottom:0}.har-url{overflow-wrap:anywhere;color:#c8d7ec}.har-meta{color:#91a4c0}
 .har-row input{width:auto}.har-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.har-actions select{width:auto;min-width:110px}.har-count{color:#9fb0c8;font-size:12px}
+.har-actions select{width:auto;min-width:110px}.har-count{color:#9fb0c8;font-size:12px}.mcp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.mcp-output{background:#080d18;border:1px solid #263651;border-radius:8px;padding:12px;min-height:100px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}textarea{width:100%;min-height:130px;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:11px;font:12px/1.5 ui-monospace,monospace}
 @media(max-width:700px){.har-toolbar{grid-template-columns:1fr}.har-row{grid-template-columns:24px 60px minmax(0,1fr)}}
 footer{margin-top:18px;color:#647895;font-size:11px}
 @media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
@@ -85,6 +85,17 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="har-list" id="harList"><div class="har-row empty">选择 HAR 文件后显示请求清单</div></div>
 <div class="har-actions"><label for="harFormat">输出格式</label><select id="harFormat"><option value="yaml">YAML</option><option value="json">JSON</option></select><button class="primary" id="harConvert" disabled>转换已选请求并下载</button></div>
 <div class="status" id="harHint">HAR 可能包含 Cookie、Authorization 等敏感信息；转换前请检查导入内容及目标文件。</div>
+</section>
+<section class="card har-card">
+<h2>HttpRunner MCP 工具</h2>
+<div class="muted">由应用内部启动内置 hrp mcp-server，通过 stdio 建立 MCP 连接并动态发现工具。UI 自动化工具可能需要已连接的设备、浏览器或相应系统权限。</div>
+<div class="actions"><button class="primary" id="mcpStart">启动 MCP 服务并发现工具</button><button class="danger" id="mcpStop" disabled>停止 MCP 服务</button><span class="har-count" id="mcpStatus">尚未启动</span></div>
+<div class="mcp-grid">
+<div><label for="mcpTool">动态发现的工具</label><select id="mcpTool" disabled><option value="">请先启动 MCP 服务</option></select><label>工具输入 Schema</label><pre class="mcp-output" id="mcpSchema">启动服务后显示上游工具的输入 Schema。</pre></div>
+<div><label for="mcpArguments">调用参数（JSON 对象）</label><textarea id="mcpArguments" spellcheck="false">{}</textarea><label>工具调用结果</label><pre class="mcp-output" id="mcpResult">尚未调用工具。</pre></div>
+</div>
+<div class="actions"><button class="secondary" id="mcpCall" disabled>调用选中工具</button></div>
+<div class="status">安全约束：只允许调用本次连接动态发现的工具；参数必须为 JSON 对象且不超过 1 MiB。MCP 服务进程由 Workbench 管理。</div>
 </section>
 <footer>本地服务仅绑定 127.0.0.1 · HttpRunner 5.0 由应用内置运行时提供；Browser/MCP 可视化控制按 Stage 1 计划推进。</footer>
 </main>
@@ -147,6 +158,35 @@ if (window.desktopBridge) {
 } else { $("workspace").hidden = true; }
 refresh();
 
+let mcpTools = [];
+function renderMcpTools(tools){
+  mcpTools=tools||[];const select=$("mcpTool"),previous=select.value;select.replaceChildren();
+  for(const tool of mcpTools){const option=document.createElement("option");option.value=tool.name;option.textContent=tool.name;select.append(option)}
+  if(previous&&mcpTools.some(tool=>tool.name===previous))select.value=previous;
+  select.disabled=!mcpTools.length;$("mcpCall").disabled=!mcpTools.length;showMcpSchema();
+}
+function showMcpSchema(){
+  const tool=mcpTools.find(item=>item.name===$("mcpTool").value);
+  $("mcpSchema").textContent=tool?JSON.stringify({description:tool.description,inputSchema:tool.inputSchema},null,2):"没有发现可用工具。";
+}
+$("mcpTool").onchange=showMcpSchema;
+$("mcpStart").onclick=async()=>{
+  $("mcpStart").disabled=true;$("mcpStatus").textContent="正在启动并执行 MCP initialize/tools/list…";
+  try{const r=await fetch("/api/mcp/start",{method:"POST"});const data=await r.json();if(!r.ok)throw new Error(data.error||"MCP 启动失败");
+    renderMcpTools(data.tools);$("mcpStatus").textContent="已连接 "+(data.serverInfo?.name||"HttpRunner MCP")+" · 发现 "+data.tools.length+" 个工具";$("mcpStop").disabled=false;
+  }catch(e){$("mcpStatus").textContent="启动失败："+e.message;$("mcpStart").disabled=false}
+};
+$("mcpStop").onclick=async()=>{
+  try{const r=await fetch("/api/mcp/stop",{method:"POST"});const data=await r.json();if(!r.ok)throw new Error(data.error||"停止失败");
+    renderMcpTools([]);$("mcpStatus").textContent="MCP 服务已停止";$("mcpStop").disabled=true;$("mcpStart").disabled=false;
+  }catch(e){$("mcpStatus").textContent="停止失败："+e.message}
+};
+$("mcpCall").onclick=async()=>{
+  try{const args=JSON.parse($("mcpArguments").value||"{}");
+    const r=await fetch("/api/mcp/tools/call",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:$("mcpTool").value,arguments:args})});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||"工具调用失败");$("mcpResult").textContent=JSON.stringify(data.result,null,2);
+  }catch(e){$("mcpResult").textContent="调用失败："+e.message}
+};
 let currentHar = null, harEntries = [], selectedHar = new Set();
 function visibleHarEntries(){
  const domain=$("harDomain").value.trim().toLowerCase(), method=$("harMethod").value, keyword=$("harKeyword").value.trim().toLowerCase();
