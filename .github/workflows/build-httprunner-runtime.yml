@@ -36,7 +36,8 @@ jobs:
         run: |
           npm test
           npm run check
-          node --check scripts/smoke-httprunner.mjs\n          node --check scripts/patch-httprunner-env-profile.mjs
+          node --check scripts/smoke-httprunner.mjs
+          node --check scripts/patch-httprunner-env-profile.mjs
 
   build:
     needs: validate-source
