@@ -1,0 +1,6 @@
+*** Begin Patch
+*** Update File: loader.go
+@@
+-	"gopkg.in/yaml.v2"
++	"gopkg.in/yaml.v3"
+*** End Patch
