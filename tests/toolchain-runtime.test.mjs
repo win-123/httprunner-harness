@@ -17,7 +17,7 @@ test("resolves only manifest-pinned managed Python/Go tools with verified checks
     const root = path.join(resources, "toolchains", "linux-x64", "python");
     await mkdir(root, { recursive: true });
     const binary = path.join(root, "python3");
-    await writeFile(binary, "#!/bin/sh\\necho managed-python\\n");
+    await writeFile(binary, "managed-python-binary");
     await chmod(binary, 0o755);
     const hash = createHash("sha256").update(await readFile(binary)).digest("hex");
     await writeFile(path.join(root, "toolchain.json"), JSON.stringify({
