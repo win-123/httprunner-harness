@@ -35,6 +35,34 @@ const apiServer = http.createServer((req, res) => {
   res.end(JSON.stringify({ status: "ok" }));
 });
 
+const proxyRequests = [];
+const proxyServer = http.createServer((req, res) => {
+  let target;
+  try {
+    target = new URL(req.url);
+  } catch {
+    res.writeHead(400);
+    return res.end("Invalid proxy request URL");
+  }
+  if (target.protocol !== "http:") {
+    res.writeHead(400);
+    return res.end("Smoke proxy supports HTTP targets only");
+  }
+  proxyRequests.push(`${req.method} ${target.pathname}`);
+  const upstream = http.request(target, {
+    method: req.method,
+    headers: { ...req.headers, host: target.host }
+  }, upstreamResponse => {
+    res.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
+    upstreamResponse.pipe(res);
+  });
+  upstream.on("error", error => {
+    if (!res.headersSent) res.writeHead(502);
+    res.end(error.message);
+  });
+  req.pipe(upstream);
+});
+
 async function reservePort() {
   const probe = http.createServer();
   await new Promise((resolve, reject) => {
@@ -135,6 +163,11 @@ try {
   });
   const apiPort = apiServer.address().port;
   const baseURL = `http://127.0.0.1:${apiPort}`;
+  await new Promise((resolve, reject) => {
+    proxyServer.once("error", reject);
+    proxyServer.listen(0, "127.0.0.1", resolve);
+  });
+  const proxyURL = `http://127.0.0.1:${proxyServer.address().port}`;
   const yaml = `config:
   name: local API YAML smoke
   base_url: ${baseURL}
@@ -297,8 +330,11 @@ teststeps:
   }
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
-  await runThroughWorkbench(workbenchURL, "parameters.yaml", undefined, { logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true, caseTimeout: 30 });
-  console.log("PASS HttpRunner run flags: request logging off, plugin logging, auto popup handler, and case timeout.");
+  await runThroughWorkbench(workbenchURL, "parameters.yaml", undefined, { logRequestsOff: true, logPlugin: true, enableAutoPopupHandler: true, caseTimeout: 30, proxyUrl: proxyURL });
+  if (!proxyRequests.some(value => value.includes("/health-yaml"))) {
+    throw new Error(`Expected HttpRunner request to pass through configured proxy ${proxyURL}; observed: ${proxyRequests.join(", ")}`);
+  }
+  console.log("PASS HttpRunner run flags: request logging off, plugin logging, auto popup handler, case timeout, and HTTP proxy forwarding.");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
   await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
   console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
@@ -331,5 +367,6 @@ teststeps:
     });
   }
   await new Promise(resolve => apiServer.close(resolve));
+  if (proxyServer.listening) await new Promise(resolve => proxyServer.close(resolve));
   await rm(workspace, { recursive: true, force: true });
 }
