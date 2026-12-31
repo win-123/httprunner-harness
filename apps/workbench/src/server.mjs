@@ -152,7 +152,7 @@ export function validateRunOptions(input = {}) {
 
 export function validateMcpConfigPath(input) {
   if (input === undefined || input === null || input === "") return "";
-  if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replaceAll("\\\\", "/"))) {
+  if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.split("\\").join("/"))) {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
   const normalized = path.posix.normalize(input.replaceAll("\\\\", "/"));
@@ -171,6 +171,16 @@ export async function resolveMcpConfigPath(input, workspace = WORKSPACE) {
   if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("MCP config resolves outside the workspace.");
   const fileStat = await import("node:fs/promises").then(fs => fs.stat(fileReal));
   if (!fileStat.isFile()) throw new Error("MCP config must be a regular JSON file.");
+  if (fileStat.size > 1024 * 1024) throw new Error("MCP config JSON must not exceed 1 MiB.");
+  let config;
+  try {
+    config = JSON.parse(await readFile(fileReal, "utf8"));
+  } catch {
+    throw new Error("MCP config must contain valid JSON.");
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new Error("MCP config JSON must be an object.");
+  }
   return relative;
 }
 
