@@ -441,5 +441,21 @@ teststeps:
   }
   await new Promise(resolve => apiServer.close(resolve));
   if (proxyServer.listening) await new Promise(resolve => proxyServer.close(resolve));
-  await rm(workspace, { recursive: true, force: true });
+  // Windows runners may briefly retain files after child-process shutdown (for
+  // example antivirus/indexing handles under the staged runtime directory).
+  // Retry transient directory-not-empty / sharing violations, but still fail
+  // the smoke job if cleanup cannot complete.
+  let cleanupError;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      cleanupError = undefined;
+      break;
+    } catch (error) {
+      cleanupError = error;
+      if (!["ENOTEMPTY", "EPERM", "EACCES", "EBUSY"].includes(error.code) || attempt === 4) break;
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  if (cleanupError) throw cleanupError;
 }
