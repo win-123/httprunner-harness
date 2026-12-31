@@ -187,3 +187,13 @@ export class McpStdioClient {
     return { running: Boolean(this.child && !this.closed), serverInfo: this.serverInfo, toolCount: this.tools.length, stderrBytes: this.stderrBytes };
   }
 }
+
+export function bindMcpShutdown(server, stop) {
+  let cleanupPromise;
+  const cleanup = () => {
+    if (!cleanupPromise) cleanupPromise = Promise.resolve().then(stop);
+    return cleanupPromise;
+  };
+  server.once("close", () => { void cleanup().catch(() => {}); });
+  return cleanup;
+}

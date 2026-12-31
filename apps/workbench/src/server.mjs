@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { parseHarDocument, buildHarTestcase } from "./har.mjs";
-import { McpStdioClient, validateMcpToolCall } from "./mcp-client.mjs";
+import { McpStdioClient, bindMcpShutdown, validateMcpToolCall } from "./mcp-client.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -354,11 +354,17 @@ async function startMcpService() {
   try { return await mcpStarting; } finally { mcpStarting = null; }
 }
 
-async function stopMcpService() {
-  const client = mcpClient;
-  mcpClient = null;
-  if (client) await client.stop();
-  return { running: false };
+let mcpStopping = null;
+export async function stopMcpService() {
+  if (mcpStopping) return mcpStopping;
+  mcpStopping = (async () => {
+    if (mcpStarting) await mcpStarting.catch(() => {});
+    const client = mcpClient;
+    mcpClient = null;
+    if (client) await client.stop();
+    return { running: false };
+  })();
+  try { return await mcpStopping; } finally { mcpStopping = null; }
 }
 
 async function getHrpStatus() {
@@ -458,6 +464,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const stopMcpOnServerClose = bindMcpShutdown(server, stopMcpService);
+
 export function configureWorkbench({ port, workspace } = {}) {
   if (server.listening) throw new Error("Stop the Workbench server before reconfiguring it.");
   if (port !== undefined) PORT = Number(port);
@@ -473,4 +481,13 @@ export function listen() {
   return server;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) listen();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  listen();
+  const shutdown = async () => {
+    await stopMcpOnServerClose();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  };
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => { void shutdown().finally(() => process.exit(0)); });
+  }
+}

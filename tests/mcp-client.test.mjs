@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { McpStdioClient, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
+import { McpStdioClient, bindMcpShutdown, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
 import { requiresMcpConfirmation, validateMcpConfirmation } from "../apps/workbench/src/server.mjs";
 
 function fakeSpawn({ invalidOutput = false } = {}) {
@@ -90,4 +90,32 @@ test("requires explicit confirmation for destructive MCP tools", () => {
     assert.equal(requiresMcpConfirmation(name), false);
     assert.equal(validateMcpConfirmation(name, false), true);
   }
+});
+
+
+test("stops MCP child exactly once when the Workbench server closes", async () => {
+  const server = new EventEmitter();
+  let stopCount = 0;
+  const cleanup = bindMcpShutdown(server, async () => { stopCount += 1; });
+  server.emit("close");
+  await cleanup();
+  await cleanup();
+  assert.equal(stopCount, 1);
+});
+
+test("shares an in-flight MCP shutdown across concurrent callers", async () => {
+  const server = new EventEmitter();
+  let stopCount = 0;
+  let release;
+  const cleanup = bindMcpShutdown(server, async () => {
+    stopCount += 1;
+    await new Promise(resolve => { release = resolve; });
+  });
+  const first = cleanup();
+  const second = cleanup();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stopCount, 1);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(stopCount, 1);
 });
