@@ -566,7 +566,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/har/convert") {
       const body = await readJson(req, 128 * 1024 * 1024);
-      const result = buildHarTestcase(body.har, body.selectedIndices, { format: body.format, name: body.name || "HAR imported testcases" });
+      const result = buildHarTestcase(body.har, body.selectedIndices, { format: body.format, name: body.name || "HAR imported testcases", redactSensitiveHeaders: body.redactSensitiveHeaders !== false });
       return json(res, 200, result);
     }
     if (req.method === "POST" && url.pathname === "/api/convert") {
