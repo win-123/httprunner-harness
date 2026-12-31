@@ -13,18 +13,20 @@ const workbenchEntry = path.join(repoRoot, "apps/workbench/src/server.mjs");
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-workbench-smoke-"));
 
 const requestPaths = [];
+let loadRequestCount = 0;
 let app;
 let appOutput = "";
 const apiServer = http.createServer((req, res) => {
   // hrp normalizes request paths with a trailing slash; compare normalized
   // paths so the smoke fixture verifies the request rather than rejecting it.
   const requestPath = (req.url || "/").replace(/\/$/, "");
-  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo"];
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo", "/load"];
   if (!expectedPaths.includes(requestPath)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
   requestPaths.push(requestPath);
+  if (requestPath === "/load") loadRequestCount += 1;
   res.writeHead(200, { "content-type": "application/json" });
   if (requestPath === "/variables") {
     return res.end(JSON.stringify({ account: "qa", token: "token-from-response", headers: req.headers }));
@@ -88,6 +90,72 @@ async function waitForWorkbench(url) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\n${appOutput}`);
+}
+
+async function runLoadTestThroughWorkbench(baseURL, testcase, expectedMinimumRequests) {
+  const started = await fetch(`${baseURL}/api/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      mode: "boom",
+      testcase,
+      spawnCount: 2,
+      spawnRate: 2,
+      loopCount: 2
+    })
+  });
+  const payload = await started.json();
+  if (!started.ok) throw new Error(`Workbench rejected load test: ${payload.error || started.status}`);
+
+  const stream = await fetch(`${baseURL}/api/runs/${payload.id}/events`);
+  if (!stream.ok || !stream.body) throw new Error("Cannot subscribe to load-test events");
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events = [];
+  let completed = false;
+  const timeout = setTimeout(() => reader.cancel("load-test timeout").catch(() => {}), 60000);
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      buffer += decoder.decode(next.value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf("\\n\\n")) >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const line = frame.split("\\n").find(value => value.startsWith("data: "));
+        if (!line) continue;
+        const event = JSON.parse(line.slice(6));
+        events.push(event);
+        if (event.type === "complete") {
+          await reader.cancel();
+          if (event.status !== "succeeded" || event.exitCode !== 0) {
+            const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+            throw new Error(`HttpRunner boom failed: ${event.status} / ${event.exitCode}\\n${logs}\\n${appOutput}`);
+          }
+          completed = true;
+          break;
+        }
+      }
+      if (completed) break;
+    }
+  } finally {
+    clearTimeout(timeout);
+    await reader.cancel().catch(() => {});
+  }
+  if (!completed) {
+    const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+    throw new Error(`HttpRunner boom stream ended before completion\\n${logs}\\n${appOutput}`);
+  }
+  const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+  if (!/Total RPS|Statistics Summary|# REQUESTS/i.test(logs)) {
+    throw new Error(`HttpRunner boom completed without recognizable load statistics:\\n${logs}`);
+  }
+  if (loadRequestCount < expectedMinimumRequests) {
+    throw new Error(`HttpRunner boom sent too few requests: expected at least ${expectedMinimumRequests}, observed ${loadRequestCount}`);
+  }
+  console.log(`PASS real hrp boom run: ${loadRequestCount} requests observed; load statistics streamed`);
 }
 
 async function runThroughWorkbench(baseURL, testcase, environmentProfile, runOptions = {}) {
@@ -289,6 +357,20 @@ teststeps:
         expect: profile-test
 `;
   await writeFile(path.join(workspace, "environment.yaml"), environmentYaml);
+  await writeFile(path.join(workspace, "load.yaml"), `config:
+  name: bounded load test smoke
+  base_url: http://127.0.0.1:${apiServer.address()?.port || 0}
+teststeps:
+  - name: load request
+    request:
+      method: GET
+      url: /load
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`);
+
 
   const appResources = path.join(workspace, "app-resources");
   const runtimeDir = path.join(appResources, "runtime", `${process.platform}-${process.arch}`);
@@ -335,6 +417,8 @@ teststeps:
   console.log("PASS HttpRunner run flags: request logging off, plugin logging, auto popup handler, case timeout, and HTTP proxy forwarding.");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
   await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
+  await runLoadTestThroughWorkbench(workbenchURL, "load.yaml", 4);
+
   console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
   console.log("PASS config variables, step variables, JMESPath extraction, and cross-step variable reuse.");
 
@@ -350,7 +434,7 @@ teststeps:
   }
 
   const normalizedPaths = requestPaths.map(value => value.replace(/\/$/, ""));
-  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo"];
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form", "/variables", "/echo", "/load"];
   const missingPaths = expectedPaths.filter(value => !normalizedPaths.includes(value));
   if (missingPaths.length) {
     throw new Error(`Expected generated HAR YAML and JSON cases to call every API endpoint; missing: ${missingPaths.join(", ")}; received: ${requestPaths.join(", ")}`);
