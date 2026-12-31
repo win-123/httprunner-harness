@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { parseHarDocument, buildHarTestcase } from "./har.mjs";
 import { McpStdioClient, bindMcpShutdown, validateMcpToolCall } from "./mcp-client.mjs";
 import { listReportRuns, resolveReportArtifact } from "./reports.mjs";
+import { inspectBrowserAgent } from "./browser-runtime.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -417,6 +418,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files, environmentProfiles] = await Promise.all([getHrpStatus(), listTestcases(), listEnvironmentProfiles()]);
       return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, environmentProfiles, activeRunId });
+    }
+    if (req.method === "GET" && url.pathname === "/api/browser/status") {
+      return json(res, 200, await inspectBrowserAgent());
     }
     if (req.method === "GET" && url.pathname === "/api/mcp/status") {
       return json(res, 200, { ...(mcpClient?.status || { running: false, toolCount: 0 }), stderr: mcpStderr });
