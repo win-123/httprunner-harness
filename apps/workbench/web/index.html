@@ -49,7 +49,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="grid">
 <section class="card">
 <h2>运行 HttpRunner 用例</h2>
-<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>
+<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>\n<label for="environment">运行环境</label><select id="environment"><option value="">默认（未选择 profile）</option></select>
 <div class="checks">
 <label class="check"><input id="report" type="checkbox" checked> 生成 HTML 报告</label>
 <label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
@@ -113,7 +113,7 @@ $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
   $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
   try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,environmentProfile:$("environment").value || undefined,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
