@@ -19,7 +19,7 @@ function fakeSpawn({ invalidOutput = false } = {})
       const request = JSON.parse(line);
       if (request.id === undefined) continue;
       if (invalidOutput && request.method === "initialize") {
-        child.stdout.write("this is not json\\n");
+        child.stdout.write("this is not json\n");
         continue;
       }
       let result = {};
