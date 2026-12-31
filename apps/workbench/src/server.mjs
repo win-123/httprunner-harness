@@ -193,7 +193,9 @@ function startRun(input) {
     if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
-    const childEnv = { ...process.env, NO_COLOR: "1" };\n    if (selectedEnvFile) childEnv.HRP_ENV_FILE = selectedEnvFile;\n    else delete childEnv.HRP_ENV_FILE;
+    const childEnv = { ...process.env, NO_COLOR: "1" };
+    if (selectedEnvFile) childEnv.HRP_ENV_FILE = selectedEnvFile;
+    else delete childEnv.HRP_ENV_FILE;
     const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
     try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
     const child = spawn(executable, [...args.slice(0, 2), relative, ...args.slice(2)], {
