@@ -14,6 +14,7 @@ on:
       - 'scripts/smoke-desktop.mjs'
       - 'scripts/check-structure.mjs'
       - 'scripts/smoke-httprunner.mjs'
+      - 'scripts/smoke-mcp-stdio.mjs'
       - 'scripts/patch-httprunner-env-profile.mjs'
       - 'tests/**'
 
@@ -38,6 +39,7 @@ jobs:
           npm test
           npm run check
           node --check scripts/smoke-httprunner.mjs
+          node --check scripts/smoke-mcp-stdio.mjs
           node --check scripts/patch-httprunner-env-profile.mjs
 
   build:
@@ -168,6 +170,8 @@ jobs:
           file runtime-artifacts/httprunner-runtime-linux-x64/hrp | grep -q 'ELF 64-bit'
       - name: Execute real YAML and JSON API cases with bundled Go runtime
         run: node scripts/smoke-httprunner.mjs "$GITHUB_WORKSPACE/runtime-artifacts/httprunner-runtime-linux-x64/hrp"
+      - name: Exercise real HttpRunner MCP stdio initialize and dynamic tool discovery
+        run: node scripts/smoke-mcp-stdio.mjs "$GITHUB_WORKSPACE/runtime-artifacts/httprunner-runtime-linux-x64/hrp"
       - name: Stage runtimes in application resources layout
         shell: bash
         run: |
