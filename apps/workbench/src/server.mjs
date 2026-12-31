@@ -134,7 +134,7 @@ async function convertSourceWithHrp(input) {
     if (!collection || typeof collection !== "object" || !Array.isArray(collection.item) || collection.item.length === 0) {
       throw new Error("Postman Collection must contain a non-empty item array.");
     }
-  } else {
+  } else if (sourceType === "curl") {
     if (input.content.includes("\\\n") || input.content.includes("\\\r\n")) {
       throw new Error("Use one complete cURL command per line; shell continuation lines are not supported.");
     }
