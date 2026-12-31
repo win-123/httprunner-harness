@@ -144,7 +144,7 @@ function watch(id){
     if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("boomStart").disabled=false;$("stop").disabled=true;refreshReports();}
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;refreshReports();}
   };
   source.onerror=()=>{};
 }
@@ -156,27 +156,6 @@ $("run").onclick=async()=>{
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
-};
-$("boomStart").onclick=async()=>{
-  const testcase=$("case").value;
-  if(!testcase){$("boomHint").textContent="请先在上方选择一个 YAML / JSON 用例。";return}
-  if($("boomRunTime").value.trim() && $("boomLoopCount").value.trim()){
-    $("boomHint").textContent="运行时长和循环次数只能填写一个。";return
-  }
-  $("logs").replaceChildren();line("准备启动 HttpRunner 性能测试："+testcase,"info");
-  $("run").disabled=true;$("boomStart").disabled=true;
-  try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({
-      mode:"boom",testcase,environmentProfile:$("environment").value||undefined,
-      spawnCount:$("boomSpawnCount").value,spawnRate:$("boomSpawnRate").value,
-      runTime:$("boomRunTime").value.trim()||undefined,loopCount:$("boomLoopCount").value.trim()||undefined,
-      maxRps:$("boomMaxRps").value.trim()||undefined,requestIncreaseRate:$("boomIncreaseRate").value.trim()||undefined,
-      prometheusGateway:$("boomPrometheus").value.trim()||undefined
-    })});
-    const data=await r.json();if(!r.ok)throw new Error(data.error||"性能测试启动失败");
-    active=data.id;$("stop").disabled=false;watch(active);
-    $("boomHint").textContent="性能测试已启动。并发用户："+$("boomSpawnCount").value+"；结束条件："+($("boomRunTime").value.trim()?$("boomRunTime").value+" 秒":$("boomLoopCount").value+" 次循环")+"。";
-  }catch(e){line(e.message,"err");$("run").disabled=false;$("boomStart").disabled=false;$("boomHint").textContent="启动失败："+e.message}
 };
 $("stop").onclick=async()=>{
   if(!active)return;
