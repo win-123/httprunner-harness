@@ -49,7 +49,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="grid">
 <section class="card">
 <h2>运行 HttpRunner 用例</h2>
-<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>\n<label for="environment">运行环境</label><select id="environment"><option value="">默认（未选择 profile）</option></select>
+<label for="case">选择 YAML / JSON 用例</label><select id="case"><option value="">正在扫描工作区…</option></select>
+<label for="environment">运行环境</label><select id="environment"><option value="default">默认环境 (.env)</option></select>
 <div class="checks">
 <label class="check"><input id="report" type="checkbox" checked> 生成 HTML 报告</label>
 <label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
@@ -95,6 +96,14 @@ async function refresh(){
     for(const file of data.files){const o=document.createElement("option");o.value=file;o.textContent=file;select.append(o)}
     if(old && data.files.includes(old)) select.value=old;
     if(!data.files.length){const o=document.createElement("option");o.value="";o.textContent="工作区中没有 YAML/JSON 用例";select.append(o)}
+    const environmentSelect=$("environment"), oldEnvironment=environmentSelect.value;
+    environmentSelect.replaceChildren();
+    const defaultProfile=document.createElement("option");defaultProfile.value="default";defaultProfile.textContent="默认环境 (.env)";environmentSelect.append(defaultProfile);
+    for(const profile of (data.environmentProfiles||[])){
+      if(profile.id==="default") continue;
+      const option=document.createElement("option");option.value=profile.id;option.textContent=profile.label;environmentSelect.append(option);
+    }
+    if([...environmentSelect.options].some(option=>option.value===oldEnvironment)) environmentSelect.value=oldEnvironment;
     $("hint").textContent=`工作区：${data.workspace}\n扫描到 ${data.files.length} 个候选用例。${data.hrp.available ? "" : "请检查应用内置 HttpRunner 运行时；无需单独安装 Python、Go 或 hrp。"}`
   }catch(e){$("hint").textContent="无法连接 httprunner-harness 本地服务："+e.message}
 }
