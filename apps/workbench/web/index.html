@@ -61,7 +61,8 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <label class="check"><input id="autoPopup" type="checkbox"> 自动处理 UI 弹窗</label>
 </div>
 <label for="caseTimeout">单用例超时（秒，默认 3600）</label><input id="caseTimeout" type="number" min="1" max="86400" step="1" placeholder="3600">
-<label for="proxyUrl">代理地址（可选，仅 HTTP/HTTPS）</label><input id="proxyUrl" type="url" maxlength="2048" placeholder="http://127.0.0.1:8080">\n<label for="mcpConfig">MCP 配置文件（可选，工作区内 JSON 相对路径）</label><input id="mcpConfig" type="text" maxlength="512" placeholder="config/mcp.json">
+<label for="proxyUrl">代理地址（可选，仅 HTTP/HTTPS）</label><input id="proxyUrl" type="url" maxlength="2048" placeholder="http://127.0.0.1:8080">
+<label for="mcpConfig">MCP 配置文件（可选，工作区内 JSON 相对路径）</label><input id="mcpConfig" type="text" maxlength="512" placeholder="config/mcp.json">
 <div class="actions"><button class="secondary" id="workspace">选择工作目录</button><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div>
 </section>
