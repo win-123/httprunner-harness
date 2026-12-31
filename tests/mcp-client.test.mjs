@@ -65,11 +65,14 @@ test("starts stdio MCP server, initializes, discovers tools and invokes a tool",
 });
 
 test("rejects invalid JSON-RPC stdout instead of treating it as logs", async () => {
-  const child = fakeSpawn();
   const client = new McpStdioClient({
-    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    executable: "/bundled/hrp", cwd: "/workspace",
+    spawnImpl: () => {
+      const child = fakeSpawn();
+      setImmediate(() => child.stdout.write("this is not json\\n"));
+      return child;
+    },
     requestTimeoutMs: 100
   });
-  child.stdout.write("this is not json\\n");
   await assert.rejects(() => client.start(), /invalid JSON-RPC/);
 });
