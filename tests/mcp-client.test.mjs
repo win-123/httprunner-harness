@@ -327,3 +327,18 @@ test("sends MCP cancellation notification when a tool call times out", async () 
   assert.ok(cancelled.every(notification => notification.params.requestId === 3), "cancellation must target the timed-out request");
   await client.stop();
 });
+
+
+test("validates nested object const and enum values independent of key order", () => {
+  const expected = { nested: { first: 1, second: [true, { value: "ok" }] } };
+  const reordered = { nested: { second: [true, { value: "ok" }], first: 1 } };
+  const tools = [
+    { name: "constant_object", inputSchema: { type: "object", properties: { payload: { const: expected } }, required: ["payload"] } },
+    { name: "enum_object", inputSchema: { type: "object", properties: { payload: { enum: [expected] } }, required: ["payload"] } }
+  ];
+  assert.deepEqual(validateMcpToolCall({ name: "constant_object", arguments: { payload: reordered } }, tools).arguments.payload, reordered);
+  assert.deepEqual(validateMcpToolCall({ name: "enum_object", arguments: { payload: reordered } }, tools).arguments.payload, reordered);
+  assert.throws(() => validateMcpToolCall({
+    name: "constant_object", arguments: { payload: { nested: { first: 2, second: [true, { value: "ok" }] } } }
+  }, tools), /declared constant/);
+});
