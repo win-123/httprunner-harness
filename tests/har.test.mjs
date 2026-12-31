@@ -59,7 +59,7 @@ test("Workbench HAR browser script has valid JavaScript syntax", async () => {
 test("does not silently discard multipart or binary request bodies", () => {
   const multipart = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/upload",postData:{mimeType:"multipart/form-data",params:[{name:"file",value:"x"}]}}}]}};
   const binary = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/blob",postData:{mimeType:"application/octet-stream",text:"AAECAw=="}}}]}};
-  assert.throws(() => buildHarTestcase(multipart, [0]), /multipart-form-data/);
+  assert.throws(() => buildHarTestcase(multipart, [0]), /multipart\/form-data/);
   assert.throws(() => buildHarTestcase(binary, [0]), /binary body/);
 });
 
