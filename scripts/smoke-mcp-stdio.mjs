@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { chmod } from "node:fs/promises";
 import { McpStdioClient } from "../apps/workbench/src/mcp-client.mjs";
 
 const executable = process.argv[2];
 if (!executable) throw new Error("Usage: node scripts/smoke-mcp-stdio.mjs <bundled-hrp-path>");
+
+// GitHub Actions artifact transport does not preserve POSIX executable bits.
+await chmod(path.resolve(executable), 0o755);
 
 const client = new McpStdioClient({
   executable: path.resolve(executable),
