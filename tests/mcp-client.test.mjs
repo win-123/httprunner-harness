@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { McpStdioClient, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
 
-function fakeSpawn() {
+function fakeSpawn({ invalidOutput = false } = {})
   const child = new EventEmitter();
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
@@ -18,6 +18,10 @@ function fakeSpawn() {
     for (const line of chunk.split("\n").filter(Boolean)) {
       const request = JSON.parse(line);
       if (request.id === undefined) continue;
+      if (invalidOutput && request.method === "initialize") {
+        child.stdout.write("this is not json\\n");
+        continue;
+      }
       let result = {};
       if (request.method === "initialize") result = {
         protocolVersion: "2024-11-05",
@@ -67,11 +71,7 @@ test("starts stdio MCP server, initializes, discovers tools and invokes a tool",
 test("rejects invalid JSON-RPC stdout instead of treating it as logs", async () => {
   const client = new McpStdioClient({
     executable: "/bundled/hrp", cwd: "/workspace",
-    spawnImpl: () => {
-      const child = fakeSpawn();
-      setImmediate(() => child.stdout.write("this is not json\n"));
-      return child;
-    },
+    spawnImpl: () => fakeSpawn({ invalidOutput: true }),
     requestTimeoutMs: 100
   });
   await assert.rejects(() => client.start(), /invalid JSON-RPC/);
