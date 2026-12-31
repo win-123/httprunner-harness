@@ -84,9 +84,9 @@ The command inventory below is taken from `cmd/cli/main.go` at the exact source 
 | `hrp report` | Report/artifact discovery and browser | Summary/HTML/log/artifact browser implemented; broader representative project acceptance remains open |
 | `hrp mcp-server` | Managed stdio MCP child process | Initialize, paginated discovery, tool calls and lifecycle implemented; extended error/timeout/pagination regression suite merged and four-platform native E2E accepted (PR #38) |
 | `hrp mcp-host` | No complete host orchestration UI claimed | Not accepted as a user-facing workflow; requires a separate host/client workflow assessment |
-| `hrp build` | No general-purpose build UI claimed | Plugin/debugtalk build dependencies and cross-platform toolchain management remain open |
+| `hrp build` | No Workbench build UI; upstream `debugtalk.py` build invokes `python3 -m py_compile`, while `debugtalk.go` invokes `go version`, `go mod init/get/tidy`, and `go build` | Not accepted: these are host toolchain dependencies and must be replaced with app-managed, isolated toolchains before enabling the workflow |
 | `hrp pytest` | Not exposed as a default execution path | Python ecosystem / virtual-environment dependency; only consider after app-managed Python runtime and isolation are designed |
-| `hrp scaffold` | Not exposed as a complete project-generation workflow | Template variants and generated project build dependencies need separate acceptance |
+| `hrp scaffold` | No Workbench project-generation workflow | `--empty` and `--ignore-plugin` only create templates; default Python plugin setup provisions a Python venv and installs `funppy`/`httprunner`; `--go` requires a Go SDK. Not accepted until generated projects can run with app-managed dependencies |
 | `hrp server` | Workbench has its own localhost API service | Avoid launching a duplicate server; assess whether upstream server capabilities need explicit proxying or replacement |
 | `hrp wiki` | Documentation reference only | Not a test execution capability; no dedicated UI integration required |
 | `hrp android` / `hrp adb` | No complete device workflow claimed | Device discovery, ADB lifecycle, permissions and real-device E2E remain open |
@@ -101,3 +101,21 @@ The pinned CLI source registers the commands above. It does **not** register `bo
 - `mcp-host`, `server`, `scaffold`, and `wiki` need explicit product decisions before being presented as completed Workbench features.
 - A command being registered upstream is not equivalent to being integrated, tested, or accepted in httprunner-harness.
 
+
+### Build and scaffold dependency audit
+
+The pinned upstream implementation was inspected directly at source commit
+`47996ed22fb19dd911e382002cceb898a2897f06`:
+
+- `hrp build plugin/debugtalk.py` runs Python 3 bytecode compilation before generating the plugin wrapper. It therefore depends on a working Python 3 interpreter even though the HttpRunner execution engine itself is a bundled Go binary.
+- `hrp build plugin/debugtalk.go` generates a Go wrapper and then invokes the Go toolchain (`go version`, potentially `go mod init`, `go get`, `go mod tidy`, and `go build`). The Go compiler and module downloads are not included in the current `hrp` runtime bundle.
+- `hrp scaffold <name>` with the default Python plugin copies `debugtalk.py` and calls the Python venv helper to provision `funppy` and `httprunner`. The `--go` variant checks for a Go SDK. `--empty` and `--ignore-plugin` avoid those plugin setup paths, but still only generate templates; they do not establish that the generated project can execute all included examples.
+- The current four-platform runtime workflow packages only the compiled `hrp` executable, its manifest/checksum, and Windows timezone data. It does not package a Python interpreter, virtual-environment manager, Go compiler, module cache, or offline dependency mirror.
+
+Accordingly, this project must not expose `hrp build` or plugin-enabled `hrp scaffold`
+as ready-to-use Workbench actions while they would violate the product requirement
+that colleagues need no separately installed Python/Go toolchain. A future implementation
+must use app-managed toolchains with pinned versions, isolated per-workspace caches,
+network/offline behavior, cancellation, output limits, and native four-platform tests.
+The simpler `scaffold --empty`/ `--ignore-plugin` paths may be considered separately,
+but require a Workbench flow and execution acceptance for the generated project.
