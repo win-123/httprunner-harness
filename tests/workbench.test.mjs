@@ -24,9 +24,11 @@ test("rejects load testing because pinned HttpRunner 5.0 CLI does not register b
   assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60"}), /未注册 hrp boom/);
 });
 
-test("builds native HttpRunner Postman and cURL conversion argv for YAML and JSON", () => {
+test("builds native HttpRunner Postman, cURL, JSON, and YAML conversion argv", () => {
   assert.deepEqual(buildConvertArgs({sourceType:"postman",sourcePath:"/tmp/collection.json",outputDir:"/tmp/out",format:"yaml"}), ["convert","--from-postman","--to-yaml","--output-dir","/tmp/out","/tmp/collection.json"]);
   assert.deepEqual(buildConvertArgs({sourceType:"curl",sourcePath:"/tmp/requests.curl",outputDir:"/tmp/out",format:"json"}), ["convert","--from-curl","--to-json","--output-dir","/tmp/out","/tmp/requests.curl"]);
+  assert.deepEqual(buildConvertArgs({sourceType:"json",sourcePath:"/tmp/case.json",outputDir:"/tmp/out",format:"yaml"}), ["convert","--from-json","--to-yaml","--output-dir","/tmp/out","/tmp/case.json"]);
+  assert.deepEqual(buildConvertArgs({sourceType:"yaml",sourcePath:"/tmp/case.yaml",outputDir:"/tmp/out",format:"json"}), ["convert","--from-yaml","--to-json","--output-dir","/tmp/out","/tmp/case.yaml"]);
 });
 test("rejects unsupported native conversion source and output formats", () => {
   assert.throws(() => buildConvertArgs({sourceType:"swagger",sourcePath:"in.json",outputDir:"out",format:"yaml"}), /Source type/);

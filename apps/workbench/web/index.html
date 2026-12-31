@@ -73,6 +73,16 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 
 </div>
 <section class="card har-card">
+<h2>YAML / JSON 用例格式转换</h2>
+<div class="muted">选择工作区中已有的 HttpRunner 用例，调用内置 hrp convert 转换为另一种格式。原文件不会被覆盖，转换结果以文件形式下载。</div>
+<div class="har-toolbar">
+<div><label for="formatConvertTarget">目标格式</label><select id="formatConvertTarget"><option value="json">JSON</option><option value="yaml">YAML</option></select></div>
+<div><label>源用例</label><span class="har-count" id="formatConvertSource">使用上方当前选中的用例</span></div>
+</div>
+<div class="actions"><button class="primary" id="formatConvert">转换当前用例并下载</button><span class="har-count" id="formatConvertStatus">请先在上方选择 YAML / JSON 用例。</span></div>
+<div class="status">安全提示：仅读取当前工作区内的用例文件；转换在隔离临时目录执行，不会自动运行生成的用例。</div>
+</section>
+<section class="card har-card">
 <h2>HttpRunner 性能测试</h2>
 <div class="muted">暂不可用：当前项目固定的 HttpRunner 5.0 源码版本在实际 CLI 中未注册 <code>hrp boom</code> 子命令。上游文档虽保留了旧命令说明，但真实内置二进制不支持该命令。为避免误导或启动失败，本入口暂时禁用；不影响 API 用例执行。</div>
 <div class="status">待后续确认兼容的官方压测实现后再开放。</div>
@@ -337,6 +347,24 @@ function updateSourceConvertInput(){
 }
 $("sourceConvertType").onchange=updateSourceConvertInput;
 updateSourceConvertInput();
+$("formatConvert").onclick=async()=>{
+ const testcase=$("case").value;
+ if(!testcase){$("formatConvertStatus").textContent="请先选择一个已有用例。";return}
+ const sourceType=/\\.json$/i.test(testcase)?"json":"yaml";
+ try{
+  $("formatConvert").disabled=true;
+  $("formatConvertStatus").textContent="正在调用应用内置 HttpRunner 转换器…";
+  const r=await fetch("/api/convert",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({sourceType,format:$("formatConvertTarget").value,testcase})});
+  const data=await r.json();if(!r.ok)throw new Error(data.error||"转换失败");
+  const blob=new Blob([data.content],{type:data.format==="json"?"application/json":"application/yaml"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=data.filename;link.click();URL.revokeObjectURL(url);
+  $("formatConvertStatus").textContent="转换完成："+data.filename+"（原文件未修改，请检查后再执行）。";
+ }catch(e){$("formatConvertStatus").textContent="转换失败："+e.message}
+ finally{$("formatConvert").disabled=false}
+};
+$("case").addEventListener("change",()=>{$("formatConvertSource").textContent=$("case").value||"尚未选择用例";});
+$("formatConvertSource").textContent=$("case").value||"使用上方当前选中的用例";
+
 $("sourceConvert").onclick=async()=>{
  const type=$("sourceConvertType").value;
  try{
