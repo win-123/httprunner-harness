@@ -12,9 +12,9 @@ httprunner-harness must preserve HttpRunner as the authoritative execution engin
 | Android/iOS/Harmony automation | Preserve upstream capability where supported by runtime/device; Workbench UI remains open |
 | Load/performance execution | Preserve upstream capability; dedicated UI and acceptance remain open |
 | Plugin/custom functions | Preserve upstream plugin mechanism; app-level management remains open |
-| MCP server and MCP tools | Real stdio JSON-RPC server integration, initialization, paginated tool discovery, schema display, tool invocation, screenshot image rendering, destructive-operation confirmation, and shutdown cleanup implemented; target-host/device acceptance remains open |
+| MCP server and MCP tools | Real stdio JSON-RPC server integration, initialization, paginated tool discovery, schema display, tool invocation, screenshot image rendering, destructive-operation confirmation, and shutdown cleanup implemented; target-device acceptance remains open |
 | CLI commands and CI usage | Keep CLI available; Workbench invokes the bundled runtime with argument arrays |
-| HTML/JSON logs and reports | JSON log mode, HTML report option, API smoke checks, and Workbench report/artifact browser implemented; real-run and target-host acceptance remains open |
+| HTML/JSON logs and reports | JSON log mode, HTML report option, API smoke checks, and Workbench report/artifact browser implemented; representative real-run coverage remains open |
 
 The exact feature set depends on the pinned HttpRunner source and installed optional dependencies. Do not infer that every upstream capability has a complete visual UI.
 
@@ -46,23 +46,25 @@ At startup the Workbench validates the bundled executable against its runtime ma
 
 ## Current implementation and acceptance status
 
-- **Accepted by CI:** unit/structure checks; four-target Go runtime builds (macOS arm64, macOS x64, Windows x64, Linux x64); runtime manifest/artifact verification; real Linux execution of YAML and JSON API testcases against the bundled Go binary.
-- **MCP integration implemented and CI-validated:** server lifecycle, JSON-RPC handshake, tool discovery/invocation, destructive-operation confirmation, screenshot image handling, and shutdown cleanup. Relevant merged changes: [PR #11](https://github.com/win-123/httprunner-harness/pull/11), [PR #12](https://github.com/win-123/httprunner-harness/pull/12), [PR #13](https://github.com/win-123/httprunner-harness/pull/13), [PR #14](https://github.com/win-123/httprunner-harness/pull/14). The lifecycle workflow [52902218001](https://github.com/win-123/httprunner-harness/actions/runs/52902218001) passed source validation, all four platform runtime builds, and runtime artifact verification.
-- **Report/artifact browser implemented and CI-validated:** [PR #17](https://github.com/win-123/httprunner-harness/pull/17) merged as `6d7fca92ab92520479de5a2a6650d3e8fbcde5bf`; workflow [52906191124](https://github.com/win-123/httprunner-harness/actions/runs/52906191124) passed source validation, all four platform runtime builds, and runtime artifact verification. The browser discovers historical run folders, reads summary metadata, and serves allowlisted artifacts. Actual generated report validation on each target desktop OS remains open.
-- **Implemented but not fully accepted:** Electron packaging workflows; HAR preview/filter/select/convert; environment profiles, run options and HTTP proxy; MCP end-to-end operation on physical Windows/macOS hosts and real target devices; report/artifact behavior with representative real test runs on Windows and macOS.
-- **Still open:** physical/virtual Windows and macOS runtime execution on those hosts; complete browser/mobile/performance workflows; broad format and optional-dependency compatibility matrix; end-to-end lifecycle/error/timeout/cancellation acceptance on each target host.
+- **Accepted by CI:** unit/structure checks; four-target Go runtime builds (macOS arm64, macOS x64, Windows x64, Linux x64); runtime manifest and SHA-256 artifact verification; real YAML and JSON API testcase execution using the bundled Go runtime.
+- **Accepted on four native hosts:** PR [#20](https://github.com/win-123/httprunner-harness/pull/20) merged as `8e1f3735cdbb0e2d37b447f782ebeb4f07e47eb4`. Workflow [#158](https://github.com/win-123/httprunner-harness/actions/runs/52912141349) passed on Linux x64, Windows x64, macOS Intel, and macOS Apple Silicon. Each native runner downloaded its matching runtime, verified the manifest/checksums, and executed the full Workbench E2E smoke suite against the bundled runtime. The suite covers YAML/JSON, HAR conversion, variables, environment profiles, run options, and HTTP proxy forwarding. This is host-native Workbench/API evidence; it is not a claim of full Electron UI, browser/mobile, or physical-device acceptance.
+- **MCP integration implemented and CI-validated:** server lifecycle, JSON-RPC handshake, tool discovery/invocation, destructive-operation confirmation, screenshot image handling, and shutdown cleanup. Relevant merged changes: [PR #11](https://github.com/win-123/httprunner-harness/pull/11), [PR #12](https://github.com/win-123/httprunner-harness/pull/12), [PR #13](https://github.com/win-123/httprunner-harness/pull/13), [PR #14](https://github.com/win-123/httprunner-harness/pull/14). The workflow [#158](https://github.com/win-123/httprunner-harness/actions/runs/52912141349) also passed real MCP stdio initialize and dynamic tool discovery in the runtime verification job. Target-device acceptance remains open.
+- **Report/artifact browser implemented and CI-validated:** [PR #17](https://github.com/win-123/httprunner-harness/pull/17) merged; [PR #19](https://github.com/win-123/httprunner-harness/pull/19) added real generated-report browser E2E. Workflow [#158](https://github.com/win-123/httprunner-harness/actions/runs/52912141349) passed the real report-browser smoke against a generated HttpRunner run, including summary JSON, HTML report sandboxing, log retrieval, and traversal rejection. Four-platform Workbench E2E also passed.
+- **Implemented but not fully accepted:** Electron packaging workflows; full visual/interactive desktop acceptance on Windows/macOS; MCP end-to-end operation on physical target devices; report/artifact behavior with representative real customer projects and long-running runs.
+- **Still open:** complete browser automation workflows; mobile automation workflows on representative devices; load/performance workflows and reporting; broad format and optional-dependency compatibility matrix; plugin/custom-function management; end-to-end lifecycle/error/timeout/cancellation acceptance for browser/mobile/performance paths.
 
 ## Compatibility test matrix
 
 For each supported HttpRunner source snapshot:
 - Import representative API, browser, mobile, and load-test projects.
 - Parse and re-export YAML/JSON without losing unknown fields.
-- Run safe API smoke testcases through the bundled CLI.
+- Run safe API smoke testcases through the bundled CLI on each supported host.
 - Start the MCP server and dynamically enumerate tools.
 - Invoke one safe MCP tool and validate structured output.
 - Verify image payload validation and destructive-operation confirmation.
 - Verify error, timeout, cancellation, shutdown, and process-exit behavior.
 - Generate a representative test run and verify summary, HTML report, logs, and attachments are discoverable and viewable.
 - Execute platform-specific tests on Windows and macOS hosts, not only cross-compilation.
+- Exercise browser, mobile, and performance workflows separately; API/Workbench smoke success must not be treated as acceptance of these capabilities.
 
 Do not claim full compatibility until the matrix is executed and recorded for each supported platform and capability.
