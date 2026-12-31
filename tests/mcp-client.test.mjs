@@ -144,3 +144,72 @@ test("rejects a repeated tools/list pagination cursor instead of looping forever
   await assert.rejects(() => client.start(), /repeated.*pagination cursor/);
   assert.equal(client.status.running, false);
 });
+
+
+function bareMcpChild(onRequest) {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kill = signal => {
+    setImmediate(() => child.emit("close", 0, signal || "SIGTERM"));
+    return true;
+  };
+  child.stdin.setEncoding("utf8");
+  child.stdin.on("data", chunk => {
+    for (const line of chunk.split("\\n").filter(Boolean)) onRequest(JSON.parse(line), child);
+  });
+  return child;
+}
+
+test("propagates JSON-RPC tool errors to the caller", async () => {
+  const child = bareMcpChild((request, child) => {
+    if (request.id === undefined) return;
+    if (request.method === "initialize") {
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+        protocolVersion: "2024-11-05", capabilities: { tools: {} },
+        serverInfo: { name: "fake-httprunner", version: "test" }
+      } }) + "\\n");
+    } else if (request.method === "tools/list") {
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
+        tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }]
+      } }) + "\\n");
+    } else if (request.method === "tools/call") {
+      child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: {
+        code: -32602, message: "invalid tool arguments"
+      } }) + "\\n");
+    }
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000, toolTimeoutMs: 1000
+  });
+  await client.start();
+  await assert.rejects(() => client.callTool({ name: "tap_xy", arguments: {} }), /invalid tool arguments/);
+  await client.stop();
+  assert.equal(client.pending.size, 0);
+});
+
+test("rejects pending MCP initialization when the child process exits unexpectedly", async () => {
+  const child = bareMcpChild((request, child) => {
+    if (request.method === "initialize") setImmediate(() => child.emit("close", 17, null));
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000
+  });
+  await assert.rejects(() => client.start(), /process exited \(code=17/);
+  assert.equal(client.pending.size, 0);
+  assert.equal(client.status.running, false);
+});
+
+test("cleans pending MCP requests after a request timeout", async () => {
+  const child = bareMcpChild(() => {});
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 30
+  });
+  await assert.rejects(() => client.start(), /timed out: initialize/);
+  assert.equal(client.pending.size, 0);
+  assert.equal(client.status.running, false);
+});
