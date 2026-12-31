@@ -150,9 +150,34 @@ export function validateRunOptions(input = {}) {
   return options;
 }
 
+export function validateMcpConfigPath(input) {
+  if (input === undefined || input === null || input === "") return "";
+  if (typeof input !== "string" || input.length > 512 || input.includes("\\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replace(/\\\\/g, "/"))) {
+    throw new Error("MCP config must be a relative JSON file inside the workspace.");
+  }
+  const normalized = path.posix.normalize(input.replace(/\\\\/g, "/"));
+  if (normalized === ".." || normalized.startsWith("../") || path.posix.extname(normalized).toLowerCase() !== ".json") {
+    throw new Error("MCP config must be a relative JSON file inside the workspace.");
+  }
+  return normalized;
+}
+
+export async function resolveMcpConfigPath(input, workspace = WORKSPACE) {
+  const relative = validateMcpConfigPath(input);
+  if (!relative) return "";
+  const rootReal = await realpath(workspace);
+  const candidate = path.resolve(rootReal, relative);
+  const fileReal = await realpath(candidate);
+  if (!fileReal.startsWith(rootReal + path.sep)) throw new Error("MCP config resolves outside the workspace.");
+  const { isFile } = await import("node:fs/promises").then(fs => fs.stat(fileReal));
+  if (!isFile) throw new Error("MCP config must be a regular JSON file.");
+  return relative;
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const options = validateRunOptions(input);
+  const mcpConfig = validateMcpConfigPath(input.mcpConfig);
   const args = ["run", testcase, "--log-json"];
   if (input.genHtmlReport === true) args.push("--gen-html-report");
   if (input.saveTests === true) args.push("--save-tests");
@@ -163,6 +188,7 @@ export function buildHrpArgs(input) {
   if (input.enableAutoPopupHandler === true) args.push("--enable-auto-popup-handler");
   if (options.caseTimeout !== undefined) args.push("--case-timeout", String(options.caseTimeout));
   if (options.proxyUrl) args.push("--proxy-url", options.proxyUrl);
+  if (mcpConfig) args.push("--mcp-config", mcpConfig);
   return args;
 }
 
@@ -210,6 +236,7 @@ function startRun(input) {
   publish(run, "status", { status: "starting", args });
   Promise.all([
     workspaceFile(input.testcase),
+    resolveMcpConfigPath(input.mcpConfig),
     resolveHrpExecutable(),
     access(path.join(WORKSPACE, envFile)).then(() => envFile).catch(() => {
       if (input.environmentProfile && input.environmentProfile !== "default") {
