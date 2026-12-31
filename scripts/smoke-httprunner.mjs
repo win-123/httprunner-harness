@@ -62,8 +62,8 @@ async function runThroughWorkbench(baseURL, testcase) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       testcase,
-      genHtmlReport: false,
-      saveTests: false,
+      genHtmlReport: true,
+      saveTests: true,
       continueOnFailure: false,
       httpStat: false
     })
@@ -98,7 +98,14 @@ async function runThroughWorkbench(baseURL, testcase) {
           const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
           throw new Error(`Workbench run failed for ${testcase}: ${event.status} / ${event.exitCode}\n${logs}\n${appOutput}`);
         }
-        console.log(`PASS Workbench executed ${testcase} (exit 0)`);
+        const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
+        if (logs.includes("save JSON case failed") || logs.includes("unsupported type: map[interface {}]interface {}")) {
+          throw new Error(`YAML/JSON result serialization warning for ${testcase}:\\n${logs}`);
+        }
+        if (!logs.includes("summary saved successfully") || !logs.includes("HTML report generated successfully")) {
+          throw new Error(`Expected JSON summary and HTML report generation for ${testcase}:\\n${logs}`);
+        }
+        console.log(`PASS Workbench executed ${testcase}; JSON summary and HTML report generated`);
         completed = true;
         break;
       }
@@ -123,6 +130,10 @@ try {
   const yaml = `config:
   name: local API YAML smoke
   base_url: ${baseURL}
+  variables:
+    nested_payload:
+      nested:
+        value: yaml-v3
 teststeps:
   - name: health endpoint
     request:

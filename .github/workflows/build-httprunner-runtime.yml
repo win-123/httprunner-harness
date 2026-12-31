@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'runtime.lock.json'
+      - 'patches/**'
       - '.github/workflows/build-httprunner-runtime.yml'
       - '.github/workflows/build-desktop.yml'
       - 'apps/workbench/src/server.mjs'
@@ -71,6 +72,12 @@ jobs:
           repository: httprunner/httprunner
           ref: 47996ed22fb19dd911e382002cceb898a2897f06
           path: upstream-httprunner
+
+      - name: Apply YAML v3 loader compatibility patch
+        run: |
+          grep -q 'gopkg.in/yaml.v2' upstream-httprunner/loader.go
+          sed -i 's|gopkg.in/yaml.v2|gopkg.in/yaml.v3|' upstream-httprunner/loader.go
+          grep -q 'gopkg.in/yaml.v3' upstream-httprunner/loader.go
 
       - name: Set up Go
         uses: actions/setup-go@v5
