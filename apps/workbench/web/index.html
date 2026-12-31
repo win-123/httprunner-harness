@@ -56,7 +56,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <label class="check"><input id="save" type="checkbox" checked> 保存测试摘要</label>
 <label class="check"><input id="continue" type="checkbox"> 失败后继续</label>
 <label class="check"><input id="stat" type="checkbox"> HTTP 性能统计</label>
+<label class="check"><input id="requestsOff" type="checkbox"> 关闭请求/响应详情日志</label>
+<label class="check"><input id="pluginLog" type="checkbox"> 启用插件日志</label>
+<label class="check"><input id="autoPopup" type="checkbox"> 自动处理 UI 弹窗</label>
 </div>
+<label for="caseTimeout">单用例超时（秒，默认 3600）</label><input id="caseTimeout" type="number" min="1" max="86400" step="1" placeholder="3600">
+<label for="proxyUrl">代理地址（可选，仅 HTTP/HTTPS）</label><input id="proxyUrl" type="url" maxlength="2048" placeholder="http://127.0.0.1:8080">
 <div class="actions"><button class="secondary" id="workspace">选择工作目录</button><button class="primary" id="run">▶ 开始执行</button><button class="danger" id="stop" disabled>■ 停止任务</button><button class="secondary" id="refresh">刷新项目</button></div>
 <div class="status" id="hint">正在连接本地工作台…</div>
 </section>
@@ -122,7 +127,7 @@ $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
   $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
   try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,environmentProfile:$("environment").value || undefined,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked})});
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,environmentProfile:$("environment").value || undefined,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked,logRequestsOff:$("requestsOff").checked,logPlugin:$("pluginLog").checked,enableAutoPopupHandler:$("autoPopup").checked,caseTimeout:$("caseTimeout").value||undefined,proxyUrl:$("proxyUrl").value.trim()||undefined})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
