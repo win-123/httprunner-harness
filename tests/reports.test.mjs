@@ -74,3 +74,37 @@ test("rejects symlinked artifacts that resolve outside a report run", async () =
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test("rejects a results directory symlink that points outside the workspace", async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "hrp-reports-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "hrp-reports-outside-"));
+  try {
+    const run = path.join(outside, "20261231112233");
+    await mkdir(run, { recursive: true });
+    await writeFile(path.join(run, "report.html"), "external");
+    await symlink(outside, path.join(workspace, "results"), "junction");
+    assert.deepEqual(await listReportRuns(workspace), []);
+    await assert.rejects(() => resolveReportArtifact(workspace, "20261231112233", "report.html"), /outside the workspace/);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("does not read a summary JSON symlink outside its run directory", async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "hrp-reports-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "hrp-reports-outside-"));
+  try {
+    const run = path.join(workspace, "results", "20261231112233");
+    await mkdir(run, { recursive: true });
+    await writeFile(path.join(outside, "summary.json"), JSON.stringify({ success: true, stat: { testcases: { total: 99 } } }));
+    await symlink(path.join(outside, "summary.json"), path.join(run, "hrp_summary.json"));
+    const runs = await listReportRuns(workspace);
+    assert.equal(runs[0].success, null);
+    assert.equal(runs[0].stats, null);
+    assert.equal(runs[0].artifacts.some(item => item.path === "hrp_summary.json"), false);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
