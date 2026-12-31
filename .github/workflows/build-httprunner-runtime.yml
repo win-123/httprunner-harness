@@ -93,6 +93,9 @@ jobs:
           cd "$GITHUB_WORKSPACE/upstream-httprunner"
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -buildid=' -o "$output/$BINARY" ./cmd/cli
           cd "$GITHUB_WORKSPACE"
+          if [[ "$GOOS" == "windows" ]]; then
+            cp "$(go env GOROOT)/lib/time/zoneinfo.zip" "$output/zoneinfo.zip"
+          fi
           cat > "$output/runtime.json" <<EOF
           {
             "engine": "HttpRunner",
@@ -100,10 +103,10 @@ jobs:
             "sourceCommit": "47996ed22fb19dd911e382002cceb898a2897f06",
             "goos": "$GOOS",
             "goarch": "$GOARCH",
-            "binary": "$BINARY"
+            "binary": "$BINARY"$(if [[ "$GOOS" == "windows" ]]; then printf ',\n  "timezoneData": "zoneinfo.zip"'; fi)
           }
           EOF
-          (cd "$output" && sha256sum "$BINARY" > SHA256SUMS)
+          (cd "$output" && sha256sum "$BINARY" > SHA256SUMS && if [[ "$GOOS" == "windows" ]]; then sha256sum zoneinfo.zip >> SHA256SUMS; fi)
           test -s "$output/$BINARY"
 
       - name: Smoke test native Linux binary
