@@ -155,7 +155,7 @@ export function validateMcpConfigPath(input) {
   if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.split("\\").join("/"))) {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
-  const normalized = path.posix.normalize(input.replaceAll("\\\\", "/"));
+  const normalized = path.posix.normalize(input.split("\\").join("/"));
   if (normalized === ".." || normalized.startsWith("../") || path.posix.extname(normalized).toLowerCase() !== ".json") {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
