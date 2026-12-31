@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
 import { parseHarDocument, filterHarEntries, buildHarTestcase } from "../apps/workbench/src/har.mjs";
 
 const har = { log: { entries: [
@@ -45,4 +47,11 @@ test("supports JSON output and rejects empty or invalid selections", () => {
   assert.equal(result.filename, "har-imported.json");
   assert.throws(() => buildHarTestcase(har, []), /Select at least one/);
   assert.throws(() => buildHarTestcase(har, [99]), /index is invalid/);
+});
+
+test("Workbench HAR browser script has valid JavaScript syntax", async () => {
+  const html = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
+  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(match => match[1]);
+  assert.ok(scripts.length > 0, "expected a Workbench script block");
+  for (const script of scripts) new vm.Script(script);
 });

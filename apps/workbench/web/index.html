@@ -151,7 +151,7 @@ function renderHarList(){
   check.onchange=()=>{if(check.checked)selectedHar.add(entry.index);else selectedHar.delete(entry.index);updateHarCount(visible.length)};
   const method=document.createElement("strong");method.textContent=entry.method;
   const url=document.createElement("span");url.className="har-url";url.textContent=entry.url;
-  const meta=document.createElement("span");meta.className="har-meta";meta.textContent=(entry.status||"—")+" · "+entry.time+"ms";
+  const meta=document.createElement("span");meta.className="har-meta";meta.textContent=(entry.status||"—")+" · "+entry.resourceType+" · "+entry.time+"ms";
   row.append(check,method,url,meta);list.append(row);
  }
  if(!visible.length){const empty=document.createElement("div");empty.className="har-row empty";empty.textContent="当前筛选条件下没有可导入的 HTTP 请求。";list.append(empty)}
