@@ -38,7 +38,7 @@ export function filterHarEntries(entries, { domain = "", method = "ALL", keyword
     (!keywordNeedle || entry.url.toLowerCase().includes(keywordNeedle) || entry.resourceType.toLowerCase().includes(keywordNeedle)));
 }
 
-export function buildHarTestcase(document, selectedIndices, { format = "yaml", name = "HAR imported testcases" } = {}) {
+export function buildHarTestcase(document, selectedIndices, { format = "yaml", name = "HAR imported testcases", redactSensitiveHeaders = true } = {}) {
   if (!Array.isArray(selectedIndices) || selectedIndices.length === 0) throw new Error("Select at least one request to convert.");
   if (!["yaml", "json"].includes(format)) throw new Error("Output format must be yaml or json.");
   const entries = document?.log?.entries;
@@ -58,7 +58,10 @@ export function buildHarTestcase(document, selectedIndices, { format = "yaml", n
       const key = String(header?.name || "").trim();
       if (!key || key.startsWith(":") || /^(host|content-length)$/i.test(key)) continue;
       const value = String(header?.value ?? "");
-      headers[key] = Object.hasOwn(headers, key) ? `${headers[key]}, ${value}` : value;
+      const safeValue = redactSensitiveHeaders && /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-access-token)$/i.test(key)
+        ? "[REDACTED]"
+        : value;
+      headers[key] = Object.hasOwn(headers, key) ? `${headers[key]}, ${safeValue}` : safeValue;
     }
     const req = { method: String(request.method || "GET").toUpperCase(), url: request.url };
     if (Object.keys(headers).length) req.headers = headers;
