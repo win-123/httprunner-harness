@@ -152,10 +152,10 @@ export function validateRunOptions(input = {}) {
 
 export function validateMcpConfigPath(input) {
   if (input === undefined || input === null || input === "") return "";
-  if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replace(/\\\\/g, "/"))) {
+  if (typeof input !== "string" || input.length > 512 || input.includes("\0") || path.isAbsolute(input) || path.win32.isAbsolute(input) || /^[a-zA-Z]:/.test(input.replaceAll("\\\\", "/"))) {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
-  const normalized = path.posix.normalize(input.replace(/\\\\/g, "/"));
+  const normalized = path.posix.normalize(input.replaceAll("\\\\", "/"));
   if (normalized === ".." || normalized.startsWith("../") || path.posix.extname(normalized).toLowerCase() !== ".json") {
     throw new Error("MCP config must be a relative JSON file inside the workspace.");
   }
