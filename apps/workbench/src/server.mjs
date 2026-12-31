@@ -266,6 +266,10 @@ export async function resolveMcpConfigPath(input, workspace = WORKSPACE) {
   return relative;
 }
 
+export function buildBoomArgs(_input) {
+  throw new Error("当前内置 HttpRunner 5.0 源码版本未注册 hrp boom 命令，Workbench 暂不支持性能压测；请勿将此功能视为可用。");
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const options = validateRunOptions(input);
@@ -319,7 +323,7 @@ function publish(run, type, payload = {}) {
 
 function startRun(input) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
-  const args = buildHrpArgs(input);
+  const args = input.mode === "boom" ? buildBoomArgs(input) : buildHrpArgs(input);
   const envFile = validateEnvironmentProfile(input.environmentProfile);
   const id = crypto.randomUUID();
   const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), process: null };
