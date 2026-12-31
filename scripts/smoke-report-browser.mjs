@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ if (!executable) throw new Error("Usage: node scripts/smoke-report-browser.mjs <
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workspace = await mkdtemp(path.join(os.tmpdir(), "httprunner-report-smoke-"));
 const appResources = path.join(workspace, "app-resources");
-const runtimeDir = path.join(appResources, "runtime", "linux-x64");
+const runtimeDir = path.join(appResources, "runtime", `${process.platform}-${process.arch}`);
 const api = http.createServer((_req, res) => {
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ status: "ok" }));
@@ -77,12 +77,10 @@ async function readRunEvents(baseURL, runId) {
 try {
   await mkdir(runtimeDir, { recursive: true });
   const sourceRuntimeDir = path.dirname(executable);
-  await Promise.all([
-    copyFile(executable, path.join(runtimeDir, "hrp")),
-    copyFile(path.join(sourceRuntimeDir, "runtime.json"), path.join(runtimeDir, "runtime.json")),
-    copyFile(path.join(sourceRuntimeDir, "SHA256SUMS"), path.join(runtimeDir, "SHA256SUMS"))
-  ]);
-  await chmod(path.join(runtimeDir, "hrp"), 0o755);
+  const runtimeFiles = await readdir(sourceRuntimeDir);
+  await Promise.all(runtimeFiles.map(name => copyFile(path.join(sourceRuntimeDir, name), path.join(runtimeDir, name))));
+  const runtimeBinary = path.join(runtimeDir, process.platform === "win32" ? "hrp.exe" : "hrp");
+  await chmod(runtimeBinary, 0o755);
 
   await new Promise((resolve, reject) => {
     api.once("error", reject);
