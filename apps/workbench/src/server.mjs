@@ -236,12 +236,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, activeRunId });
     }
     if (req.method === "POST" && url.pathname === "/api/har/preview") {
-      const body = await readJson(req, 25 * 1024 * 1024);
+      const body = await readJson(req, 128 * 1024 * 1024);
       const entries = parseHarDocument(body.har);
       return json(res, 200, { entries, count: entries.length });
     }
     if (req.method === "POST" && url.pathname === "/api/har/convert") {
-      const body = await readJson(req, 25 * 1024 * 1024);
+      const body = await readJson(req, 128 * 1024 * 1024);
       const result = buildHarTestcase(body.har, body.selectedIndices, { format: body.format, name: body.name || "HAR imported testcases" });
       return json(res, 200, result);
     }
