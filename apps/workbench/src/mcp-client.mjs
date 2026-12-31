@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 
 const PROTOCOL_VERSION = "2024-11-05";
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -31,8 +32,8 @@ function validateSchemaValue(value, schema, path = "$", depth = 0) {
     }
   }
 
-  if (schema.const !== undefined && !Object.is(value, schema.const)) schemaError(path, "must equal the declared constant.");
-  if (Array.isArray(schema.enum) && !schema.enum.some(item => JSON.stringify(item) === JSON.stringify(value))) {
+  if (Object.hasOwn(schema, "const") && !isDeepStrictEqual(value, schema.const)) schemaError(path, "must equal the declared constant.");
+  if (Array.isArray(schema.enum) && !schema.enum.some(item => isDeepStrictEqual(item, value))) {
     schemaError(path, "must be one of the allowed enum values.");
   }
 
