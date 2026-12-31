@@ -333,9 +333,14 @@ async function createEmptyScaffold(input) {
     if (error.code !== "ENOENT") throw error;
   }
   let stdout = "", stderr = "";
+  const childEnv = { ...process.env, NO_COLOR: "1" };
+  // Windows does not always ship a discoverable system tz database. The
+  // bundled Go zoneinfo archive is checksum-verified with the runtime.
+  const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+  try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
   await new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
-      cwd: rootReal, env: { ...process.env, NO_COLOR: "1" },
+      cwd: rootReal, env: childEnv,
       shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
     });
     let timedOut = false;
