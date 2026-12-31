@@ -168,6 +168,13 @@ jobs:
           file runtime-artifacts/httprunner-runtime-darwin-x64/hrp | grep -q 'Mach-O 64-bit'
           file runtime-artifacts/httprunner-runtime-win32-x64/hrp.exe | grep -q 'PE32+'
           file runtime-artifacts/httprunner-runtime-linux-x64/hrp | grep -q 'ELF 64-bit'
+      - name: Restore executable bit lost by artifact transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x runtime-artifacts/httprunner-runtime-darwin-arm64/hrp
+          chmod +x runtime-artifacts/httprunner-runtime-darwin-x64/hrp
+          chmod +x runtime-artifacts/httprunner-runtime-linux-x64/hrp
       - name: Execute real YAML and JSON API cases with bundled Go runtime
         run: node scripts/smoke-httprunner.mjs "$GITHUB_WORKSPACE/runtime-artifacts/httprunner-runtime-linux-x64/hrp"
       - name: Exercise real HttpRunner MCP stdio initialize and dynamic tool discovery
@@ -181,9 +188,6 @@ jobs:
             mkdir -p "desktop-resources/runtime/$target"
             cp -a "runtime-artifacts/httprunner-runtime-$target/." "desktop-resources/runtime/$target/"
           done
-          chmod +x desktop-resources/runtime/darwin-arm64/hrp
-          chmod +x desktop-resources/runtime/darwin-x64/hrp
-          chmod +x desktop-resources/runtime/linux-x64/hrp
           find desktop-resources -maxdepth 4 -type f -print
       - name: Publish ready-to-stage desktop runtime resources
         uses: actions/upload-artifact@v4
