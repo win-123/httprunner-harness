@@ -175,6 +175,7 @@ function publish(run, type, payload = {}) {
 function startRun(input) {
   if (activeRunId) throw new Error("A run is already active. Stop it before starting another.");
   const args = buildHrpArgs(input);
+  const envFile = validateEnvironmentProfile(input.environmentProfile);
   const id = crypto.randomUUID();
   const run = { id, status: "starting", args, events: [], clients: new Set(), startedAt: new Date().toISOString(), process: null };
   runs.set(id, run);
