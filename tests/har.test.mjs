@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseHarDocument, filterHarEntries, buildHarTestcase } from "../apps/workbench/src/har.mjs";
+
+const har = { log: { entries: [
+  { time: 12, _resourceType: "xhr", request: { method: "GET", url: "https://api.example.com/users?active=1", headers: [{name:"accept",value:"application/json"}] }, response: { status: 200 } },
+  { time: 24, _resourceType: "document", request: { method: "POST", url: "https://app.example.com/login", headers: [{name:"content-type",value:"application/json"},{name:"authorization",value:"Bearer sample"}], postData: {mimeType:"application/json",text:'{"user":"demo"}'} }, response: { status: 201 } },
+  { request: { method: "GET", url: "file:///tmp/a" }, response: { status: 0 } },
+  { request: { method: "GET", url: "not a url" } }
+] } };
+
+test("parses HAR request metadata and marks unsupported URLs", () => {
+  const entries = parseHarDocument(har);
+  assert.equal(entries.length, 4);
+  assert.equal(entries[0].domain, "api.example.com");
+  assert.equal(entries[0].status, 200);
+  assert.equal(entries[2].valid, false);
+  assert.equal(entries[3].valid, false);
+});
+
+test("filters by domain, method and keyword", () => {
+  const entries = parseHarDocument(har);
+  assert.deepEqual(filterHarEntries(entries, {domain:"api.example",method:"GET"}).map(x=>x.index), [0]);
+  assert.deepEqual(filterHarEntries(entries, {keyword:"login"}).map(x=>x.index), [1]);
+});
+
+test("rejects malformed HAR and oversized entry lists", () => {
+  assert.throws(() => parseHarDocument({}), /log.entries/);
+  assert.throws(() => parseHarDocument({log:{entries:Array(10001).fill({request:{url:"https://x.test"}})}}), /too many/);
+});
+
+test("converts only selected requests to JSON and YAML-compatible content", () => {
+  const result = buildHarTestcase(har, [1, 1, 0], {format:"yaml"});
+  assert.equal(result.count, 2);
+  assert.equal(result.filename, "har-imported.yaml");
+  const parsed = JSON.parse(result.content);
+  assert.equal(parsed.teststeps.length, 2);
+  assert.deepEqual(parsed.teststeps[0].request.json, {user:"demo"});
+  assert.equal(parsed.teststeps[0].request.headers.authorization, "Bearer sample");
+  assert.equal(parsed.teststeps[1].request.url, har.log.entries[0].request.url);
+});
+
+test("supports JSON output and rejects empty or invalid selections", () => {
+  const result = buildHarTestcase(har, [0], {format:"json"});
+  assert.equal(result.filename, "har-imported.json");
+  assert.throws(() => buildHarTestcase(har, []), /Select at least one/);
+  assert.throws(() => buildHarTestcase(har, [99]), /index is invalid/);
+});
