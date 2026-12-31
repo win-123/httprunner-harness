@@ -531,7 +531,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, result);
     }
     if (req.method === "POST" && url.pathname === "/api/convert") {
-      const body = await readJson(req, 6 * 1024 * 1024);
+      const body = await readJson(req, 12 * 1024 * 1024);
       return json(res, 200, await convertSourceWithHrp(body));
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
