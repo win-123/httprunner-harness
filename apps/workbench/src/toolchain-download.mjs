@@ -53,6 +53,33 @@ export async function resolveLockedToolchainArtifact(name, runtime, { lockPath =
   });
 }
 
+async function readBoundedBody(response, maxBytes, signal) {
+  if (!response.body?.getReader) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw new Error("Toolchain archive exceeds the configured size limit.");
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      if (signal?.aborted) throw new Error("Toolchain download cancelled.");
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Toolchain archive exceeds the configured size limit.");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 async function fetchPinnedArchive(url, fetchImpl, signal) {
   let current = assertHttpsUrl(url);
   for (let redirects = 0; redirects <= 3; redirects += 1) {
