@@ -213,3 +213,62 @@ test("cleans pending MCP requests after a request timeout", async () => {
   assert.equal(client.pending.size, 0);
   assert.equal(client.status.running, false);
 });
+
+test("discovers tools across multiple pages and sends the returned cursor", async () => {
+  const requestedCursors = [];
+  const child = bareMcpChild((request, child) => {
+    if (request.id === undefined) return;
+    let result = {};
+    if (request.method === "initialize") result = {
+      protocolVersion: "2024-11-05", capabilities: { tools: {} },
+      serverInfo: { name: "paged-server", version: "test" }
+    };
+    if (request.method === "tools/list") {
+      requestedCursors.push(request.params.cursor ?? null);
+      result = request.params.cursor
+        ? { tools: [{ name: "second_page_tool", inputSchema: { type: "object", properties: {} } }] }
+        : { tools: [{ name: "first_page_tool", inputSchema: { type: "object", properties: {} } }], nextCursor: "page-2" };
+    }
+    child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000
+  });
+  const initialized = await client.start();
+  assert.deepEqual(requestedCursors, [null, "page-2"]);
+  assert.deepEqual(initialized.tools.map(tool => tool.name), ["first_page_tool", "second_page_tool"]);
+  await client.stop();
+});
+
+test("sends MCP cancellation notification when a tool call times out", async () => {
+  const notifications = [];
+  const child = bareMcpChild((request, child) => {
+    if (request.id === undefined) {
+      notifications.push(request);
+      return;
+    }
+    let result = {};
+    if (request.method === "initialize") result = {
+      protocolVersion: "2024-11-05", capabilities: { tools: {} },
+      serverInfo: { name: "slow-server", version: "test" }
+    };
+    if (request.method === "tools/list") result = {
+      tools: [{ name: "slow_tool", inputSchema: { type: "object", properties: {} } }]
+    };
+    if (request.method === "tools/call") return;
+    child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");
+  });
+  const client = new McpStdioClient({
+    executable: "/bundled/hrp", cwd: "/workspace", spawnImpl: () => child,
+    requestTimeoutMs: 1000, toolTimeoutMs: 30
+  });
+  await client.start();
+  await assert.rejects(() => client.callTool({ name: "slow_tool", arguments: {} }), /timed out: tools\/call/);
+  assert.equal(client.pending.size, 0);
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].method, "notifications/cancelled");
+  assert.equal(notifications[0].params.requestId, 3);
+  await client.stop();
+});
+
