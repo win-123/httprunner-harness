@@ -97,6 +97,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="actions"><button class="secondary" id="mcpCall" disabled>调用选中工具</button></div>
 <div class="status">安全约束：只允许调用本次连接动态发现的工具；参数必须为 JSON 对象且不超过 1 MiB。安装、卸载、清理、终止应用等操作需要再次确认；服务进程由 Workbench 管理。</div>
 </section>
+<section class="card har-card" id="browserReadiness">
+<h2>Browser 自动化运行环境</h2>
+<div class="muted">检查 HttpRunner BrowserDriver 依赖的本机浏览器服务（默认 127.0.0.1:8093）。此检测只确认 TCP 端口连通，不代表浏览器驱动已就绪，也不会自动创建浏览器或执行测试。</div>
+<div class="actions"><button class="secondary" id="browserCheck">检查浏览器服务</button><span class="har-count" id="browserStatus">尚未检测</span></div>
+<div class="status" id="browserHint">当前安装包尚未证明已内置 Browser Agent、浏览器和匹配驱动。检测到服务缺失时，不会要求用户直接执行未知安装命令。</div>
+</section>
 <section class="card har-card"><div class="top"><div><h2>测试报告与运行产物</h2><div class="muted">读取工作区 results/ 下 HttpRunner 自动生成的报告、摘要、日志和截图/下载文件。</div></div><button class="secondary" id="reportRefresh">刷新报告</button></div><div class="report-list" id="reportList"><div class="empty">正在查找历史测试报告…</div></div><div class="status" id="reportHint">报告目录由 HttpRunner 按运行时间自动创建；没有开启摘要/HTML 报告时，对应文件可能不存在。</div></section>
 <footer>本地服务仅绑定 127.0.0.1 · HttpRunner 5.0 由应用内置运行时提供；Browser/MCP 可视化控制按 Stage 1 计划推进。</footer>
 </main>
@@ -185,6 +191,17 @@ async function refreshReports(){
 }
 $("reportRefresh").onclick=refreshReports;
 refreshReports();
+
+$("browserCheck").onclick=async()=>{
+  $("browserCheck").disabled=true;$("browserStatus").textContent="正在检查 127.0.0.1:8093…";
+  try{
+    const response=await fetch("/api/browser/status");const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"浏览器服务检测失败");
+    $("browserStatus").textContent=data.available?"端口可连接":"服务不可用";
+    $("browserHint").textContent=data.message;
+  }catch(error){$("browserStatus").textContent="检测失败";$("browserHint").textContent=error.message}
+  finally{$("browserCheck").disabled=false}
+};
 
 let mcpTools = [];
 function renderMcpTools(tools){
