@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import crypto from "node:crypto";
 import { parseHarDocument, buildHarTestcase } from "./har.mjs";
 import { McpStdioClient, bindMcpShutdown, validateMcpToolCall } from "./mcp-client.mjs";
+import { listReportRuns, resolveReportArtifact } from "./reports.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(HERE, "../web");
@@ -391,6 +392,28 @@ const server = http.createServer(async (req, res) => {
   if (!isLocalRequest(req)) return json(res, 403, { error: "Localhost requests only." });
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   try {
+    if (req.method === "GET" && url.pathname === "/api/reports") {
+      return json(res, 200, { runs: await listReportRuns(WORKSPACE) });
+    }
+    const reportArtifactMatch = url.pathname.match(/^\/api\/reports\/(\d{14})\/artifacts\/(.+)$/);
+    if (req.method === "GET" && reportArtifactMatch) {
+      const artifactPath = decodeURIComponent(reportArtifactMatch[2]);
+      const artifact = await resolveReportArtifact(WORKSPACE, reportArtifactMatch[1], artifactPath);
+      const data = await readFile(artifact.path);
+      const headers = {
+        "content-type": artifact.contentType,
+        "content-length": String(data.length),
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff"
+      };
+      if (artifact.contentType.startsWith("text/html")) {
+        headers["content-security-policy"] = "sandbox allow-scripts; default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:";
+      } else if (artifact.contentType === "application/octet-stream" || artifact.contentType === "application/zip" || artifact.contentType === "application/pdf") {
+        headers["content-disposition"] = `attachment; filename="${artifact.name.replace(/[^a-zA-Z0-9._-]/g, "_")}"`;
+      }
+      res.writeHead(200, headers);
+      return res.end(data);
+    }
     if (req.method === "GET" && url.pathname === "/api/status") {
       const [hrp, files, environmentProfiles] = await Promise.all([getHrpStatus(), listTestcases(), listEnvironmentProfiles()]);
       return json(res, 200, { app: "httprunner-harness Workbench", workspace: WORKSPACE, hrp, files, environmentProfiles, activeRunId });

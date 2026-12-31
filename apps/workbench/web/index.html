@@ -35,7 +35,7 @@ button{border:0;border-radius:8px;padding:11px 15px;cursor:pointer;font-weight:6
 .har-row{display:grid;grid-template-columns:24px 72px minmax(0,1fr) 70px;gap:8px;align-items:center;padding:10px;border-bottom:1px solid #202d43;font-size:12px}
 .har-row:last-child{border-bottom:0}.har-url{overflow-wrap:anywhere;color:#c8d7ec}.har-meta{color:#91a4c0}
 .har-row input{width:auto}.har-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
-.har-actions select{width:auto;min-width:110px}.har-count{color:#9fb0c8;font-size:12px}.mcp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.mcp-output{background:#080d18;border:1px solid #263651;border-radius:8px;padding:12px;min-height:100px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}.mcp-image{display:block;max-width:100%;max-height:420px;object-fit:contain;margin:10px 0;border:1px solid #334563;border-radius:8px;background:#080d18}.mcp-image-note{color:#91a4c0;font-size:11px;margin:6px 0}textarea{width:100%;min-height:130px;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:11px;font:12px/1.5 ui-monospace,monospace}
+.har-actions select{width:auto;min-width:110px}.har-count{color:#9fb0c8;font-size:12px}.mcp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.mcp-output{background:#080d18;border:1px solid #263651;border-radius:8px;padding:12px;min-height:100px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;color:#c5d3e8}.mcp-image{display:block;max-width:100%;max-height:420px;object-fit:contain;margin:10px 0;border:1px solid #334563;border-radius:8px;background:#080d18}.mcp-image-note{color:#91a4c0;font-size:11px;margin:6px 0}.report-list{display:grid;gap:10px;margin-top:12px}.report-run{border:1px solid #263651;border-radius:9px;padding:12px}.report-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#dce7f8;font-size:13px}.report-artifacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.report-artifacts a{color:#9fc0ff;font-size:12px;text-decoration:none;border:1px solid #334563;border-radius:7px;padding:6px 9px}.report-artifacts a:hover{text-decoration:underline}.report-status{font-size:12px;color:#9fb0c8;margin-top:5px}textarea{width:100%;min-height:130px;background:#0b1324;color:#e8edf5;border:1px solid #334563;border-radius:8px;padding:11px;font:12px/1.5 ui-monospace,monospace}
 @media(max-width:700px){.har-toolbar{grid-template-columns:1fr}.har-row{grid-template-columns:24px 60px minmax(0,1fr)}}
 footer{margin-top:18px;color:#647895;font-size:11px}
 @media(max-width:900px){.shell{grid-template-columns:1fr}aside{display:none}main{padding:18px}.grid{grid-template-columns:1fr}.logs{height:300px}}
@@ -97,6 +97,7 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <div class="actions"><button class="secondary" id="mcpCall" disabled>调用选中工具</button></div>
 <div class="status">安全约束：只允许调用本次连接动态发现的工具；参数必须为 JSON 对象且不超过 1 MiB。安装、卸载、清理、终止应用等操作需要再次确认；服务进程由 Workbench 管理。</div>
 </section>
+<section class="card har-card"><div class="top"><div><h2>测试报告与运行产物</h2><div class="muted">读取工作区 results/ 下 HttpRunner 自动生成的报告、摘要、日志和截图/下载文件。</div></div><button class="secondary" id="reportRefresh">刷新报告</button></div><div class="report-list" id="reportList"><div class="empty">正在查找历史测试报告…</div></div><div class="status" id="reportHint">报告目录由 HttpRunner 按运行时间自动创建；没有开启摘要/HTML 报告时，对应文件可能不存在。</div></section>
 <footer>本地服务仅绑定 127.0.0.1 · HttpRunner 5.0 由应用内置运行时提供；Browser/MCP 可视化控制按 Stage 1 计划推进。</footer>
 </main>
 </div>
@@ -131,7 +132,7 @@ function watch(id){
     if(item.type==="log") line(item.text, item.stream==="stderr"?"err":"");
     else if(item.type==="status") line(`[状态] ${item.status}${item.exitCode!==undefined?" · exit "+item.exitCode:""}`,"info");
     else if(item.type==="error") line(`[错误] ${item.message}`,"err");
-    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;}
+    else if(item.type==="complete"){line(`[完成] ${item.status} · exit ${item.exitCode}`,"info");source.close();source=null;active=null;$("run").disabled=false;$("stop").disabled=true;refreshReports();}
   };
   source.onerror=()=>{};
 }
@@ -157,6 +158,33 @@ if (window.desktopBridge) {
   };
 } else { $("workspace").hidden = true; }
 refresh();
+async function refreshReports(){
+  const root=$("reportList");root.replaceChildren();
+  try{
+    const response=await fetch("/api/reports");const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"报告读取失败");
+    const runs=data.runs||[];
+    if(!runs.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="尚未发现测试报告。执行用例并生成摘要后，这里会显示结果。";root.append(empty)}
+    for(const run of runs){
+      const card=document.createElement("div");card.className="report-run";
+      const head=document.createElement("div");head.className="report-head";
+      const title=document.createElement("strong");title.textContent="运行 "+run.id;
+      const status=document.createElement("span");status.textContent=run.success===true?"成功":run.success===false?"失败":"结果摘要未生成";head.append(title,status);card.append(head);
+      const detail=document.createElement("div");detail.className="report-status";
+      const stats=run.stats?.testcases;detail.textContent=stats?("用例 "+stats.total+" · 成功 "+stats.success+" · 失败 "+stats.fail):"摘要统计不可用";card.append(detail);
+      const links=document.createElement("div");links.className="report-artifacts";
+      for(const artifact of run.artifacts||[]){
+        const link=document.createElement("a");link.href="/api/reports/"+run.id+"/artifacts/"+encodeURIComponent(artifact.path);link.target="_blank";link.rel="noopener noreferrer";
+        link.textContent=(artifact.path==="report.html"?"打开 HTML 报告 · ": "")+artifact.path+" · "+Math.max(1,Math.round(artifact.size/1024))+" KB";links.append(link);
+      }
+      if(!links.childElementCount){const empty=document.createElement("span");empty.className="empty";empty.textContent="未发现可浏览的报告产物。";links.append(empty)}
+      card.append(links);root.append(card);
+    }
+    $("reportHint").textContent="发现 "+runs.length+" 次运行记录。报告文件仅从当前工作区 results/ 目录读取。";
+  }catch(error){$("reportHint").textContent="读取报告失败："+error.message}
+}
+$("reportRefresh").onclick=refreshReports;
+refreshReports();
 
 let mcpTools = [];
 function renderMcpTools(tools){
