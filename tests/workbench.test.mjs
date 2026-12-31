@@ -146,6 +146,10 @@ test("rejects MCP config symlinks that escape the workspace", async () => {
     await assert.rejects(() => resolveMcpConfigPath("config/mcp.json", root), /outside the workspace/);
     await writeFile(path.join(root, "config", "local.json"), "{}");
     assert.equal(await resolveMcpConfigPath("config/local.json", root), "config/local.json");
+    await writeFile(path.join(root, "config", "invalid.json"), "{not-json");
+    await assert.rejects(() => resolveMcpConfigPath("config/invalid.json", root), /valid JSON/);
+    await writeFile(path.join(root, "config", "array.json"), "[]");
+    await assert.rejects(() => resolveMcpConfigPath("config/array.json", root), /must be an object/);
   } finally {
     await rm(root, {recursive:true,force:true});
     await rm(outside, {recursive:true,force:true});
