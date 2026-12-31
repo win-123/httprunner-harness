@@ -18,6 +18,72 @@ function schemaError(path, message) {
   throw new Error(`MCP tool arguments do not match inputSchema at ${path}: ${message}`);
 }
 
+function validateSchemaDefinition(schema, path = "$", depth = 0) {
+  if (depth > MAX_SCHEMA_DEPTH) throw new Error(`MCP server supplied an inputSchema deeper than 32 levels at ${path}.`);
+  if (schema === true || schema === false) return;
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new Error(`MCP server supplied an invalid inputSchema definition at ${path}.`);
+  }
+
+  for (const key of Object.keys(schema)) {
+    if (!SCHEMA_ANNOTATIONS.has(key) && !SCHEMA_KEYWORDS.has(key)) {
+      throw new Error(`MCP server supplied an unsupported inputSchema keyword: ${key}`);
+    }
+  }
+
+  if (Object.hasOwn(schema, "type")) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const allowed = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+    if (!types.length || types.some(type => typeof type !== "string" || !allowed.has(type)) || new Set(types).size !== types.length) {
+      throw new Error(`MCP server supplied an invalid inputSchema type at ${path}.`);
+    }
+  }
+
+  if (Object.hasOwn(schema, "enum") && (!Array.isArray(schema.enum) || schema.enum.length === 0)) {
+    throw new Error(`MCP server supplied an invalid inputSchema enum at ${path}.`);
+  }
+  if (Object.hasOwn(schema, "required") &&
+      (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== "string") ||
+       new Set(schema.required).size !== schema.required.length)) {
+    throw new Error(`MCP server supplied an invalid inputSchema required list at ${path}.`);
+  }
+
+  const numericBounds = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"];
+  for (const key of numericBounds) {
+    if (Object.hasOwn(schema, key) && (typeof schema[key] !== "number" || !Number.isFinite(schema[key]))) {
+      throw new Error(`MCP server supplied an invalid inputSchema ${key} at ${path}.`);
+    }
+  }
+  const integerBounds = ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"];
+  for (const key of integerBounds) {
+    if (Object.hasOwn(schema, key) && (!Number.isInteger(schema[key]) || schema[key] < 0)) {
+      throw new Error(`MCP server supplied an invalid inputSchema ${key} at ${path}.`);
+    }
+  }
+  for (const [minimum, maximum] of [
+    ["minimum", "maximum"], ["exclusiveMinimum", "exclusiveMaximum"],
+    ["minLength", "maxLength"], ["minItems", "maxItems"], ["minProperties", "maxProperties"]
+  ]) {
+    if (Object.hasOwn(schema, minimum) && Object.hasOwn(schema, maximum) && schema[minimum] > schema[maximum]) {
+      throw new Error(`MCP server supplied contradictory inputSchema bounds at ${path}.`);
+    }
+  }
+
+  if (Object.hasOwn(schema, "properties")) {
+    if (!schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) {
+      throw new Error(`MCP server supplied invalid inputSchema properties at ${path}.`);
+    }
+    for (const [key, child] of Object.entries(schema.properties)) {
+      validateSchemaDefinition(child, `${path}.properties.${key}`, depth + 1);
+    }
+  }
+  if (Object.hasOwn(schema, "items")) validateSchemaDefinition(schema.items, `${path}.items`, depth + 1);
+  if (Object.hasOwn(schema, "additionalProperties")) {
+    const additional = schema.additionalProperties;
+    if (typeof additional !== "boolean") validateSchemaDefinition(additional, `${path}.additionalProperties`, depth + 1);
+  }
+}
+
 function validateSchemaValue(value, schema, path = "$", depth = 0) {
   if (depth > MAX_SCHEMA_DEPTH) schemaError(path, "schema nesting exceeds 32 levels.");
   if (schema === true || schema === undefined) return;
@@ -185,11 +251,21 @@ export class McpStdioClient {
         cursor = typeof page.nextCursor === "string" && page.nextCursor.length ? page.nextCursor : undefined;
         if (discovered.length > 1000) throw new Error("HttpRunner MCP server exposed more than 1000 tools.");
       } while (cursor);
-      this.tools = discovered.map(tool => ({
-        name: tool.name,
-        description: typeof tool.description === "string" ? tool.description.slice(0, 4000) : "",
-        inputSchema: tool.inputSchema && typeof tool.inputSchema === "object" ? tool.inputSchema : { type: "object", properties: {} }
-      }));
+      this.tools = discovered.map(tool => {
+        if (!tool || typeof tool !== "object" || Array.isArray(tool) ||
+            typeof tool.name !== "string" || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(tool.name)) {
+          throw new Error("HttpRunner MCP server returned an invalid tool definition.");
+        }
+        if (!tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) {
+          throw new Error(`HttpRunner MCP tool "${tool.name}" has a missing or invalid inputSchema definition.`);
+        }
+        validateSchemaDefinition(tool.inputSchema, `tool[${tool.name}]`);
+        return {
+          name: tool.name,
+          description: typeof tool.description === "string" ? tool.description.slice(0, 4000) : "",
+          inputSchema: tool.inputSchema
+        };
+      });
       return { serverInfo: this.serverInfo, tools: this.tools };
     } catch (error) {
       await this.stop();
