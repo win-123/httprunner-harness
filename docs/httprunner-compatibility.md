@@ -8,7 +8,7 @@ httprunner-harness must preserve HttpRunner as the authoritative execution engin
 |---|---|
 | HTTP/HTTPS, HTTP/2, WebSocket, RPC and API test workflows supported by the pinned hrp source | API workspace and testcase execution |
 | YAML and JSON testcase formats | Discovery, execution, HAR conversion output, and smoke coverage |
-| Browser UI automation | Preserve upstream runtime capability; full Workbench workflow remains open |
+| Browser UI automation | HttpRunner BrowserDriver dependency identified; loopback readiness diagnostic implemented; compatible Browser Agent/browser/driver packaging and full Workbench workflow remain open |
 | Android/iOS/Harmony automation | Preserve upstream capability where supported by runtime/device; Workbench UI remains open |
 | Load/performance execution | Preserve upstream capability; dedicated UI and acceptance remain open |
 | Plugin/custom functions | Preserve upstream plugin mechanism; app-level management remains open |
@@ -43,6 +43,7 @@ At startup the Workbench validates the bundled executable against its runtime ma
 - Stop the MCP child on Workbench server close, standalone SIGINT/SIGTERM, and Electron shutdown/restart; concurrent shutdown calls share cleanup.
 - Discover timestamped HttpRunner `results/` run folders, parse `hrp_summary.json`, and expose allowlisted HTML/JSON/log/image/download artifacts in the Workbench. Reject path traversal and symlink escapes, cap artifact size, and sandbox HTML report rendering.
 - Keep CLI and CI flows independent of the desktop app.
+- Add a loopback-only Browser Agent TCP readiness diagnostic (`GET /api/browser/status`) for the pinned BrowserDriver default port; it deliberately does not create sessions or claim browser/driver readiness (PR [#23](https://github.com/win-123/httprunner-harness/pull/23)).
 
 ## Current implementation and acceptance status
 
@@ -51,6 +52,7 @@ At startup the Workbench validates the bundled executable against its runtime ma
 - **MCP integration implemented and CI-validated:** server lifecycle, JSON-RPC handshake, tool discovery/invocation, destructive-operation confirmation, screenshot image handling, and shutdown cleanup. Relevant merged changes: [PR #11](https://github.com/win-123/httprunner-harness/pull/11), [PR #12](https://github.com/win-123/httprunner-harness/pull/12), [PR #13](https://github.com/win-123/httprunner-harness/pull/13), [PR #14](https://github.com/win-123/httprunner-harness/pull/14). The workflow [#158](https://github.com/win-123/httprunner-harness/actions/runs/52912141349) also passed real MCP stdio initialize and dynamic tool discovery in the runtime verification job. Target-device acceptance remains open.
 - **Report/artifact browser implemented and CI-validated:** [PR #17](https://github.com/win-123/httprunner-harness/pull/17) merged; [PR #19](https://github.com/win-123/httprunner-harness/pull/19) added real generated-report browser E2E. Workflow [#158](https://github.com/win-123/httprunner-harness/actions/runs/52912141349) passed the real report-browser smoke against a generated HttpRunner run, including summary JSON, HTML report sandboxing, log retrieval, and traversal rejection. Four-platform Workbench E2E also passed.
 - **Implemented but not fully accepted:** Electron packaging workflows; full visual/interactive desktop acceptance on Windows/macOS; MCP end-to-end operation on physical target devices; report/artifact behavior with representative real customer projects and long-running runs.
+- **Browser Agent dependency gap (confirmed from pinned source):** `uixt/browser_driver.go` hard-codes `http://localhost:8093`, creates sessions with `POST /api/v1/create_browser`, uses a returned `context_id` for `/api/v1/{context_id}/...` operations, and opens `ws://localhost:8093/websocket_net_listen`. A TCP-open check is only a diagnostic; it does not implement this HTTP/WebSocket API. The source repository search has not identified a verifiable, redistributable implementation of this service yet. Do not substitute Selenium, Playwright, or another agent unless it implements and passes this exact contract. Browser automation remains unaccepted until the service source/license, browser/driver versions, bundled startup/shutdown, session lifecycle, and real page-operation E2E are verified on Windows and macOS.
 - **Still open:** complete browser automation workflows; mobile automation workflows on representative devices; load/performance workflows and reporting; broad format and optional-dependency compatibility matrix; plugin/custom-function management; end-to-end lifecycle/error/timeout/cancellation acceptance for browser/mobile/performance paths.
 
 ## Compatibility test matrix
