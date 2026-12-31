@@ -55,7 +55,7 @@ test("resolves only pinned metadata and clearly blocks unapproved Python", async
   assert.equal(artifact.version, "1.23.7");
   await assert.rejects(
     resolveLockedToolchainArtifact("python", "win32-x64"),
-    /Python toolchain is not ready/
+    /python toolchain is not ready/i
   );
   await assert.rejects(resolveLockedToolchainArtifact("ruby", "linux-x64"), /Unsupported/);
 });
