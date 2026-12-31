@@ -262,3 +262,9 @@ jobs:
       - name: Execute full Workbench E2E with native bundled runtime
         shell: bash
         run: node scripts/smoke-httprunner.mjs "native-runtime/${{ matrix.binary }}"
+      - name: Exercise report browser with native bundled runtime
+        shell: bash
+        run: node scripts/smoke-report-browser.mjs "native-runtime/${{ matrix.binary }}"
+      - name: Exercise MCP stdio with native bundled runtime
+        shell: bash
+        run: node scripts/smoke-mcp-stdio.mjs "native-runtime/${{ matrix.binary }}"
