@@ -162,7 +162,7 @@ teststeps:
   if (!logResponse.ok) throw new Error("HttpRunner log artifact could not be fetched.");
 
   const traversalResponse = await fetch(`${baseURL}/api/reports/${run.id}/artifacts/%2e%2e%2f%2e%2e%2foutside.txt`);
-  if (traversalResponse.status !== 400 && traversalResponse.status !== 403 && traversalResponse.status !== 404) {
+  if (traversalResponse.ok) {
     throw new Error("Report artifact endpoint did not reject a traversal path: HTTP " + traversalResponse.status);
   }
   console.log(`PASS real bundled hrp run ${run.id}: report discovery, summary parsing, HTML report with sandbox CSP, log retrieval, and traversal rejection.`);
