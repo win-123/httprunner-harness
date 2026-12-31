@@ -31,6 +31,7 @@ async function runCase(baseURL, testcase) {
   const decoder = new TextDecoder();
   let buffer = "";
   let complete;
+  const runEvents = [];
   const timeout = setTimeout(() => reader.cancel("desktop smoke timeout").catch(() => {}), 60000);
   try {
     while (true) {
@@ -44,6 +45,7 @@ async function runCase(baseURL, testcase) {
         const line = frame.split("\n").find(value => value.startsWith("data: "));
         if (!line) continue;
         const event = JSON.parse(line.slice(6));
+        runEvents.push(event);
         if (event.type === "complete") {
           complete = event;
           await reader.cancel();
@@ -57,8 +59,8 @@ async function runCase(baseURL, testcase) {
     await reader.cancel().catch(() => {});
   }
   assert.ok(complete, `No completion event for ${testcase}`);
-  assert.equal(complete.status, "succeeded", `${testcase} status: ${complete.status}`);
-  assert.equal(complete.exitCode, 0, `${testcase} exit code: ${complete.exitCode}`);
+  assert.equal(complete.status, "succeeded", `${testcase} status: ${complete.status}; exit=${complete.exitCode}; events=${JSON.stringify(runEvents).slice(-12000)}`);
+  assert.equal(complete.exitCode, 0, `${testcase} exit code: ${complete.exitCode}; events=${JSON.stringify(runEvents).slice(-12000)}`);
   process.stdout.write(`PASS packaged desktop executed ${testcase}\n`);
 }
 
