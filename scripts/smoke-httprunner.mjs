@@ -178,14 +178,14 @@ teststeps:
       method: GET
       url: /variables
       headers:
-        X-Step-Value: $step_only
+        XStepValue: $step_only
     extract:
       session_token: body.token
     validate:
       - check: body.account
         assert: equals
         expect: qa
-      - check: body.headers.x-step-value
+      - check: body.headers.xstepvalue
         assert: equals
         expect: step-value
   - name: reuse config and extracted variables in next step
@@ -193,17 +193,17 @@ teststeps:
       method: GET
       url: /echo
       headers:
-        X-Config-Token: $env_token
-        X-Config-Env: $env_label
-        X-Session-Token: $session_token
+        XConfigToken: $env_token
+        XConfigEnv: $env_label
+        XSessionToken: $session_token
     validate:
-      - check: body.headers.x-config-token
+      - check: body.headers.xconfigtoken
         assert: equals
         expect: configured-token
-      - check: body.headers.x-config-env
+      - check: body.headers.xconfigenv
         assert: equals
         expect: qa
-      - check: body.headers.x-session-token
+      - check: body.headers.xsessiontoken
         assert: equals
         expect: token-from-response
 `;
