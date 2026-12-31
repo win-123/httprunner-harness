@@ -233,4 +233,4 @@ jobs:
           node -e "const m=require('./native-runtime/runtime.json'); if(m.engine!=='HttpRunner'||m.sourceCommit!=='47996ed22fb19dd911e382002cceb898a2897f06') process.exit(1)"
       - name: Execute full Workbench E2E with native bundled runtime
         shell: bash
-        run: node scripts/smoke-httprunner.mjs "$PWD/native-runtime/${{ matrix.binary }}"
+        run: node scripts/smoke-httprunner.mjs "native-runtime/${{ matrix.binary }}"
