@@ -121,10 +121,10 @@ async function runLoadTestThroughWorkbench(baseURL, testcase, expectedMinimumReq
       if (next.done) break;
       buffer += decoder.decode(next.value, { stream: true });
       let boundary;
-      while ((boundary = buffer.indexOf("\\n\\n")) >= 0) {
+      while ((boundary = buffer.indexOf("\n\n")) >= 0) {
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
-        const line = frame.split("\\n").find(value => value.startsWith("data: "));
+        const line = frame.split("\n").find(value => value.startsWith("data: "));
         if (!line) continue;
         const event = JSON.parse(line.slice(6));
         events.push(event);
@@ -132,7 +132,7 @@ async function runLoadTestThroughWorkbench(baseURL, testcase, expectedMinimumReq
           await reader.cancel();
           if (event.status !== "succeeded" || event.exitCode !== 0) {
             const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
-            throw new Error(`HttpRunner boom failed: ${event.status} / ${event.exitCode}\\n${logs}\\n${appOutput}`);
+            throw new Error(`HttpRunner boom failed: ${event.status} / ${event.exitCode}\n${logs}\n${appOutput}`);
           }
           completed = true;
           break;
@@ -146,11 +146,11 @@ async function runLoadTestThroughWorkbench(baseURL, testcase, expectedMinimumReq
   }
   if (!completed) {
     const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
-    throw new Error(`HttpRunner boom stream ended before completion\\n${logs}\\n${appOutput}`);
+    throw new Error(`HttpRunner boom stream ended before completion\n${logs}\n${appOutput}`);
   }
   const logs = events.filter(item => item.type === "log").map(item => item.text).join("");
   if (!/Total RPS|Statistics Summary|# REQUESTS/i.test(logs)) {
-    throw new Error(`HttpRunner boom completed without recognizable load statistics:\\n${logs}`);
+    throw new Error(`HttpRunner boom completed without recognizable load statistics:\n${logs}`);
   }
   if (loadRequestCount < expectedMinimumRequests) {
     throw new Error(`HttpRunner boom sent too few requests: expected at least ${expectedMinimumRequests}, observed ${loadRequestCount}`);
