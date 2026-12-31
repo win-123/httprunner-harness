@@ -99,6 +99,26 @@ async function readJson(req, limit = 32 * 1024) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
 }
 
+export function preserveNumericStatusCodeExpectations(yamlText) {
+  const lines = String(yamlText).split(/\\r?\\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const check = lines[i].match(/^(\\s*)-\\s+check:\\s*status_code\\s*$/);
+    if (!check) continue;
+    const itemIndent = check[1].length;
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j];
+      const indent = line.match(/^\\s*/)[0].length;
+      if (line.trim() && indent <= itemIndent && /^\\s*-\\s+/.test(line)) break;
+      const expect = line.match(/^(\\s*expect:\\s*)(["'])(-?\\d+(?:\\.\\d+)?)(\\2\\s*)$/);
+      if (expect) {
+        lines[j] = expect[1] + expect[3];
+        break;
+      }
+    }
+  }
+  return lines.join("\\n");
+}
+
 export function buildConvertArgs({ sourceType, sourcePath, outputDir, format }) {
   const fromFlag = sourceType === "postman" ? "--from-postman" : sourceType === "curl" ? "--from-curl" : sourceType === "json" ? "--from-json" : sourceType === "yaml" ? "--from-yaml" : null;
   if (!fromFlag) throw new Error("Source type must be postman, curl, json, or yaml.");
@@ -177,7 +197,11 @@ async function convertSourceWithHrp(input) {
     });
     const filename = name + "_test." + format;
     const outputPath = path.join(outputDir, filename);
-    const result = await readFile(outputPath, "utf8");
+    let result = await readFile(outputPath, "utf8");
+    // HttpRunner v5.0.0-250818 emits quoted numeric status_code expectations
+    // when converting JSON to YAML. Keep this field numeric so runtime assertions
+    // compare an HTTP status number with a number (and avoid the upstream panic).
+    if (sourceType === "json" && format === "yaml") result = preserveNumericStatusCodeExpectations(result);
     if (Buffer.byteLength(result, "utf8") > 5 * 1024 * 1024) throw new Error("Converted testcase exceeds the 5 MiB response limit.");
     return { sourceType, format, filename, content: result };
   } finally {
