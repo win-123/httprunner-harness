@@ -127,7 +127,7 @@ $("run").onclick=async()=>{
   const testcase=$("case").value;if(!testcase){$("hint").textContent="请先选择一个用例。";return}
   $("logs").replaceChildren();line(`准备执行：${testcase}`,"info");$("run").disabled=true;
   try{
-    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,environmentProfile:$("environment").value || undefined,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked,logRequestsOff:$("requestsOff").checked,logPlugin:$("pluginLog").checked,enableAutoPopupHandler:$("autoPopup").checked,caseTimeout:$("caseTimeout").value||undefined,proxyUrl:$("proxyUrl").value.trim()||undefined})});
+    const r=await fetch("/api/runs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({testcase,environmentProfile:$("environment").value || undefined,genHtmlReport:$("report").checked,saveTests:$("save").checked,continueOnFailure:$("continue").checked,httpStat:$("stat").checked,logRequestsOff:$("requestsOff").checked,logPlugin:$("pluginLog").checked,enableAutoPopupHandler:$("autoPopup").checked,caseTimeout:$("caseTimeout").value||undefined,proxyUrl:$("proxyUrl").value.trim()||undefined,mcpConfig:$("mcpConfig").value.trim()||undefined})});
     const data=await r.json();if(!r.ok)throw new Error(data.error||"启动失败");
     active=data.id;$("stop").disabled=false;watch(active);
   }catch(e){line(e.message,"err");$("run").disabled=false}
