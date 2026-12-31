@@ -38,7 +38,7 @@ test("converts only selected requests to JSON and YAML-compatible content", () =
   const parsed = JSON.parse(result.content);
   assert.equal(parsed.teststeps.length, 2);
   assert.deepEqual(parsed.teststeps[0].request.json, {user:"demo"});
-  assert.equal(parsed.teststeps[0].request.headers.authorization, "Bearer sample");
+  assert.equal(parsed.teststeps[0].request.headers.authorization, "[REDACTED]");
   assert.equal(parsed.teststeps[1].request.url, har.log.entries[0].request.url);
 });
 
@@ -67,4 +67,22 @@ test("preserves url-encoded form parameters", () => {
   const form = {log:{entries:[{request:{method:"POST",url:"https://api.example.com/form",postData:{mimeType:"application/x-www-form-urlencoded",params:[{name:"q",value:"hello world"},{name:"tag",value:"one"},{name:"tag",value:"two"}]}}}]}};
   const result = buildHarTestcase(form,[0]);
   assert.equal(result.testcase.teststeps[0].request.data,"q=hello+world&tag=one&tag=two");
+});
+
+test("redacts credential headers by default and supports explicit preservation", () => {
+  const credentialHar = {log:{entries:[{request:{method:"GET",url:"https://api.example.com/private",headers:[
+    {name:"Authorization",value:"Bearer secret"},
+    {name:"Cookie",value:"session=secret"},
+    {name:"X-API-Key",value:"api-secret"},
+    {name:"Accept",value:"application/json"}
+  ]}}]}};
+  const safe = buildHarTestcase(credentialHar, [0]).testcase.teststeps[0].request.headers;
+  assert.equal(safe.Authorization, "[REDACTED]");
+  assert.equal(safe.Cookie, "[REDACTED]");
+  assert.equal(safe["X-API-Key"], "[REDACTED]");
+  assert.equal(safe.Accept, "application/json");
+  const preserved = buildHarTestcase(credentialHar, [0], {redactSensitiveHeaders:false}).testcase.teststeps[0].request.headers;
+  assert.equal(preserved.Authorization, "Bearer secret");
+  assert.equal(preserved.Cookie, "session=secret");
+  assert.equal(preserved["X-API-Key"], "api-secret");
 });
