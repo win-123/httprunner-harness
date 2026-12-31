@@ -72,12 +72,20 @@ export class McpStdioClient {
       this.serverInfo = initialized.serverInfo || null;
       this.#notify("notifications/initialized", {});
       const discovered = [];
+      const seenCursors = new Set();
       let cursor;
+      let pageCount = 0;
       do {
+        if (cursor) {
+          if (seenCursors.has(cursor)) throw new Error("HttpRunner MCP server repeated a tools/list pagination cursor.");
+          seenCursors.add(cursor);
+        }
+        pageCount += 1;
+        if (pageCount > 1000) throw new Error("HttpRunner MCP server exceeded 1000 tools/list pages.");
         const page = await this.#request("tools/list", cursor ? { cursor } : {}, this.requestTimeoutMs);
         if (!Array.isArray(page?.tools)) throw new Error("HttpRunner MCP server returned an invalid tools/list response.");
         discovered.push(...page.tools);
-        cursor = page.nextCursor || undefined;
+        cursor = typeof page.nextCursor === "string" && page.nextCursor.length ? page.nextCursor : undefined;
         if (discovered.length > 1000) throw new Error("HttpRunner MCP server exposed more than 1000 tools.");
       } while (cursor);
       this.tools = discovered.map(tool => ({
