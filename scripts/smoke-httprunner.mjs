@@ -357,7 +357,23 @@ teststeps:
         assert: equals
         expect: 200
 `;
-  await writeFile(path.join(workspace, "scaffold-smoke", "scaffold-smoke.yaml"), scaffoldCase);
+  const scaffoldDirectory = path.join(workspace, "scaffold-smoke");
+  const scaffoldTestcase = path.join(scaffoldDirectory, "scaffold-smoke.yaml");
+  await writeFile(scaffoldTestcase, scaffoldCase);
+  // HttpRunner's scaffold template may include a sample testcase that targets
+  // postman-echo.com. Keep this E2E deterministic: execute only the local
+  // acceptance case we just wrote, without unrelated generated examples.
+  async function removeOtherGeneratedCases(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await removeOtherGeneratedCases(entryPath);
+      } else if (entryPath !== scaffoldTestcase && /\\.(?:ya?ml|json)$/i.test(entry.name)) {
+        await rm(entryPath, { force: true });
+      }
+    }
+  }
+  await removeOtherGeneratedCases(scaffoldDirectory);
   await runThroughWorkbench(workbenchURL, "scaffold-smoke/scaffold-smoke.yaml");
   console.log("PASS hrp scaffold --empty created a workspace project; duplicate/path traversal rejected; bundled hrp executed a testcase from the generated project.");
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
