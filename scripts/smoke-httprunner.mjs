@@ -351,7 +351,7 @@ teststeps:
   - name: execute a testcase inside the generated project
     request:
       method: GET
-      url: /health-yaml
+      url: ${baseURL}/health-yaml
     validate:
       - check: status_code
         assert: equals
