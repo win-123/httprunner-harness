@@ -114,9 +114,9 @@ export function validateEnvironmentProfile(input) {
   return `.env.${input}`;
 }
 
-async function listEnvironmentProfiles() {
+export async function listEnvironmentProfiles(workspace = WORKSPACE) {
   let entries = [];
-  try { entries = await readdir(WORKSPACE, { withFileTypes: true }); } catch {}
+  try { entries = await readdir(workspace, { withFileTypes: true }); } catch {}
   const profiles = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
