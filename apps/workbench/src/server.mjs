@@ -100,23 +100,23 @@ async function readJson(req, limit = 32 * 1024) {
 }
 
 export function preserveNumericStatusCodeExpectations(yamlText) {
-  const lines = String(yamlText).split(/\\r?\\n/);
+  const lines = String(yamlText).split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    const check = lines[i].match(/^(\\s*)-\\s+check:\\s*status_code\\s*$/);
+    const check = lines[i].match(/^(\s*)-\s+check:\s*status_code\s*$/);
     if (!check) continue;
     const itemIndent = check[1].length;
     for (let j = i + 1; j < lines.length; j++) {
       const line = lines[j];
-      const indent = line.match(/^\\s*/)[0].length;
-      if (line.trim() && indent <= itemIndent && /^\\s*-\\s+/.test(line)) break;
-      const expect = line.match(/^(\\s*expect:\\s*)(["'])(-?\\d+(?:\\.\\d+)?)(\\2\\s*)$/);
+      const indent = line.match(/^\s*/)[0].length;
+      if (line.trim() && indent <= itemIndent && /^\s*-\s+/.test(line)) break;
+      const expect = line.match(/^(\s*expect:\s*)(["'])(-?\d+(?:\.\d+)?)(\2\s*)$/);
       if (expect) {
         lines[j] = expect[1] + expect[3];
         break;
       }
     }
   }
-  return lines.join("\\n");
+  return lines.join("\n");
 }
 
 export function buildConvertArgs({ sourceType, sourcePath, outputDir, format }) {
