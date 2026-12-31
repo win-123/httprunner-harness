@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, buildConvertArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
 import { inspectBrowserAgent } from "../apps/workbench/src/browser-runtime.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
@@ -19,6 +19,16 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\n");
 }
 
+
+test("builds native HttpRunner Postman and cURL conversion argv for YAML and JSON", () => {
+  assert.deepEqual(buildConvertArgs({sourceType:"postman",sourcePath:"/tmp/collection.json",outputDir:"/tmp/out",format:"yaml"}), ["convert","--from-postman","--to-yaml","--output-dir","/tmp/out","/tmp/collection.json"]);
+  assert.deepEqual(buildConvertArgs({sourceType:"curl",sourcePath:"/tmp/requests.curl",outputDir:"/tmp/out",format:"json"}), ["convert","--from-curl","--to-json","--output-dir","/tmp/out","/tmp/requests.curl"]);
+});
+test("rejects unsupported native conversion source and output formats", () => {
+  assert.throws(() => buildConvertArgs({sourceType:"swagger",sourcePath:"in.json",outputDir:"out",format:"yaml"}), /Source type/);
+  assert.throws(() => buildConvertArgs({sourceType:"curl",sourcePath:"in.curl",outputDir:"out",format:"pytest"}), /Output format/);
+  assert.throws(() => buildConvertArgs({sourceType:"curl",sourcePath:"",outputDir:"out",format:"yaml"}), /paths are required/);
+});
 
 test("accepts supported testcase extensions", () => { assert.equal(validateTestcasePath("tests/smoke.yaml"), "tests/smoke.yaml"); assert.equal(validateTestcasePath("case.JSON"), "case.JSON"); });
 test("rejects absolute paths and traversal on every platform", () => { assert.throws(() => validateTestcasePath("../secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("..\\secret.yaml"), /escapes/); assert.throws(() => validateTestcasePath("/tmp/case.yaml"), /relative/); assert.throws(() => validateTestcasePath("C:\\temp\\case.yaml"), /relative/); });
