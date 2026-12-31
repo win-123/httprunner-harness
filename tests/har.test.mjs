@@ -51,7 +51,7 @@ test("supports JSON output and rejects empty or invalid selections", () => {
 
 test("Workbench HAR browser script has valid JavaScript syntax", async () => {
   const html = await readFile(new URL("../apps/workbench/web/index.html", import.meta.url), "utf8");
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)].map(match => match[1]);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
   assert.ok(scripts.length > 0, "expected a Workbench script block");
   for (const script of scripts) new vm.Script(script);
 });
