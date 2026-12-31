@@ -34,8 +34,8 @@ test("supports loop-count load tests and Prometheus Pushgateway", () => {
 });
 
 test("rejects unbounded or ambiguous load tests", () => {
-  assert.throws(() => buildBoomArgs({testcase:"case.yaml"}), /二选一/);
-  assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60",loopCount:"10"}), /二选一/);
+  assert.throws(() => buildBoomArgs({testcase:"case.yaml"}), /选择一种/);
+  assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60",loopCount:"10"}), /选择一种/);
 });
 
 test("validates load test concurrency, duration, RPS and rate values", () => {
