@@ -352,7 +352,11 @@ teststeps:
     throw new Error(`HttpRunner JSON-to-YAML conversion failed: ${JSON.stringify(jsonRoundTripResult)}`);
   }
   await writeFile(path.join(workspace, jsonRoundTripResult.filename), jsonRoundTripResult.content);
-  await runThroughWorkbench(workbenchURL, jsonRoundTripResult.filename);
+  try {
+    await runThroughWorkbench(workbenchURL, jsonRoundTripResult.filename);
+  } catch (error) {
+    throw new Error(`${error.message}\nJSON-to-YAML converter output:\n${jsonRoundTripResult.content}`);
+  }
   console.log("PASS native hrp convert transformed an existing JSON testcase to executable YAML.");
 
   const traversalAttempt = await fetch(`${workbenchURL}/api/convert`, {
