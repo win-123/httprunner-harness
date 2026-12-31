@@ -205,7 +205,7 @@ export function buildBoomArgs(input) {
   if (hasLoopCount === hasRunTime) {
     throw new Error("请且仅选择一种压测结束条件：循环次数或运行时长。");
   }
-  const args = ["boom", testcase, "--auto-start", "--spawn-count", String(spawnCount), "--spawn-rate", String(spawnRate)];
+  const args = ["boom", testcase, "--autostart", "--spawn-count", String(spawnCount), "--spawn-rate", String(spawnRate)];
   if (hasLoopCount) {
     const loopCount = Number(input.loopCount);
     if (!Number.isInteger(loopCount) || loopCount < 1 || loopCount > 100000000) {
