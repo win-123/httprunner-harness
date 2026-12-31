@@ -46,10 +46,11 @@ export async function resolveManagedTool(name, {
     if (manifest.schemaVersion !== 1 || manifest.tool !== name ||
         manifest.platform !== platform || manifest.arch !== arch ||
         typeof manifest.version !== "string" || !manifest.version.trim() ||
-        typeof manifest.binary !== "string" || path.basename(manifest.binary) !== manifest.binary ||
-        !spec.binaries.includes(manifest.binary)) return null;
+        typeof manifest.binary !== "string" || manifest.binary.includes("\\\\") ||
+        path.posix.isAbsolute(manifest.binary) || manifest.binary.split("/").some(part => !part || part === "." || part === "..") ||
+        !spec.binaries.includes(path.posix.basename(manifest.binary))) return null;
 
-    const executable = path.join(rootReal, manifest.binary);
+    const executable = path.join(rootReal, ...manifest.binary.split("/"));
     const executableReal = await realpath(executable);
     if (!executableReal.startsWith(rootReal + path.sep)) return null;
     await access(executableReal, platform === "win32" ? undefined : constants.X_OK);
@@ -63,7 +64,7 @@ export async function resolveManagedTool(name, {
       version: manifest.version,
       executable: executableReal,
       root: rootReal,
-      binDir: rootReal,
+      binDir: path.dirname(executableReal),
       manifest,
     };
   } catch {
