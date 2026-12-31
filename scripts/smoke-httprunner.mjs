@@ -355,6 +355,14 @@ teststeps:
   await runThroughWorkbench(workbenchURL, jsonRoundTripResult.filename);
   console.log("PASS native hrp convert transformed an existing JSON testcase to executable YAML.");
 
+  const traversalAttempt = await fetch(`${workbenchURL}/api/convert`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceType: "yaml", format: "json", testcase: "../outside.yaml" })
+  });
+  if (traversalAttempt.ok) throw new Error("HttpRunner testcase conversion unexpectedly accepted a path traversal.");
+  console.log("PASS testcase format conversion rejects workspace path traversal.");
+
   const postmanCollection = {
     info: { name: "Workbench Postman conversion smoke", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
     item: [{
