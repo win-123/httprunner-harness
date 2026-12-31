@@ -16,7 +16,18 @@ const replacement = [
   '\tif filepath.Base(envFile) != envFile || (envFile != ".env" && !strings.HasPrefix(envFile, ".env.")) {',
   '\t\treturn nil, errors.New("invalid HRP_ENV_FILE: expected .env or a project-local .env.<profile> file")',
   '\t}',
-  '\tdotEnvPath := filepath.Join(projectRootDir, envFile)'
+  '\tdotEnvPath := filepath.Join(projectRootDir, envFile)',
+  '\t// Workbench may discover a plugin root outside the selected workspace; fall back to hrp working directory.',
+  '\tif !builtin.IsFilePathExists(dotEnvPath) {',
+  '\t\tworkingDir, err := os.Getwd()',
+  '\t\tif err != nil {',
+  '\t\t\treturn nil, errors.Wrap(err, "get working directory for environment profile")',
+  '\t\t}',
+  '\t\tworkingDirEnvPath := filepath.Join(workingDir, envFile)',
+  '\t\tif builtin.IsFilePathExists(workingDirEnvPath) {',
+  '\t\t\tdotEnvPath = workingDirEnvPath',
+  '\t\t}',
+  '\t}'
 ].join("\n");
 if (content.includes(original)) {
   content = content.replace(original, replacement);
