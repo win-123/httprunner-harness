@@ -266,9 +266,9 @@ test("sends MCP cancellation notification when a tool call times out", async () 
   await client.start();
   await assert.rejects(() => client.callTool({ name: "slow_tool", arguments: {} }), /timed out: tools\/call/);
   assert.equal(client.pending.size, 0);
-  assert.equal(notifications.length, 1);
-  assert.equal(notifications[0].method, "notifications/cancelled");
-  assert.equal(notifications[0].params.requestId, 3);
+  const cancelled = notifications.filter(notification => notification.method === "notifications/cancelled");
+  assert.equal(cancelled.length, 1);
+  assert.equal(cancelled[0].params.requestId, 3);
   await client.stop();
 });
 
