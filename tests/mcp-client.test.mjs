@@ -144,3 +144,59 @@ test("rejects a repeated tools/list pagination cursor instead of looping forever
   await assert.rejects(() => client.start(), /repeated.*pagination cursor/);
   assert.equal(client.status.running, false);
 });
+
+test("validates MCP arguments against the discovered JSON Schema subset", () => {
+  const tools = [{
+    name: "create_case",
+    inputSchema: {
+      type: "object",
+      required: ["name", "steps"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 2, maxLength: 40 },
+        enabled: { type: "boolean" },
+        retries: { type: "integer", minimum: 0, maximum: 5 },
+        steps: {
+          type: "array", minItems: 1,
+          items: {
+            type: "object", required: ["method"],
+            properties: { method: { type: "string", enum: ["GET", "POST"] } }
+          }
+        }
+      }
+    }
+  }];
+  const valid = {
+    name: "smoke", enabled: true, retries: 2,
+    steps: [{ method: "GET" }, { method: "POST" }]
+  };
+  assert.deepEqual(validateMcpToolCall({ name: "create_case", arguments: valid }, tools), {
+    name: "create_case", arguments: valid
+  });
+  assert.throws(() => validateMcpToolCall({
+    name: "create_case", arguments: { ...valid, unexpected: true }
+  }, tools), /additional property is not allowed/);
+  assert.throws(() => validateMcpToolCall({
+    name: "create_case", arguments: { ...valid, retries: 9 }
+  }, tools), /must be at most 5/);
+  assert.throws(() => validateMcpToolCall({
+    name: "create_case", arguments: { ...valid, steps: [{ method: "DELETE" }] }
+  }, tools), /enum values/);
+  assert.throws(() => validateMcpToolCall({
+    name: "create_case", arguments: { ...valid, name: "x" }
+  }, tools), /at least 2 characters/);
+  assert.throws(() => validateMcpToolCall({
+    name: "create_case", arguments: { enabled: true, steps: valid.steps }
+  }, tools), /missing required property "name"/);
+});
+
+test("fails closed for unsupported MCP schema validation keywords", () => {
+  const tools = [{
+    name: "patterned",
+    inputSchema: { type: "object", properties: { token: { type: "string", pattern: "^safe" } } }
+  }];
+  assert.throws(() => validateMcpToolCall({
+    name: "patterned", arguments: { token: "safe-value" }
+  }, tools), /unsupported inputSchema keyword: pattern/);
+});
+
