@@ -169,15 +169,15 @@ test("propagates JSON-RPC tool errors to the caller", async () => {
       child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
         protocolVersion: "2024-11-05", capabilities: { tools: {} },
         serverInfo: { name: "fake-httprunner", version: "test" }
-      } }) + "\\n");
+      } }) + "\n");
     } else if (request.method === "tools/list") {
       child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: {
         tools: [{ name: "tap_xy", inputSchema: { type: "object", properties: {} } }]
-      } }) + "\\n");
+      } }) + "\n");
     } else if (request.method === "tools/call") {
       child.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: {
         code: -32602, message: "invalid tool arguments"
-      } }) + "\\n");
+      } }) + "\n");
     }
   });
   const client = new McpStdioClient({
