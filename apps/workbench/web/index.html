@@ -46,6 +46,12 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 <aside><div class="brand">httprunner-harness</div><div class="sub">AI Test Agent · Workbench</div><div class="nav">工作空间</div><div class="navitem">测试执行</div><div class="nav">后续模块</div><div class="muted" style="line-height:2;margin:12px">API 编辑器<br>可视化流程<br>Browser 页面操作<br>设备自动化<br>测试报告</div></aside>
 <main>
 <div class="top"><div><h1>测试执行工作台</h1><div class="muted">保留 HttpRunner 原生执行能力，用更直观的界面管理运行。</div></div><div class="pill" id="health">正在检查运行环境…</div></div>
+<section class="card" style="margin-bottom:18px">
+<h2>创建空白 HttpRunner 项目</h2>
+<div class="muted">调用应用内置 hrp scaffold --empty 创建项目骨架，不启用需要本机 Python / Go 工具链的插件模板。</div>
+<label for="scaffoldName">项目名称</label><input id="scaffoldName" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" placeholder="例如 api-regression">
+<div class="actions"><button class="primary" id="scaffoldCreate">创建空白项目</button><span class="har-count" id="scaffoldStatus">项目将在当前工作区下创建。</span></div>
+</section>
 <div class="grid">
 <section class="card">
 <h2>运行 HttpRunner 用例</h2>
@@ -189,6 +195,19 @@ $("stop").onclick=async()=>{
   try{await fetch(`/api/runs/${active}/cancel`,{method:"POST"});line("已发送停止请求…","info")}catch(e){line(e.message,"err")}
 };
 $("refresh").onclick=refresh;
+$("scaffoldCreate").onclick=async()=>{
+  const name=$("scaffoldName").value.trim();
+  if(!name){$("scaffoldStatus").textContent="请填写项目名称。";return}
+  $("scaffoldCreate").disabled=true;$("scaffoldStatus").textContent="正在调用应用内置 HttpRunner 创建项目…";
+  try{
+    const response=await fetch("/api/scaffold/empty",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||"项目创建失败");
+    $("scaffoldStatus").textContent="创建成功："+data.path+" · 顶层文件："+data.files.join(", ");
+    line("[项目创建] "+data.path+" 已创建。","info");
+    await refresh();
+  }catch(error){$("scaffoldStatus").textContent="创建失败："+error.message}
+  finally{$("scaffoldCreate").disabled=false}
+};
 if (window.desktopBridge) {
   $("workspace").hidden = false;
   $("workspace").onclick = async () => {
