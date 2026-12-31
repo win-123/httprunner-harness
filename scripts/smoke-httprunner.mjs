@@ -280,6 +280,8 @@ teststeps:
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
+  await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
+  console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
   console.log("PASS config variables, step variables, JMESPath extraction, and cross-step variable reuse.");
 
   const har = { log: { entries: [
