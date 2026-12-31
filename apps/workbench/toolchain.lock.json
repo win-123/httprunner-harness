@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "tools": {
+    "go": {
+      "version": "1.23.7",
+      "publisher": "The Go Authors",
+      "source": "https://go.dev/dl/",
+      "targets": {
+        "darwin-arm64": {
+          "url": "https://go.dev/dl/go1.23.7.darwin-arm64.tar.gz",
+          "file": "go1.23.7.darwin-arm64.tar.gz",
+          "archive": "tar.gz",
+          "sha256": "a08a77374a4a8ab25568cddd9dad5ba7bb6d21e04c650dc2af3def6c9115ebba"
+        },
+        "darwin-x64": {
+          "url": "https://go.dev/dl/go1.23.7.darwin-amd64.tar.gz",
+          "file": "go1.23.7.darwin-amd64.tar.gz",
+          "archive": "tar.gz",
+          "sha256": "3a3d6745286297cd011d2ab071998a85fe82714bf178dc3cd6ecd3d043a59270"
+        },
+        "linux-x64": {
+          "url": "https://go.dev/dl/go1.23.7.linux-amd64.tar.gz",
+          "file": "go1.23.7.linux-amd64.tar.gz",
+          "archive": "tar.gz",
+          "sha256": "4741525e69841f2e22f9992af25df0c1112b07501f61f741c12c6389fcb119f3"
+        },
+        "win32-x64": {
+          "url": "https://go.dev/dl/go1.23.7.windows-amd64.zip",
+          "file": "go1.23.7.windows-amd64.zip",
+          "archive": "zip",
+          "sha256": "eba0477381037868738b47b0198d120a535eb9a8a17b2babb9ab0d5e912a2171"
+        }
+      }
+    },
+    "python": {
+      "status": "pending",
+      "reason": "No cross-platform, app-embeddable Python binary set has been approved and checksum-pinned yet. Do not fall back to a system Python."
+    }
+  }
+}
