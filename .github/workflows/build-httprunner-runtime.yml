@@ -10,6 +10,8 @@ on:
       - '.github/workflows/build-desktop.yml'
       - 'apps/workbench/src/server.mjs'
       - 'apps/workbench/src/browser-runtime.mjs'
+      - 'apps/workbench/src/toolchain-download.mjs'
+      - 'apps/workbench/toolchain.lock.json'
       - 'apps/workbench/web/**'
       - 'apps/desktop/**'
       - 'scripts/smoke-desktop.mjs'
