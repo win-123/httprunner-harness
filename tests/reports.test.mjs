@@ -10,6 +10,7 @@ test("discovers HttpRunner timestamped results and summary metadata", async () =
   try {
     const run = path.join(workspace, "results", "20261231112233");
     await mkdir(path.join(run, "screenshots"), { recursive: true });
+    await writeFile(path.join(run, ".hidden"), "skip this without ending directory scan");
     await writeFile(path.join(run, "hrp_summary.json"), JSON.stringify({
       success: false,
       stat: { testcases: { total: 2, success: 1, fail: 1 }, teststeps: { total: 4, successes: 3, failures: 1 } },
