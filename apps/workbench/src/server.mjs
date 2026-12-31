@@ -395,7 +395,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/reports") {
       return json(res, 200, { runs: await listReportRuns(WORKSPACE) });
     }
-    const reportArtifactMatch = url.pathname.match(/^\\/api\\/reports\\/(\\d{14})\\/artifacts\\/(.+)$/);
+    const reportArtifactMatch = url.pathname.match(/^\/api\/reports\/(\d{14})\/artifacts\/(.+)$/);
     if (req.method === "GET" && reportArtifactMatch) {
       const artifactPath = decodeURIComponent(reportArtifactMatch[2]);
       const artifact = await resolveReportArtifact(WORKSPACE, reportArtifactMatch[1], artifactPath);
