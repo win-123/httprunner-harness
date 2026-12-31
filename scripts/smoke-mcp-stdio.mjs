@@ -1,17 +1,31 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { chmod } from "node:fs/promises";
+import { access, chmod } from "node:fs/promises";
 import { McpStdioClient } from "../apps/workbench/src/mcp-client.mjs";
 
 const executable = process.argv[2];
 if (!executable) throw new Error("Usage: node scripts/smoke-mcp-stdio.mjs <bundled-hrp-path>");
 
 // GitHub Actions artifact transport does not preserve POSIX executable bits.
-await chmod(path.resolve(executable), 0o755);
+const absoluteExecutable = path.resolve(executable);
+await chmod(absoluteExecutable, 0o755);
+
+// Go's Windows time package cannot always resolve the local timezone from the
+// hosted runner image. HttpRunner's runtime bundle includes the matching Go
+// zoneinfo archive; pass it explicitly just as the Workbench does in production.
+const env = { ...process.env, NO_COLOR: "1" };
+const zoneinfoPath = path.join(path.dirname(absoluteExecutable), "zoneinfo.zip");
+try {
+  await access(zoneinfoPath);
+  env.ZONEINFO = zoneinfoPath;
+} catch {
+  // Unix runtimes use the host timezone database and do not bundle this file.
+}
 
 const client = new McpStdioClient({
-  executable: path.resolve(executable),
+  executable: absoluteExecutable,
   cwd: process.cwd(),
+  env,
   requestTimeoutMs: 15000,
   toolTimeoutMs: 30000,
   onStderr: chunk => process.stderr.write(chunk)
