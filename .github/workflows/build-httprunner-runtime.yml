@@ -9,10 +9,12 @@ on:
       - '.github/workflows/build-httprunner-runtime.yml'
       - '.github/workflows/build-desktop.yml'
       - 'apps/workbench/src/server.mjs'
+      - 'apps/workbench/web/**'
       - 'apps/desktop/**'
       - 'scripts/smoke-desktop.mjs'
       - 'scripts/check-structure.mjs'
       - 'scripts/smoke-httprunner.mjs'
+      - 'scripts/patch-httprunner-env-profile.mjs'
       - 'tests/**'
 
 concurrency:
@@ -36,6 +38,7 @@ jobs:
           npm test
           npm run check
           node --check scripts/smoke-httprunner.mjs
+          node --check scripts/patch-httprunner-env-profile.mjs
 
   build:
     needs: validate-source
@@ -78,6 +81,9 @@ jobs:
           grep -q 'gopkg.in/yaml.v2' upstream-httprunner/loader.go
           sed -i 's|gopkg.in/yaml.v2|gopkg.in/yaml.v3|' upstream-httprunner/loader.go
           grep -q 'gopkg.in/yaml.v3' upstream-httprunner/loader.go
+
+      - name: Apply environment profile compatibility patch
+        run: node scripts/patch-httprunner-env-profile.mjs upstream-httprunner
 
       - name: Set up Go
         uses: actions/setup-go@v5

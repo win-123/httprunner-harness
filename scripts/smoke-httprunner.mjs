@@ -62,12 +62,13 @@ async function waitForWorkbench(url) {
   throw new Error(`Workbench did not become ready: ${lastError?.message || "timeout"}\n${appOutput}`);
 }
 
-async function runThroughWorkbench(baseURL, testcase) {
+async function runThroughWorkbench(baseURL, testcase, environmentProfile) {
   const started = await fetch(`${baseURL}/api/runs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       testcase,
+      environmentProfile: environmentProfile ?? "default",
       genHtmlReport: true,
       saveTests: true,
       continueOnFailure: false,
@@ -210,6 +211,37 @@ teststeps:
   await writeFile(path.join(workspace, "smoke.yaml"), yaml);
   await writeFile(path.join(workspace, "smoke.json"), JSON.stringify(json, null, 2));
   await writeFile(path.join(workspace, "variables.yaml"), variablesYaml);
+  await writeFile(path.join(workspace, ".env.test"), `base_url=${baseURL}
+env_token=profile-token
+env_label=profile-test
+`);
+  const environmentYaml = `config:
+  name: environment profile and precedence acceptance
+  base_url: http://127.0.0.1:1
+  environs:
+    base_url: http://127.0.0.1:2
+    env_token: environs-token
+    env_label: environs-label
+  variables:
+    env_token: config-token
+    env_label: config-label
+teststeps:
+  - name: verify selected profile overrides config and environs
+    request:
+      method: GET
+      url: /echo
+      headers:
+        XProfileToken: $env_token
+        XProfileLabel: $env_label
+    validate:
+      - check: body.headers.xprofiletoken
+        assert: equals
+        expect: profile-token
+      - check: body.headers.xprofilelabel
+        assert: equals
+        expect: profile-test
+`;
+  await writeFile(path.join(workspace, "environment.yaml"), environmentYaml);
 
   const appResources = path.join(workspace, "app-resources");
   const runtimeDir = path.join(appResources, "runtime", "linux-x64");
@@ -242,13 +274,18 @@ teststeps:
 
   const status = await waitForWorkbench(`${workbenchURL}/api/status`);
   if (!status.hrp?.available) throw new Error(`Workbench reports hrp unavailable: ${status.hrp?.message || "unknown"}\n${appOutput}`);
-  if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json") || !status.files.includes("variables.yaml")) {
+  if (!status.files.includes("smoke.yaml") || !status.files.includes("smoke.json") || !status.files.includes("variables.yaml") || !status.files.includes("environment.yaml")) {
     throw new Error("Workbench did not discover native YAML/JSON and variables acceptance cases");
   }
 
+  if (!status.environmentProfiles?.some(profile => profile.id === "test" && profile.label === "test")) {
+    throw new Error(`Workbench did not expose the discovered .env.test profile: ${JSON.stringify(status.environmentProfiles)}`);
+  }
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
+  await runThroughWorkbench(workbenchURL, "environment.yaml", "test");
+  console.log("PASS selected .env.test profile overrides config.environs, config.variables, and config.base_url.");
   console.log("PASS config variables, step variables, JMESPath extraction, and cross-step variable reuse.");
 
   const har = { log: { entries: [
