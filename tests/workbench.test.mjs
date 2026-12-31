@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, buildConvertArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, buildBoomArgs, buildConvertArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
 import { inspectBrowserAgent } from "../apps/workbench/src/browser-runtime.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
@@ -19,6 +19,10 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   await writeFile(path.join(dir,"SHA256SUMS"),digest+"  "+binaryName+"\n");
 }
 
+
+test("rejects load testing because pinned HttpRunner 5.0 CLI does not register boom", () => {
+  assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60"}), /未注册 hrp boom/);
+});
 
 test("builds native HttpRunner Postman and cURL conversion argv for YAML and JSON", () => {
   assert.deepEqual(buildConvertArgs({sourceType:"postman",sourcePath:"/tmp/collection.json",outputDir:"/tmp/out",format:"yaml"}), ["convert","--from-postman","--to-yaml","--output-dir","/tmp/out","/tmp/collection.json"]);
