@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { McpStdioClient, validateMcpToolCall } from "../apps/workbench/src/mcp-client.mjs";
 
-function fakeSpawn({ invalidOutput = false } = {})
+function fakeSpawn({ invalidOutput = false } = {}) {
   const child = new EventEmitter();
   child.stdin = new PassThrough();
   child.stdout = new PassThrough();
