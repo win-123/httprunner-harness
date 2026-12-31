@@ -21,6 +21,7 @@ on:
       - 'scripts/smoke-mcp-stdio.mjs'
       - 'scripts/patch-httprunner-env-profile.mjs'
       - 'tests/**'
+      - 'tests/toolchain-download.test.mjs'
 
 concurrency:
   group: httprunner-runtime-${{ github.ref }}
