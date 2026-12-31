@@ -278,6 +278,9 @@ teststeps:
     throw new Error("Workbench did not discover native YAML/JSON and variables acceptance cases");
   }
 
+  if (!status.environmentProfiles?.some(profile => profile.id === "test" && profile.label === "test")) {
+    throw new Error(`Workbench did not expose the discovered .env.test profile: ${JSON.stringify(status.environmentProfiles)}`);
+  }
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
   await runThroughWorkbench(workbenchURL, "variables.yaml");
