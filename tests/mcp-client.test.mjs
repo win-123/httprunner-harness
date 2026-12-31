@@ -157,7 +157,7 @@ function bareMcpChild(onRequest) {
   };
   child.stdin.setEncoding("utf8");
   child.stdin.on("data", chunk => {
-    for (const line of chunk.split("\\n").filter(Boolean)) onRequest(JSON.parse(line), child);
+    for (const line of chunk.split("\n").filter(Boolean)) onRequest(JSON.parse(line), child);
   });
   return child;
 }
