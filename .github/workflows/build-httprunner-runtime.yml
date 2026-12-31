@@ -200,3 +200,49 @@ jobs:
           path: desktop-resources/
           if-no-files-found: error
           retention-days: 14
+
+  native-smoke:
+    name: Native HttpRunner E2E on ${{ matrix.runtime }}
+    needs: verify
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: linux-x64
+            runner: ubuntu-latest
+            binary: hrp
+          - runtime: win32-x64
+            runner: windows-latest
+            binary: hrp.exe
+          - runtime: darwin-x64
+            runner: macos-15-intel
+            binary: hrp
+          - runtime: darwin-arm64
+            runner: macos-15
+            binary: hrp
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout httprunner-harness
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Download platform runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: httprunner-runtime-${{ matrix.runtime }}
+          path: native-runtime
+      - name: Verify runtime manifest and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "native-runtime/${{ matrix.binary }}"
+          test -s native-runtime/runtime.json
+          test -s native-runtime/SHA256SUMS
+          (cd native-runtime && sha256sum -c SHA256SUMS)
+          node -e "const m=require('./native-runtime/runtime.json'); if(m.engine!=='HttpRunner'||m.sourceCommit!=='47996ed22fb19dd911e382002cceb898a2897f06') process.exit(1)"
+      - name: Execute full Workbench E2E with native bundled runtime
+        shell: bash
+        run: node scripts/smoke-httprunner.mjs "native-runtime/${{ matrix.binary }}"
