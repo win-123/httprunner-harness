@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildHarTestcase } from "../apps/workbench/src/har.mjs";
 
 const executable = process.argv[2];
 if (!executable) throw new Error("Usage: node scripts/smoke-httprunner.mjs <hrp-binary>");
@@ -15,7 +16,7 @@ const requestPaths = [];
 let app;
 let appOutput = "";
 const apiServer = http.createServer((req, res) => {
-  if (!["/health-yaml", "/health-yaml/", "/health-json", "/health-json/"].includes(req.url)) {
+  if (!["/health-yaml", "/health-yaml/", "/health-json", "/health-json/", "/har-get", "/har-json", "/har-form"].includes(req.url)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
@@ -182,11 +183,25 @@ teststeps:
 
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
-  const normalizedPaths = requestPaths.map(value => value.replace(/\/$/, ""));
-  if (!normalizedPaths.includes("/health-yaml") || !normalizedPaths.includes("/health-json")) {
-    throw new Error(`Expected both YAML and JSON cases to call their dedicated API endpoints; received: ${requestPaths.join(", ")}`);
+
+  const har = { log: { entries: [
+    { request: { method: "GET", url: `${baseURL}/har-get`, headers: [{ name: "accept", value: "application/json" }] } },
+    { request: { method: "POST", url: `${baseURL}/har-json`, headers: [{ name: "content-type", value: "application/json" }], postData: { mimeType: "application/json", text: JSON.stringify({ source: "har" }) } } },
+    { request: { method: "POST", url: `${baseURL}/har-form`, headers: [{ name: "content-type", value: "application/x-www-form-urlencoded" }], postData: { mimeType: "application/x-www-form-urlencoded", params: [{ name: "tag", value: "one" }, { name: "tag", value: "two" }] } } }
+  ] } };
+  for (const format of ["yaml", "json"]) {
+    const converted = buildHarTestcase(har, [0, 1, 2], { format });
+    await writeFile(path.join(workspace, converted.filename), converted.content);
+    await runThroughWorkbench(workbenchURL, converted.filename);
   }
-  console.log("PASS end-to-end Workbench -> bundled Go hrp -> local API -> streamed completion for YAML and JSON.");
+
+  const normalizedPaths = requestPaths.map(value => value.replace(/\/$/, ""));
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form"];
+  const missingPaths = expectedPaths.filter(value => !normalizedPaths.includes(value));
+  if (missingPaths.length) {
+    throw new Error(`Expected generated HAR YAML and JSON cases to call every API endpoint; missing: ${missingPaths.join(", ")}; received: ${requestPaths.join(", ")}`);
+  }
+  console.log("PASS end-to-end Workbench -> bundled Go hrp -> local API -> streamed completion for native YAML/JSON and HAR-generated YAML/JSON.");
 } finally {
   if (app && app.exitCode === null) {
     app.kill("SIGTERM");
