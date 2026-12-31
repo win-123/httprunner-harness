@@ -37,7 +37,7 @@ At startup the Workbench validates the bundled executable against its runtime ma
 - Preserve original testcase files; HAR conversion previews requests, supports filtering and selection, and converts only selected requests to YAML or JSON. Postman Collection JSON and complete one-command-per-line cURL input are converted by the bundled native `hrp convert` command to YAML or JSON in an isolated temporary directory; the generated testcase is downloaded and is never executed automatically. Existing HttpRunner JSON/YAML testcases can also be converted in either direction through the bundled native `hrp convert` command. The Workbench resolves the selected file within the workspace (rejecting path traversal and symlink escapes), enforces a 5 MiB source limit, converts in an isolated temporary directory, and downloads the result without modifying or executing the source.
 - Validate optional MCP config paths as workspace-relative JSON files; reject traversal, absolute paths, symlink escapes, invalid JSON, non-object JSON, and files larger than 1 MiB; pass the validated relative path through `--mcp-config`.
 - Start the pinned HttpRunner MCP server as a managed stdio child process and perform the MCP initialize/initialized handshake.
-- Expose paginated `tools/list` discovery, tool schemas, and `tools/call` invocation through the Workbench integration.
+- Expose paginated `tools/list` discovery, tool schemas, and `tools/call` invocation through the Workbench integration. Validate arguments against the discovered schema before sending a call, including object/array/primitive types, required properties, enum/const, additional properties, and basic size/range constraints. The current validator intentionally supports a documented subset of JSON Schema; unsupported validation keywords (for example `pattern`, `$ref`, `anyOf`, and `oneOf`) fail closed rather than being silently ignored. This is not full JSON Schema conformance.
 - Render validated PNG/JPEG/WebP image content returned by MCP tools; cap image payload size and safely render accompanying text.
 - Require explicit confirmation for destructive MCP operations (`app_install`, `app_uninstall`, `app_clear`, and `app_terminate`).
 - Stop the MCP child on Workbench server close, standalone SIGINT/SIGTERM, and Electron shutdown/restart; concurrent shutdown calls share cleanup.
@@ -65,7 +65,7 @@ For each supported HttpRunner source snapshot:
 - Run safe API smoke testcases through the bundled CLI on each supported host.
 - Start the MCP server and dynamically enumerate tools.
 - Invoke one safe MCP tool and validate structured output.
-- Verify image payload validation and destructive-operation confirmation.
+- Verify discovered tool input-schema validation (valid arguments, required fields, type/range/enum failures, and unsupported keywords), image payload validation, and destructive-operation confirmation.
 - Verify error, timeout, cancellation, shutdown, and process-exit behavior.
 - Generate a representative test run and verify summary, HTML report, logs, and attachments are discoverable and viewable.
 - Execute platform-specific tests on Windows and macOS hosts, not only cross-compilation.
