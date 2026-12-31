@@ -7,7 +7,7 @@ httprunner-harness must preserve HttpRunner as the authoritative execution engin
 | Capability | httprunner-harness treatment |
 |---|---|
 | HTTP/HTTPS, HTTP/2, WebSocket, RPC and API test workflows supported by the pinned hrp source | API workspace and testcase execution |
-| YAML and JSON testcase formats | Discovery, execution, HAR/Postman/cURL conversion output, and smoke coverage |
+| YAML and JSON testcase formats | Discovery, execution, bidirectional native JSON↔YAML conversion, HAR/Postman/cURL conversion output, and smoke coverage |
 | Browser UI automation | HttpRunner BrowserDriver dependency identified; loopback readiness diagnostic implemented; compatible Browser Agent/browser/driver packaging and full Workbench workflow remain open |
 | Android/iOS/Harmony automation | Preserve upstream capability where supported by runtime/device; Workbench UI remains open |
 | Load/performance execution | Not available in the pinned HttpRunner 5.0 CLI snapshot: `cmd/cli/main.go` does not register `boom`; Workbench entry is disabled rather than invoking an unsupported command |
@@ -34,7 +34,7 @@ At startup the Workbench validates the bundled executable against its runtime ma
 - Invoke `hrp` using process APIs with an argument array, never shell-string interpolation.
 - Discover YAML, YML, and JSON testcase files in the selected workspace.
 - Run testcases with controlled options, environment profiles, optional HTTP proxy, live stdout/stderr streaming, and cancellation.
-- Preserve original testcase files; HAR conversion previews requests, supports filtering and selection, and converts only selected requests to YAML or JSON. Postman Collection JSON and complete one-command-per-line cURL input are converted by the bundled native `hrp convert` command to YAML or JSON in an isolated temporary directory; the generated testcase is downloaded and is never executed automatically.
+- Preserve original testcase files; HAR conversion previews requests, supports filtering and selection, and converts only selected requests to YAML or JSON. Postman Collection JSON and complete one-command-per-line cURL input are converted by the bundled native `hrp convert` command to YAML or JSON in an isolated temporary directory; the generated testcase is downloaded and is never executed automatically. Existing HttpRunner JSON/YAML testcases can also be converted in either direction through the bundled native `hrp convert` command. The Workbench resolves the selected file within the workspace (rejecting path traversal and symlink escapes), enforces a 5 MiB source limit, converts in an isolated temporary directory, and downloads the result without modifying or executing the source.
 - Validate optional MCP config paths as workspace-relative JSON files; reject traversal, absolute paths, symlink escapes, invalid JSON, non-object JSON, and files larger than 1 MiB; pass the validated relative path through `--mcp-config`.
 - Start the pinned HttpRunner MCP server as a managed stdio child process and perform the MCP initialize/initialized handshake.
 - Expose paginated `tools/list` discovery, tool schemas, and `tools/call` invocation through the Workbench integration.
