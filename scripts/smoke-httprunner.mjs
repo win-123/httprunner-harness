@@ -326,6 +326,40 @@ teststeps:
   if (!status.environmentProfiles?.some(profile => profile.id === "test" && profile.label === "test")) {
     throw new Error(`Workbench did not expose the discovered .env.test profile: ${JSON.stringify(status.environmentProfiles)}`);
   }
+  const scaffoldResponse = await fetch(`${workbenchURL}/api/scaffold/empty`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "scaffold-smoke" })
+  });
+  const scaffoldResult = await scaffoldResponse.json();
+  if (!scaffoldResponse.ok || scaffoldResult.path !== "scaffold-smoke" || !scaffoldResult.files?.length) {
+    throw new Error(`Workbench empty scaffold failed: ${JSON.stringify(scaffoldResult)}`);
+  }
+  const duplicateScaffold = await fetch(`${workbenchURL}/api/scaffold/empty`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "scaffold-smoke" })
+  });
+  if (duplicateScaffold.ok) throw new Error("Empty scaffold unexpectedly overwrote an existing project.");
+  const unsafeScaffold = await fetch(`${workbenchURL}/api/scaffold/empty`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "../outside" })
+  });
+  if (unsafeScaffold.ok) throw new Error("Empty scaffold unexpectedly accepted a path traversal.");
+  const scaffoldCase = `config:
+  name: scaffold-generated project execution smoke
+  base_url: ${baseURL}
+teststeps:
+  - name: execute a testcase inside the generated project
+    request:
+      method: GET
+      url: /health-yaml
+    validate:
+      - check: status_code
+        assert: equals
+        expect: 200
+`;
+  await writeFile(path.join(workspace, "scaffold-smoke", "scaffold-smoke.yaml"), scaffoldCase);
+  await runThroughWorkbench(workbenchURL, "scaffold-smoke/scaffold-smoke.yaml");
+  console.log("PASS hrp scaffold --empty created a workspace project; duplicate/path traversal rejected; bundled hrp executed a testcase from the generated project.");
   await runThroughWorkbench(workbenchURL, "smoke.yaml");
   await runThroughWorkbench(workbenchURL, "smoke.json");
 
