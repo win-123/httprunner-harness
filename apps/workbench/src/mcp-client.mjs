@@ -3,16 +3,112 @@ import { spawn as nodeSpawn } from "node:child_process";
 const PROTOCOL_VERSION = "2024-11-05";
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const MAX_TOOL_ARGUMENT_BYTES = 1024 * 1024;
+const MAX_SCHEMA_DEPTH = 32;
+
+const SCHEMA_ANNOTATIONS = new Set(["$schema", "$id", "title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly"]);
+const SCHEMA_KEYWORDS = new Set([
+  "type", "properties", "required", "additionalProperties", "enum", "const",
+  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+  "minLength", "maxLength", "minItems", "maxItems", "items",
+  "minProperties", "maxProperties"
+]);
+
+function schemaError(path, message) {
+  throw new Error(`MCP tool arguments do not match inputSchema at ${path}: ${message}`);
+}
+
+function validateSchemaValue(value, schema, path = "$", depth = 0) {
+  if (depth > MAX_SCHEMA_DEPTH) schemaError(path, "schema nesting exceeds 32 levels.");
+  if (schema === true || schema === undefined) return;
+  if (schema === false) schemaError(path, "value is not allowed by the schema.");
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new Error("MCP server supplied an invalid tool inputSchema.");
+  }
+
+  for (const key of Object.keys(schema)) {
+    if (!SCHEMA_ANNOTATIONS.has(key) && !SCHEMA_KEYWORDS.has(key)) {
+      throw new Error(`MCP server supplied an unsupported inputSchema keyword: ${key}`);
+    }
+  }
+
+  if (schema.const !== undefined && !Object.is(value, schema.const)) schemaError(path, "must equal the declared constant.");
+  if (Array.isArray(schema.enum) && !schema.enum.some(item => JSON.stringify(item) === JSON.stringify(value))) {
+    schemaError(path, "must be one of the allowed enum values.");
+  }
+
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.length || types.some(type => !["object", "array", "string", "number", "integer", "boolean", "null"].includes(type))) {
+      throw new Error("MCP server supplied an unsupported inputSchema type.");
+    }
+    const matches = types.some(type => {
+      if (type === "null") return value === null;
+      if (type === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
+      if (type === "array") return Array.isArray(value);
+      if (type === "integer") return Number.isInteger(value);
+      if (type === "number") return typeof value === "number" && Number.isFinite(value);
+      return typeof value === type;
+    });
+    if (!matches) schemaError(path, `must have type ${types.join(" or ")}.`);
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (schema.minimum !== undefined && value < schema.minimum) schemaError(path, `must be at least ${schema.minimum}.`);
+    if (schema.maximum !== undefined && value > schema.maximum) schemaError(path, `must be at most ${schema.maximum}.`);
+    if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) schemaError(path, `must be greater than ${schema.exclusiveMinimum}.`);
+    if (schema.exclusiveMaximum !== undefined && value >= schema.exclusiveMaximum) schemaError(path, `must be less than ${schema.exclusiveMaximum}.`);
+  }
+
+  if (typeof value === "string") {
+    const length = Array.from(value).length;
+    if (schema.minLength !== undefined && length < schema.minLength) schemaError(path, `must contain at least ${schema.minLength} characters.`);
+    if (schema.maxLength !== undefined && length > schema.maxLength) schemaError(path, `must contain at most ${schema.maxLength} characters.`);
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) schemaError(path, `must contain at least ${schema.minItems} items.`);
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) schemaError(path, `must contain at most ${schema.maxItems} items.`);
+    if (schema.items !== undefined) value.forEach((item, index) => validateSchemaValue(item, schema.items, `${path}[${index}]`, depth + 1));
+  }
+
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const keys = Object.keys(value);
+    if (schema.minProperties !== undefined && keys.length < schema.minProperties) schemaError(path, `must contain at least ${schema.minProperties} properties.`);
+    if (schema.maxProperties !== undefined && keys.length > schema.maxProperties) schemaError(path, `must contain at most ${schema.maxProperties} properties.`);
+    if (schema.required !== undefined) {
+      if (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== "string")) {
+        throw new Error("MCP server supplied an invalid inputSchema required list.");
+      }
+      for (const key of schema.required) if (!Object.hasOwn(value, key)) schemaError(path, `is missing required property "${key}".`);
+    }
+    const properties = schema.properties === undefined ? {} : schema.properties;
+    if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
+      throw new Error("MCP server supplied invalid inputSchema properties.");
+    }
+    for (const [key, childSchema] of Object.entries(properties)) {
+      if (Object.hasOwn(value, key)) validateSchemaValue(value[key], childSchema, `${path}.${key}`, depth + 1);
+    }
+    for (const key of keys) {
+      if (Object.hasOwn(properties, key)) continue;
+      if (schema.additionalProperties === false) schemaError(`${path}.${key}`, "additional property is not allowed.");
+      if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        validateSchemaValue(value[key], schema.additionalProperties, `${path}.${key}`, depth + 1);
+      }
+    }
+  }
+}
 
 export function validateMcpToolCall(input, tools = []) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("MCP tool request must be an object.");
   const name = input.name;
   if (typeof name !== "string" || !/^[a-zA-Z0-9_.:-]{1,128}$/.test(name)) throw new Error("Invalid MCP tool name.");
-  if (!tools.some(tool => tool?.name === name)) throw new Error("MCP tool is not in the discovered tool list.");
+  const tool = tools.find(candidate => candidate?.name === name);
+  if (!tool) throw new Error("MCP tool is not in the discovered tool list.");
   const argumentsValue = input.arguments === undefined ? {} : input.arguments;
   if (!argumentsValue || typeof argumentsValue !== "object" || Array.isArray(argumentsValue)) throw new Error("MCP tool arguments must be a JSON object.");
   const encoded = JSON.stringify(argumentsValue);
   if (Buffer.byteLength(encoded, "utf8") > MAX_TOOL_ARGUMENT_BYTES) throw new Error("MCP tool arguments exceed 1 MiB.");
+  if (tool.inputSchema !== undefined) validateSchemaValue(argumentsValue, tool.inputSchema);
   return { name, arguments: argumentsValue };
 }
 
