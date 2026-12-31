@@ -156,7 +156,7 @@ function startRun(input) {
   runs.set(id, run);
   activeRunId = id;
   publish(run, "status", { status: "starting", args });
-  Promise.all([workspaceFile(input.testcase), resolveHrpExecutable()]).then(([{ absolute }, executable]) => {
+  Promise.all([workspaceFile(input.testcase), resolveHrpExecutable()]).then(async ([{ absolute }, executable]) => {
     if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
@@ -212,10 +212,10 @@ async function getHrpStatus() {
     available: false, bundled: true,
     message: "应用内置 HttpRunner 运行时未就绪；请修复或重新安装应用。无需单独安装 Python 或全局 hrp。"
   };
+  const childEnv = { ...process.env };
+  const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+  try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
   return await new Promise(resolve => {
-    const childEnv = { ...process.env };
-    const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
-    try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
     const child = spawn(executable, ["--version"], { cwd: WORKSPACE, env: childEnv, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const timer = setTimeout(() => { child.kill(); resolve({ available: false, bundled: true, executable, message: "HttpRunner 版本检查超时" }); }, 4000);
