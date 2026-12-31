@@ -200,3 +200,65 @@ jobs:
           path: desktop-resources/
           if-no-files-found: error
           retention-days: 14
+
+  # Native runners use Node.js for checksum validation to avoid host-specific sha256sum dependencies.
+  native-smoke:
+    name: Native HttpRunner E2E on ${{ matrix.runtime }}
+    needs: verify
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime: linux-x64
+            runner: ubuntu-latest
+            binary: hrp
+          - runtime: win32-x64
+            runner: windows-latest
+            binary: hrp.exe
+          - runtime: darwin-x64
+            runner: macos-15-intel
+            binary: hrp
+          - runtime: darwin-arm64
+            runner: macos-15
+            binary: hrp
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout httprunner-harness
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Download platform runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: httprunner-runtime-${{ matrix.runtime }}
+          path: native-runtime
+      - name: Verify runtime manifest and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "native-runtime/${{ matrix.binary }}"
+          test -s native-runtime/runtime.json
+          test -s native-runtime/SHA256SUMS
+          node --input-type=module -e '
+          import { createHash } from "node:crypto";
+          import { readFile } from "node:fs/promises";
+          import path from "node:path";
+          const dir = "native-runtime";
+          const entries = (await readFile(path.join(dir, "SHA256SUMS"), "utf8")).trim().split(/\r?\n/);
+          for (const entry of entries) {
+            const match = entry.match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+            if (!match) throw new Error("Invalid SHA256SUMS entry: " + entry);
+            const bytes = await readFile(path.join(dir, match[2]));
+            const actual = createHash("sha256").update(bytes).digest("hex");
+            if (actual.toLowerCase() !== match[1].toLowerCase()) throw new Error("Checksum mismatch: " + match[2]);
+            console.log("Verified " + match[2]);
+          }
+          const manifest = JSON.parse(await readFile(path.join(dir, "runtime.json"), "utf8"));
+          if (manifest.engine !== "HttpRunner" || manifest.sourceCommit !== "47996ed22fb19dd911e382002cceb898a2897f06") throw new Error("Unexpected HttpRunner runtime manifest");
+          '
+      - name: Execute full Workbench E2E with native bundled runtime
+        shell: bash
+        run: node scripts/smoke-httprunner.mjs "native-runtime/${{ matrix.binary }}"

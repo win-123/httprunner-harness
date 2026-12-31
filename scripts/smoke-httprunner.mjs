@@ -1,6 +1,6 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -291,15 +291,13 @@ teststeps:
   await writeFile(path.join(workspace, "environment.yaml"), environmentYaml);
 
   const appResources = path.join(workspace, "app-resources");
-  const runtimeDir = path.join(appResources, "runtime", "linux-x64");
+  const runtimeDir = path.join(appResources, "runtime", `${process.platform}-${process.arch}`);
   await mkdir(runtimeDir, { recursive: true });
   const sourceRuntimeDir = path.dirname(executable);
-  await Promise.all([
-    copyFile(executable, path.join(runtimeDir, "hrp")),
-    copyFile(path.join(sourceRuntimeDir, "runtime.json"), path.join(runtimeDir, "runtime.json")),
-    copyFile(path.join(sourceRuntimeDir, "SHA256SUMS"), path.join(runtimeDir, "SHA256SUMS"))
-  ]);
-  await chmod(path.join(runtimeDir, "hrp"), 0o755);
+  const runtimeFiles = await readdir(sourceRuntimeDir);
+  await Promise.all(runtimeFiles.map(name => copyFile(path.join(sourceRuntimeDir, name), path.join(runtimeDir, name))));
+  const runtimeBinary = path.join(runtimeDir, process.platform === "win32" ? "hrp.exe" : "hrp");
+  await chmod(runtimeBinary, 0o755);
 
   const port = await reservePort();
   const workbenchURL = `http://127.0.0.1:${port}`;
