@@ -73,7 +73,7 @@ test("verifies bundled Windows timezone database integrity", async () => {
       sourceCommit:"47996ed22fb19dd911e382002cceb898a2897f06",
       goos:"windows",goarch:"amd64",binary:"hrp.exe",timezoneData:"zoneinfo.zip"
     }));
-    await writeFile(path.join(dir,"SHA256SUMS"),binaryHash+"  hrp.exe\\n"+zoneHash+"  zoneinfo.zip\\n");
+    await writeFile(path.join(dir,"SHA256SUMS"),binaryHash+"  hrp.exe\n"+zoneHash+"  zoneinfo.zip\n");
     assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),binary);
     await writeFile(zoneinfo,"tampered-zoneinfo");
     assert.equal(await resolveHrpExecutable({env:{},resourcesPath:root,platform:"win32",arch:"x64"}),null);
