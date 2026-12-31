@@ -74,16 +74,9 @@ footer{margin-top:18px;color:#647895;font-size:11px}
 </div>
 <section class="card har-card">
 <h2>HttpRunner 性能测试</h2>
-<div class="muted">使用现有 YAML / JSON 接口用例，通过 hrp boom 启动压测。请仅对你有权限测试的目标环境发压；默认限制为 60 秒，避免意外无限运行。</div>
-<label for="boomSpawnCount">并发用户数</label><input id="boomSpawnCount" type="number" min="1" max="100000" step="1" value="10">
-<label for="boomSpawnRate">每秒增加用户数</label><input id="boomSpawnRate" type="number" min="0.01" max="10000" step="0.1" value="2">
-<label for="boomRunTime">运行时长（秒；与循环次数二选一）</label><input id="boomRunTime" type="number" min="1" max="86400" step="1" value="60">
-<label for="boomLoopCount">循环次数（填写后请清空运行时长）</label><input id="boomLoopCount" type="number" min="1" max="100000000" step="1" placeholder="留空则按运行时长结束">
-<label for="boomMaxRps">最大 RPS（可选）</label><input id="boomMaxRps" type="number" min="1" max="10000000" step="1" placeholder="不填写表示不限制">
-<label for="boomIncreaseRate">请求增长速率（可选，例如 100 或 100/1s）</label><input id="boomIncreaseRate" type="text" maxlength="32" placeholder="不填写表示不限制">
-<label for="boomPrometheus">Prometheus Pushgateway（可选）</label><input id="boomPrometheus" type="url" maxlength="2048" placeholder="http://127.0.0.1:9091">
-<div class="actions"><button class="primary" id="boomStart">▶ 开始性能测试</button></div>
-<div class="status" id="boomHint">运行期间可在右侧实时日志查看 HttpRunner 指标；点击“停止任务”可提前终止。性能测试使用 hrp boom，不会调用 Python。</div>
+<div class="muted">暂不可用：当前项目固定的 HttpRunner 5.0 源码版本在实际 CLI 中未注册 <code>hrp boom</code> 子命令。上游文档虽保留了旧命令说明，但真实内置二进制不支持该命令。为避免误导或启动失败，本入口暂时禁用；不影响 API 用例执行。</div>
+<div class="status">待后续确认兼容的官方压测实现后再开放。</div>
+<button class="primary" id="boomStart" disabled>性能测试暂不可用</button>
 </section>
 <section class="card har-card">
 <h2>从 HAR 导入接口用例</h2>
