@@ -69,7 +69,7 @@ test("rejects invalid JSON-RPC stdout instead of treating it as logs", async () 
     executable: "/bundled/hrp", cwd: "/workspace",
     spawnImpl: () => {
       const child = fakeSpawn();
-      setImmediate(() => child.stdout.write("this is not json\\n"));
+      setImmediate(() => child.stdout.write("this is not json\n"));
       return child;
     },
     requestTimeoutMs: 100
