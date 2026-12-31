@@ -9,6 +9,7 @@ on:
       - '.github/workflows/build-httprunner-runtime.yml'
       - '.github/workflows/build-desktop.yml'
       - 'apps/workbench/src/server.mjs'
+      - 'apps/workbench/web/**'
       - 'apps/desktop/**'
       - 'scripts/smoke-desktop.mjs'
       - 'scripts/check-structure.mjs'
