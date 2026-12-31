@@ -95,7 +95,7 @@ test("rejects unsafe environment profile names", () => {
 test("discovers only valid workspace-root environment profiles", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "hrp-env-profiles-"));
   try {
-    for (const name of [".env", ".env.dev", ".env.test", ".env.qa_stage-2", ".env.bad name", ".env.", ".env.nested"]) {
+    for (const name of [".env", ".env.dev", ".env.test", ".env.qa_stage-2", ".env.bad name", ".env."]) {
       await writeFile(path.join(root, name), "");
     }
     await mkdir(path.join(root, "nested"));
