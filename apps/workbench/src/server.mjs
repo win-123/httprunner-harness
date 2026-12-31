@@ -305,6 +305,64 @@ export function buildBoomArgs(_input) {
   throw new Error("当前内置 HttpRunner 5.0 源码版本未注册 hrp boom 命令，Workbench 暂不支持性能压测；请勿将此功能视为可用。");
 }
 
+
+export function validateScaffoldProjectName(input) {
+  if (typeof input !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(input)) {
+    throw new Error("项目名称仅允许以字母或数字开头，且只包含字母、数字、下划线和连字符（最多 64 位）。");
+  }
+  return input;
+}
+
+export function buildScaffoldArgs(input) {
+  const name = validateScaffoldProjectName(input?.name);
+  return ["scaffold", "--empty", name];
+}
+
+async function createEmptyScaffold(input) {
+  const args = buildScaffoldArgs(input);
+  const name = args[2];
+  const executable = await resolveHrpExecutable();
+  if (!executable) throw new Error("应用内置 HttpRunner 运行时未就绪，无法创建项目。");
+  const rootReal = await realpath(WORKSPACE);
+  const destination = path.join(rootReal, name);
+  try {
+    await access(destination);
+    throw new Error("目标项目目录已存在，请更换项目名称。");
+  } catch (error) {
+    if (error.message === "目标项目目录已存在，请更换项目名称。") throw error;
+    if (error.code !== "ENOENT") throw error;
+  }
+  let stdout = "", stderr = "";
+  const childEnv = { ...process.env, NO_COLOR: "1" };
+  // Windows does not always ship a discoverable system tz database. The
+  // bundled Go zoneinfo archive is checksum-verified with the runtime.
+  const zoneinfoPath = path.join(path.dirname(executable), "zoneinfo.zip");
+  try { await access(zoneinfoPath); childEnv.ZONEINFO = zoneinfoPath; } catch {}
+  await new Promise((resolve, reject) => {
+    const child = spawn(executable, args, {
+      cwd: rootReal, env: childEnv,
+      shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
+    });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 30000);
+    const append = (current, chunk) => (current + chunk.toString("utf8")).slice(-16000);
+    child.stdout.on("data", chunk => { stdout = append(stdout, chunk); });
+    child.stderr.on("data", chunk => { stderr = append(stderr, chunk); });
+    child.once("error", error => { clearTimeout(timer); reject(error); });
+    child.once("close", code => {
+      clearTimeout(timer);
+      if (timedOut) return reject(new Error("HttpRunner scaffold timed out after 30 seconds."));
+      if (code !== 0) return reject(new Error("HttpRunner scaffold failed: " + (stderr || stdout || `exit code ${code}`)));
+      resolve();
+    });
+  });
+  const generatedReal = await realpath(destination);
+  if (!generatedReal.startsWith(rootReal + path.sep)) throw new Error("Generated project resolves outside the workspace.");
+  const entries = await readdir(generatedReal, { withFileTypes: true });
+  if (!entries.length) throw new Error("HttpRunner scaffold completed but generated an empty directory.");
+  return { name, path: name, files: entries.map(entry => entry.name).sort(), output: (stdout + stderr).slice(-16000) };
+}
+
 export function buildHrpArgs(input) {
   const testcase = validateTestcasePath(input.testcase);
   const options = validateRunOptions(input);
@@ -572,6 +630,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/convert") {
       const body = await readJson(req, 12 * 1024 * 1024);
       return json(res, 200, await convertSourceWithHrp(body));
+    }
+    if (req.method === "POST" && url.pathname === "/api/scaffold/empty") {
+      const body = await readJson(req, 4096);
+      return json(res, 201, await createEmptyScaffold(body));
     }
     if (req.method === "POST" && url.pathname === "/api/runs") {
       const body = await readJson(req);
