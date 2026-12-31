@@ -68,7 +68,7 @@ export function buildHarTestcase(document, selectedIndices, { format = "yaml", n
       if (mime.includes("multipart/form-data")) {
         throw new Error("Request " + (index + 1) + " uses multipart/form-data; file and boundary data cannot yet be reconstructed safely.");
       }
-      if (/^(application\\/octet-stream|application\\/pdf|image\\/|audio\\/|video\\/)/.test(mime)) {
+      if (/^(application\/octet-stream|application\/pdf|image\/|audio\/|video\/)/.test(mime)) {
         throw new Error("Request " + (index + 1) + " has a binary body that cannot yet be reconstructed safely.");
       }
       if (typeof postData.text === "string" && postData.text.length) {
