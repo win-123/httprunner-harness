@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { createHash } from "node:crypto";
-import { buildHrpArgs, buildBoomArgs, buildConvertArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
+import { buildHrpArgs, buildBoomArgs, buildConvertArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath, validateScaffoldProjectName, buildScaffoldArgs } from "../apps/workbench/src/server.mjs";
 import { inspectBrowserAgent } from "../apps/workbench/src/browser-runtime.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
@@ -22,6 +22,14 @@ async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
 
 test("rejects load testing because pinned HttpRunner 5.0 CLI does not register boom", () => {
   assert.throws(() => buildBoomArgs({testcase:"case.yaml",runTime:"60"}), /未注册 hrp boom/);
+});
+
+test("validates safe empty-scaffold project names and exact native argv", () => {
+  assert.equal(validateScaffoldProjectName("api-tests_01"), "api-tests_01");
+  assert.deepEqual(buildScaffoldArgs({name:"api-tests_01"}), ["scaffold", "--empty", "api-tests_01"]);
+  for (const name of ["", ".", "..", "../escape", "a/b", "a\\\\b", "-bad", "has space", "项目", "x".repeat(65)]) {
+    assert.throws(() => buildScaffoldArgs({name}), /项目名称/);
+  }
 });
 
 test("builds native HttpRunner Postman, cURL, JSON, and YAML conversion argv", () => {
