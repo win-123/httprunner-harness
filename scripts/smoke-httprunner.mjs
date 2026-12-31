@@ -16,11 +16,15 @@ const requestPaths = [];
 let app;
 let appOutput = "";
 const apiServer = http.createServer((req, res) => {
-  if (!["/health-yaml", "/health-yaml/", "/health-json", "/health-json/", "/har-get", "/har-json", "/har-form"].includes(req.url)) {
+  // hrp normalizes request paths with a trailing slash; compare normalized
+  // paths so the smoke fixture verifies the request rather than rejecting it.
+  const requestPath = (req.url || "/").replace(/\/$/, "");
+  const expectedPaths = ["/health-yaml", "/health-json", "/har-get", "/har-json", "/har-form"];
+  if (!expectedPaths.includes(requestPath)) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not found" }));
   }
-  requestPaths.push(req.url);
+  requestPaths.push(requestPath);
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ status: "ok" }));
 });
