@@ -133,6 +133,9 @@ export class McpStdioClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        if (method === "tools/call" && !this.closed && this.child?.stdin.writable) {
+          this.#notify("notifications/cancelled", { requestId: id, reason: "Workbench tool-call timeout" });
+        }
         reject(new Error(`MCP request timed out: ${method}`));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
