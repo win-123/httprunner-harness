@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, chmod, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
 import { createHash } from "node:crypto";
 import { buildHrpArgs, validateRunOptions, validateTestcasePath, validateEnvironmentProfile, listEnvironmentProfiles, resolveHrpExecutable, validateMcpConfigPath, resolveMcpConfigPath } from "../apps/workbench/src/server.mjs";
+import { inspectBrowserAgent } from "../apps/workbench/src/browser-runtime.mjs";
 
 async function writeRuntimeMetadata(dir, binaryPath, goos, goarch, binaryName) {
   const digest=createHash("sha256").update(await (await import("node:fs/promises")).readFile(binaryPath)).digest("hex");
@@ -154,4 +156,35 @@ test("rejects MCP config symlinks that escape the workspace", async () => {
     await rm(root, {recursive:true,force:true});
     await rm(outside, {recursive:true,force:true});
   }
+});
+
+
+test("detects a listening local HttpRunner browser agent port without creating a browser session", async () => {
+  const listener = net.createServer(socket => socket.end());
+  await new Promise((resolve, reject) => { listener.once("error", reject); listener.listen(0, "127.0.0.1", resolve); });
+  const port = listener.address().port;
+  try {
+    const result = await inspectBrowserAgent({ port, timeoutMs: 500 });
+    assert.equal(result.available, true);
+    assert.equal(result.host, "127.0.0.1");
+    assert.equal(result.code, "BROWSER_AGENT_PORT_OPEN");
+  } finally {
+    await new Promise(resolve => listener.close(resolve));
+  }
+});
+
+test("reports a missing local browser agent without falling back to external hosts", async () => {
+  const reservation = net.createServer();
+  await new Promise((resolve, reject) => { reservation.once("error", reject); reservation.listen(0, "127.0.0.1", resolve); });
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  const result = await inspectBrowserAgent({ port, timeoutMs: 500 });
+  assert.equal(result.available, false);
+  assert.equal(result.host, "127.0.0.1");
+  assert.match(result.message, /未检测到本机浏览器服务/);
+});
+
+test("rejects invalid browser agent probe settings", async () => {
+  await assert.rejects(() => inspectBrowserAgent({ port: 70000 }), /port must be/);
+  await assert.rejects(() => inspectBrowserAgent({ timeoutMs: 0 }), /timeout must be/);
 });
