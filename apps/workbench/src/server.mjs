@@ -229,7 +229,7 @@ export function buildBoomArgs(input) {
   }
   if (input.requestIncreaseRate !== undefined && input.requestIncreaseRate !== null && input.requestIncreaseRate !== "") {
     const rate = String(input.requestIncreaseRate).trim();
-    if (!/^(?:\\d+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\/1s)$/.test(rate) || rate.length > 32) {
+    if (!/^(?:\d+(?:\.\d+)?|\d+(?:\.\d+)?\/1s)$/.test(rate) || rate.length > 32) {
       throw new Error("请求增长速率格式应为数字或数字/1s，例如 100 或 100/1s。");
     }
     args.push("--request-increase-rate", rate);
