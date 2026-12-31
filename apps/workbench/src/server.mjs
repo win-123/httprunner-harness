@@ -244,7 +244,7 @@ function startRun(input) {
       }
       return "";
     })
-  ]).then(async ([{ absolute }, executable, selectedEnvFile]) => {
+  ]).then(async ([{ absolute }, mcpConfig, executable, selectedEnvFile]) => {
     if (run.finishedAt || run.status === "cancelled") return;
     if (!executable) throw new Error(`Bundled HttpRunner runtime is missing: ${path.join(RUNTIME_DIR, HRP_NAME)}. Repair or reinstall the application runtime.`);
     const relative = path.relative(WORKSPACE, absolute);
