@@ -74,7 +74,10 @@ jobs:
           path: upstream-httprunner
 
       - name: Apply YAML v3 loader compatibility patch
-        run: git -C upstream-httprunner apply "$GITHUB_WORKSPACE/patches/httprunner-yaml-v3-loader.patch"
+        run: |
+          grep -q 'gopkg.in/yaml.v2' upstream-httprunner/loader.go
+          sed -i 's|gopkg.in/yaml.v2|gopkg.in/yaml.v3|' upstream-httprunner/loader.go
+          grep -q 'gopkg.in/yaml.v3' upstream-httprunner/loader.go
 
       - name: Set up Go
         uses: actions/setup-go@v5
