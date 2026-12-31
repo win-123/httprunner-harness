@@ -130,6 +130,10 @@ try {
   const yaml = `config:
   name: local API YAML smoke
   base_url: ${baseURL}
+  variables:
+    nested_payload:
+      nested:
+        value: yaml-v3
 teststeps:
   - name: health endpoint
     request:
