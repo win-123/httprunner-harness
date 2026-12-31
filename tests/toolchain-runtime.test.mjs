@@ -24,7 +24,7 @@ test("resolves only manifest-pinned managed Python/Go tools with verified checks
       schemaVersion: 1, tool: "python", version: "3.12.8",
       platform: "linux", arch: "x64", binary: "python3"
     }));
-    await writeFile(path.join(root, "SHA256SUMS"), `${hash}  python3\\n`);
+    await writeFile(path.join(root, "SHA256SUMS"), `${hash}  python3\n`);
     const resolved = await resolveManagedTool("python", {
       resourcesPath: resources, platform: "linux", arch: "x64"
     });
