@@ -1,4 +1,4 @@
-import { access, readdir, realpath, stat } from "node:fs/promises";
+import { access, lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 const RUN_ID = /^\d{14}$/;
@@ -68,10 +68,16 @@ async function collectArtifacts(runDir, relative = "", depth = 0, output = []) {
   return output;
 }
 
+async function resolveResultsRoot(workspace) {
+  const workspaceRoot = await realpath(path.resolve(workspace));
+  const resultsRoot = await realpath(path.join(workspaceRoot, "results"));
+  if (!inside(workspaceRoot, resultsRoot)) throw new Error("Report results directory is outside the workspace.");
+  return { workspaceRoot, resultsRoot };
+}
+
 export async function listReportRuns(workspace, { limit = 50 } = {}) {
-  const resultsDir = path.resolve(workspace, "results");
   let resultsRoot;
-  try { resultsRoot = await realpath(resultsDir); } catch { return []; }
+  try { ({ resultsRoot } = await resolveResultsRoot(workspace)); } catch { return []; }
   let entries = [];
   try { entries = await readdir(resultsRoot, { withFileTypes: true }); } catch { return []; }
   const candidates = entries.filter(entry => entry.isDirectory() && RUN_ID.test(entry.name)).sort((a, b) => b.name.localeCompare(a.name)).slice(0, Math.max(1, Math.min(Number(limit) || 50, 100)));
@@ -84,9 +90,9 @@ export async function listReportRuns(workspace, { limit = 50 } = {}) {
     let summary = null;
     try {
       const summaryPath = path.join(runReal, "hrp_summary.json");
-      const info = await stat(summaryPath);
-      if (info.isFile() && info.size <= MAX_SUMMARY_BYTES) {
-        const { readFile } = await import("node:fs/promises");
+      const info = await lstat(summaryPath);
+      const summaryReal = await realpath(summaryPath);
+      if (!info.isSymbolicLink() && info.isFile() && info.size <= MAX_SUMMARY_BYTES && inside(runReal, summaryReal)) {
         summary = JSON.parse(await readFile(summaryPath, "utf8"));
         if (!summary || typeof summary !== "object" || Array.isArray(summary)) summary = null;
       }
@@ -107,9 +113,9 @@ export async function listReportRuns(workspace, { limit = 50 } = {}) {
 export async function resolveReportArtifact(workspace, runId, artifactPath) {
   if (typeof runId !== "string" || !RUN_ID.test(runId)) throw new Error("Invalid report run id.");
   const relative = safeRelativeArtifact(artifactPath);
-  const resultsDir = await realpath(path.resolve(workspace, "results"));
-  const runDir = await realpath(path.join(resultsDir, runId));
-  if (!inside(resultsDir, runDir)) throw new Error("Report run is outside the workspace.");
+  const { resultsRoot } = await resolveResultsRoot(workspace);
+  const runDir = await realpath(path.join(resultsRoot, runId));
+  if (!inside(resultsRoot, runDir)) throw new Error("Report run is outside the workspace.");
   const target = await realpath(path.resolve(runDir, ...relative.split("/")));
   if (!inside(runDir, target)) throw new Error("Report artifact is outside the run directory.");
   const info = await stat(target);
