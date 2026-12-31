@@ -16,9 +16,9 @@ function targetName(platform, arch) {
 
 function parseChecksums(text) {
   const entries = new Map();
-  for (const line of text.split(/\\r?\\n/)) {
+  for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const match = line.trim().match(/^([a-f0-9]{64})\\s+\\*?(.+)$/i);
+    const match = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
     if (!match) throw new Error("Invalid toolchain SHA256SUMS entry.");
     entries.set(match[2].trim(), match[1].toLowerCase());
   }
@@ -46,7 +46,7 @@ export async function resolveManagedTool(name, {
     if (manifest.schemaVersion !== 1 || manifest.tool !== name ||
         manifest.platform !== platform || manifest.arch !== arch ||
         typeof manifest.version !== "string" || !manifest.version.trim() ||
-        typeof manifest.binary !== "string" || manifest.binary.includes("\\\\") ||
+        typeof manifest.binary !== "string" || manifest.binary.includes("\\") ||
         path.posix.isAbsolute(manifest.binary) || manifest.binary.split("/").some(part => !part || part === "." || part === "..") ||
         !spec.binaries.includes(path.posix.basename(manifest.binary))) return null;
 
